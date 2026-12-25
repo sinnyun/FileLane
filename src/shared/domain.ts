@@ -58,6 +58,10 @@ export interface CanvasRelation {
   targetId: string;
   kind: CanvasRelationKind;
   label: string | null;
+  /** Optional source port id (field-level / labeled handle on the source card). */
+  sourceHandle?: string | null;
+  /** Optional target port id (field-level / labeled handle on the target card). */
+  targetHandle?: string | null;
 }
 
 export interface WorkspaceDocument {

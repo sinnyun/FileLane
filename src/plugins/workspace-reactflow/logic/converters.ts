@@ -1,4 +1,17 @@
+import { MarkerType } from '@xyflow/react';
 import type { CanvasItem, CanvasRelation, Viewport, ViewportBounds } from '@shared/domain';
+import { countChildrenByGroup } from './groups';
+import { RELATION_KIND_COLORS, relationKindToEdgeType, type RelationEdgeData } from './edgeMeta';
+import {
+  LINEAGE_RELATION_DIM_OPACITY,
+  lineageNodeOpacity,
+  lineageNodeRole,
+  lineageRelationOpacity,
+  type LineageView,
+} from './lineage';
+import { buildSchemaCardLayout, type SchemaCardLayout } from './schemaCards';
+import type { RelationCardModelLike } from './services';
+import type { CollapsedRenderInfo } from './visibility';
 import type {
   CanvasFlowEdge,
   CanvasFlowNode,
@@ -6,6 +19,29 @@ import type {
   ExpandArchiveHandler,
   RfViewportInput,
 } from '../types';
+
+/**
+ * Optional render-time overlays contributed by sibling feature plugins
+ * (lineage highlight, collapsed containers, schema cards). Every field is
+ * optional so the converter keeps working with plain core state.
+ */
+export interface FlowNodeRenderOptions {
+  lineage?: LineageView;
+  hiddenIds?: ReadonlySet<string>;
+  collapsed?: ReadonlyMap<string, CollapsedRenderInfo>;
+  schemaCards?: ReadonlyMap<string, RelationCardModelLike>;
+}
+
+export interface FlowEdgeRenderOptions {
+  lineage?: LineageView;
+}
+
+export const EDGE_MARKER_END = {
+  type: MarkerType.ArrowClosed,
+  color: '#7c8599',
+  width: 16,
+  height: 16,
+} as const;
 
 export function computeViewportBounds(
   viewport: RfViewportInput,
@@ -38,45 +74,174 @@ export function toViewport(viewport: RfViewportInput, container: ContainerSize):
   };
 }
 
+/**
+ * Converts canvas items into controlled React Flow nodes.
+ *
+ * Positions stay ABSOLUTE world coordinates (no React Flow `parentId`
+ * nesting). Group-like items are emitted first so they paint underneath the
+ * cards they contain, and a stable sort keeps the remaining order.
+ *
+ * The optional fourth argument carries render-time overlays from sibling
+ * plugins: hidden ids (collapsed containers), collapsed container badges,
+ * lineage dimming/rings, and schema-card layouts.
+ */
 export function toFlowNodes(
   items: ReadonlyMap<string, CanvasItem>,
   selection: ReadonlySet<string>,
   onExpandArchive: ExpandArchiveHandler,
+  options?: FlowNodeRenderOptions,
 ): CanvasFlowNode[] {
-  const nodes: CanvasFlowNode[] = [];
+  const hiddenIds = options?.hiddenIds;
+  const collapsed = options?.collapsed;
+  const lineage = options?.lineage;
+  const schemaCards = options?.schemaCards;
+
+  const groups: CanvasItem[] = [];
+  const rest: CanvasItem[] = [];
   for (const item of items.values()) {
+    if (hiddenIds?.has(item.id)) {
+      continue;
+    }
+    if (item.kind === 'group' || item.kind === 'folder') {
+      groups.push(item);
+    } else {
+      rest.push(item);
+    }
+  }
+
+  const ordered = [...groups, ...rest];
+  const childCounts = countChildrenByGroup(items);
+  const nodes: CanvasFlowNode[] = [];
+  for (const item of ordered) {
+    const childCount = childCounts.get(item.id);
+    const collapsedInfo = collapsed?.get(item.id);
+    const role = lineage ? lineageNodeRole(lineage, item.id) : null;
+    const opacity = lineage ? lineageNodeOpacity(lineage, item.id) : 1;
+    const schemaModel = schemaCards?.get(item.id);
+    const schema: SchemaCardLayout | undefined = schemaModel
+      ? buildSchemaCardLayout(schemaModel)
+      : undefined;
+    const width = item.size.width;
+    const height = schema ? Math.max(item.size.height, schema.height) : item.size.height;
+
+    const data: CanvasFlowNode['data'] = {
+      item,
+      onExpandArchive,
+      ...(childCount !== undefined ? { childCount } : {}),
+      ...(collapsedInfo
+        ? { collapsedHiddenCount: collapsedInfo.hiddenCount, collapsed: true }
+        : {}),
+      ...(role ? { lineageRole: role } : {}),
+      ...(schema ? { schema } : {}),
+    };
+
     nodes.push({
       id: item.id,
       type: 'canvasItem',
       position: { x: item.position.x, y: item.position.y },
-      width: item.size.width,
-      height: item.size.height,
+      width,
+      height,
       selected: selection.has(item.id),
       zIndex: item.zIndex,
       style: {
-        width: item.size.width,
-        height: item.size.height,
+        width,
+        height,
+        ...(opacity < 1 ? { opacity } : {}),
       },
-      data: {
-        item,
-        onExpandArchive,
-      },
+      data,
     });
   }
   return nodes;
 }
 
-export function toFlowEdges(relations: ReadonlyMap<string, CanvasRelation>): CanvasFlowEdge[] {
+/**
+ * Copies React Flow's runtime `measured` size from the previously rendered
+ * nodes onto freshly built ones. Without this, a controlled re-sync drops
+ * `measured` (and React Flow v13 then clears internal handle bounds until the
+ * ResizeObserver reports again), which makes edges vanish for a frame.
+ */
+export function withPreservedMeasured(
+  previous: readonly CanvasFlowNode[],
+  next: CanvasFlowNode[],
+): CanvasFlowNode[] {
+  if (previous.length === 0) {
+    return next;
+  }
+  const measuredById = new Map<string, { width: number; height: number }>();
+  for (const node of previous) {
+    const width = node.measured?.width;
+    const height = node.measured?.height;
+    if (width !== undefined && height !== undefined) {
+      measuredById.set(node.id, { width, height });
+    }
+  }
+  if (measuredById.size === 0) {
+    return next;
+  }
+  return next.map((node) => {
+    const measured = measuredById.get(node.id);
+    if (!measured) {
+      return node;
+    }
+    // A node whose requested size changed (e.g. schema cards growing taller)
+    // must not keep the stale measurement — React Flow re-measures it.
+    if (
+      (node.width !== undefined && node.width !== measured.width) ||
+      (node.height !== undefined && node.height !== measured.height)
+    ) {
+      return node;
+    }
+    return { ...node, measured };
+  });
+}
+
+/**
+ * Converts canvas relations into controlled React Flow edges, mapping the
+ * relation kind onto a dedicated edge renderer:
+ *
+ * - `link`      → `smart`      (obstacle-avoiding bezier, smart-edge)
+ * - `reference` → `smartStep`  (obstacle-avoiding step, smart-edge)
+ * - `contains`  → `smoothstep` (built-in)
+ * - `derived`   → `orthogonal` (RealFlow orthogonal A* around nodes)
+ *
+ * Pass `forceType` to override the mapping (e.g. the "Smart routing" toggle
+ * off → `'smoothstep'`).
+ */
+export function toFlowEdges(
+  relations: ReadonlyMap<string, CanvasRelation>,
+  forceType?: string,
+  options?: FlowEdgeRenderOptions,
+): CanvasFlowEdge[] {
+  const lineage = options?.lineage;
   const edges: CanvasFlowEdge[] = [];
   for (const relation of relations.values()) {
+    const type = forceType ?? relationKindToEdgeType(relation.kind);
+    const data: RelationEdgeData = {
+      kind: relation.kind,
+      relationId: relation.id,
+      label: relation.label,
+    };
+    const color = RELATION_KIND_COLORS[relation.kind] ?? '#7c8599';
+    const opacity = lineage ? lineageRelationOpacity(lineage, relation.id) : 1;
     edges.push({
       id: relation.id,
       source: relation.sourceId,
       target: relation.targetId,
-      type: 'default',
+      sourceHandle: relation.sourceHandle ?? undefined,
+      targetHandle: relation.targetHandle ?? undefined,
+      type,
       label: relation.label ?? undefined,
-      data: { kind: relation.kind },
+      data,
+      style: {
+        stroke: color,
+        strokeWidth: 1.75,
+        ...(opacity < 1 ? { opacity } : {}),
+      },
+      markerEnd: { ...EDGE_MARKER_END },
     });
   }
   return edges;
 }
+
+/** Re-exported for callers that style edges without rebuilding them. */
+export { LINEAGE_RELATION_DIM_OPACITY };

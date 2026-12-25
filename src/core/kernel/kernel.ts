@@ -1,6 +1,7 @@
 import { Context } from 'cordis';
 import type { PluginsConfigFile } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
+import { AssistService } from '../services/assist.service';
 import { BridgeService } from '../services/bridge.service';
 import { StateService } from '../services/state.service';
 import { UIService } from '../services/ui.service';
@@ -27,6 +28,7 @@ export type KernelListener = () => void;
 export class FrontendKernel {
   readonly ctx: Context;
   readonly bridge: BridgeService;
+  readonly assist: AssistService;
   readonly state: StateService;
   readonly workspace: WorkspaceService;
   readonly ui: UIService;
@@ -47,6 +49,7 @@ export class FrontendKernel {
   constructor() {
     this.ctx = new Context();
     this.bridge = new BridgeService(this.ctx);
+    this.assist = new AssistService(this.ctx);
     this.state = new StateService(this.ctx);
     this.workspace = new WorkspaceService(this.ctx);
     this.ui = new UIService(this.ctx);
@@ -56,6 +59,8 @@ export class FrontendKernel {
   private bindCoreServices(): void {
     this.ctx.provide('bridge', this.bridge);
     this.ctx.set('bridge', this.bridge);
+    this.ctx.provide('assist', this.assist);
+    this.ctx.set('assist', this.assist);
     this.ctx.provide('canvasState', this.state);
     this.ctx.set('canvasState', this.state);
     this.ctx.provide('workspace', this.workspace);
@@ -225,7 +230,7 @@ export class FrontendKernel {
       let returnedDisposer: (() => void) | null = null;
       const fiber = this.ctx.plugin({
         name: record.definition.manifest.id,
-        inject: ['bridge', 'canvasState', 'workspace', 'ui'],
+        inject: ['bridge', 'assist', 'canvasState', 'workspace', 'ui'],
         apply: (pluginCtx: Context) => {
           const result = record.definition.apply(pluginCtx);
           if (typeof result === 'function') {

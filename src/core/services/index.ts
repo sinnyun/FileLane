@@ -1,7 +1,17 @@
+export { AssistService } from './assist.service';
+export type { AssistGuide, AssistRect, GuideComputer, SnapResult } from './assist.service';
 export { BridgeService } from './bridge.service';
 export type { MockIpcHandler } from './bridge.service';
 export { BatchDiffBuffer, StateService } from './state.service';
-export type { BatchDiffFlushCallbacks, CanvasState } from './state.service';
+export type {
+  BatchDiffFlushCallbacks,
+  CanvasState,
+  ConnectionCandidate,
+  ConnectionValidationSnapshot,
+  ConnectionValidator,
+  GraphCommit,
+  HistoryState,
+} from './state.service';
 export { FALLBACK_WORKSPACE_ID, WorkspaceService } from './workspace.service';
 export type {
   WorkspaceChangeListener,

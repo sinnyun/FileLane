@@ -166,38 +166,19 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
     >
       <div
         data-testid="layer-gizmo-frame"
+        className="pointer-events-none absolute box-border rounded-[2px] border border-primary ring-1 ring-background/40"
         style={{
-          position: 'absolute',
           left: screenBounds.x,
           top: screenBounds.y,
           width: screenBounds.width,
           height: screenBounds.height,
-          border: '1px solid rgba(59, 130, 246, 0.9)',
-          borderRadius: 2,
-          boxShadow: '0 0 0 1px rgba(15, 23, 42, 0.35)',
-          pointerEvents: 'none',
-          boxSizing: 'border-box',
         }}
       >
         {selectedItems.length >= 2 && (
           <div
             role="toolbar"
             aria-label="Align selected items"
-            style={{
-              position: 'absolute',
-              left: '50%',
-              bottom: 'calc(100% + 8px)',
-              transform: 'translateX(-50%)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 2,
-              padding: 3,
-              borderRadius: 6,
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              backgroundColor: 'rgba(15, 23, 42, 0.92)',
-              boxShadow: '0 6px 16px rgba(0, 0, 0, 0.35)',
-              pointerEvents: 'auto',
-            }}
+            className="pointer-events-auto absolute bottom-[calc(100%+8px)] left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-md border border-border bg-popover/95 p-0.5 shadow-lg backdrop-blur-sm"
           >
             {ALIGN_BUTTONS.map(({ mode, label, title }) => (
               <button
@@ -208,18 +189,7 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
                 onClick={() => {
                   applyAlignment(mode);
                 }}
-                style={{
-                  minWidth: 22,
-                  height: 20,
-                  padding: '0 4px',
-                  border: 'none',
-                  borderRadius: 4,
-                  background: 'transparent',
-                  color: '#e2e8f0',
-                  fontSize: 11,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
+                className="h-5 min-w-[22px] cursor-pointer rounded border-0 bg-transparent px-1 text-[11px] font-semibold text-foreground transition-colors hover:bg-accent"
               >
                 {label}
               </button>
@@ -235,40 +205,20 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
             onPointerDown={(event) => {
               startResize(handle, event);
             }}
+            className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-primary bg-card p-0 shadow-sm"
             style={{
-              position: 'absolute',
               left,
               top,
               width: HANDLE_SIZE,
               height: HANDLE_SIZE,
-              padding: 0,
-              transform: 'translate(-50%, -50%)',
-              borderRadius: 2,
-              border: '1px solid #3b82f6',
-              backgroundColor: '#f8fafc',
               cursor,
-              pointerEvents: 'auto',
-              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.35)',
             }}
           />
         ))}
 
         <div
           data-testid="layer-gizmo-hud"
-          style={{
-            position: 'absolute',
-            left: '50%',
-            top: 'calc(100% + 6px)',
-            transform: 'translateX(-50%)',
-            padding: '2px 6px',
-            borderRadius: 4,
-            backgroundColor: 'rgba(15, 23, 42, 0.9)',
-            color: '#f8fafc',
-            fontSize: 11,
-            fontVariantNumeric: 'tabular-nums',
-            whiteSpace: 'nowrap',
-            pointerEvents: 'none',
-          }}
+          className="pointer-events-none absolute top-[calc(100%+6px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-popover/95 px-1.5 py-0.5 text-[11px] tabular-nums text-foreground shadow-sm"
         >
           {Math.round(worldBounds.width)} × {Math.round(worldBounds.height)}
         </div>

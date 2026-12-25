@@ -155,7 +155,7 @@ describe('FrontendKernel and StateService', () => {
     expect(finalState.selection.size).toBe(preSelectedIds.length);
   });
 
-  it('leaves zero UI or workspace residue when disabling all 6 plugins at runtime', async () => {
+  it('leaves zero UI or workspace residue when disabling all builtin plugins at runtime', async () => {
     const kernel = new FrontendKernel();
     activeKernel = kernel;
 
@@ -165,7 +165,7 @@ describe('FrontendKernel and StateService', () => {
     await kernel.boot({ loadConfig: false });
 
     const pluginsBefore = kernel.getPlugins();
-    expect(pluginsBefore).toHaveLength(6);
+    expect(pluginsBefore).toHaveLength(BUILTIN_FRONTEND_PLUGINS.length);
     expect(pluginsBefore.every((p) => p.active)).toBe(true);
     expect(kernel.workspace.getActiveId()).toBe('workspace-reactflow');
 

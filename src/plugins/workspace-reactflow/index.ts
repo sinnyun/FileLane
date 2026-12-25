@@ -17,6 +17,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
 
 export { workspaceReactFlowManifest } from './manifest';
 export type {
+  CanvasEdgeData,
   CanvasFlowEdge,
   CanvasFlowNode,
   CanvasItemNodeData,
@@ -24,4 +25,108 @@ export type {
   ExpandArchiveHandler,
   RfViewportInput,
 } from './types';
-export { computeViewportBounds, toFlowEdges, toFlowNodes, toViewport } from './logic/converters';
+export {
+  EDGE_MARKER_END,
+  computeViewportBounds,
+  toFlowEdges,
+  toFlowNodes,
+  toViewport,
+  withPreservedMeasured,
+} from './logic/converters';
+export type { FlowEdgeRenderOptions, FlowNodeRenderOptions } from './logic/converters';
+export {
+  EMPTY_LINEAGE_VIEW,
+  LINEAGE_NODE_DIM_OPACITY,
+  LINEAGE_RELATION_DIM_OPACITY,
+  buildLineageView,
+  lineageNodeOpacity,
+  lineageNodeRole,
+  lineageRelationOpacity,
+} from './logic/lineage';
+export type {
+  LineageNodeHighlight,
+  LineageNodeRole,
+  LineageNodeStyle,
+  LineagePayloadLike,
+  LineageRelationHighlight,
+  LineageRelationRole,
+  LineageRelationStyle,
+  LineageView,
+} from './logic/lineage';
+export { computeVisibleGraph, visibleGraphsEqual } from './logic/visibility';
+export type { CollapsedRenderInfo, VisibleGraph } from './logic/visibility';
+export {
+  SCHEMA_DEFAULT_PORT_COLOR,
+  SCHEMA_HEADER_HEIGHT,
+  SCHEMA_MIN_CARD_HEIGHT,
+  SCHEMA_PORT_COLORS,
+  SCHEMA_ROW_HEIGHT,
+  buildSchemaCardLayout,
+  hasDefaultSchemaPorts,
+  schemaPortColor,
+} from './logic/schemaCards';
+export type {
+  SchemaCardLayout,
+  SchemaCardPortLayout,
+  SchemaCardRowLayout,
+} from './logic/schemaCards';
+export { getFileRelationCardService, getFolderContainerService } from './logic/services';
+export type {
+  CardPortLike,
+  CardRowLike,
+  CollapsedInfoLike,
+  FileRelationCardServiceLike,
+  FolderContainerServiceLike,
+  ProxiedRelationLike,
+  RelationCardModelLike,
+} from './logic/services';
+export {
+  DEFAULT_PORT_COLOR,
+  INPUT_PORT_ACCEPTED_KINDS,
+  INPUT_PORT_TOOLTIP,
+  INSERTED_NODE_SIZE,
+  INSERTED_NODE_TITLE,
+  KIND_PORT_COLORS,
+  OUTPUT_PORT_TOOLTIP,
+  OUTPUT_PORT_TYPES,
+  RELATION_KINDS,
+  RELATION_KIND_COLORS,
+  RELATION_KIND_EDGE_TYPES,
+  RELATION_KIND_EDGE_TYPES as RELATION_EDGE_TYPES,
+  createInsertedNoteItem,
+  cycleRelationKind,
+  getPortColor,
+  isRelationKind,
+  readRelationEdgeData,
+  relationKindToEdgeType,
+} from './logic/edgeMeta';
+export type { RelationEdgeData, RelationEdgeType } from './logic/edgeMeta';
+export {
+  buildOrthogonalPath,
+  collectObstacleRects,
+  pointsToSvgPath,
+  polylineMidpoint,
+  toOrthogonalSide,
+} from './logic/orthogonal';
+export type {
+  ObstacleRect,
+  OrthogonalPathInput,
+  OrthogonalPathResult,
+  OrthogonalSide,
+} from './logic/orthogonal';
+export { snapDragPositions, unionRects } from './logic/snap';
+export type { DragSnapInput, DragSnapResult, SnapRect, SnapSize } from './logic/snap';
+export {
+  GROUP_LIKE_KINDS,
+  computeReparents,
+  countChildrenByGroup,
+  findContainingGroup,
+  isGroupLikeKind,
+} from './logic/groups';
+export type { MovedNodeSnapshot, ReparentRequest } from './logic/groups';
+export {
+  EMPTY_WORKSPACE_ACTIONS,
+  WorkspaceActionsContext,
+  useWorkspaceActions,
+} from './types/workspaceActions';
+export type { WorkspaceActions } from './types/workspaceActions';

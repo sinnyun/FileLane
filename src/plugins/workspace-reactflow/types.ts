@@ -1,16 +1,37 @@
 import type { Edge, Node } from '@xyflow/react';
-import type { CanvasItem } from '@shared/domain';
+import type { CanvasItem, CanvasRelationKind } from '@shared/domain';
+import type { LineageNodeRole } from './logic/lineage';
+import type { SchemaCardLayout } from './logic/schemaCards';
 
 export type ExpandArchiveHandler = (itemId: string, archivePath: string) => void;
 
 export interface CanvasItemNodeData extends Record<string, unknown> {
   item: CanvasItem;
   onExpandArchive: ExpandArchiveHandler;
+  /**
+   * Number of nodes whose `parentGroupId` points at this item (only set for
+   * group/folder items that actually contain children).
+   */
+  childCount?: number;
+  /** Number of descendants hidden behind this collapsed container. */
+  collapsedHiddenCount?: number;
+  /** True when the item is a collapsed group/folder container. */
+  collapsed?: boolean;
+  /** Lineage highlight role under the active lineage view. */
+  lineageRole?: LineageNodeRole;
+  /** Schema card layout when the file-relation-card plugin is in schema mode. */
+  schema?: SchemaCardLayout;
 }
 
 export type CanvasFlowNode = Node<CanvasItemNodeData, 'canvasItem'>;
 
-export type CanvasFlowEdge = Edge;
+export interface CanvasEdgeData extends Record<string, unknown> {
+  kind: CanvasRelationKind;
+  relationId: string;
+  label: string | null;
+}
+
+export type CanvasFlowEdge = Edge<CanvasEdgeData>;
 
 export interface RfViewportInput {
   x: number;

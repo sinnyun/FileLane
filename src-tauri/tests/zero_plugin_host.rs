@@ -102,6 +102,8 @@ async fn host_save_and_open_workspace_round_trip() {
             target_id: "item-1".to_string(),
             kind: RelationKind::Reference,
             label: Some("self".to_string()),
+            source_handle: None,
+            target_handle: None,
         }],
         saved_at: "2026-12-25T16:45:00Z".to_string(),
     };

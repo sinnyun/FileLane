@@ -1,5 +1,6 @@
 import type { Context } from 'cordis';
 import type { FrontendEventMap, IpcEventMap } from '@shared/protocol';
+import type { AssistService } from '../services/assist.service';
 import type { BridgeService } from '../services/bridge.service';
 import type { StateService } from '../services/state.service';
 import type { UIService } from '../services/ui.service';
@@ -36,6 +37,7 @@ export interface KernelBootOptions {
 declare module 'cordis' {
   interface Context {
     bridge: BridgeService;
+    assist: AssistService;
     canvasState: StateService;
     workspace: WorkspaceService;
     ui: UIService;
@@ -60,5 +62,26 @@ declare module 'cordis' {
     'intent:select-items': (payload: FrontendEventMap['intent:select-items']) => void;
     'intent:remove-items': (payload: FrontendEventMap['intent:remove-items']) => void;
     'intent:expand-archive': (payload: FrontendEventMap['intent:expand-archive']) => void;
+    'intent:add-items': (payload: FrontendEventMap['intent:add-items']) => void;
+    'intent:update-items': (payload: FrontendEventMap['intent:update-items']) => void;
+    'intent:set-relations': (payload: FrontendEventMap['intent:set-relations']) => void;
+    'intent:remove-relations': (payload: FrontendEventMap['intent:remove-relations']) => void;
+    'intent:reparent-items': (payload: FrontendEventMap['intent:reparent-items']) => void;
+    'intent:insert-on-relation': (payload: FrontendEventMap['intent:insert-on-relation']) => void;
+    'intent:duplicate-items': (payload: FrontendEventMap['intent:duplicate-items']) => void;
+    'intent:fit-view': (payload: FrontendEventMap['intent:fit-view']) => void;
+    'intent:toggle-folder-collapse': (
+      payload: FrontendEventMap['intent:toggle-folder-collapse'],
+    ) => void;
+    'intent:set-folder-collapse': (
+      payload: FrontendEventMap['intent:set-folder-collapse'],
+    ) => void;
+    'lineage:changed': (payload: FrontendEventMap['lineage:changed']) => void;
+    'folder-container:changed': (payload: FrontendEventMap['folder-container:changed']) => void;
+    'intent:apply-swimlanes': (payload: FrontendEventMap['intent:apply-swimlanes']) => void;
+    'canvas:history-changed': (payload: FrontendEventMap['canvas:history-changed']) => void;
+    'canvas:connection-rejected': (
+      payload: FrontendEventMap['canvas:connection-rejected'],
+    ) => void;
   }
 }

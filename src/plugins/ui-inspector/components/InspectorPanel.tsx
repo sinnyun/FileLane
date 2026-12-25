@@ -65,16 +65,20 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
   };
 
   return (
-    <div className="fl-inspector-section">
-      <div className="fl-inspector-row fl-inspector-badges">
-        <span className="fl-inspector-badge">{item.kind}</span>
-        <span className="fl-inspector-badge fl-inspector-badge--lod">{lodLabel}</span>
+    <div className="fl-inspector-section flex flex-col gap-2.5 text-xs text-foreground">
+      <div className="fl-inspector-row fl-inspector-badges flex items-center gap-1.5">
+        <span className="fl-inspector-badge rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] uppercase text-secondary-foreground">
+          {item.kind}
+        </span>
+        <span className="fl-inspector-badge fl-inspector-badge--lod rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] text-primary">
+          {lodLabel}
+        </span>
       </div>
 
-      <label className="fl-inspector-field">
-        <span className="fl-inspector-label">Title</span>
+      <label className="fl-inspector-field flex flex-col gap-1">
+        <span className="fl-inspector-label text-[11px] text-muted-foreground">Title</span>
         <input
-          className="fl-inspector-input"
+          className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
           type="text"
           value={titleDraft}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setTitleDraft(e.target.value)}
@@ -83,11 +87,11 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
         />
       </label>
 
-      <div className="fl-inspector-grid">
-        <label className="fl-inspector-field">
-          <span className="fl-inspector-label">X</span>
+      <div className="fl-inspector-grid grid grid-cols-2 gap-2">
+        <label className="fl-inspector-field flex flex-col gap-1">
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">X</span>
           <input
-            className="fl-inspector-input"
+            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
             type="number"
             value={xDraft}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setXDraft(e.target.value)}
@@ -95,10 +99,10 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
             onKeyDown={handleKeyDown(commitPosition)}
           />
         </label>
-        <label className="fl-inspector-field">
-          <span className="fl-inspector-label">Y</span>
+        <label className="fl-inspector-field flex flex-col gap-1">
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">Y</span>
           <input
-            className="fl-inspector-input"
+            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
             type="number"
             value={yDraft}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setYDraft(e.target.value)}
@@ -106,10 +110,10 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
             onKeyDown={handleKeyDown(commitPosition)}
           />
         </label>
-        <label className="fl-inspector-field">
-          <span className="fl-inspector-label">Width</span>
+        <label className="fl-inspector-field flex flex-col gap-1">
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">Width</span>
           <input
-            className="fl-inspector-input"
+            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
             type="number"
             min={16}
             value={wDraft}
@@ -118,10 +122,10 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
             onKeyDown={handleKeyDown(commitSize)}
           />
         </label>
-        <label className="fl-inspector-field">
-          <span className="fl-inspector-label">Height</span>
+        <label className="fl-inspector-field flex flex-col gap-1">
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">Height</span>
           <input
-            className="fl-inspector-input"
+            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
             type="number"
             min={16}
             value={hDraft}
@@ -132,7 +136,7 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
         </label>
       </div>
 
-      <dl className="fl-inspector-meta">
+      <dl className="fl-inspector-meta m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-[11px] [&>dd]:m-0 [&>dd]:truncate [&>dd]:text-foreground [&>dt]:text-muted-foreground">
         <dt>MIME Type</dt>
         <dd>{item.mimeType ?? '—'}</dd>
 
@@ -168,8 +172,8 @@ export function InspectorPanel({ ctx }: InspectorPanelProps) {
 
   if (model.mode === 'empty') {
     return (
-      <div className="fl-inspector-panel">
-        <dl className="fl-inspector-meta">
+      <div className="fl-inspector-panel text-xs text-foreground">
+        <dl className="fl-inspector-meta m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 font-mono text-[11px] [&>dd]:m-0 [&>dd]:truncate [&>dd]:text-foreground [&>dt]:text-muted-foreground">
           <dt>Workspace</dt>
           <dd>{model.workspaceName}</dd>
 
@@ -191,11 +195,11 @@ export function InspectorPanel({ ctx }: InspectorPanelProps) {
 
   if (model.mode === 'multiple') {
     return (
-      <div className="fl-inspector-panel">
-        <p className="fl-inspector-summary">{model.count} items selected</p>
+      <div className="fl-inspector-panel flex flex-col gap-2 text-xs text-foreground">
+        <p className="fl-inspector-summary m-0 text-muted-foreground">{model.count} items selected</p>
         <button
           type="button"
-          className="fl-inspector-danger-btn"
+          className="fl-inspector-danger-btn cursor-pointer rounded-md border border-destructive/45 bg-destructive/15 px-2.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/25"
           onClick={() => ctx.emit('intent:remove-items', { ids: model.selectedIds })}
         >
           Delete Selected ({model.count})

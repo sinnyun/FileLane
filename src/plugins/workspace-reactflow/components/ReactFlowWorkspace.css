@@ -2,7 +2,7 @@
   position: relative;
   width: 100%;
   height: 100%;
-  background: #121316;
+  background: var(--fl-canvas-bg, #121316);
 }
 
 .fl-rf-node {
@@ -11,39 +11,41 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  border-radius: 8px;
-  border: 1px solid #2b2f3a;
-  background: #1a1d24;
-  color: #e6e9ef;
+  border-radius: var(--radius, 8px);
+  border: 1px solid var(--fl-node-border, var(--border, #2b2f3a));
+  background: var(--fl-node-bg, var(--card, #1a1d24));
+  color: var(--card-foreground, #e6e9ef);
   overflow: hidden;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
   user-select: none;
 }
 
 .fl-rf-node--selected {
-  border-color: #5b9dff;
-  box-shadow: 0 0 0 2px rgba(91, 157, 255, 0.35);
+  border-color: var(--primary, #5b9dff);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #5b9dff) 35%, transparent);
 }
 
 .fl-rf-node--folder {
-  background: #1d2129;
-  border-color: #364152;
+  background: color-mix(in srgb, var(--card, #1d2129) 92%, var(--primary, #5b8cff) 8%);
+  border-color: color-mix(in srgb, var(--border, #364152) 75%, var(--primary, #5b8cff) 25%);
 }
 
 .fl-rf-node--archive {
-  background: #201e29;
-  border-color: #463a5c;
+  background: color-mix(in srgb, var(--card, #201e29) 92%, #a855f7 8%);
+  border-color: color-mix(in srgb, var(--border, #463a5c) 70%, #a855f7 30%);
 }
 
 .fl-rf-node--group {
-  background: rgba(28, 32, 41, 0.55);
+  background: color-mix(in srgb, var(--muted, #1c2029) 55%, transparent);
   border-style: dashed;
-  border-color: #3f4859;
+  border-color: color-mix(in srgb, var(--border, #3f4859) 80%, var(--foreground, #e6e9ef) 20%);
 }
 
 .fl-rf-node--note {
-  background: #242118;
-  border-color: #4f462d;
+  background: color-mix(in srgb, var(--card, #242118) 90%, #f59e0b 10%);
+  border-color: color-mix(in srgb, var(--border, #4f462d) 65%, #f59e0b 35%);
 }
 
 .fl-rf-image-body {
@@ -57,7 +59,7 @@
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  background: #0e0f12;
+  background: var(--background, #0e0f12);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -75,7 +77,7 @@
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: #6b7280;
+  color: var(--muted-foreground, #6b7280);
 }
 
 .fl-rf-lod-badge {
@@ -87,24 +89,24 @@
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  background: rgba(15, 17, 21, 0.8);
-  color: #cbd5e1;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: color-mix(in srgb, var(--background, #0f1115) 82%, transparent);
+  color: var(--foreground, #cbd5e1);
+  border: 1px solid color-mix(in srgb, var(--border, #2a3140) 80%, transparent);
 }
 
 .fl-rf-lod-badge--lod1 {
-  color: #93c5fd;
-  border-color: rgba(147, 197, 253, 0.35);
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.4);
 }
 
 .fl-rf-lod-badge--lod2 {
-  color: #6ee7b7;
-  border-color: rgba(110, 231, 183, 0.35);
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.4);
 }
 
 .fl-rf-lod-badge--original {
-  color: #fcd34d;
-  border-color: rgba(252, 211, 77, 0.45);
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.45);
 }
 
 .fl-rf-caption {
@@ -112,11 +114,11 @@
   padding: 6px 8px;
   font-size: 11px;
   line-height: 1.3;
-  color: #d8dde6;
+  color: var(--card-foreground, #d8dde6);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  border-top: 1px solid #242833;
+  border-top: 1px solid var(--border, #242833);
 }
 
 .fl-rf-card-body {
@@ -144,29 +146,29 @@
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.05em;
-  background: #282e3b;
-  color: #a8b3c7;
+  background: var(--secondary, #282e3b);
+  color: var(--secondary-foreground, #a8b3c7);
 }
 
 .fl-rf-kind-pill--folder {
-  background: #263344;
-  color: #93c5fd;
+  background: color-mix(in srgb, var(--primary, #5b8cff) 20%, transparent);
+  color: var(--primary, #93c5fd);
 }
 
 .fl-rf-kind-pill--archive {
-  background: #36294a;
-  color: #d8b4fe;
+  background: rgba(168, 85, 247, 0.2);
+  color: #c084fc;
 }
 
 .fl-rf-kind-pill--note {
-  background: #3f3620;
-  color: #fde68a;
+  background: rgba(245, 158, 11, 0.2);
+  color: #f59e0b;
 }
 
 .fl-rf-card-title {
   font-size: 12px;
   font-weight: 500;
-  color: #e6e9ef;
+  color: var(--card-foreground, #e6e9ef);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -174,7 +176,7 @@
 
 .fl-rf-card-meta {
   font-size: 10px;
-  color: #7c8599;
+  color: var(--muted-foreground, #7c8599);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -183,18 +185,18 @@
 .fl-rf-expand-btn {
   align-self: flex-start;
   padding: 4px 10px;
-  border-radius: 5px;
-  border: 1px solid #634d8a;
-  background: #2e2440;
-  color: #e9d5ff;
+  border-radius: var(--fl-radius-sm, 5px);
+  border: 1px solid rgba(168, 85, 247, 0.5);
+  background: rgba(168, 85, 247, 0.16);
+  color: var(--foreground, #e9d5ff);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
 }
 
 .fl-rf-expand-btn:hover:not(:disabled) {
-  background: #3d2f56;
-  border-color: #8264b5;
+  background: rgba(168, 85, 247, 0.28);
+  border-color: #a855f7;
 }
 
 .fl-rf-expand-btn:disabled {
@@ -203,31 +205,396 @@
 }
 
 .fl-rf-handle {
-  width: 7px;
-  height: 7px;
-  background: #4b5563;
-  border: 1px solid #1a1d24;
+  width: 8px;
+  height: 8px;
+  border-width: 1.5px;
+  background: var(--muted-foreground, #4b5563);
+  border-color: var(--card, #1a1d24);
+  transition:
+    transform 100ms ease,
+    box-shadow 100ms ease;
 }
 
 .fl-rf-workspace .react-flow__controls {
-  background: #1a1d24;
-  border: 1px solid #2b2f3a;
-  border-radius: 6px;
+  background: var(--card, #1a1d24);
+  border: 1px solid var(--border, #2b2f3a);
+  border-radius: var(--fl-radius-sm, 6px);
   overflow: hidden;
 }
 
 .fl-rf-workspace .react-flow__controls-button {
-  background: #1a1d24;
-  border-bottom: 1px solid #2b2f3a;
-  fill: #cbd5e1;
+  background: var(--card, #1a1d24);
+  border-bottom: 1px solid var(--border, #2b2f3a);
+  fill: var(--foreground, #cbd5e1);
 }
 
 .fl-rf-workspace .react-flow__controls-button:hover {
-  background: #262b36;
+  background: var(--accent, #262b36);
 }
 
 .fl-rf-workspace .react-flow__minimap {
-  background: #16181e;
-  border: 1px solid #2b2f3a;
-  border-radius: 6px;
+  background: var(--card, #16181e);
+  border: 1px solid var(--border, #2b2f3a);
+  border-radius: var(--fl-radius-sm, 6px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Helper guide lines (Figma-style snapping)                           */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-guide {
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.9;
+}
+
+.fl-rf-guide--x {
+  background: #f472b6;
+  box-shadow: 0 0 0 0.5px rgba(244, 114, 182, 0.35);
+}
+
+.fl-rf-guide--y {
+  background: #60a5fa;
+  box-shadow: 0 0 0 0.5px rgba(96, 165, 250, 0.35);
+}
+
+/* ------------------------------------------------------------------ */
+/* Node toolbar                                                        */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-node-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius, 7px);
+  border: 1px solid var(--border, #2b2f3a);
+  background: color-mix(in srgb, var(--popover, #14161b) 96%, transparent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: all;
+}
+
+.fl-rf-toolbar-btn {
+  padding: 3px 8px;
+  border-radius: var(--fl-radius-sm, 5px);
+  border: 1px solid var(--border, #343a48);
+  background: var(--secondary, #1f232c);
+  color: var(--secondary-foreground, #cbd5e1);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fl-rf-toolbar-btn:hover {
+  background: var(--accent, #2a3040);
+  border-color: var(--ring, #4b5568);
+  color: var(--accent-foreground, #f1f5f9);
+}
+
+.fl-rf-toolbar-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.fl-rf-toolbar-btn--danger:hover {
+  background: color-mix(in srgb, var(--destructive, #f87171) 20%, transparent);
+  border-color: var(--destructive, #7f3341);
+  color: var(--destructive, #fecdd3);
+}
+
+.fl-rf-toolbar-btn--expand {
+  border-color: rgba(168, 85, 247, 0.55);
+  color: #c084fc;
+}
+
+/* ------------------------------------------------------------------ */
+/* Edge toolbar (selected edge actions)                                */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-edge-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--radius, 7px);
+  border: 1px solid var(--border, #2b2f3a);
+  background: color-mix(in srgb, var(--popover, #14161b) 96%, transparent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: all;
+  white-space: nowrap;
+}
+
+.fl-rf-edge-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: var(--fl-radius-sm, 5px);
+  border: 1px solid var(--border, #343a48);
+  background: var(--secondary, #1f232c);
+  color: var(--secondary-foreground, #cbd5e1);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fl-rf-edge-btn:hover {
+  background: var(--accent, #2a3040);
+  border-color: var(--ring, #4b5568);
+  color: var(--accent-foreground, #f1f5f9);
+}
+
+.fl-rf-edge-btn--kind {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.fl-rf-edge-btn--insert {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fl-rf-edge-btn--delete:hover {
+  background: color-mix(in srgb, var(--destructive, #f87171) 20%, transparent);
+  border-color: var(--destructive, #7f3341);
+  color: var(--destructive, #fecdd3);
+}
+
+/* ------------------------------------------------------------------ */
+/* Typed ports                                                         */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-node:hover .fl-rf-handle--in,
+.fl-rf-handle--in.connectionindicator {
+  transform: translate(-50%, -50%) scale(1.25);
+}
+
+.fl-rf-node:hover .fl-rf-handle--out,
+.fl-rf-handle--out.connectionindicator {
+  transform: translate(50%, -50%) scale(1.25);
+}
+
+.fl-rf-node--schema:hover .fl-rf-handle--schema {
+  transform: none;
+}
+
+.fl-rf-node:hover {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--ring, #7c8599) 45%, transparent),
+    0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+/* ------------------------------------------------------------------ */
+/* Group child count                                                   */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-child-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary, #5b8cff) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary, #5b8cff) 45%, transparent);
+  color: var(--primary, #7dd3fc);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------------ */
+/* Legend panel + smart routing toggle                                 */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: var(--radius, 7px);
+  border: 1px solid var(--border, #2b2f3a);
+  background: color-mix(in srgb, var(--card, #16181e) 94%, transparent);
+  color: var(--card-foreground, #cbd5e1);
+  font-size: 10px;
+  min-width: 148px;
+  pointer-events: all;
+  user-select: none;
+}
+
+.fl-rf-legend-title {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground, #7c8599);
+  margin-bottom: 1px;
+}
+
+.fl-rf-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fl-rf-legend-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.fl-rf-legend-kind {
+  width: 58px;
+  font-weight: 600;
+  color: var(--foreground, #e2e8f0);
+}
+
+.fl-rf-legend-routing {
+  color: var(--muted-foreground, #7c8599);
+}
+
+.fl-rf-legend-toggle {
+  margin-top: 4px;
+  padding: 3px 6px;
+  border-radius: var(--fl-radius-sm, 5px);
+  border: 1px solid var(--border, #343a48);
+  background: var(--secondary, #1f232c);
+  color: var(--secondary-foreground, #cbd5e1);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fl-rf-legend-toggle:hover {
+  background: var(--accent, #2a3040);
+  border-color: var(--ring, #4b5568);
+}
+
+.fl-rf-legend-toggle[data-smart-routing='off'] {
+  color: var(--muted-foreground, #94a3b8);
+  border-style: dashed;
+}
+
+/* ------------------------------------------------------------------ */
+/* Connection rejection toast                                          */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-rejection {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 7px 14px;
+  border-radius: var(--radius, 8px);
+  border: 1px solid var(--destructive, #7f3341);
+  background: color-mix(in srgb, var(--destructive, #f87171) 18%, var(--card, #171a21));
+  color: var(--foreground, #fecdd3);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  animation: fl-rf-toast-in 140ms ease-out;
+}
+
+@keyframes fl-rf-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Lineage highlight (feature-lineage-tracker)                         */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-node--lineage-dimmed {
+  filter: saturate(0.6);
+  pointer-events: auto;
+}
+
+.fl-rf-node--lineage-selected {
+  border-color: #c084fc;
+  box-shadow: 0 0 0 2px rgba(192, 132, 252, 0.45);
+}
+
+.fl-rf-node--lineage-source,
+.fl-rf-node--lineage-ancestor {
+  border-color: #c084fc;
+  box-shadow:
+    0 0 0 1.5px rgba(192, 132, 252, 0.5),
+    0 0 14px rgba(192, 132, 252, 0.25);
+}
+
+.fl-rf-node--lineage-target,
+.fl-rf-node--lineage-descendant {
+  border-color: #2dd4bf;
+  box-shadow:
+    0 0 0 1.5px rgba(45, 212, 191, 0.5),
+    0 0 14px rgba(45, 212, 191, 0.25);
+}
+
+/* ------------------------------------------------------------------ */
+/* Collapsible containers (feature-folder-container)                   */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-node--collapsed {
+  border-style: solid;
+  border-color: #34d399;
+  background: color-mix(in srgb, var(--card, #182824) 85%, #34d399 15%);
+}
+
+.fl-rf-collapsed-badge {
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.15);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #34d399;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.fl-rf-toolbar-btn--collapse {
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #34d399;
+}
+
+.fl-rf-toolbar-btn--collapse:hover {
+  background: rgba(52, 211, 153, 0.16);
+  border-color: #34d399;
+}
+
+/* ------------------------------------------------------------------ */
+/* Schema cards (React Flow UI DatabaseSchemaNode + LabeledHandle)     */
+/* ------------------------------------------------------------------ */
+
+.fl-rf-node--schema {
+  background: var(--card, #161a22);
+  border-color: var(--border, #3a4760);
+  overflow: visible;
+}
+
+.fl-rf-kind-pill--schema {
+  background: color-mix(in srgb, var(--primary, #5b8cff) 20%, transparent);
+  color: var(--primary, #93c5fd);
+}
+
+.fl-rf-node--schema > .fl-rf-handle--in,
+.fl-rf-node--schema > .fl-rf-handle--out {
+  transform: translate(-50%, -50%);
+}
+
+.fl-rf-node--schema > .fl-rf-handle--out {
+  transform: translate(50%, -50%);
 }

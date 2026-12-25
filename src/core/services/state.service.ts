@@ -1,8 +1,10 @@
 import { Service, type Context } from 'cordis';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { temporal, type TemporalState } from 'zundo';
 import type {
   CanvasItem,
   CanvasRelation,
+  CanvasRelationKind,
   FsChangeEvent,
   IndexedEntrySummary,
   Viewport,
@@ -19,7 +21,39 @@ export interface CanvasState {
   indexedTotalCount: number;
   activeScanTaskId: string | null;
   isScanning: boolean;
+  defaultRelationKind: CanvasRelationKind;
 }
+
+export interface HistoryState {
+  canUndo: boolean;
+  canRedo: boolean;
+  pastCount: number;
+  futureCount: number;
+}
+
+export interface ConnectionCandidate {
+  sourceId: string;
+  targetId: string;
+  kind: CanvasRelationKind;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+}
+
+export interface ConnectionValidationSnapshot {
+  items: ReadonlyMap<string, CanvasItem>;
+  relations: ReadonlyMap<string, CanvasRelation>;
+}
+
+/**
+ * Returns `true` when the connection is allowed, or a human readable reason
+ * string when it must be rejected.
+ */
+export type ConnectionValidator = (
+  candidate: ConnectionCandidate,
+  snapshot: ConnectionValidationSnapshot,
+) => true | string;
+
+export type HistorySlice = Pick<CanvasState, 'items' | 'relations'>;
 
 const DEFAULT_VIEWPORT: Viewport = {
   x: 0,
@@ -32,6 +66,7 @@ const DEFAULT_VIEWPORT: Viewport = {
 
 const FAST_FLUSH_MS = 120;
 const STEADY_DEBOUNCE_MS = 750;
+export const HISTORY_LIMIT = 100;
 
 export interface BatchDiffFlushCallbacks {
   onCommit: (
@@ -46,6 +81,21 @@ function nowMs(): number {
     return performance.now();
   }
   return Date.now();
+}
+
+function createInitialCanvasState(): CanvasState {
+  return {
+    items: new Map<string, CanvasItem>(),
+    relations: new Map<string, CanvasRelation>(),
+    selection: new Set<string>(),
+    viewport: { ...DEFAULT_VIEWPORT, bounds: { ...DEFAULT_VIEWPORT.bounds } },
+    rootPath: null,
+    workspaceName: 'Untitled Workspace',
+    indexedTotalCount: 0,
+    activeScanTaskId: null,
+    isScanning: false,
+    defaultRelationKind: 'link',
+  };
 }
 
 export class BatchDiffBuffer {
@@ -281,25 +331,35 @@ export class BatchDiffBuffer {
   }
 }
 
+export interface GraphCommit {
+  upserts?: CanvasItem[];
+  patches?: Array<{ id: string } & Partial<CanvasItem>>;
+  deletes?: string[];
+  relations?: Map<string, CanvasRelation>;
+}
+
 export class StateService extends Service {
   readonly store: StoreApi<CanvasState>;
+  readonly temporal: StoreApi<TemporalState<HistorySlice>>;
   readonly buffer: BatchDiffBuffer;
   private relationCounter = 0;
+  private duplicateCounter = 0;
+  private replayingHistory = false;
+  private readonly connectionValidators: Map<symbol, ConnectionValidator> = new Map();
 
   constructor(ctx: Context) {
     super(ctx, 'canvasState', true);
 
-    this.store = createStore<CanvasState>(() => ({
-      items: new Map<string, CanvasItem>(),
-      relations: new Map<string, CanvasRelation>(),
-      selection: new Set<string>(),
-      viewport: { ...DEFAULT_VIEWPORT, bounds: { ...DEFAULT_VIEWPORT.bounds } },
-      rootPath: null,
-      workspaceName: 'Untitled Workspace',
-      indexedTotalCount: 0,
-      activeScanTaskId: null,
-      isScanning: false,
-    }));
+    const creator = temporal<CanvasState, [], [], HistorySlice>(() => createInitialCanvasState(), {
+      partialize: (state) => ({ items: state.items, relations: state.relations }),
+      equality: (past, current) => past.items === current.items && past.relations === current.relations,
+      limit: HISTORY_LIMIT,
+    });
+    const store = createStore<CanvasState>()(creator) as unknown as StoreApi<CanvasState> & {
+      temporal: StoreApi<TemporalState<HistorySlice>>;
+    };
+    this.store = store;
+    this.temporal = store.temporal;
 
     this.buffer = new BatchDiffBuffer(this.store, {
       onCommit: (added, updated, removedIds) => {
@@ -313,6 +373,16 @@ export class StateService extends Service {
           this.ctx.emit('canvas:items-removed', { ids: removedIds });
         }
       },
+    });
+
+    this.store.subscribe((next, prev) => {
+      if (this.replayingHistory) {
+        this.emitReplayDiff(prev, next);
+      }
+    });
+
+    this.temporal.subscribe(() => {
+      this.emitHistoryState();
     });
 
     this.registerEventHandlers();
@@ -347,8 +417,7 @@ export class StateService extends Service {
     for (const rel of relations) {
       nextRelations.set(rel.id, rel);
     }
-    this.store.setState({ relations: nextRelations });
-    this.ctx.emit('canvas:relations-changed', { relations });
+    this.commitGraph({ relations: nextRelations });
   }
 
   setSelection(ids: string[], additive = false): void {
@@ -381,6 +450,81 @@ export class StateService extends Service {
     this.store.setState({ workspaceName: name, rootPath });
   }
 
+  setDefaultRelationKind(kind: CanvasRelationKind): void {
+    this.store.setState({ defaultRelationKind: kind });
+  }
+
+  /**
+   * Registers an additional connection validator (e.g. typed port rules from a
+   * feature plugin). Multiple plugins can register validators; they are
+   * evaluated in registration order and the first rejection wins.
+   */
+  registerConnectionValidator(validator: ConnectionValidator): () => void {
+    // Track by unique token: Cordis proxies callback arguments, so the
+    // disposer must not compare the callback by identity.
+    const token = Symbol('connection-validator');
+    this.connectionValidators.set(token, validator);
+    return () => {
+      this.connectionValidators.delete(token);
+    };
+  }
+
+  /**
+   * Registers the single connection validator. Pass `null` to clear it.
+   * Kept for plugins that own the full connection policy.
+   */
+  setConnectionValidator(validator: ConnectionValidator | null): () => void {
+    if (!validator) {
+      this.connectionValidators.clear();
+      return () => {};
+    }
+    return this.registerConnectionValidator(validator);
+  }
+
+  validateConnection(candidate: ConnectionCandidate): true | string {
+    const state = this.store.getState();
+    if (!state.items.has(candidate.sourceId) || !state.items.has(candidate.targetId)) {
+      return 'missing node';
+    }
+    if (candidate.sourceId === candidate.targetId) {
+      return 'self loop';
+    }
+    const snapshot: ConnectionValidationSnapshot = {
+      items: state.items,
+      relations: state.relations,
+    };
+    for (const validator of this.connectionValidators.values()) {
+      const verdict = validator(candidate, snapshot);
+      if (verdict !== true) {
+        return verdict;
+      }
+    }
+    return true;
+  }
+
+  getHistoryState(): HistoryState {
+    const temporalState = this.temporal.getState();
+    return {
+      canUndo: temporalState.pastStates.length > 0,
+      canRedo: temporalState.futureStates.length > 0,
+      pastCount: temporalState.pastStates.length,
+      futureCount: temporalState.futureStates.length,
+    };
+  }
+
+  undo(): boolean {
+    return this.stepHistory('undo');
+  }
+
+  redo(): boolean {
+    return this.stepHistory('redo');
+  }
+
+  clearHistory(): void {
+    this.temporal.getState().clear();
+    this.emitHistoryState();
+  }
+
   toWorkspaceDocument(): WorkspaceDocument {
     this.buffer.flush();
     const state = this.store.getState();
@@ -408,18 +552,26 @@ export class StateService extends Service {
     for (const relation of doc.relations) {
       nextRelations.set(relation.id, relation);
     }
-    this.store.setState({
-      items: nextItems,
-      relations: nextRelations,
-      selection: new Set<string>(),
-      viewport: {
-        ...doc.viewport,
-        bounds: { ...doc.viewport.bounds },
-      },
-      rootPath: doc.rootPath,
-      workspaceName: doc.name,
-      indexedTotalCount: doc.items.length,
-    });
+    const temporalState = this.temporal.getState();
+    temporalState.pause();
+    try {
+      this.store.setState({
+        items: nextItems,
+        relations: nextRelations,
+        selection: new Set<string>(),
+        viewport: {
+          ...doc.viewport,
+          bounds: { ...doc.viewport.bounds },
+        },
+        rootPath: doc.rootPath,
+        workspaceName: doc.name,
+        indexedTotalCount: doc.items.length,
+      });
+    } finally {
+      temporalState.resume();
+    }
+    temporalState.clear();
+    this.emitHistoryState();
     this.ctx.emit('canvas:items-added', { items: doc.items });
     this.ctx.emit('canvas:relations-changed', { relations: doc.relations });
     this.ctx.emit('viewport:changed', { viewport: doc.viewport });
@@ -428,22 +580,185 @@ export class StateService extends Service {
   clearWorkspace(): void {
     this.buffer.clearPending();
     const existingIds = Array.from(this.store.getState().items.keys());
-    this.store.setState({
-      items: new Map<string, CanvasItem>(),
-      relations: new Map<string, CanvasRelation>(),
-      selection: new Set<string>(),
-      viewport: { ...DEFAULT_VIEWPORT, bounds: { ...DEFAULT_VIEWPORT.bounds } },
-      rootPath: null,
-      workspaceName: 'Untitled Workspace',
-      indexedTotalCount: 0,
-      activeScanTaskId: null,
-      isScanning: false,
-    });
+    const temporalState = this.temporal.getState();
+    temporalState.pause();
+    try {
+      this.store.setState({
+        items: new Map<string, CanvasItem>(),
+        relations: new Map<string, CanvasRelation>(),
+        selection: new Set<string>(),
+        viewport: { ...DEFAULT_VIEWPORT, bounds: { ...DEFAULT_VIEWPORT.bounds } },
+        rootPath: null,
+        workspaceName: 'Untitled Workspace',
+        indexedTotalCount: 0,
+        activeScanTaskId: null,
+        isScanning: false,
+      });
+    } finally {
+      temporalState.resume();
+    }
+    temporalState.clear();
+    this.emitHistoryState();
     if (existingIds.length > 0) {
       this.ctx.emit('canvas:items-removed', { ids: existingIds });
     }
     this.ctx.emit('canvas:relations-changed', { relations: [] });
     this.ctx.emit('canvas:selection-changed', { selectedIds: [] });
+  }
+
+  /**
+   * Applies a batch of item and relation mutations as a single undoable commit.
+   */
+  commitGraph(change: GraphCommit): { added: CanvasItem[]; updated: CanvasItem[]; removedIds: string[] } {
+    const state = this.store.getState();
+    const nextItems = new Map(state.items);
+    let nextSelection: Set<string> | null = null;
+
+    const added: CanvasItem[] = [];
+    const updated: CanvasItem[] = [];
+    const removedIds: string[] = [];
+
+    for (const id of change.deletes ?? []) {
+      if (nextItems.delete(id)) {
+        removedIds.push(id);
+      }
+      if (state.selection.has(id)) {
+        if (!nextSelection) {
+          nextSelection = new Set(state.selection);
+        }
+        nextSelection.delete(id);
+      }
+    }
+
+    for (const item of change.upserts ?? []) {
+      const existed = nextItems.has(item.id);
+      nextItems.set(item.id, item);
+      if (existed) {
+        updated.push(item);
+      } else {
+        added.push(item);
+      }
+    }
+
+    for (const patch of change.patches ?? []) {
+      const existing = nextItems.get(patch.id);
+      if (!existing) {
+        continue;
+      }
+      const { id: _id, ...rest } = patch;
+      const merged: CanvasItem = {
+        ...existing,
+        ...rest,
+        metadata: rest.metadata ? { ...existing.metadata, ...rest.metadata } : existing.metadata,
+      };
+      nextItems.set(patch.id, merged);
+      updated.push(merged);
+    }
+
+    const relationsChanged = change.relations !== undefined && change.relations !== state.relations;
+    const nextRelations = change.relations ?? state.relations;
+    const itemsChanged = added.length > 0 || updated.length > 0 || removedIds.length > 0;
+
+    if (!itemsChanged && !relationsChanged) {
+      return { added, updated, removedIds };
+    }
+
+    this.store.setState({
+      items: itemsChanged ? nextItems : state.items,
+      relations: relationsChanged ? nextRelations : state.relations,
+      selection: nextSelection ?? state.selection,
+    });
+
+    if (added.length > 0) {
+      this.ctx.emit('canvas:items-added', { items: added });
+    }
+    if (updated.length > 0) {
+      this.ctx.emit('canvas:items-updated', { items: updated });
+    }
+    if (removedIds.length > 0) {
+      this.ctx.emit('canvas:items-removed', { ids: removedIds });
+    }
+    if (relationsChanged) {
+      this.ctx.emit('canvas:relations-changed', { relations: Array.from(nextRelations.values()) });
+    }
+
+    return { added, updated, removedIds };
+  }
+
+  private stepHistory(direction: 'undo' | 'redo'): boolean {
+    const temporalState = this.temporal.getState();
+    if (direction === 'undo' && temporalState.pastStates.length === 0) {
+      return false;
+    }
+    if (direction === 'redo' && temporalState.futureStates.length === 0) {
+      return false;
+    }
+
+    this.replayingHistory = true;
+    try {
+      if (direction === 'undo') {
+        temporalState.undo();
+      } else {
+        temporalState.redo();
+      }
+    } finally {
+      this.replayingHistory = false;
+    }
+
+    const { items, selection } = this.store.getState();
+    const nextSelection = new Set<string>();
+    let pruned = false;
+    for (const id of selection) {
+      if (items.has(id)) {
+        nextSelection.add(id);
+      } else {
+        pruned = true;
+      }
+    }
+    if (pruned) {
+      this.store.setState({ selection: nextSelection });
+      this.ctx.emit('canvas:selection-changed', { selectedIds: Array.from(nextSelection) });
+    }
+    return true;
+  }
+
+  private emitReplayDiff(prev: CanvasState, next: CanvasState): void {
+    if (next.items !== prev.items) {
+      const added: CanvasItem[] = [];
+      const updated: CanvasItem[] = [];
+      const removedIds: string[] = [];
+      for (const [id, item] of next.items) {
+        const before = prev.items.get(id);
+        if (!before) {
+          added.push(item);
+        } else if (before !== item) {
+          updated.push(item);
+        }
+      }
+      for (const id of prev.items.keys()) {
+        if (!next.items.has(id)) {
+          removedIds.push(id);
+        }
+      }
+      if (added.length > 0) {
+        this.ctx.emit('canvas:items-added', { items: added });
+      }
+      if (updated.length > 0) {
+        this.ctx.emit('canvas:items-updated', { items: updated });
+      }
+      if (removedIds.length > 0) {
+        this.ctx.emit('canvas:items-removed', { ids: removedIds });
+      }
+    }
+    if (next.relations !== prev.relations) {
+      this.ctx.emit('canvas:relations-changed', {
+        relations: Array.from(next.relations.values()),
+      });
+    }
+  }
+
+  private emitHistoryState(): void {
+    this.ctx.emit('canvas:history-changed', this.getHistoryState());
   }
 
   private registerEventHandlers(): void {
@@ -461,25 +776,140 @@ export class StateService extends Service {
           );
           this.flush();
         }),
-        this.ctx.on('intent:connect-items', ({ sourceId, targetId, kind }) => {
+        this.ctx.on(
+          'intent:connect-items',
+          ({ sourceId, targetId, kind, sourceHandle, targetHandle }) => {
+            const state = this.store.getState();
+            if (!state.items.has(sourceId) || !state.items.has(targetId)) {
+              return;
+            }
+            const resolvedKind = kind ?? state.defaultRelationKind;
+            const verdict = this.validateConnection({
+              sourceId,
+              targetId,
+              kind: resolvedKind,
+              sourceHandle: sourceHandle ?? null,
+              targetHandle: targetHandle ?? null,
+            });
+            if (verdict !== true) {
+              this.ctx.emit('canvas:connection-rejected', {
+                sourceId,
+                targetId,
+                reason: verdict,
+              });
+              return;
+            }
+            this.relationCounter += 1;
+            const id = `rel-${sourceId}-${targetId}-${this.relationCounter}`;
+            const nextRelations = new Map(state.relations);
+            nextRelations.set(id, {
+              id,
+              sourceId,
+              targetId,
+              kind: resolvedKind,
+              label: null,
+              ...(sourceHandle ? { sourceHandle } : {}),
+              ...(targetHandle ? { targetHandle } : {}),
+            });
+            this.commitGraph({ relations: nextRelations });
+          },
+        ),
+        this.ctx.on('intent:add-items', ({ items, relations, select }) => {
           const state = this.store.getState();
-          if (!state.items.has(sourceId) || !state.items.has(targetId)) {
+          let nextRelations: Map<string, CanvasRelation> | undefined;
+          if (relations && relations.length > 0) {
+            nextRelations = new Map(state.relations);
+            for (const rel of relations) {
+              nextRelations.set(rel.id, rel);
+            }
+          }
+          this.commitGraph({ upserts: items, relations: nextRelations });
+          if (select !== false) {
+            this.setSelection(
+              items.map((item) => item.id),
+              false,
+            );
+          }
+        }),
+        this.ctx.on('intent:update-items', ({ patches }) => {
+          this.commitGraph({ patches });
+        }),
+        this.ctx.on('intent:set-relations', ({ relations }) => {
+          const nextRelations = new Map<string, CanvasRelation>();
+          for (const rel of relations) {
+            nextRelations.set(rel.id, rel);
+          }
+          this.commitGraph({ relations: nextRelations });
+        }),
+        this.ctx.on('intent:remove-relations', ({ ids }) => {
+          const state = this.store.getState();
+          const nextRelations = new Map(state.relations);
+          let removed = false;
+          for (const id of ids) {
+            if (nextRelations.delete(id)) {
+              removed = true;
+            }
+          }
+          if (removed) {
+            this.commitGraph({ relations: nextRelations });
+          }
+        }),
+        this.ctx.on('intent:reparent-items', ({ reparents }) => {
+          if (reparents.length === 0) {
+            return;
+          }
+          const state = this.store.getState();
+          const nextItems = new Map(state.items);
+          const updated: CanvasItem[] = [];
+          for (const reparent of reparents) {
+            const existing = nextItems.get(reparent.id);
+            if (!existing) {
+              continue;
+            }
+            const merged: CanvasItem = {
+              ...existing,
+              parentGroupId: reparent.parentGroupId,
+              position: { ...reparent.position },
+            };
+            nextItems.set(reparent.id, merged);
+            updated.push(merged);
+          }
+          if (updated.length === 0) {
+            return;
+          }
+          this.store.setState({ items: nextItems });
+          this.ctx.emit('canvas:items-updated', { items: updated });
+        }),
+        this.ctx.on('intent:insert-on-relation', ({ relationId, item }) => {
+          const state = this.store.getState();
+          const relation = state.relations.get(relationId);
+          if (!relation || state.items.has(item.id)) {
             return;
           }
           this.relationCounter += 1;
-          const id = `rel-${sourceId}-${targetId}-${this.relationCounter}`;
+          const headId = `rel-${relation.sourceId}-${item.id}-${this.relationCounter}`;
+          const tailId = `rel-${item.id}-${relation.targetId}-${this.relationCounter}`;
           const nextRelations = new Map(state.relations);
-          nextRelations.set(id, {
-            id,
-            sourceId,
-            targetId,
-            kind: kind ?? 'link',
+          nextRelations.delete(relationId);
+          nextRelations.set(headId, {
+            id: headId,
+            sourceId: relation.sourceId,
+            targetId: item.id,
+            kind: relation.kind,
             label: null,
           });
-          this.store.setState({ relations: nextRelations });
-          this.ctx.emit('canvas:relations-changed', {
-            relations: Array.from(nextRelations.values()),
+          nextRelations.set(tailId, {
+            id: tailId,
+            sourceId: item.id,
+            targetId: relation.targetId,
+            kind: relation.kind,
+            label: null,
           });
+          this.commitGraph({ upserts: [item], relations: nextRelations });
+          this.setSelection([item.id], false);
+        }),
+        this.ctx.on('intent:duplicate-items', ({ ids, offset }) => {
+          this.duplicateItems(ids, offset ?? { x: 32, y: 32 });
         }),
         this.ctx.on('intent:select-items', ({ ids, additive }) => {
           this.setSelection(ids, additive ?? false);
@@ -500,6 +930,75 @@ export class StateService extends Service {
         this.buffer.dispose();
       };
     });
+  }
+
+  private duplicateItems(ids: string[], offset: { x: number; y: number }): void {
+    if (ids.length === 0) {
+      return;
+    }
+    const state = this.store.getState();
+    const idMap = new Map<string, string>();
+    const newItems: CanvasItem[] = [];
+    const batch = ++this.duplicateCounter;
+
+    const sourceItems: CanvasItem[] = [];
+    for (const id of ids) {
+      const item = state.items.get(id);
+      if (!item || idMap.has(id)) {
+        continue;
+      }
+      const nextId = `${item.id}~copy-${batch}-${sourceItems.length}`;
+      idMap.set(id, nextId);
+      sourceItems.push(item);
+    }
+
+    for (const item of sourceItems) {
+      const nextId = idMap.get(item.id)!;
+      const mappedParent =
+        item.parentGroupId !== null && idMap.has(item.parentGroupId)
+          ? idMap.get(item.parentGroupId)!
+          : item.parentGroupId;
+      newItems.push({
+        ...item,
+        id: nextId,
+        parentGroupId: mappedParent,
+        position: { x: item.position.x + offset.x, y: item.position.y + offset.y },
+        metadata: { ...item.metadata },
+      });
+    }
+
+    if (newItems.length === 0) {
+      return;
+    }
+
+    const newRelations: CanvasRelation[] = [];
+    for (const rel of state.relations.values()) {
+      const sourceId = idMap.get(rel.sourceId);
+      const targetId = idMap.get(rel.targetId);
+      if (sourceId && targetId) {
+        this.relationCounter += 1;
+        newRelations.push({
+          ...rel,
+          id: `rel-copy-${batch}-${this.relationCounter}`,
+          sourceId,
+          targetId,
+        });
+      }
+    }
+
+    let nextRelations: Map<string, CanvasRelation> | undefined;
+    if (newRelations.length > 0) {
+      nextRelations = new Map(state.relations);
+      for (const rel of newRelations) {
+        nextRelations.set(rel.id, rel);
+      }
+    }
+
+    this.commitGraph({ upserts: newItems, relations: nextRelations });
+    this.setSelection(
+      newItems.map((item) => item.id),
+      false,
+    );
   }
 
   private indexedEntryToCanvasItem(entry: IndexedEntrySummary): CanvasItem {

@@ -19,6 +19,8 @@ export interface ContextMenuItemSlot {
   id: string;
   label: string;
   order?: number;
+  danger?: boolean;
+  hint?: string;
   onSelect: (targetIds: string[]) => void;
 }
 
@@ -34,10 +36,17 @@ export interface OmniModalSlot {
   component: ComponentType<{ ctx: Context }>;
 }
 
+export interface OpenContextMenuState {
+  x: number;
+  y: number;
+  targetIds: string[];
+}
+
 export interface UISnapshot {
   toolbarActions: ToolbarActionSlot[];
   sidebarPanels: SidebarPanelSlot[];
   contextMenuItems: ContextMenuItemSlot[];
+  contextMenu: OpenContextMenuState | null;
   canvasOverlays: CanvasOverlaySlot[];
   omniModals: OmniModalSlot[];
 }
@@ -55,10 +64,12 @@ export class UIService extends Service {
   private readonly canvasOverlays: Map<string, CanvasOverlaySlot> = new Map();
   private readonly omniModals: Map<string, OmniModalSlot> = new Map();
   private readonly listeners: Set<UIChangeListener> = new Set();
+  private contextMenu: OpenContextMenuState | null = null;
   private cachedSnapshot: UISnapshot = {
     toolbarActions: [],
     sidebarPanels: [],
     contextMenuItems: [],
+    contextMenu: null,
     canvasOverlays: [],
     omniModals: [],
   };
@@ -122,6 +133,23 @@ export class UIService extends Service {
     };
   }
 
+  openContextMenu(state: OpenContextMenuState): void {
+    this.contextMenu = {
+      x: state.x,
+      y: state.y,
+      targetIds: [...state.targetIds],
+    };
+    this.invalidate();
+  }
+
+  closeContextMenu(): void {
+    if (!this.contextMenu) {
+      return;
+    }
+    this.contextMenu = null;
+    this.invalidate();
+  }
+
   getSnapshot(): UISnapshot {
     return this.cachedSnapshot;
   }
@@ -138,6 +166,7 @@ export class UIService extends Service {
       toolbarActions: sortByOrder(this.toolbarActions.values()),
       sidebarPanels: sortByOrder(this.sidebarPanels.values()),
       contextMenuItems: sortByOrder(this.contextMenuItems.values()),
+      contextMenu: this.contextMenu,
       canvasOverlays: sortByOrder(this.canvasOverlays.values()),
       omniModals: sortByOrder(this.omniModals.values()),
     };

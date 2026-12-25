@@ -12,7 +12,7 @@ export function QuickLookHint({ hasSelection, onTrigger }: QuickLookHintProps) {
   return (
     <button
       type="button"
-      className="fl-toolbar-btn fl-quicklook-btn"
+      className="fl-btn fl-toolbar-btn fl-quicklook-btn"
       disabled={!hasSelection}
       title="Preview selected item (Space)"
       onClick={onTrigger}

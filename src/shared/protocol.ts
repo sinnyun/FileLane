@@ -168,10 +168,50 @@ export interface FrontendEventMap {
   'workspace:switched': { workspaceId: string };
   'intent:move-items': { moves: Array<{ id: string; position: Point2D }> };
   'intent:resize-items': { resizes: Array<{ id: string; size: Size2D; position?: Point2D }> };
-  'intent:connect-items': { sourceId: string; targetId: string; kind?: CanvasRelation['kind'] };
+  'intent:connect-items': {
+    sourceId: string;
+    targetId: string;
+    kind?: CanvasRelation['kind'];
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+  };
   'intent:select-items': { ids: string[]; additive?: boolean };
   'intent:remove-items': { ids: string[] };
   'intent:expand-archive': { itemId: string; archivePath: string };
+  'intent:add-items': { items: CanvasItem[]; relations?: CanvasRelation[]; select?: boolean };
+  'intent:update-items': { patches: Array<{ id: string } & Partial<CanvasItem>> };
+  'intent:set-relations': { relations: CanvasRelation[] };
+  'intent:remove-relations': { ids: string[] };
+  'intent:reparent-items': {
+    reparents: Array<{ id: string; parentGroupId: string | null; position: Point2D }>;
+  };
+  'intent:insert-on-relation': { relationId: string; item: CanvasItem };
+  'intent:duplicate-items': { ids: string[]; offset?: Point2D };
+  'intent:fit-view': { padding?: number };
+  'intent:toggle-folder-collapse': { itemId: string };
+  'intent:set-folder-collapse': { itemId: string; collapsed: boolean };
+  'lineage:changed': {
+    selectedIds: string[];
+    ancestorIds: string[];
+    descendantIds: string[];
+    upstreamRelationIds: string[];
+    downstreamRelationIds: string[];
+    nodes: Array<{ id: string; role: string; opacity: number }>;
+    relations: Array<{ id: string; role: 'upstream' | 'downstream' | 'dimmed' }>;
+  };
+  'folder-container:changed': { collapsedIds: string[]; changedId: string | null };
+  'intent:apply-swimlanes': {
+    orientation?: 'horizontal' | 'vertical';
+    laneKey?: string;
+    laneOrder?: string[];
+  };
+  'canvas:history-changed': {
+    canUndo: boolean;
+    canRedo: boolean;
+    pastCount: number;
+    futureCount: number;
+  };
+  'canvas:connection-rejected': { sourceId: string; targetId: string; reason: string };
 }
 
 export type FrontendEventName = keyof FrontendEventMap;

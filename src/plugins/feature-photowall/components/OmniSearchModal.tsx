@@ -127,44 +127,15 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
       aria-modal="true"
       aria-label="Omni-Search"
       onClick={closeModal}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1000,
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        paddingTop: '12vh',
-        backgroundColor: 'rgba(15, 23, 42, 0.5)',
-        backdropFilter: 'blur(4px)',
-      }}
+      className="fixed inset-0 z-1000 flex items-start justify-center bg-background/60 pt-[12vh] backdrop-blur-sm"
     >
       <div
         onClick={(e) => {
           e.stopPropagation();
         }}
-        style={{
-          width: 'min(640px, 92vw)',
-          maxHeight: '70vh',
-          display: 'flex',
-          flexDirection: 'column',
-          borderRadius: 12,
-          border: '1px solid rgba(148, 163, 184, 0.25)',
-          backgroundColor: '#0f172a',
-          color: '#f8fafc',
-          boxShadow: '0 24px 48px rgba(0, 0, 0, 0.45)',
-          overflow: 'hidden',
-        }}
+        className="flex max-h-[70vh] w-[min(640px,92vw)] flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-2xl"
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '12px 14px',
-            borderBottom: '1px solid rgba(148, 163, 184, 0.2)',
-          }}
-        >
+        <div className="flex items-center gap-2 border-b border-border px-3.5 py-3">
           <input
             ref={inputRef}
             type="text"
@@ -185,43 +156,18 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
               }
             }}
             placeholder="Search indexed files, images, archives..."
-            style={{
-              flex: 1,
-              border: 'none',
-              outline: 'none',
-              background: 'transparent',
-              color: '#f8fafc',
-              fontSize: 15,
-            }}
+            className="flex-1 border-0 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
           />
           <button
             type="button"
             onClick={closeModal}
-            style={{
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              background: 'transparent',
-              color: '#cbd5e1',
-              borderRadius: 6,
-              padding: '2px 8px',
-              fontSize: 12,
-              cursor: 'pointer',
-            }}
+            className="cursor-pointer rounded border border-border bg-transparent px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             Esc
           </button>
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '6px 14px',
-            fontSize: 12,
-            color: '#94a3b8',
-            borderBottom: '1px solid rgba(148, 163, 184, 0.12)',
-          }}
-        >
+        <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-1.5 text-xs text-muted-foreground">
           <span>
             {matched.toLocaleString()} / {totalIndexed.toLocaleString()} matched
           </span>
@@ -230,11 +176,11 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
           </span>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: 6 }}>
+        <div className="flex-1 overflow-y-auto p-1.5">
           {error ? (
-            <div style={{ padding: 14, color: '#fca5a5', fontSize: 13 }}>{error}</div>
+            <div className="p-3.5 text-[13px] text-destructive">{error}</div>
           ) : entries.length === 0 ? (
-            <div style={{ padding: 20, textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+            <div className="p-5 text-center text-[13px] text-muted-foreground">
               {loading ? 'Querying index...' : 'No matching entries found.'}
             </div>
           ) : (
@@ -245,32 +191,10 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
                 onClick={() => {
                   focusEntry(entry);
                 }}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: 2,
-                  padding: '8px 10px',
-                  border: 'none',
-                  borderRadius: 8,
-                  background: 'transparent',
-                  color: '#e2e8f0',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
+                className="flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-foreground transition-colors hover:bg-accent"
               >
-                <span style={{ fontSize: 13, fontWeight: 500 }}>{entry.name}</span>
-                <span
-                  style={{
-                    fontSize: 11,
-                    color: '#64748b',
-                    maxWidth: '100%',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
+                <span className="text-[13px] font-medium">{entry.name}</span>
+                <span className="max-w-full truncate text-[11px] text-muted-foreground">
                   {entry.path}
                 </span>
               </button>

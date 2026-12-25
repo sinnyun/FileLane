@@ -1,0 +1,147 @@
+import { useCallback, useSyncExternalStore } from 'react';
+import type { Context } from 'cordis';
+import { getThemeController } from '../logic/controller';
+import {
+  DEFAULT_THEME_CONFIG,
+  THEME_ACCENT_SWATCHES,
+  THEME_PRESETS,
+} from '../logic/presets';
+import type { ThemeRadius } from '../types';
+
+export interface ThemeSettingsPanelProps {
+  ctx: Context;
+}
+
+const RADIUS_OPTIONS: readonly { id: ThemeRadius; label: string }[] = [
+  { id: 'none', label: '0' },
+  { id: 'sm', label: 'SM' },
+  { id: 'md', label: 'MD' },
+  { id: 'lg', label: 'LG' },
+];
+
+export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      const controller = getThemeController(ctx);
+      return controller ? controller.subscribe(onStoreChange) : () => {};
+    },
+    [ctx],
+  );
+
+  const config = useSyncExternalStore(
+    subscribe,
+    () => getThemeController(ctx)?.getConfig() ?? DEFAULT_THEME_CONFIG,
+    () => DEFAULT_THEME_CONFIG,
+  );
+
+  const controller = getThemeController(ctx);
+
+  return (
+    <div className="flex flex-col gap-3 text-xs text-foreground" data-testid="theme-settings-panel">
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Preset
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {THEME_PRESETS.map((preset) => {
+            const active = config.presetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                data-theme-preset={preset.id}
+                aria-pressed={active}
+                onClick={() => controller?.setPreset(preset.id)}
+                className={
+                  active
+                    ? 'flex items-center gap-1.5 rounded-md border border-primary bg-primary/15 px-2 py-1.5 text-left text-[11px] font-medium text-foreground'
+                    : 'flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1.5 text-left text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground'
+                }
+              >
+                <span
+                  className="h-3 w-3 shrink-0 rounded-full border border-border"
+                  style={{ background: preset.tokens.background }}
+                />
+                <span className="truncate">{preset.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Accent
+          </span>
+          {config.accentOverride ? (
+            <button
+              type="button"
+              onClick={() => controller?.setAccentOverride(null)}
+              className="text-[10px] text-muted-foreground hover:text-foreground"
+            >
+              Default
+            </button>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {THEME_ACCENT_SWATCHES.map((swatch) => {
+            const active = config.accentOverride === swatch.value;
+            return (
+              <button
+                key={swatch.value}
+                type="button"
+                title={swatch.label}
+                aria-label={`Accent ${swatch.label}`}
+                aria-pressed={active}
+                onClick={() => controller?.setAccentOverride(swatch.value)}
+                className={
+                  active
+                    ? 'h-5 w-5 rounded-full ring-2 ring-foreground ring-offset-1 ring-offset-card'
+                    : 'h-5 w-5 rounded-full border border-border transition-transform hover:scale-110'
+                }
+                style={{ background: swatch.value }}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          Radius
+        </span>
+        <div className="grid grid-cols-4 gap-1">
+          {RADIUS_OPTIONS.map((option) => {
+            const active = config.radius === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => controller?.setRadius(option.id)}
+                className={
+                  active
+                    ? 'rounded-md border border-primary bg-primary/15 py-1 text-[11px] font-semibold text-foreground'
+                    : 'rounded-md border border-border bg-popover py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground'
+                }
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex justify-end pt-1">
+        <button
+          type="button"
+          onClick={() => controller?.reset()}
+          className="rounded-md border border-border bg-popover px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          Reset Theme
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -3,6 +3,7 @@ import type { WorkspaceDocument } from '@shared/domain';
 import type { FrontendKernel } from '../kernel/kernel';
 import { FALLBACK_WORKSPACE_ID } from '../services/workspace.service';
 import { AddItemModal, type AddItemMode } from './AddItemModal';
+import { ContextMenu } from './ContextMenu';
 import { FallbackWorkspace } from './FallbackWorkspace';
 import { PluginManagerModal } from './PluginManagerModal';
 import './AppShell.css';
@@ -32,6 +33,25 @@ export function AppShell({ kernel }: AppShellProps) {
   const canvasState = useSyncExternalStore(
     (listener) => kernel.state.subscribe(listener),
     () => kernel.state.getState(),
+  );
+  const subscribeHistory = useCallback(
+    (listener: () => void) => {
+      const unsubscribeState = kernel.state.subscribe(listener);
+      const unsubscribeTemporal = kernel.state.temporal.subscribe(listener);
+      return () => {
+        unsubscribeState();
+        unsubscribeTemporal();
+      };
+    },
+    [kernel],
+  );
+  const canUndo = useSyncExternalStore(
+    subscribeHistory,
+    () => kernel.state.getHistoryState().canUndo,
+  );
+  const canRedo = useSyncExternalStore(
+    subscribeHistory,
+    () => kernel.state.getHistoryState().canRedo,
   );
 
   const engines = kernel.workspace.listEngines();
@@ -96,6 +116,26 @@ export function AppShell({ kernel }: AppShellProps) {
           </button>
           <button type="button" className="fl-btn" onClick={handleSaveClick}>
             Save
+          </button>
+          <button
+            type="button"
+            className="fl-btn"
+            onClick={() => kernel.state.undo()}
+            disabled={!canUndo}
+            title="Undo (Ctrl+Z)"
+            aria-label="Undo"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            className="fl-btn"
+            onClick={() => kernel.state.redo()}
+            disabled={!canRedo}
+            title="Redo (Ctrl+Shift+Z)"
+            aria-label="Redo"
+          >
+            Redo
           </button>
           <span className="fl-divider" />
           <button type="button" className="fl-btn" onClick={() => setAddItemMode('folder')}>
@@ -208,6 +248,8 @@ export function AppShell({ kernel }: AppShellProps) {
         open={pluginsOpen}
         onClose={() => setPluginsOpen(false)}
       />
+
+      <ContextMenu kernel={kernel} />
     </div>
   );
 }

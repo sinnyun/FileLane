@@ -102,73 +102,35 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
       aria-modal="true"
       aria-label="Import Folder"
       onClick={closeModal}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1000,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'rgba(15, 23, 42, 0.5)',
-        backdropFilter: 'blur(4px)',
-      }}
+      className="fixed inset-0 z-1000 flex items-center justify-center bg-background/60 backdrop-blur-sm"
     >
       <div
         onClick={(e) => {
           e.stopPropagation();
         }}
-        style={{
-          width: 'min(520px, 92vw)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-          padding: 18,
-          borderRadius: 12,
-          border: '1px solid rgba(148, 163, 184, 0.25)',
-          backgroundColor: '#0f172a',
-          color: '#f8fafc',
-          boxShadow: '0 24px 48px rgba(0, 0, 0, 0.45)',
-        }}
+        className="flex w-[min(520px,92vw)] flex-col gap-3 rounded-lg border border-border bg-card p-4.5 text-card-foreground shadow-2xl"
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Import Folder</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="m-0 text-base font-semibold">Import Folder</h2>
           <button
             type="button"
             onClick={closeModal}
-            style={{
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              background: 'transparent',
-              color: '#cbd5e1',
-              borderRadius: 6,
-              padding: '2px 8px',
-              fontSize: 12,
-              cursor: 'pointer',
-            }}
+            className="cursor-pointer rounded border border-border bg-transparent px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             Close
           </button>
         </div>
 
         {!isTauri && (
-          <div
-            style={{
-              padding: '8px 10px',
-              borderRadius: 8,
-              border: '1px solid rgba(251, 191, 36, 0.35)',
-              backgroundColor: 'rgba(251, 191, 36, 0.08)',
-              color: '#fde68a',
-              fontSize: 12,
-              lineHeight: 1.45,
-            }}
-          >
+          <div className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2.5 py-2 text-xs leading-relaxed text-foreground">
             Running in browser (web) mode. Real filesystem scanning requires the Tauri desktop app;
             you can still set the workspace path here or use <strong>Add Folder</strong> /{' '}
             <strong>Add Node</strong> in the toolbar.
           </div>
         )}
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
-          <span style={{ color: '#94a3b8' }}>Directory path</span>
+        <label className="flex flex-col gap-1.5 text-[13px]">
+          <span className="text-muted-foreground">Directory path</span>
           <input
             ref={inputRef}
             type="text"
@@ -186,42 +148,26 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
               }
             }}
             placeholder="e.g. D:\\Photos or /Users/name/Pictures"
-            style={{
-              padding: '8px 10px',
-              borderRadius: 8,
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              backgroundColor: '#1e293b',
-              color: '#f8fafc',
-              fontSize: 13,
-              outline: 'none',
-            }}
+            className="rounded-md border border-input bg-popover px-2.5 py-2 text-[13px] text-foreground outline-none focus:border-primary"
           />
         </label>
 
-        <div style={{ fontSize: 12, color: '#94a3b8' }}>
+        <div className="text-xs text-muted-foreground">
           Status:{' '}
           {isScanning ? `Scanning... (${indexedCount.toLocaleString()} indexed)` : `${indexedCount.toLocaleString()} indexed`}
         </div>
 
-        {statusMessage && <div style={{ fontSize: 12, color: '#93c5fd' }}>{statusMessage}</div>}
-        {error && <div style={{ fontSize: 12, color: '#fca5a5' }}>{error}</div>}
+        {statusMessage && <div className="text-xs text-primary">{statusMessage}</div>}
+        {error && <div className="text-xs text-destructive">{error}</div>}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <div className="flex justify-end gap-2">
           {isScanning && (
             <button
               type="button"
               onClick={() => {
                 void cancelScan();
               }}
-              style={{
-                padding: '7px 14px',
-                borderRadius: 8,
-                border: '1px solid rgba(248, 113, 113, 0.45)',
-                background: 'rgba(239, 68, 68, 0.15)',
-                color: '#fecaca',
-                fontSize: 13,
-                cursor: 'pointer',
-              }}
+              className="cursor-pointer rounded-md border border-destructive/45 bg-destructive/15 px-3.5 py-1.5 text-[13px] text-destructive"
             >
               Cancel Scan
             </button>
@@ -231,16 +177,7 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
             onClick={() => {
               void startScan();
             }}
-            style={{
-              padding: '7px 14px',
-              borderRadius: 8,
-              border: 'none',
-              backgroundColor: '#2563eb',
-              color: '#ffffff',
-              fontSize: 13,
-              fontWeight: 500,
-              cursor: 'pointer',
-            }}
+            className="cursor-pointer rounded-md border-0 bg-primary px-3.5 py-1.5 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
           >
             Start Scan
           </button>
