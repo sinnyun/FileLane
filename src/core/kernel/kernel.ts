@@ -41,6 +41,7 @@ export class FrontendKernel {
   };
   private configPersistenceEnabled = false;
   private booted = false;
+  private bootEpoch = 0;
   private cachedPluginsList: PluginRuntimeInfo[] = [];
 
   constructor() {
@@ -49,7 +50,10 @@ export class FrontendKernel {
     this.state = new StateService(this.ctx);
     this.workspace = new WorkspaceService(this.ctx);
     this.ui = new UIService(this.ctx);
+    this.bindCoreServices();
+  }
 
+  private bindCoreServices(): void {
     this.ctx.provide('bridge', this.bridge);
     this.ctx.set('bridge', this.bridge);
     this.ctx.provide('canvasState', this.state);
@@ -83,16 +87,25 @@ export class FrontendKernel {
     if (this.booted) {
       return;
     }
+    const epoch = ++this.bootEpoch;
     const loadConfig = options.loadConfig ?? true;
     this.configPersistenceEnabled = loadConfig;
 
     if (!this.eventBridgeDisposer) {
-      this.eventBridgeDisposer = await this.bridge.startEventBridge();
+      const disposer = await this.bridge.startEventBridge();
+      if (epoch !== this.bootEpoch) {
+        disposer();
+        return;
+      }
+      this.eventBridgeDisposer = disposer;
     }
 
     if (loadConfig) {
       try {
         const config = await this.bridge.invoke(IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG, undefined);
+        if (epoch !== this.bootEpoch) {
+          return;
+        }
         this.cachedConfig = config;
         for (const [id, record] of this.registry) {
           const entry = config.frontend[id];
@@ -101,8 +114,15 @@ export class FrontendKernel {
           }
         }
       } catch (err) {
+        if (epoch !== this.bootEpoch) {
+          return;
+        }
         console.warn('[FrontendKernel] Failed to read plugins config, using defaults:', err);
       }
+    }
+
+    if (epoch !== this.bootEpoch) {
+      return;
     }
 
     const orderedIds = this.topologicalSort();
@@ -159,6 +179,7 @@ export class FrontendKernel {
   }
 
   dispose(): void {
+    this.bootEpoch += 1;
     const orderedIds = this.topologicalSort().reverse();
     for (const id of orderedIds) {
       const record = this.registry.get(id);
@@ -172,8 +193,7 @@ export class FrontendKernel {
       this.eventBridgeDisposer = null;
     }
 
-    this.state.buffer.dispose();
-    void this.ctx.stop();
+    this.state.buffer.clearPending();
     this.booted = false;
     this.invalidateSnapshot();
   }

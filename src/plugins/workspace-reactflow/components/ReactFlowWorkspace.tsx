@@ -135,9 +135,7 @@ export function ReactFlowWorkspace({ ctx }: WorkspaceComponentProps) {
       const rect = containerRef.current?.getBoundingClientRect();
       const width = rect && rect.width > 0 ? rect.width : state.viewport.width;
       const height = rect && rect.height > 0 ? rect.height : state.viewport.height;
-      ctx.emit('viewport:changed', {
-        viewport: toViewport(rfViewport, { width, height }),
-      });
+      ctx.canvasState.setViewport(toViewport(rfViewport, { width, height }));
     },
     [ctx, state.viewport.height, state.viewport.width],
   );

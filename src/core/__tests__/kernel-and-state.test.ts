@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FrontendKernel } from '@core/kernel';
 import { AppShell } from '@core/shell';
@@ -192,5 +193,80 @@ describe('FrontendKernel and StateService', () => {
     expect(uiAfter.omniModals).toEqual([]);
     expect(uiAfter.contextMenuItems).toEqual([]);
     expect(kernel.workspace.getActiveId()).toBe(FALLBACK_WORKSPACE_ID);
+  });
+
+  it('survives StrictMode-style boot -> dispose -> boot remount without losing core services', async () => {
+    const kernel = new FrontendKernel();
+    activeKernel = kernel;
+
+    for (const plugin of BUILTIN_FRONTEND_PLUGINS) {
+      kernel.registerPlugin(plugin);
+    }
+
+    // Simulate React 19 StrictMode: mount (boot) -> cleanup (dispose mid-flight) -> remount (boot).
+    const firstBoot = kernel.boot({ loadConfig: false });
+    kernel.dispose();
+    await firstBoot;
+    await kernel.boot({ loadConfig: false });
+
+    expect(kernel.ctx.canvasState).toBeDefined();
+    expect(kernel.ctx.canvasState.getState()).toBe(kernel.state.getState());
+    expect(kernel.workspace.getActiveId()).toBe('workspace-reactflow');
+    expect(kernel.getPlugins().every((p) => p.active)).toBe(true);
+
+    render(createElement(AppShell, { kernel }));
+    expect(screen.getByTestId('app-shell')).toBeInTheDocument();
+  });
+
+  it('creates folders and nodes manually from the toolbar modals', async () => {
+    const user = userEvent.setup();
+    const kernel = new FrontendKernel();
+    activeKernel = kernel;
+    for (const plugin of BUILTIN_FRONTEND_PLUGINS) {
+      kernel.registerPlugin(plugin);
+    }
+    await kernel.boot({ loadConfig: false });
+    render(createElement(AppShell, { kernel }));
+
+    // Add Folder: validation rejects an empty name, then creates the folder.
+    await user.click(screen.getByRole('button', { name: 'Add Folder' }));
+    expect(screen.getByRole('dialog', { name: 'Add Folder' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create Folder' }));
+    expect(screen.getByText('Please enter a folder name.')).toBeInTheDocument();
+    expect(kernel.state.getState().items.size).toBe(0);
+
+    await user.type(screen.getByLabelText('Folder name'), '测试文件夹');
+    await user.type(screen.getByLabelText('Path (optional)'), '/photos/references');
+    await user.click(screen.getByRole('button', { name: 'Create Folder' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Add Folder' })).not.toBeInTheDocument();
+    const afterFolder = kernel.state.getState();
+    expect(afterFolder.items.size).toBe(1);
+    const folder = Array.from(afterFolder.items.values())[0];
+    expect(folder).toBeDefined();
+    expect(folder?.kind).toBe('folder');
+    expect(folder?.title).toBe('测试文件夹');
+    expect(folder?.sourcePath).toBe('/photos/references');
+    expect(folder?.metadata.manual).toBe(true);
+    expect(afterFolder.selection.has(folder?.id ?? '')).toBe(true);
+
+    // Add Node: defaults to a note, allows choosing a kind, and closes on Escape.
+    await user.click(screen.getByRole('button', { name: 'Add Node' }));
+    expect(screen.getByRole('dialog', { name: 'Add Node' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Node title')).toHaveValue('');
+    await user.type(screen.getByLabelText('Node title'), '测试节点');
+    await user.selectOptions(screen.getByLabelText('Node type'), 'image');
+    await user.click(screen.getByRole('button', { name: 'Create Node' }));
+
+    const afterNode = kernel.state.getState();
+    expect(afterNode.items.size).toBe(2);
+    const node = Array.from(afterNode.items.values()).find((item) => item.title === '测试节点');
+    expect(node?.kind).toBe('image');
+    expect(node?.position).not.toEqual(folder?.position);
+
+    await user.click(screen.getByRole('button', { name: 'Add Folder' }));
+    expect(screen.getByRole('dialog', { name: 'Add Folder' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Add Folder' })).not.toBeInTheDocument();
   });
 });

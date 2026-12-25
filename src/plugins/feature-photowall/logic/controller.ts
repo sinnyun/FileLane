@@ -4,6 +4,10 @@ import { computeGridLayout, computeMasonryLayout } from './layout';
 
 const controllers = new WeakMap<Context, PhotoWallController>();
 
+function resolveControllerKey(ctx: Context): Context {
+  return ctx.root ?? ctx;
+}
+
 export function createPhotoWallController(ctx: Context): PhotoWallController {
   let layoutMode: PhotoWallLayoutMode = 'grid';
   let searchOpen = false;
@@ -73,14 +77,14 @@ export function createPhotoWallController(ctx: Context): PhotoWallController {
     },
   };
 
-  controllers.set(ctx, controller);
+  controllers.set(resolveControllerKey(ctx), controller);
   return controller;
 }
 
 export function getPhotoWallController(ctx: Context): PhotoWallController | undefined {
-  return controllers.get(ctx);
+  return controllers.get(resolveControllerKey(ctx));
 }
 
 export function disposePhotoWallController(ctx: Context): void {
-  controllers.delete(ctx);
+  controllers.delete(resolveControllerKey(ctx));
 }

@@ -26,6 +26,7 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const isTauri = ctx.bridge.isTauri();
 
   useEffect(() => {
     const syncState = () => {
@@ -63,13 +64,20 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
       });
       const workspaceName = trimmed.split(/[\\/]/).filter(Boolean).pop() || 'PhotoWall';
       ctx.canvasState.setWorkspaceMeta(workspaceName, response.rootPath);
-      ctx.canvasState.setScanState(response.taskId, true);
-      setStatusMessage(`Scanning ${response.rootPath} (task ${response.taskId})`);
+      if (isTauri) {
+        ctx.canvasState.setScanState(response.taskId, true);
+        setStatusMessage(`Scanning ${response.rootPath} (task ${response.taskId})`);
+      } else {
+        ctx.canvasState.setScanState(null, false);
+        setStatusMessage(
+          `Web mode: local directory scanning is unavailable without the Tauri desktop host. Workspace root set to "${response.rootPath}". Use "Add Folder" or "Add Node" to create items manually.`,
+        );
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to start directory scan.');
       setStatusMessage(null);
     }
-  }, [ctx, folderPath]);
+  }, [ctx, folderPath, isTauri]);
 
   const cancelScan = useCallback(async () => {
     if (!activeTaskId) {
@@ -140,6 +148,24 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
             Close
           </button>
         </div>
+
+        {!isTauri && (
+          <div
+            style={{
+              padding: '8px 10px',
+              borderRadius: 8,
+              border: '1px solid rgba(251, 191, 36, 0.35)',
+              backgroundColor: 'rgba(251, 191, 36, 0.08)',
+              color: '#fde68a',
+              fontSize: 12,
+              lineHeight: 1.45,
+            }}
+          >
+            Running in browser (web) mode. Real filesystem scanning requires the Tauri desktop app;
+            you can still set the workspace path here or use <strong>Add Folder</strong> /{' '}
+            <strong>Add Node</strong> in the toolbar.
+          </div>
+        )}
 
         <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
           <span style={{ color: '#94a3b8' }}>Directory path</span>

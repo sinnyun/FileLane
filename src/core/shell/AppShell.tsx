@@ -1,7 +1,8 @@
-import { useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
 import type { WorkspaceDocument } from '@shared/domain';
 import type { FrontendKernel } from '../kernel/kernel';
 import { FALLBACK_WORKSPACE_ID } from '../services/workspace.service';
+import { AddItemModal, type AddItemMode } from './AddItemModal';
 import { FallbackWorkspace } from './FallbackWorkspace';
 import { PluginManagerModal } from './PluginManagerModal';
 import './AppShell.css';
@@ -12,7 +13,9 @@ export interface AppShellProps {
 
 export function AppShell({ kernel }: AppShellProps) {
   const [pluginsOpen, setPluginsOpen] = useState(false);
+  const [addItemMode, setAddItemMode] = useState<AddItemMode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const closeAddItemModal = useCallback(() => setAddItemMode(null), []);
 
   const plugins = useSyncExternalStore(
     (listener) => kernel.subscribe(listener),
@@ -93,6 +96,13 @@ export function AppShell({ kernel }: AppShellProps) {
           </button>
           <button type="button" className="fl-btn" onClick={handleSaveClick}>
             Save
+          </button>
+          <span className="fl-divider" />
+          <button type="button" className="fl-btn" onClick={() => setAddItemMode('folder')}>
+            Add Folder
+          </button>
+          <button type="button" className="fl-btn" onClick={() => setAddItemMode('node')}>
+            Add Node
           </button>
           {uiSnapshot.toolbarActions.length > 0 && (
             <>
@@ -185,6 +195,13 @@ export function AppShell({ kernel }: AppShellProps) {
         const Modal = modal.component;
         return <Modal key={modal.id} ctx={kernel.ctx} />;
       })}
+
+      <AddItemModal
+        key={addItemMode ?? 'closed'}
+        kernel={kernel}
+        mode={addItemMode}
+        onClose={closeAddItemModal}
+      />
 
       <PluginManagerModal
         kernel={kernel}

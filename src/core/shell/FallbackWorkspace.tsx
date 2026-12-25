@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { WorkspaceComponentProps } from '../services/workspace.service';
+import { FALLBACK_WORKSPACE_ID, type WorkspaceComponentProps } from '../services/workspace.service';
 
 export function FallbackWorkspace({ ctx }: WorkspaceComponentProps) {
   const state = useSyncExternalStore(
@@ -8,6 +8,9 @@ export function FallbackWorkspace({ ctx }: WorkspaceComponentProps) {
   );
 
   const items = Array.from(state.items.values());
+  const hasWorkspaceEngine = ctx.workspace
+    .listEngines()
+    .some((engine) => engine.id !== FALLBACK_WORKSPACE_ID);
 
   return (
     <div className="fl-fallback" data-testid="fallback-workspace">
@@ -20,11 +23,23 @@ export function FallbackWorkspace({ ctx }: WorkspaceComponentProps) {
 
       {items.length === 0 ? (
         <div className="fl-fallback-empty">
-          <strong>No workspace plugin active</strong>
-          <span>
-            Enable a workspace engine in <em>Plugins</em> or open a <code>.filelane.json</code>{' '}
-            workspace file to begin.
-          </span>
+          {hasWorkspaceEngine ? (
+            <>
+              <strong>No items in workspace</strong>
+              <span>
+                Use <em>Add Folder</em> or <em>Add Node</em> in the toolbar, or open a{' '}
+                <code>.filelane.json</code> workspace file to begin.
+              </span>
+            </>
+          ) : (
+            <>
+              <strong>No workspace plugin active</strong>
+              <span>
+                Enable a workspace engine in <em>Plugins</em> or open a <code>.filelane.json</code>{' '}
+                workspace file to begin.
+              </span>
+            </>
+          )}
         </div>
       ) : (
         <div className="fl-fallback-grid">
