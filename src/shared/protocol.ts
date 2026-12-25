@@ -1,0 +1,177 @@
+import type {
+  ArchiveEntry,
+  CanvasItem,
+  CanvasRelation,
+  FsChangeEvent,
+  HostInfo,
+  IndexedEntrySummary,
+  PluginsConfigFile,
+  Point2D,
+  Size2D,
+  ThumbReadyItem,
+  ThumbTaskDescriptor,
+  Viewport,
+  WorkspaceDocument,
+} from './domain';
+
+export const IPC_COMMANDS = {
+  HOST_GET_INFO: 'host:get-info',
+  HOST_OPEN_WORKSPACE: 'host:open-workspace',
+  HOST_SAVE_WORKSPACE: 'host:save-workspace',
+  HOST_READ_PLUGINS_CONFIG: 'host:read-plugins-config',
+  HOST_WRITE_PLUGINS_CONFIG: 'host:write-plugins-config',
+  HOST_SET_BACKEND_PLUGIN: 'host:set-backend-plugin',
+  HOST_OPEN_QUICKLOOK: 'host:open-quicklook',
+  HOST_CLOSE_QUICKLOOK: 'host:close-quicklook',
+  FS_SCAN_DIRECTORY: 'fs:scan-directory',
+  FS_CANCEL_SCAN: 'fs:cancel-scan',
+  FS_QUERY_INDEX: 'fs:query-index',
+  FS_WATCH_DIRECTORY: 'fs:watch-directory',
+  FS_UNWATCH_DIRECTORY: 'fs:unwatch-directory',
+  THUMB_SET_PRIORITY_VIEWPORT: 'thumb:set-priority-viewport',
+  THUMB_REQUEST_BATCH: 'thumb:request-batch',
+  ARCHIVE_LIST_ENTRIES: 'archive:list-entries',
+} as const;
+
+export const IPC_EVENTS = {
+  FS_CHUNK_READY: 'fs:chunk-ready',
+  FS_SCAN_COMPLETE: 'fs:scan-complete',
+  FS_ITEMS_CHANGED: 'fs:items-changed',
+  THUMB_BATCH_READY: 'thumb:batch-ready',
+  QUICKLOOK_TARGET_CHANGED: 'quicklook:target-changed',
+} as const;
+
+export type IpcCommandName = (typeof IPC_COMMANDS)[keyof typeof IPC_COMMANDS];
+export type IpcEventName = (typeof IPC_EVENTS)[keyof typeof IPC_EVENTS];
+
+export interface EmptyRequest {}
+
+export interface IpcCommandMap {
+  [IPC_COMMANDS.HOST_GET_INFO]: {
+    request: EmptyRequest | void;
+    response: HostInfo;
+  };
+  [IPC_COMMANDS.HOST_OPEN_WORKSPACE]: {
+    request: { path: string };
+    response: WorkspaceDocument;
+  };
+  [IPC_COMMANDS.HOST_SAVE_WORKSPACE]: {
+    request: { path: string; document: WorkspaceDocument };
+    response: { saved: boolean; path: string };
+  };
+  [IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG]: {
+    request: EmptyRequest | void;
+    response: PluginsConfigFile;
+  };
+  [IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG]: {
+    request: { config: PluginsConfigFile };
+    response: { saved: boolean };
+  };
+  [IPC_COMMANDS.HOST_SET_BACKEND_PLUGIN]: {
+    request: { pluginId: string; enabled: boolean };
+    response: { pluginId: string; enabled: boolean; active: boolean };
+  };
+  [IPC_COMMANDS.HOST_OPEN_QUICKLOOK]: {
+    request: { item: CanvasItem };
+    response: { opened: boolean; windowLabel: string };
+  };
+  [IPC_COMMANDS.HOST_CLOSE_QUICKLOOK]: {
+    request: EmptyRequest;
+    response: { closed: boolean };
+  };
+  [IPC_COMMANDS.FS_SCAN_DIRECTORY]: {
+    request: { rootPath: string; initialWindowLimit?: number; maxChunkSize?: number };
+    response: { taskId: string; rootPath: string };
+  };
+  [IPC_COMMANDS.FS_CANCEL_SCAN]: {
+    request: { taskId: string };
+    response: { cancelled: boolean; taskId: string };
+  };
+  [IPC_COMMANDS.FS_QUERY_INDEX]: {
+    request: { query: string; rootPath?: string; limit?: number; offset?: number };
+    response: {
+      entries: IndexedEntrySummary[];
+      totalIndexed: number;
+      matched: number;
+      elapsedMs: number;
+    };
+  };
+  [IPC_COMMANDS.FS_WATCH_DIRECTORY]: {
+    request: { rootPath: string };
+    response: { watching: boolean; rootPath: string };
+  };
+  [IPC_COMMANDS.FS_UNWATCH_DIRECTORY]: {
+    request: { rootPath?: string };
+    response: { watching: boolean };
+  };
+  [IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT]: {
+    request: { generation: number; items: ThumbTaskDescriptor[] };
+    response: { accepted: number; generation: number };
+  };
+  [IPC_COMMANDS.THUMB_REQUEST_BATCH]: {
+    request: { generation?: number; items: ThumbTaskDescriptor[] };
+    response: { queued: number };
+  };
+  [IPC_COMMANDS.ARCHIVE_LIST_ENTRIES]: {
+    request: { archivePath: string; imagesOnly?: boolean };
+    response: { archivePath: string; entries: ArchiveEntry[]; totalEntries: number };
+  };
+}
+
+export interface IpcEventMap {
+  [IPC_EVENTS.FS_CHUNK_READY]: {
+    taskId: string;
+    rootPath: string;
+    entries: IndexedEntrySummary[];
+    totalIndexed: number;
+    windowTruncated: boolean;
+  };
+  [IPC_EVENTS.FS_SCAN_COMPLETE]: {
+    taskId: string;
+    rootPath: string;
+    totalIndexed: number;
+    emittedCount: number;
+    elapsedMs: number;
+    cancelled: boolean;
+  };
+  [IPC_EVENTS.FS_ITEMS_CHANGED]: {
+    rootPath: string;
+    changes: FsChangeEvent[];
+    rescanRequired: boolean;
+  };
+  [IPC_EVENTS.THUMB_BATCH_READY]: {
+    generation: number;
+    items: ThumbReadyItem[];
+  };
+  [IPC_EVENTS.QUICKLOOK_TARGET_CHANGED]: {
+    item: CanvasItem | null;
+  };
+}
+
+export interface IpcPushEnvelope {
+  event: keyof IpcEventMap;
+  payload: unknown;
+}
+
+export interface TypedIpcPushEnvelope<K extends keyof IpcEventMap = keyof IpcEventMap> {
+  event: K;
+  payload: IpcEventMap[K];
+}
+
+export interface FrontendEventMap {
+  'canvas:items-added': { items: CanvasItem[] };
+  'canvas:items-updated': { items: CanvasItem[] };
+  'canvas:items-removed': { ids: string[] };
+  'canvas:relations-changed': { relations: CanvasRelation[] };
+  'canvas:selection-changed': { selectedIds: string[] };
+  'viewport:changed': { viewport: Viewport };
+  'workspace:switched': { workspaceId: string };
+  'intent:move-items': { moves: Array<{ id: string; position: Point2D }> };
+  'intent:resize-items': { resizes: Array<{ id: string; size: Size2D; position?: Point2D }> };
+  'intent:connect-items': { sourceId: string; targetId: string; kind?: CanvasRelation['kind'] };
+  'intent:select-items': { ids: string[]; additive?: boolean };
+  'intent:remove-items': { ids: string[] };
+  'intent:expand-archive': { itemId: string; archivePath: string };
+}
+
+export type FrontendEventName = keyof FrontendEventMap;

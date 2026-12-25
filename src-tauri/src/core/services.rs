@@ -1,0 +1,55 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use cordis::Service;
+
+use crate::shared::domain::FsChangeEvent;
+
+/// Host-managed filesystem directories provided as a core `cordis-rs` service.
+#[derive(Debug, Clone)]
+pub struct HostPaths {
+    pub cache_dir: PathBuf,
+    pub config_dir: PathBuf,
+}
+
+impl HostPaths {
+    pub fn new(cache_dir: PathBuf, config_dir: PathBuf) -> Self {
+        Self {
+            cache_dir,
+            config_dir,
+        }
+    }
+}
+
+impl Service for HostPaths {
+    const NAME: &'static str = "host_paths";
+}
+
+/// Core-owned abstraction for reading raw bytes from an archive entry.
+/// Implemented by the archive VFS plugin when enabled; consumed by other plugins
+/// (such as thumbnail generation) without cross-plugin module imports.
+pub trait ArchiveStreamProvider: Send + Sync + 'static {
+    fn read_entry_bytes(&self, archive_path: &Path, entry_path: &str) -> Result<Vec<u8>, String>;
+}
+
+/// `cordis-rs` service slot exposing the active [`ArchiveStreamProvider`].
+#[derive(Clone)]
+pub struct ArchiveStreamService(pub Arc<dyn ArchiveStreamProvider>);
+
+impl Service for ArchiveStreamService {
+    const NAME: &'static str = "archive_stream";
+}
+
+/// Core-owned abstraction for feeding incremental filesystem change events into
+/// the active in-memory index without coupling the watcher plugin to the indexer.
+pub trait IndexUpdateProvider: Send + Sync + 'static {
+    fn apply_fs_changes(&self, root_path: &str, changes: &[FsChangeEvent]);
+}
+
+/// `cordis-rs` service slot exposing the active [`IndexUpdateProvider`].
+#[derive(Clone)]
+pub struct IndexUpdateService(pub Arc<dyn IndexUpdateProvider>);
+
+impl Service for IndexUpdateService {
+    const NAME: &'static str = "index_update";
+}

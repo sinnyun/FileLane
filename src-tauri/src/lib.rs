@@ -1,0 +1,176 @@
+pub mod core;
+pub mod shared;
+
+#[cfg(any(
+    feature = "plugin-fs-indexer",
+    feature = "plugin-fs-watcher",
+    feature = "plugin-thumb-generator",
+    feature = "plugin-archive-vfs"
+))]
+pub mod plugins;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::core::{
+    BackendKernel, EventSink, NoopQuickLookController, TauriQuickLookController,
+    register_host_commands,
+};
+use crate::shared::protocol::{IpcPushEnvelope, events};
+
+struct TauriEventSink {
+    app: AppHandle,
+}
+
+impl EventSink for TauriEventSink {
+    fn emit(&self, event: &str, payload: serde_json::Value) {
+        let envelope = IpcPushEnvelope {
+            event: event.to_string(),
+            payload,
+        };
+        if let Err(err) = self.app.emit(events::IPC_PUSH, envelope) {
+            tracing::warn!(event = %event, error = %err, "failed to emit ipc:push event");
+        }
+    }
+}
+
+/// Register built-in backend plugin factories gated by Cargo features.
+pub fn register_builtin_plugins(kernel: &BackendKernel) {
+    let _ = kernel;
+
+    #[cfg(feature = "plugin-fs-indexer")]
+    kernel.register_plugin_factory(
+        "fs_indexer",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::fs_indexer::spawn(&ctx).await })
+        }),
+    );
+
+    #[cfg(feature = "plugin-fs-watcher")]
+    kernel.register_plugin_factory(
+        "fs_watcher",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::fs_watcher::spawn(&ctx).await })
+        }),
+    );
+
+    #[cfg(feature = "plugin-archive-vfs")]
+    kernel.register_plugin_factory(
+        "archive_vfs",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::archive_vfs::spawn(&ctx).await })
+        }),
+    );
+
+    #[cfg(feature = "plugin-thumb-generator")]
+    kernel.register_plugin_factory(
+        "thumb_generator",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::thumb_generator::spawn(&ctx).await })
+        }),
+    );
+}
+
+/// Build a headless backend kernel without launching a Tauri window.
+/// Used by integration tests and CLI harnesses.
+pub async fn build_headless_kernel(
+    cache_dir: PathBuf,
+    config_dir: PathBuf,
+) -> Result<Arc<BackendKernel>, String> {
+    let kernel = Arc::new(BackendKernel::new(cache_dir, config_dir)?);
+    register_builtin_plugins(&kernel);
+    register_host_commands(Arc::clone(&kernel), Arc::new(NoopQuickLookController));
+    kernel.boot_configured_plugins().await?;
+    Ok(kernel)
+}
+
+/// Single dynamic Tauri IPC entrypoint routed through the `cordis-rs`
+/// [`BridgeRegistry`]. Executes asynchronously without blocking the UI loop.
+#[tauri::command]
+async fn ipc_invoke(
+    state: tauri::State<'_, Arc<BackendKernel>>,
+    command: String,
+    payload: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    state
+        .bridge()
+        .invoke(&command, payload.unwrap_or(serde_json::Value::Null))
+        .await
+}
+
+fn init_tracing() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .try_init();
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    init_tracing();
+
+    let builder = tauri::Builder::default()
+        .setup(|app| {
+            let cache_dir = app
+                .path()
+                .app_cache_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("filelane-cache"));
+            let config_dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("filelane-config"));
+
+            let kernel = Arc::new(
+                BackendKernel::new(cache_dir, config_dir)
+                    .map_err(|err| Box::new(std::io::Error::other(err)))?,
+            );
+
+            kernel.set_event_sink(Arc::new(TauriEventSink {
+                app: app.handle().clone(),
+            }));
+
+            register_builtin_plugins(&kernel);
+            register_host_commands(
+                Arc::clone(&kernel),
+                Arc::new(TauriQuickLookController::new(app.handle().clone())),
+            );
+
+            let boot_kernel = Arc::clone(&kernel);
+            tauri::async_runtime::spawn(async move {
+                if let Err(err) = boot_kernel.boot_configured_plugins().await {
+                    tracing::error!(error = %err, "failed to boot configured backend plugins");
+                }
+            });
+
+            app.manage(kernel);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![ipc_invoke]);
+
+    let app = match builder.build(tauri::generate_context!()) {
+        Ok(app) => app,
+        Err(err) => {
+            tracing::error!(error = %err, "error while building FileLane Tauri application");
+            return;
+        }
+    };
+
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event
+            && let Some(kernel) = app_handle.try_state::<Arc<BackendKernel>>()
+        {
+            let k = Arc::clone(kernel.inner());
+            tauri::async_runtime::block_on(async move {
+                k.shutdown().await;
+            });
+        }
+    });
+}

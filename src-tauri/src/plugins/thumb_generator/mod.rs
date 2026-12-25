@@ -1,0 +1,121 @@
+pub mod cache;
+pub mod priority_queue;
+pub mod worker;
+
+use std::borrow::Cow;
+use std::convert::Infallible;
+use std::io;
+use std::sync::Arc;
+
+use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
+
+use crate::core::{BoxFuture, BridgeRegistry, EventBus, HostPaths};
+use crate::shared::protocol::{
+    RequestThumbBatchRequest, RequestThumbBatchResponse, SetPriorityViewportRequest,
+    SetPriorityViewportResponse, commands,
+};
+
+use self::priority_queue::PriorityThumbQueue;
+use self::worker::ThumbWorkerRuntime;
+
+/// `cordis-rs` backend plugin providing multi-core parallel thumbnail decoding,
+/// LIFO generation-cancelling prioritization, persistent disk caching, and
+/// batched `thumb:batch-ready` event delivery.
+pub struct ThumbGeneratorPlugin;
+
+impl Plugin for ThumbGeneratorPlugin {
+    type Config = ();
+    type Input = ();
+    type PrepareError = Infallible;
+    type ApplyError = io::Error;
+
+    fn name(&self) -> Cow<'_, str> {
+        Cow::Borrowed("thumb_generator")
+    }
+
+    fn inject(&self) -> InjectSpec {
+        InjectSpec::none()
+            .require(BridgeRegistry::NAME)
+            .require(EventBus::NAME)
+            .require(HostPaths::NAME)
+    }
+
+    fn prepare(&self, _config: Self::Config) -> Result<Self::Input, Self::PrepareError> {
+        Ok(())
+    }
+
+    async fn apply(&self, ctx: Context, _input: &Self::Input) -> Result<(), Self::ApplyError> {
+        let bridge = ctx
+            .try_service::<BridgeRegistry>()
+            .map_err(|err| io::Error::other(format!("BridgeRegistry unavailable: {err}")))?;
+        let events = ctx
+            .try_service::<EventBus>()
+            .map_err(|err| io::Error::other(format!("EventBus unavailable: {err}")))?;
+        let paths = ctx
+            .try_service::<HostPaths>()
+            .map_err(|err| io::Error::other(format!("HostPaths unavailable: {err}")))?;
+
+        let queue = Arc::new(PriorityThumbQueue::new());
+        let runtime = Arc::new(
+            ThumbWorkerRuntime::start(
+                ctx.clone(),
+                Arc::clone(&queue),
+                events,
+                paths.cache_dir.clone(),
+            )
+            .map_err(io::Error::other)?,
+        );
+
+        let viewport_queue = Arc::clone(&queue);
+        let dispose_viewport = bridge.register_typed(
+            commands::THUMB_SET_PRIORITY_VIEWPORT,
+            move |req: SetPriorityViewportRequest| {
+                let queue = Arc::clone(&viewport_queue);
+                async move {
+                    let accepted = queue.set_priority_viewport(req.generation, req.items);
+                    Ok(SetPriorityViewportResponse {
+                        accepted,
+                        generation: req.generation,
+                    })
+                }
+            },
+        );
+
+        let batch_queue = Arc::clone(&queue);
+        let dispose_batch = bridge.register_typed(
+            commands::THUMB_REQUEST_BATCH,
+            move |req: RequestThumbBatchRequest| {
+                let queue = Arc::clone(&batch_queue);
+                async move {
+                    let queued = queue.enqueue_batch(req.generation, req.items);
+                    Ok(RequestThumbBatchResponse { queued })
+                }
+            },
+        );
+
+        let _ = ctx
+            .effect(move || async move {
+                dispose_viewport();
+                dispose_batch();
+                let _ = tokio::task::spawn_blocking(move || {
+                    runtime.shutdown_and_join();
+                })
+                .await;
+            })
+            .map_err(|err| io::Error::other(format!("Failed to register cleanup effect: {err}")))?;
+
+        tracing::info!("thumb_generator plugin activated");
+        Ok(())
+    }
+}
+
+/// Spawn the `thumb_generator` plugin fiber onto the provided `cordis-rs` context.
+pub fn spawn(ctx: &Context) -> BoxFuture<Result<FiberHandle, String>> {
+    let ctx = ctx.clone();
+    Box::pin(async move {
+        let prepared = PreparedPlugin::from_input(ThumbGeneratorPlugin, ());
+        ctx.spawn(prepared)
+            .await
+            .map_err(|err| format!("Failed to spawn thumb_generator plugin: {err}"))
+    })
+}

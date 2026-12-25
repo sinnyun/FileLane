@@ -1,0 +1,233 @@
+.fl-rf-workspace {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: #121316;
+}
+
+.fl-rf-node {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 8px;
+  border: 1px solid #2b2f3a;
+  background: #1a1d24;
+  color: #e6e9ef;
+  overflow: hidden;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+  user-select: none;
+}
+
+.fl-rf-node--selected {
+  border-color: #5b9dff;
+  box-shadow: 0 0 0 2px rgba(91, 157, 255, 0.35);
+}
+
+.fl-rf-node--folder {
+  background: #1d2129;
+  border-color: #364152;
+}
+
+.fl-rf-node--archive {
+  background: #201e29;
+  border-color: #463a5c;
+}
+
+.fl-rf-node--group {
+  background: rgba(28, 32, 41, 0.55);
+  border-style: dashed;
+  border-color: #3f4859;
+}
+
+.fl-rf-node--note {
+  background: #242118;
+  border-color: #4f462d;
+}
+
+.fl-rf-image-body {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.fl-rf-image-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: #0e0f12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.fl-rf-image-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fl-rf-image-placeholder {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #6b7280;
+}
+
+.fl-rf-lod-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: rgba(15, 17, 21, 0.8);
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.fl-rf-lod-badge--lod1 {
+  color: #93c5fd;
+  border-color: rgba(147, 197, 253, 0.35);
+}
+
+.fl-rf-lod-badge--lod2 {
+  color: #6ee7b7;
+  border-color: rgba(110, 231, 183, 0.35);
+}
+
+.fl-rf-lod-badge--original {
+  color: #fcd34d;
+  border-color: rgba(252, 211, 77, 0.45);
+}
+
+.fl-rf-caption {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #d8dde6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-top: 1px solid #242833;
+}
+
+.fl-rf-card-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.fl-rf-card-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fl-rf-kind-pill {
+  flex: 0 0 auto;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  background: #282e3b;
+  color: #a8b3c7;
+}
+
+.fl-rf-kind-pill--folder {
+  background: #263344;
+  color: #93c5fd;
+}
+
+.fl-rf-kind-pill--archive {
+  background: #36294a;
+  color: #d8b4fe;
+}
+
+.fl-rf-kind-pill--note {
+  background: #3f3620;
+  color: #fde68a;
+}
+
+.fl-rf-card-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: #e6e9ef;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fl-rf-card-meta {
+  font-size: 10px;
+  color: #7c8599;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fl-rf-expand-btn {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid #634d8a;
+  background: #2e2440;
+  color: #e9d5ff;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.fl-rf-expand-btn:hover:not(:disabled) {
+  background: #3d2f56;
+  border-color: #8264b5;
+}
+
+.fl-rf-expand-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fl-rf-handle {
+  width: 7px;
+  height: 7px;
+  background: #4b5563;
+  border: 1px solid #1a1d24;
+}
+
+.fl-rf-workspace .react-flow__controls {
+  background: #1a1d24;
+  border: 1px solid #2b2f3a;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.fl-rf-workspace .react-flow__controls-button {
+  background: #1a1d24;
+  border-bottom: 1px solid #2b2f3a;
+  fill: #cbd5e1;
+}
+
+.fl-rf-workspace .react-flow__controls-button:hover {
+  background: #262b36;
+}
+
+.fl-rf-workspace .react-flow__minimap {
+  background: #16181e;
+  border: 1px solid #2b2f3a;
+  border-radius: 6px;
+}

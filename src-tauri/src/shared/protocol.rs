@@ -1,0 +1,266 @@
+use serde::{Deserialize, Serialize};
+
+use crate::shared::domain::{
+    ArchiveEntry, CanvasItem, FsChangeEvent, IndexedEntrySummary, PluginsConfigFile,
+    ThumbReadyItem, ThumbTaskDescriptor, WorkspaceDocument,
+};
+
+pub mod commands {
+    pub const HOST_GET_INFO: &str = "host:get-info";
+    pub const HOST_OPEN_WORKSPACE: &str = "host:open-workspace";
+    pub const HOST_SAVE_WORKSPACE: &str = "host:save-workspace";
+    pub const HOST_READ_PLUGINS_CONFIG: &str = "host:read-plugins-config";
+    pub const HOST_WRITE_PLUGINS_CONFIG: &str = "host:write-plugins-config";
+    pub const HOST_SET_BACKEND_PLUGIN: &str = "host:set-backend-plugin";
+    pub const HOST_OPEN_QUICKLOOK: &str = "host:open-quicklook";
+    pub const HOST_CLOSE_QUICKLOOK: &str = "host:close-quicklook";
+
+    pub const FS_SCAN_DIRECTORY: &str = "fs:scan-directory";
+    pub const FS_CANCEL_SCAN: &str = "fs:cancel-scan";
+    pub const FS_QUERY_INDEX: &str = "fs:query-index";
+    pub const FS_WATCH_DIRECTORY: &str = "fs:watch-directory";
+    pub const FS_UNWATCH_DIRECTORY: &str = "fs:unwatch-directory";
+
+    pub const THUMB_SET_PRIORITY_VIEWPORT: &str = "thumb:set-priority-viewport";
+    pub const THUMB_REQUEST_BATCH: &str = "thumb:request-batch";
+
+    pub const ARCHIVE_LIST_ENTRIES: &str = "archive:list-entries";
+}
+
+pub mod events {
+    pub const IPC_PUSH: &str = "ipc:push";
+
+    pub const FS_CHUNK_READY: &str = "fs:chunk-ready";
+    pub const FS_SCAN_COMPLETE: &str = "fs:scan-complete";
+    pub const FS_ITEMS_CHANGED: &str = "fs:items-changed";
+    pub const THUMB_BATCH_READY: &str = "thumb:batch-ready";
+    pub const QUICKLOOK_TARGET_CHANGED: &str = "quicklook:target-changed";
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IpcPushEnvelope {
+    pub event: String,
+    pub payload: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenWorkspaceRequest {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveWorkspaceRequest {
+    pub path: String,
+    pub document: WorkspaceDocument,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveWorkspaceResponse {
+    pub saved: bool,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WritePluginsConfigRequest {
+    pub config: PluginsConfigFile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WritePluginsConfigResponse {
+    pub saved: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetBackendPluginRequest {
+    pub plugin_id: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetBackendPluginResponse {
+    pub plugin_id: String,
+    pub enabled: bool,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenQuickLookRequest {
+    pub item: CanvasItem,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenQuickLookResponse {
+    pub opened: bool,
+    pub window_label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseQuickLookResponse {
+    pub closed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanDirectoryRequest {
+    pub root_path: String,
+    pub initial_window_limit: Option<usize>,
+    pub max_chunk_size: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanDirectoryResponse {
+    pub task_id: String,
+    pub root_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelScanRequest {
+    pub task_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelScanResponse {
+    pub cancelled: bool,
+    pub task_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryIndexRequest {
+    pub query: String,
+    pub root_path: Option<String>,
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryIndexResponse {
+    pub entries: Vec<IndexedEntrySummary>,
+    pub total_indexed: usize,
+    pub matched: usize,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchDirectoryRequest {
+    pub root_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchDirectoryResponse {
+    pub watching: bool,
+    pub root_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnwatchDirectoryRequest {
+    pub root_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnwatchDirectoryResponse {
+    pub watching: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetPriorityViewportRequest {
+    pub generation: u64,
+    pub items: Vec<ThumbTaskDescriptor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetPriorityViewportResponse {
+    pub accepted: usize,
+    pub generation: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestThumbBatchRequest {
+    pub generation: Option<u64>,
+    pub items: Vec<ThumbTaskDescriptor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestThumbBatchResponse {
+    pub queued: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListArchiveEntriesRequest {
+    pub archive_path: String,
+    pub images_only: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListArchiveEntriesResponse {
+    pub archive_path: String,
+    pub entries: Vec<ArchiveEntry>,
+    pub total_entries: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsChunkReadyPayload {
+    pub task_id: String,
+    pub root_path: String,
+    pub entries: Vec<IndexedEntrySummary>,
+    pub total_indexed: usize,
+    pub window_truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsScanCompletePayload {
+    pub task_id: String,
+    pub root_path: String,
+    pub total_indexed: usize,
+    pub emitted_count: usize,
+    pub elapsed_ms: u64,
+    pub cancelled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsItemsChangedPayload {
+    pub root_path: String,
+    pub changes: Vec<FsChangeEvent>,
+    pub rescan_required: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThumbBatchReadyPayload {
+    pub generation: u64,
+    pub items: Vec<ThumbReadyItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickLookTargetChangedPayload {
+    pub item: Option<CanvasItem>,
+}

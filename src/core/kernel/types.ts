@@ -1,0 +1,64 @@
+import type { Context } from 'cordis';
+import type { FrontendEventMap, IpcEventMap } from '@shared/protocol';
+import type { BridgeService } from '../services/bridge.service';
+import type { StateService } from '../services/state.service';
+import type { UIService } from '../services/ui.service';
+import type { WorkspaceService } from '../services/workspace.service';
+
+export type PluginCategory = 'workspace' | 'feature' | 'ui';
+
+export interface PluginManifest {
+  id: string;
+  name: string;
+  version: string;
+  category: PluginCategory;
+  description: string;
+  dependencies?: string[];
+  defaultEnabled?: boolean;
+}
+
+export interface FrontendPluginDefinition {
+  manifest: PluginManifest;
+  apply: (ctx: Context) => void | (() => void);
+}
+
+export interface PluginRuntimeInfo {
+  manifest: PluginManifest;
+  enabled: boolean;
+  active: boolean;
+  error: string | null;
+}
+
+export interface KernelBootOptions {
+  loadConfig?: boolean;
+}
+
+declare module 'cordis' {
+  interface Context {
+    bridge: BridgeService;
+    canvasState: StateService;
+    workspace: WorkspaceService;
+    ui: UIService;
+  }
+
+  interface Events {
+    'fs:chunk-ready': (payload: IpcEventMap['fs:chunk-ready']) => void;
+    'fs:scan-complete': (payload: IpcEventMap['fs:scan-complete']) => void;
+    'fs:items-changed': (payload: IpcEventMap['fs:items-changed']) => void;
+    'thumb:batch-ready': (payload: IpcEventMap['thumb:batch-ready']) => void;
+    'quicklook:target-changed': (payload: IpcEventMap['quicklook:target-changed']) => void;
+    'canvas:items-added': (payload: FrontendEventMap['canvas:items-added']) => void;
+    'canvas:items-updated': (payload: FrontendEventMap['canvas:items-updated']) => void;
+    'canvas:items-removed': (payload: FrontendEventMap['canvas:items-removed']) => void;
+    'canvas:relations-changed': (payload: FrontendEventMap['canvas:relations-changed']) => void;
+    'canvas:selection-changed': (payload: FrontendEventMap['canvas:selection-changed']) => void;
+    'viewport:changed': (payload: FrontendEventMap['viewport:changed']) => void;
+    'workspace:switched': (payload: FrontendEventMap['workspace:switched']) => void;
+    'intent:move-items': (payload: FrontendEventMap['intent:move-items']) => void;
+    'intent:resize-items': (payload: FrontendEventMap['intent:resize-items']) => void;
+    'intent:connect-items': (payload: FrontendEventMap['intent:connect-items']) => void;
+    'intent:select-items': (payload: FrontendEventMap['intent:select-items']) => void;
+    'intent:remove-items': (payload: FrontendEventMap['intent:remove-items']) => void;
+    'intent:expand-archive': (payload: FrontendEventMap['intent:expand-archive']) => void;
+  }
+}

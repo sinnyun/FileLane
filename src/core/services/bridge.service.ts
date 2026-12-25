@@ -1,0 +1,265 @@
+import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { Service, type Context } from 'cordis';
+import type { HostInfo, PluginsConfigFile, WorkspaceDocument } from '@shared/domain';
+import {
+  IPC_COMMANDS,
+  type IpcCommandMap,
+  type IpcCommandName,
+  type IpcEventMap,
+  type IpcPushEnvelope,
+} from '@shared/protocol';
+
+export type MockIpcHandler<K extends IpcCommandName = IpcCommandName> = (
+  request: IpcCommandMap[K]['request'],
+) => IpcCommandMap[K]['response'] | Promise<IpcCommandMap[K]['response']>;
+
+function createDefaultPluginsConfig(): PluginsConfigFile {
+  return {
+    version: 1,
+    frontend: {},
+    backend: {},
+  };
+}
+
+function createEmptyWorkspace(name: string, rootPath: string | null): WorkspaceDocument {
+  return {
+    version: 1,
+    name,
+    rootPath,
+    viewport: {
+      x: 0,
+      y: 0,
+      zoom: 1,
+      width: 1280,
+      height: 720,
+      bounds: { minX: 0, minY: 0, maxX: 1280, maxY: 720 },
+    },
+    items: [],
+    relations: [],
+    savedAt: new Date().toISOString(),
+  };
+}
+
+function clonePluginsConfig(config: PluginsConfigFile): PluginsConfigFile {
+  return {
+    version: config.version,
+    frontend: Object.fromEntries(
+      Object.entries(config.frontend).map(([id, state]) => [id, { enabled: state.enabled }]),
+    ),
+    backend: Object.fromEntries(
+      Object.entries(config.backend).map(([id, state]) => [id, { enabled: state.enabled }]),
+    ),
+  };
+}
+
+function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+export class BridgeService extends Service {
+  private readonly mockHandlers: Map<IpcCommandName, MockIpcHandler<IpcCommandName>> = new Map();
+  private readonly mockWorkspaces: Map<string, WorkspaceDocument> = new Map();
+  private mockPluginsConfig: PluginsConfigFile = createDefaultPluginsConfig();
+  private mockHostInfo: HostInfo = {
+    version: '0.1.0-web',
+    appName: 'FileLane',
+    platform: 'web',
+    cacheDir: '/mock/cache',
+    configDir: '/mock/config',
+    enabledBackendPlugins: [],
+  };
+  private scanCounter = 0;
+
+  constructor(ctx: Context) {
+    super(ctx, 'bridge', true);
+  }
+
+  isTauri(): boolean {
+    return isTauriRuntime();
+  }
+
+  setMockHandler<K extends IpcCommandName>(command: K, handler: MockIpcHandler<K>): () => void {
+    const erased = handler as unknown as MockIpcHandler<IpcCommandName>;
+    this.mockHandlers.set(command, erased);
+    return () => {
+      if (this.mockHandlers.get(command) === erased) {
+        this.mockHandlers.delete(command);
+      }
+    };
+  }
+
+  async invoke<K extends IpcCommandName>(
+    command: K,
+    request: IpcCommandMap[K]['request'],
+  ): Promise<IpcCommandMap[K]['response']> {
+    const customHandler = this.mockHandlers.get(command);
+    if (customHandler) {
+      return (await customHandler(request)) as IpcCommandMap[K]['response'];
+    }
+
+    if (this.isTauri()) {
+      return tauriInvoke<IpcCommandMap[K]['response']>('ipc_invoke', {
+        command,
+        payload: request ?? {},
+      });
+    }
+
+    return this.invokeMock(command, request);
+  }
+
+  toAssetUrl(localPath: string): string {
+    if (!localPath) {
+      return '';
+    }
+    if (
+      localPath.startsWith('http://') ||
+      localPath.startsWith('https://') ||
+      localPath.startsWith('data:') ||
+      localPath.startsWith('blob:') ||
+      localPath.startsWith('asset://')
+    ) {
+      return localPath;
+    }
+    if (this.isTauri()) {
+      return convertFileSrc(localPath);
+    }
+    return localPath;
+  }
+
+  async startEventBridge(): Promise<() => void> {
+    if (!this.isTauri()) {
+      return () => {};
+    }
+    const unlisten = await listen<IpcPushEnvelope>('ipc:push', (event) => {
+      const envelope = event.payload;
+      if (!envelope || typeof envelope.event !== 'string') {
+        return;
+      }
+      this.dispatchPushEvent(envelope.event, envelope.payload);
+    });
+    return () => {
+      unlisten();
+    };
+  }
+
+  private dispatchPushEvent<K extends keyof IpcEventMap>(event: K, payload: unknown): void {
+    switch (event) {
+      case 'fs:chunk-ready':
+        this.ctx.emit('fs:chunk-ready', payload as IpcEventMap['fs:chunk-ready']);
+        break;
+      case 'fs:scan-complete':
+        this.ctx.emit('fs:scan-complete', payload as IpcEventMap['fs:scan-complete']);
+        break;
+      case 'fs:items-changed':
+        this.ctx.emit('fs:items-changed', payload as IpcEventMap['fs:items-changed']);
+        break;
+      case 'thumb:batch-ready':
+        this.ctx.emit('thumb:batch-ready', payload as IpcEventMap['thumb:batch-ready']);
+        break;
+      case 'quicklook:target-changed':
+        this.ctx.emit(
+          'quicklook:target-changed',
+          payload as IpcEventMap['quicklook:target-changed'],
+        );
+        break;
+    }
+  }
+
+  private async invokeMock<K extends IpcCommandName>(
+    command: K,
+    request: IpcCommandMap[K]['request'],
+  ): Promise<IpcCommandMap[K]['response']> {
+    switch (command) {
+      case IPC_COMMANDS.HOST_GET_INFO: {
+        const enabledBackendPlugins = Object.entries(this.mockPluginsConfig.backend)
+          .filter(([, state]) => state.enabled)
+          .map(([id]) => id);
+        return {
+          ...this.mockHostInfo,
+          enabledBackendPlugins,
+        } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG:
+        return clonePluginsConfig(this.mockPluginsConfig) as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG]['request'];
+        this.mockPluginsConfig = clonePluginsConfig(payload.config);
+        return { saved: true } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.HOST_SET_BACKEND_PLUGIN: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.HOST_SET_BACKEND_PLUGIN]['request'];
+        this.mockPluginsConfig.backend[payload.pluginId] = { enabled: payload.enabled };
+        return {
+          pluginId: payload.pluginId,
+          enabled: payload.enabled,
+          active: payload.enabled,
+        } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.HOST_OPEN_WORKSPACE: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.HOST_OPEN_WORKSPACE]['request'];
+        const existing = this.mockWorkspaces.get(payload.path);
+        return (
+          existing ?? createEmptyWorkspace(payload.path.split(/[\\/]/).pop() || 'Untitled', payload.path)
+        ) as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.HOST_SAVE_WORKSPACE: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.HOST_SAVE_WORKSPACE]['request'];
+        this.mockWorkspaces.set(payload.path, payload.document);
+        return { saved: true, path: payload.path } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.HOST_OPEN_QUICKLOOK: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.HOST_OPEN_QUICKLOOK]['request'];
+        this.ctx.emit('quicklook:target-changed', { item: payload.item });
+        return { opened: true, windowLabel: 'quicklook' } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.HOST_CLOSE_QUICKLOOK:
+        this.ctx.emit('quicklook:target-changed', { item: null });
+        return { closed: true } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.FS_SCAN_DIRECTORY: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_SCAN_DIRECTORY]['request'];
+        this.scanCounter += 1;
+        return {
+          taskId: `mock-scan-${this.scanCounter}`,
+          rootPath: payload.rootPath,
+        } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.FS_CANCEL_SCAN: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_CANCEL_SCAN]['request'];
+        return { cancelled: true, taskId: payload.taskId } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.FS_QUERY_INDEX:
+        return {
+          entries: [],
+          totalIndexed: 0,
+          matched: 0,
+          elapsedMs: 0,
+        } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.FS_WATCH_DIRECTORY: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_WATCH_DIRECTORY]['request'];
+        return { watching: true, rootPath: payload.rootPath } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.FS_UNWATCH_DIRECTORY:
+        return { watching: false } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT]['request'];
+        return {
+          accepted: payload.items.length,
+          generation: payload.generation,
+        } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.THUMB_REQUEST_BATCH: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.THUMB_REQUEST_BATCH]['request'];
+        return { queued: payload.items.length } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.ARCHIVE_LIST_ENTRIES: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.ARCHIVE_LIST_ENTRIES]['request'];
+        return {
+          archivePath: payload.archivePath,
+          entries: [],
+          totalEntries: 0,
+        } as IpcCommandMap[K]['response'];
+      }
+    }
+  }
+}

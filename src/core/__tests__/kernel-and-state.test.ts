@@ -1,0 +1,196 @@
+import { createElement } from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { FrontendKernel } from '@core/kernel';
+import { AppShell } from '@core/shell';
+import { FALLBACK_WORKSPACE_ID } from '@core/services/workspace.service';
+import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
+import type { CanvasItem, CanvasRelation } from '@shared/domain';
+
+function makeItem(index: number, overrides?: Partial<CanvasItem>): CanvasItem {
+  return {
+    id: `item-${index}`,
+    kind: 'image',
+    title: `photo-${index}.png`,
+    sourcePath: `/photos/photo-${index}.png`,
+    archiveSource: null,
+    mimeType: 'image/png',
+    position: { x: (index % 20) * 200, y: Math.floor(index / 20) * 180 },
+    size: { width: 160, height: 120 },
+    rotation: 0,
+    zIndex: 0,
+    parentGroupId: null,
+    displayUrl: null,
+    loadedLod: 'lod0',
+    metadata: { size: 1024 + index, mtimeMs: 1700000000000 + index },
+    ...overrides,
+  };
+}
+
+describe('FrontendKernel and StateService', () => {
+  let activeKernel: FrontendKernel | null = null;
+
+  afterEach(() => {
+    cleanup();
+    activeKernel?.dispose();
+    activeKernel = null;
+  });
+
+  it('boots cleanly with zero plugins, renders AppShell fallback, and round-trips workspace documents', async () => {
+    const kernel = new FrontendKernel();
+    activeKernel = kernel;
+    await kernel.boot({ loadConfig: false });
+
+    render(createElement(AppShell, { kernel }));
+
+    // Top bar
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Plugins (0)' })).toBeInTheDocument();
+
+    // Status bar
+    expect(screen.getByText('Fallback List', { selector: '.fl-status-pill' })).toBeInTheDocument();
+    expect(screen.getByText('Items: 0 / 0 indexed')).toBeInTheDocument();
+    expect(screen.getByText('Plugins: 0/0')).toBeInTheDocument();
+
+    // Fallback workspace
+    expect(screen.getByTestId('fallback-workspace')).toBeInTheDocument();
+    expect(screen.getByText('Fallback Spatial List')).toBeInTheDocument();
+    expect(kernel.workspace.getActiveId()).toBe(FALLBACK_WORKSPACE_ID);
+
+    // Workspace document round-trip
+    const itemA = makeItem(1);
+    const itemB = makeItem(2, { kind: 'note', title: 'notes.md', sourcePath: '/notes.md' });
+    const relation: CanvasRelation = {
+      id: 'rel-1-2',
+      sourceId: itemA.id,
+      targetId: itemB.id,
+      kind: 'link',
+      label: 'related',
+    };
+
+    kernel.state.setWorkspaceMeta('RoundTrip Canvas', '/workspace/root');
+    kernel.state.setViewport({
+      x: 120,
+      y: 80,
+      zoom: 1.25,
+      width: 1440,
+      height: 900,
+      bounds: { minX: 120, minY: 80, maxX: 1272, maxY: 800 },
+    });
+    kernel.state.enqueueUpserts([itemA, itemB]);
+    kernel.state.flush();
+    kernel.state.setRelations([relation]);
+
+    const snapshotDoc = kernel.state.toWorkspaceDocument();
+    expect(snapshotDoc.items).toHaveLength(2);
+    expect(snapshotDoc.relations).toHaveLength(1);
+    expect(snapshotDoc.name).toBe('RoundTrip Canvas');
+    expect(snapshotDoc.rootPath).toBe('/workspace/root');
+
+    kernel.state.clearWorkspace();
+    expect(kernel.state.getState().items.size).toBe(0);
+    expect(kernel.state.getState().relations.size).toBe(0);
+    expect(kernel.state.getState().rootPath).toBeNull();
+    expect(kernel.state.getState().workspaceName).toBe('Untitled Workspace');
+
+    kernel.state.loadWorkspaceDocument(snapshotDoc);
+    const restored = kernel.state.getState();
+    expect(restored.workspaceName).toBe('RoundTrip Canvas');
+    expect(restored.rootPath).toBe('/workspace/root');
+    expect(restored.viewport).toEqual(snapshotDoc.viewport);
+    expect(restored.items.size).toBe(2);
+    expect(restored.items.get(itemA.id)).toEqual(itemA);
+    expect(restored.items.get(itemB.id)).toEqual(itemB);
+    expect(restored.relations.size).toBe(1);
+    expect(restored.relations.get(relation.id)).toEqual(relation);
+  });
+
+  it('merges a 5,000-event burst in a single fast batch while preserving selection', async () => {
+    const kernel = new FrontendKernel();
+    activeKernel = kernel;
+    await kernel.boot({ loadConfig: false });
+
+    // Pre-populate and select several items before the burst
+    const initialItems = [makeItem(0), makeItem(1), makeItem(2), makeItem(3), makeItem(4)];
+    kernel.state.enqueueUpserts(initialItems);
+    kernel.state.flush();
+
+    const preSelectedIds = ['item-0', 'item-2', 'item-4'];
+    kernel.state.setSelection(preSelectedIds);
+
+    const commitsBefore = kernel.state.buffer.commitCount;
+
+    // Enqueue 5,000 updates synchronously (2,500 fs:chunk-ready upserts + 2,500 thumb:batch-ready patches)
+    for (let i = 0; i < 2500; i += 1) {
+      kernel.state.enqueueUpserts([makeItem(100 + i)]);
+      kernel.state.enqueuePatches([
+        {
+          id: `item-${100 + i}`,
+          displayUrl: `asset://thumb-${100 + i}.webp`,
+          loadedLod: 'lod1',
+        },
+      ]);
+    }
+
+    kernel.state.flush();
+
+    const commitsDelta = kernel.state.buffer.commitCount - commitsBefore;
+    const mergeMs = kernel.state.buffer.lastMergeMs;
+
+    console.info(`[BatchDiffBuffer] 5,000-event burst merged in ${mergeMs.toFixed(2)}ms (${commitsDelta} commit(s))`);
+
+    expect(commitsDelta).toBeLessThanOrEqual(5);
+    expect(mergeMs).toBeLessThan(50);
+
+    const finalState = kernel.state.getState();
+    expect(finalState.items.size).toBe(2505);
+    expect(finalState.items.get('item-100')?.loadedLod).toBe('lod1');
+    expect(finalState.items.get('item-2599')?.displayUrl).toBe('asset://thumb-2599.webp');
+
+    for (const selectedId of preSelectedIds) {
+      expect(finalState.selection.has(selectedId)).toBe(true);
+    }
+    expect(finalState.selection.size).toBe(preSelectedIds.length);
+  });
+
+  it('leaves zero UI or workspace residue when disabling all 6 plugins at runtime', async () => {
+    const kernel = new FrontendKernel();
+    activeKernel = kernel;
+
+    for (const plugin of BUILTIN_FRONTEND_PLUGINS) {
+      kernel.registerPlugin(plugin);
+    }
+    await kernel.boot({ loadConfig: false });
+
+    const pluginsBefore = kernel.getPlugins();
+    expect(pluginsBefore).toHaveLength(6);
+    expect(pluginsBefore.every((p) => p.active)).toBe(true);
+    expect(kernel.workspace.getActiveId()).toBe('workspace-reactflow');
+
+    const uiBefore = kernel.ui.getSnapshot();
+    const totalSlotsBefore =
+      uiBefore.toolbarActions.length +
+      uiBefore.sidebarPanels.length +
+      uiBefore.canvasOverlays.length +
+      uiBefore.omniModals.length +
+      uiBefore.contextMenuItems.length;
+    expect(totalSlotsBefore).toBeGreaterThan(0);
+
+    for (const plugin of BUILTIN_FRONTEND_PLUGINS) {
+      const ok = await kernel.disablePlugin(plugin.manifest.id);
+      expect(ok).toBe(true);
+    }
+
+    const pluginsAfter = kernel.getPlugins();
+    expect(pluginsAfter.every((p) => !p.active)).toBe(true);
+
+    const uiAfter = kernel.ui.getSnapshot();
+    expect(uiAfter.toolbarActions).toEqual([]);
+    expect(uiAfter.sidebarPanels).toEqual([]);
+    expect(uiAfter.canvasOverlays).toEqual([]);
+    expect(uiAfter.omniModals).toEqual([]);
+    expect(uiAfter.contextMenuItems).toEqual([]);
+    expect(kernel.workspace.getActiveId()).toBe(FALLBACK_WORKSPACE_ID);
+  });
+});

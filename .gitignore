@@ -3,13 +3,13 @@ node_modules/
 .pnpm-store/
 
 # Frontend build output
-frontend/dist/
-frontend/coverage/
+dist/
+coverage/
 
 # Rust / Tauri build output
 target/
-backend/src-tauri/target/
-backend/src-tauri/gen/schemas/
+src-tauri/target/
+src-tauri/gen/schemas/
 
 # Local environment overrides
 .env.local
