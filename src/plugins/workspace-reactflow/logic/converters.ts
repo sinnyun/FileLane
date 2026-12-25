@@ -30,6 +30,7 @@ export interface FlowNodeRenderOptions {
   hiddenIds?: ReadonlySet<string>;
   collapsed?: ReadonlyMap<string, CollapsedRenderInfo>;
   schemaCards?: ReadonlyMap<string, RelationCardModelLike>;
+  relations?: ReadonlyMap<string, CanvasRelation>;
 }
 
 export interface FlowEdgeRenderOptions {
@@ -95,6 +96,7 @@ export function toFlowNodes(
   const collapsed = options?.collapsed;
   const lineage = options?.lineage;
   const schemaCards = options?.schemaCards;
+  const relations = options?.relations;
 
   const groups: CanvasItem[] = [];
   const rest: CanvasItem[] = [];
@@ -111,9 +113,86 @@ export function toFlowNodes(
 
   const ordered = [...groups, ...rest];
   const childCounts = countChildrenByGroup(items);
+  const childPreviewsByGroup = new Map<string, CanvasItem[]>();
+  const childIdsByGroup = new Map<string, Set<string>>();
+  const referencedIdsByGroup = new Map<string, Set<string>>();
+
+  const addPreview = (groupId: string, candidate: CanvasItem, referenced: boolean): void => {
+    let seen = childIdsByGroup.get(groupId);
+    if (!seen) {
+      seen = new Set();
+      childIdsByGroup.set(groupId, seen);
+    }
+    if (seen.has(candidate.id)) {
+      if (referenced) {
+        let refSet = referencedIdsByGroup.get(groupId);
+        if (!refSet) {
+          refSet = new Set();
+          referencedIdsByGroup.set(groupId, refSet);
+        }
+        refSet.add(candidate.id);
+      }
+      return;
+    }
+    seen.add(candidate.id);
+    let list = childPreviewsByGroup.get(groupId);
+    if (!list) {
+      list = [];
+      childPreviewsByGroup.set(groupId, list);
+    }
+    list.push(candidate);
+    if (referenced) {
+      let refSet = referencedIdsByGroup.get(groupId);
+      if (!refSet) {
+        refSet = new Set();
+        referencedIdsByGroup.set(groupId, refSet);
+      }
+      refSet.add(candidate.id);
+    }
+  };
+
+  for (const candidate of items.values()) {
+    const parentId = candidate.parentGroupId;
+    if (!parentId) {
+      continue;
+    }
+    addPreview(parentId, candidate, false);
+  }
+
+  // Keep files that were dragged out onto the canvas (connected by `contains`
+  // with `parentGroupId === null`) visible inside their source folder, marked
+  // as referenced.
+  if (relations) {
+    for (const rel of relations.values()) {
+      if (rel.kind !== 'contains') {
+        continue;
+      }
+      const source = items.get(rel.sourceId);
+      const target = items.get(rel.targetId);
+      if (!source || !target || (source.kind !== 'folder' && source.kind !== 'group')) {
+        continue;
+      }
+      const isReferencedOut = target.parentGroupId !== source.id;
+      addPreview(source.id, target, isReferencedOut);
+    }
+  }
+  for (const list of childPreviewsByGroup.values()) {
+    list.sort((a, b) => {
+      const aHasImg = a.kind === 'image' && Boolean(a.displayUrl) ? 0 : a.kind === 'image' ? 1 : a.kind === 'folder' ? 2 : 3;
+      const bHasImg = b.kind === 'image' && Boolean(b.displayUrl) ? 0 : b.kind === 'image' ? 1 : b.kind === 'folder' ? 2 : 3;
+      return aHasImg - bHasImg;
+    });
+  }
   const nodes: CanvasFlowNode[] = [];
   for (const item of ordered) {
     const childCount = childCounts.get(item.id);
+    const childPreviews =
+      item.kind === 'folder' || item.kind === 'group'
+        ? childPreviewsByGroup.get(item.id)
+        : undefined;
+    const referencedSet = referencedIdsByGroup.get(item.id);
+    const referencedChildIds =
+      referencedSet && referencedSet.size > 0 ? Array.from(referencedSet) : undefined;
     const collapsedInfo = collapsed?.get(item.id);
     const role = lineage ? lineageNodeRole(lineage, item.id) : null;
     const opacity = lineage ? lineageNodeOpacity(lineage, item.id) : 1;
@@ -128,6 +207,8 @@ export function toFlowNodes(
       item,
       onExpandArchive,
       ...(childCount !== undefined ? { childCount } : {}),
+      ...(childPreviews && childPreviews.length > 0 ? { childPreviews } : {}),
+      ...(referencedChildIds ? { referencedChildIds } : {}),
       ...(collapsedInfo
         ? { collapsedHiddenCount: collapsedInfo.hiddenCount, collapsed: true }
         : {}),

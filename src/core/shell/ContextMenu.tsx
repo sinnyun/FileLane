@@ -36,6 +36,16 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
   const contextMenu = uiSnapshot.contextMenu;
   const items = uiSnapshot.contextMenuItems;
   const isOpen = contextMenu !== null && items.length > 0;
+  const visibleItems = contextMenu
+    ? contextMenu.targetIds.length === 0
+      ? items.filter(
+          (item) =>
+            item.id !== 'flow-assist-duplicate' &&
+            item.id !== 'flow-assist-delete' &&
+            item.id !== 'folder-container-toggle-collapse',
+        )
+      : items
+    : [];
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -68,24 +78,24 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
     };
   }, [isOpen, kernel]);
 
-  if (!contextMenu || items.length === 0) {
+  if (!contextMenu || visibleItems.length === 0) {
     return null;
   }
 
-  const { left, top } = clampPosition(contextMenu.x, contextMenu.y, items.length);
+  const { left, top } = clampPosition(contextMenu.x, contextMenu.y, visibleItems.length);
 
   return (
     <div
       ref={menuRef}
       className="fl-context-menu"
       role="menu"
-      aria-label="Canvas Context Menu"
+      aria-label="画布右键菜单"
       style={{ left: `${left}px`, top: `${top}px` }}
       onContextMenu={(event) => {
         event.preventDefault();
       }}
     >
-      {items.map((item) => (
+      {visibleItems.map((item) => (
         <button
           key={item.id}
           type="button"

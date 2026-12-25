@@ -1,17 +1,114 @@
 import type { FrontendPluginDefinition } from '@core/kernel/types';
+import type { CanvasItem, CanvasRelation } from '@shared/domain';
+import { getNextLatticeStage } from './components/nodes/helpers';
 import { ReactFlowWorkspace } from './components/ReactFlowWorkspace';
 import { workspaceReactFlowManifest } from './manifest';
 
 export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
   manifest: workspaceReactFlowManifest,
   apply(ctx) {
-    ctx.effect(() =>
-      ctx.workspace.registerWorkspace(workspaceReactFlowManifest.id, {
+    ctx.effect(() => {
+      const disposeWorkspace = ctx.workspace.registerWorkspace(workspaceReactFlowManifest.id, {
         id: workspaceReactFlowManifest.id,
         label: workspaceReactFlowManifest.name,
         component: ReactFlowWorkspace,
-      }),
-    );
+      });
+
+      const disposeAdvance = ctx.ui.registerContextMenuItem({
+        id: 'lattice-advance-stage',
+        label: '推进到下一阶段',
+        hint: '00→05',
+        order: 15,
+        onSelect: (targetIds) => {
+          const itemId = targetIds[0];
+          if (!itemId) {
+            return;
+          }
+          const stateSnap = ctx.canvasState.getState();
+          const source = stateSnap.items.get(itemId);
+          if (!source) {
+            return;
+          }
+          const currentStage =
+            typeof source.metadata.stage === 'string' ? source.metadata.stage : undefined;
+          const nextStage = getNextLatticeStage(currentStage);
+          if (nextStage === currentStage) {
+            ctx.ui.pushToast(`已处于最终阶段「${nextStage}」`, 'info', 1800);
+            return;
+          }
+          const now = Date.now();
+          const nextId = `stage-${now}-${Math.floor(Math.random() * 1000)}`;
+          const nextItem: CanvasItem = {
+            ...source,
+            id: nextId,
+            position: { x: source.position.x + source.size.width + 90, y: source.position.y },
+            zIndex: source.zIndex + 1,
+            metadata: { ...source.metadata, stage: nextStage, promotedFrom: source.id },
+          };
+          const nextRel: CanvasRelation = {
+            id: `rel-stage-${now}`,
+            sourceId: source.id,
+            targetId: nextId,
+            kind: source.kind === 'image' || source.kind === 'file' ? 'derived' : 'link',
+            label: nextStage,
+          };
+          const nextRelations = new Map(stateSnap.relations);
+          nextRelations.set(nextRel.id, nextRel);
+          ctx.canvasState.commitGraph({ upserts: [nextItem], relations: nextRelations });
+          ctx.canvasState.setSelection([nextId], false);
+          ctx.ui.pushToast(`已推进至「${nextStage}」并建立连线`, 'success', 2200);
+        },
+      });
+
+      const disposeBranch = ctx.ui.registerContextMenuItem({
+        id: 'lattice-branch-item',
+        label: '复制创建分支',
+        hint: '分支',
+        order: 16,
+        onSelect: (targetIds) => {
+          const itemId = targetIds[0];
+          if (!itemId) {
+            return;
+          }
+          const stateSnap = ctx.canvasState.getState();
+          const source = stateSnap.items.get(itemId);
+          if (!source) {
+            return;
+          }
+          const now = Date.now();
+          const branchId = `branch-${now}-${Math.floor(Math.random() * 1000)}`;
+          const branchItem: CanvasItem = {
+            ...source,
+            id: branchId,
+            title: `${source.title} (分支)`,
+            position: {
+              x: source.position.x + source.size.width + 90,
+              y: source.position.y + source.size.height + 40,
+            },
+            zIndex: source.zIndex + 1,
+            metadata: { ...source.metadata, branchedFrom: source.id },
+          };
+          const branchRel: CanvasRelation = {
+            id: `rel-branch-${now}`,
+            sourceId: source.id,
+            targetId: branchId,
+            kind: 'derived',
+            label: '分支',
+          };
+          const nextRelations = new Map(stateSnap.relations);
+          nextRelations.set(branchRel.id, branchRel);
+          ctx.canvasState.commitGraph({ upserts: [branchItem], relations: nextRelations });
+          ctx.canvasState.setSelection([branchId], false);
+          ctx.ui.pushToast(`已从「${source.title}」创建分支并建立连线`, 'success', 2200);
+        },
+      });
+
+      return () => {
+        disposeAdvance();
+        disposeBranch();
+        disposeWorkspace();
+      };
+    });
   },
 };
 

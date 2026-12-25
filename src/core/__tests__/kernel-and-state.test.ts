@@ -45,18 +45,18 @@ describe('FrontendKernel and StateService', () => {
     render(createElement(AppShell, { kernel }));
 
     // Top bar
-    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Plugins (0)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '打开' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '保存' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '插件 (0)' })).toBeInTheDocument();
 
     // Status bar
-    expect(screen.getByText('Fallback List', { selector: '.fl-status-pill' })).toBeInTheDocument();
-    expect(screen.getByText('Items: 0 / 0 indexed')).toBeInTheDocument();
-    expect(screen.getByText('Plugins: 0/0')).toBeInTheDocument();
+    expect(screen.getByText('备用列表', { selector: '.fl-status-pill' })).toBeInTheDocument();
+    expect(screen.getByText('项目：0 / 已索引 0')).toBeInTheDocument();
+    expect(screen.getByText('插件：0/0')).toBeInTheDocument();
 
     // Fallback workspace
     expect(screen.getByTestId('fallback-workspace')).toBeInTheDocument();
-    expect(screen.getByText('Fallback Spatial List')).toBeInTheDocument();
+    expect(screen.getByText('备用空间列表')).toBeInTheDocument();
     expect(kernel.workspace.getActiveId()).toBe(FALLBACK_WORKSPACE_ID);
 
     // Workspace document round-trip
@@ -93,7 +93,7 @@ describe('FrontendKernel and StateService', () => {
     expect(kernel.state.getState().items.size).toBe(0);
     expect(kernel.state.getState().relations.size).toBe(0);
     expect(kernel.state.getState().rootPath).toBeNull();
-    expect(kernel.state.getState().workspaceName).toBe('Untitled Workspace');
+    expect(kernel.state.getState().workspaceName).toBe('未命名工作区');
 
     kernel.state.loadWorkspaceDocument(snapshotDoc);
     const restored = kernel.state.getState();
@@ -229,17 +229,17 @@ describe('FrontendKernel and StateService', () => {
     render(createElement(AppShell, { kernel }));
 
     // Add Folder: validation rejects an empty name, then creates the folder.
-    await user.click(screen.getByRole('button', { name: 'Add Folder' }));
-    expect(screen.getByRole('dialog', { name: 'Add Folder' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Create Folder' }));
-    expect(screen.getByText('Please enter a folder name.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '新建文件夹' }));
+    expect(screen.getByRole('dialog', { name: '新建文件夹' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '创建文件夹' }));
+    expect(screen.getByText('请输入文件夹名称。')).toBeInTheDocument();
     expect(kernel.state.getState().items.size).toBe(0);
 
-    await user.type(screen.getByLabelText('Folder name'), '测试文件夹');
-    await user.type(screen.getByLabelText('Path (optional)'), '/photos/references');
-    await user.click(screen.getByRole('button', { name: 'Create Folder' }));
+    await user.type(screen.getByLabelText('文件夹名称'), '测试文件夹');
+    await user.type(screen.getByLabelText('路径（可选）'), '/photos/references');
+    await user.click(screen.getByRole('button', { name: '创建文件夹' }));
 
-    expect(screen.queryByRole('dialog', { name: 'Add Folder' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '新建文件夹' })).not.toBeInTheDocument();
     const afterFolder = kernel.state.getState();
     expect(afterFolder.items.size).toBe(1);
     const folder = Array.from(afterFolder.items.values())[0];
@@ -251,12 +251,12 @@ describe('FrontendKernel and StateService', () => {
     expect(afterFolder.selection.has(folder?.id ?? '')).toBe(true);
 
     // Add Node: defaults to a note, allows choosing a kind, and closes on Escape.
-    await user.click(screen.getByRole('button', { name: 'Add Node' }));
-    expect(screen.getByRole('dialog', { name: 'Add Node' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Node title')).toHaveValue('');
-    await user.type(screen.getByLabelText('Node title'), '测试节点');
-    await user.selectOptions(screen.getByLabelText('Node type'), 'image');
-    await user.click(screen.getByRole('button', { name: 'Create Node' }));
+    await user.click(screen.getByRole('button', { name: '新建节点' }));
+    expect(screen.getByRole('dialog', { name: '新建节点' })).toBeInTheDocument();
+    expect(screen.getByLabelText('节点标题')).toHaveValue('');
+    await user.type(screen.getByLabelText('节点标题'), '测试节点');
+    await user.selectOptions(screen.getByLabelText('节点类型'), 'image');
+    await user.click(screen.getByRole('button', { name: '创建节点' }));
 
     const afterNode = kernel.state.getState();
     expect(afterNode.items.size).toBe(2);
@@ -264,9 +264,9 @@ describe('FrontendKernel and StateService', () => {
     expect(node?.kind).toBe('image');
     expect(node?.position).not.toEqual(folder?.position);
 
-    await user.click(screen.getByRole('button', { name: 'Add Folder' }));
-    expect(screen.getByRole('dialog', { name: 'Add Folder' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '新建文件夹' }));
+    expect(screen.getByRole('dialog', { name: '新建文件夹' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog', { name: 'Add Folder' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '新建文件夹' })).not.toBeInTheDocument();
   });
 });

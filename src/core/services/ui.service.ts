@@ -42,6 +42,15 @@ export interface OpenContextMenuState {
   targetIds: string[];
 }
 
+export type ToastKind = 'info' | 'success' | 'warning' | 'error';
+
+export interface ToastItem {
+  id: string;
+  message: string;
+  kind: ToastKind;
+  durationMs: number;
+}
+
 export interface UISnapshot {
   toolbarActions: ToolbarActionSlot[];
   sidebarPanels: SidebarPanelSlot[];
@@ -49,6 +58,7 @@ export interface UISnapshot {
   contextMenu: OpenContextMenuState | null;
   canvasOverlays: CanvasOverlaySlot[];
   omniModals: OmniModalSlot[];
+  toasts: ToastItem[];
 }
 
 export type UIChangeListener = () => void;
@@ -65,6 +75,8 @@ export class UIService extends Service {
   private readonly omniModals: Map<string, OmniModalSlot> = new Map();
   private readonly listeners: Set<UIChangeListener> = new Set();
   private contextMenu: OpenContextMenuState | null = null;
+  private toasts: ToastItem[] = [];
+  private toastSeq = 0;
   private cachedSnapshot: UISnapshot = {
     toolbarActions: [],
     sidebarPanels: [],
@@ -72,6 +84,7 @@ export class UIService extends Service {
     contextMenu: null,
     canvasOverlays: [],
     omniModals: [],
+    toasts: [],
   };
 
   constructor(ctx: Context) {
@@ -150,6 +163,29 @@ export class UIService extends Service {
     this.invalidate();
   }
 
+  pushToast(message: string, kind: ToastKind = 'info', durationMs = 2600): string {
+    this.toastSeq += 1;
+    const id = `toast-${this.toastSeq}`;
+    const item: ToastItem = { id, message, kind, durationMs };
+    this.toasts = [item, ...this.toasts].slice(0, 4);
+    this.invalidate();
+    if (durationMs > 0 && typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        this.dismissToast(id);
+      }, durationMs);
+    }
+    return id;
+  }
+
+  dismissToast(id: string): void {
+    const next = this.toasts.filter((toast) => toast.id !== id);
+    if (next.length === this.toasts.length) {
+      return;
+    }
+    this.toasts = next;
+    this.invalidate();
+  }
+
   getSnapshot(): UISnapshot {
     return this.cachedSnapshot;
   }
@@ -169,6 +205,7 @@ export class UIService extends Service {
       contextMenu: this.contextMenu,
       canvasOverlays: sortByOrder(this.canvasOverlays.values()),
       omniModals: sortByOrder(this.omniModals.values()),
+      toasts: this.toasts,
     };
     for (const listener of this.listeners) {
       listener();

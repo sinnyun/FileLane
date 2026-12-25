@@ -24,7 +24,7 @@ export const uiQuicklookPlugin: FrontendPluginDefinition = {
     ctx.effect(() => {
       const unregisterToolbar = ctx.ui.registerToolbarAction({
         id: 'quicklook-open',
-        label: 'QuickLook (Space)',
+        label: '快速预览 (空格)',
         order: 50,
         render: () => createElement(QuickLookToolbarAction, { ctx, onOpen: openItem }),
       });

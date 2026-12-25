@@ -53,28 +53,27 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
   const startScan = useCallback(async () => {
     const trimmed = folderPath.trim();
     if (!trimmed) {
-      setError('Please enter a directory path.');
+      setError('请输入目录路径。');
       return;
     }
     setError(null);
-    setStatusMessage('Starting directory scan...');
+    setStatusMessage('正在启动目录扫描…');
     try {
       const response = await ctx.bridge.invoke('fs:scan-directory', {
         rootPath: trimmed,
       });
-      const workspaceName = trimmed.split(/[\\/]/).filter(Boolean).pop() || 'PhotoWall';
+      const workspaceName = trimmed.split(/[\\/]/).filter(Boolean).pop() || '照片墙';
       ctx.canvasState.setWorkspaceMeta(workspaceName, response.rootPath);
       if (isTauri) {
         ctx.canvasState.setScanState(response.taskId, true);
-        setStatusMessage(`Scanning ${response.rootPath} (task ${response.taskId})`);
+        setStatusMessage(`正在扫描 ${response.rootPath}（任务 ${response.taskId}）`);
       } else {
-        ctx.canvasState.setScanState(null, false);
         setStatusMessage(
-          `Web mode: local directory scanning is unavailable without the Tauri desktop host. Workspace root set to "${response.rootPath}". Use "Add Folder" or "Add Node" to create items manually.`,
+          `已触发网页端目录流扫描：${response.rootPath}（任务 ${response.taskId}）。如需读取真实本地图片，可点击顶栏「选本地目录」。`,
         );
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to start directory scan.');
+      setError(err instanceof Error ? err.message : '启动目录扫描失败。');
       setStatusMessage(null);
     }
   }, [ctx, folderPath, isTauri]);
@@ -86,11 +85,30 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
     try {
       await ctx.bridge.invoke('fs:cancel-scan', { taskId: activeTaskId });
       ctx.canvasState.setScanState(null, false);
-      setStatusMessage('Scan cancelled.');
+      setStatusMessage('已取消扫描。');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to cancel scan.');
+      setError(err instanceof Error ? err.message : '取消扫描失败。');
     }
   }, [activeTaskId, ctx]);
+
+  const pickDirectory = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await ctx.bridge.invoke('host:pick-directory', {
+        title: '选择要导入的文件夹',
+      });
+      if (res.path) {
+        setFolderPath(res.path);
+        if (isTauri) {
+          setStatusMessage(`已选择目录：${res.path}，点击「开始扫描」即可导入。`);
+        } else {
+          setStatusMessage(`已通过浏览器挂载目录：${res.path}（已收纳入根文件夹容器）。`);
+        }
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '打开系统文件夹选择器失败。');
+    }
+  }, [ctx, isTauri]);
 
   if (!open) {
     return null;
@@ -100,7 +118,7 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Import Folder"
+      aria-label="导入文件夹"
       onClick={closeModal}
       className="fixed inset-0 z-1000 flex items-center justify-center bg-background/60 backdrop-blur-sm"
     >
@@ -111,50 +129,60 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
         className="flex w-[min(520px,92vw)] flex-col gap-3 rounded-lg border border-border bg-card p-4.5 text-card-foreground shadow-2xl"
       >
         <div className="flex items-center justify-between">
-          <h2 className="m-0 text-base font-semibold">Import Folder</h2>
+          <h2 className="m-0 text-base font-semibold">导入文件夹</h2>
           <button
             type="button"
             onClick={closeModal}
             className="cursor-pointer rounded border border-border bg-transparent px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           >
-            Close
+            关闭
           </button>
         </div>
 
         {!isTauri && (
           <div className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2.5 py-2 text-xs leading-relaxed text-foreground">
-            Running in browser (web) mode. Real filesystem scanning requires the Tauri desktop app;
-            you can still set the workspace path here or use <strong>Add Folder</strong> /{' '}
-            <strong>Add Node</strong> in the toolbar.
+            当前运行于浏览器（网页）模式。已启用网页端桌面能力桥接：点击「开始扫描」可体验流式加载与搜索；如需读取真实本地文件夹与图片缩略图，请点击顶栏的{' '}
+            <strong>选本地目录</strong>。
           </div>
         )}
 
         <label className="flex flex-col gap-1.5 text-[13px]">
-          <span className="text-muted-foreground">Directory path</span>
-          <input
-            ref={inputRef}
-            type="text"
-            value={folderPath}
-            onChange={(e) => {
-              setFolderPath(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                closeModal();
-              } else if (e.key === 'Enter') {
-                e.preventDefault();
-                void startScan();
-              }
-            }}
-            placeholder="e.g. D:\\Photos or /Users/name/Pictures"
-            className="rounded-md border border-input bg-popover px-2.5 py-2 text-[13px] text-foreground outline-none focus:border-primary"
-          />
+          <span className="text-muted-foreground">目录路径</span>
+          <div className="flex items-center gap-2">
+            <input
+              ref={inputRef}
+              type="text"
+              value={folderPath}
+              onChange={(e) => {
+                setFolderPath(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  closeModal();
+                } else if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void startScan();
+                }
+              }}
+              placeholder="例如：D:\\Photos 或 /Users/name/Pictures"
+              className="flex-1 rounded-md border border-input bg-popover px-2.5 py-2 text-[13px] text-foreground outline-none focus:border-primary"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                void pickDirectory();
+              }}
+              className="fl-btn !h-[34px] shrink-0"
+            >
+              选择文件夹…
+            </button>
+          </div>
         </label>
 
         <div className="text-xs text-muted-foreground">
-          Status:{' '}
-          {isScanning ? `Scanning... (${indexedCount.toLocaleString()} indexed)` : `${indexedCount.toLocaleString()} indexed`}
+          状态：{' '}
+          {isScanning ? `正在扫描…（已索引 ${indexedCount.toLocaleString()} 项）` : `已索引 ${indexedCount.toLocaleString()} 项`}
         </div>
 
         {statusMessage && <div className="text-xs text-primary">{statusMessage}</div>}
@@ -169,7 +197,7 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
               }}
               className="cursor-pointer rounded-md border border-destructive/45 bg-destructive/15 px-3.5 py-1.5 text-[13px] text-destructive"
             >
-              Cancel Scan
+              取消扫描
             </button>
           )}
           <button
@@ -179,7 +207,7 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
             }}
             className="cursor-pointer rounded-md border-0 bg-primary px-3.5 py-1.5 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
           >
-            Start Scan
+            开始扫描
           </button>
         </div>
       </div>

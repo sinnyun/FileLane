@@ -14,12 +14,14 @@ pub mod commands {
     pub const HOST_SET_BACKEND_PLUGIN: &str = "host:set-backend-plugin";
     pub const HOST_OPEN_QUICKLOOK: &str = "host:open-quicklook";
     pub const HOST_CLOSE_QUICKLOOK: &str = "host:close-quicklook";
+    pub const HOST_PICK_DIRECTORY: &str = "host:pick-directory";
 
     pub const FS_SCAN_DIRECTORY: &str = "fs:scan-directory";
     pub const FS_CANCEL_SCAN: &str = "fs:cancel-scan";
     pub const FS_QUERY_INDEX: &str = "fs:query-index";
     pub const FS_WATCH_DIRECTORY: &str = "fs:watch-directory";
     pub const FS_UNWATCH_DIRECTORY: &str = "fs:unwatch-directory";
+    pub const FS_MOVE_ENTRY: &str = "fs:move-entry";
 
     pub const THUMB_SET_PRIORITY_VIEWPORT: &str = "thumb:set-priority-viewport";
     pub const THUMB_REQUEST_BATCH: &str = "thumb:request-batch";
@@ -108,6 +110,35 @@ pub struct OpenQuickLookResponse {
 #[serde(rename_all = "camelCase")]
 pub struct CloseQuickLookResponse {
     pub closed: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickDirectoryRequest {
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickDirectoryResponse {
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveEntryRequest {
+    pub source_path: String,
+    pub target_dir: String,
+    pub entry_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveEntryResponse {
+    pub moved: bool,
+    pub old_path: String,
+    pub new_path: String,
+    pub simulated: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

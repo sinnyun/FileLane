@@ -5,10 +5,13 @@ export interface LodStatusBadgeProps {
 }
 
 export function LodStatusBadge({ stats }: LodStatusBadgeProps) {
+  if (stats.indexedCount === 0 && stats.cacheSize === 0) {
+    return null;
+  }
   return (
     <div
       data-testid="lod-status-badge"
-      className="pointer-events-none absolute bottom-3 left-3 z-20 inline-flex select-none items-center gap-2 rounded-full border border-border bg-card/90 px-2.5 py-1 font-mono text-[11px] text-foreground shadow-sm backdrop-blur-sm"
+      className="pointer-events-none absolute bottom-3 left-14 z-20 inline-flex select-none items-center gap-2 rounded-full border border-border bg-card/90 px-2.5 py-1 font-mono text-[11px] text-foreground shadow-sm backdrop-blur-sm"
     >
       <span>
         LOD {stats.cacheSize}/{stats.maxCacheEntries}

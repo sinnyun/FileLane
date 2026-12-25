@@ -43,21 +43,21 @@ export function FolderContainerOverlay({ ctx }: FolderContainerOverlayProps) {
     <div
       data-testid="folder-container-overlay"
       data-revision={revision}
-      className="pointer-events-auto absolute top-3 right-3 z-24 flex select-none flex-col gap-1.5 rounded-md border border-emerald-500/40 bg-card/95 px-2.5 py-2 font-mono text-[11px] text-foreground shadow-lg backdrop-blur-sm"
+      className="pointer-events-auto absolute top-3 left-3 z-24 flex select-none flex-col gap-1.5 rounded-md border border-emerald-500/40 bg-card/95 px-2.5 py-2 font-mono text-[11px] text-foreground shadow-lg backdrop-blur-sm"
     >
-      <span className="font-bold text-emerald-400">COLLAPSED CONTAINERS</span>
+      <span className="font-bold text-emerald-400">已折叠容器</span>
       {collapsed.map((entry) => (
         <button
           key={entry.id}
           type="button"
-          title={`Expand ${entry.title}`}
+          title={`展开 ${entry.title}`}
           onClick={() => {
             getFolderContainerApi(ctx)?.setCollapsed(entry.id, false);
           }}
           className="flex cursor-pointer items-center justify-between gap-2.5 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-left text-[11px] text-foreground transition-colors hover:bg-emerald-500/20"
         >
           <span>{entry.title}</span>
-          <span className="text-emerald-400">{entry.hiddenCount} hidden · expand</span>
+          <span className="text-emerald-400">已隐藏 {entry.hiddenCount} 项 · 展开</span>
         </button>
       ))}
     </div>

@@ -1,4 +1,5 @@
 import { useCallback, useState, useSyncExternalStore, type ChangeEvent } from 'react';
+import SparklesIcon from 'kubai-icons-react/line/icons/sparkles';
 import type { Context } from 'cordis';
 import { getAutoLayoutController } from '../logic/controller';
 import {
@@ -67,10 +68,21 @@ export function AutoLayoutControls({ ctx }: AutoLayoutControlsProps) {
     if (!controller || running) {
       return;
     }
+    if (ctx.canvasState.getState().items.size === 0) {
+      ctx.ui.pushToast('画布暂无节点，无法执行布局', 'warning', 1800);
+      return;
+    }
     setError(null);
-    void controller.runLayout().catch((err: unknown) => {
-      setError(err instanceof Error ? err.message : 'Auto layout failed');
-    });
+    void controller
+      .runLayout()
+      .then(() => {
+        ctx.ui.pushToast(`已应用 ${AUTO_LAYOUT_LABELS[algorithm]}`, 'success', 1600);
+      })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : '自动布局失败';
+        setError(message);
+        ctx.ui.pushToast(message, 'error', 2600);
+      });
   };
 
   return (
@@ -82,11 +94,11 @@ export function AutoLayoutControls({ ctx }: AutoLayoutControlsProps) {
       }}
     >
       <select
-        aria-label="Auto Layout Algorithm"
+        aria-label="自动布局算法"
         className="fl-select"
         value={algorithm}
         onChange={handleAlgorithmChange}
-        title="Auto Layout Engine"
+        title="自动布局引擎"
       >
         {AUTO_LAYOUT_ALGORITHMS.map((entry) => (
           <option key={entry} value={entry}>
@@ -95,11 +107,11 @@ export function AutoLayoutControls({ ctx }: AutoLayoutControlsProps) {
         ))}
       </select>
       <select
-        aria-label="Auto Layout Direction"
+        aria-label="自动布局方向"
         className="fl-select"
         value={direction}
         onChange={handleDirectionChange}
-        title="Layout Direction"
+        title="布局方向"
       >
         {AUTO_LAYOUT_DIRECTIONS.map((entry) => (
           <option key={entry} value={entry}>
@@ -113,9 +125,10 @@ export function AutoLayoutControls({ ctx }: AutoLayoutControlsProps) {
         onClick={handleRun}
         disabled={running}
         aria-busy={running}
-        title="Apply auto layout"
+        title="应用自动布局"
       >
-        Run Layout
+        <SparklesIcon size={14} />
+        执行布局
       </button>
       {error && (
         <span role="alert" className="text-[11px] text-destructive">

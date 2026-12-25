@@ -15,11 +15,11 @@ export const PORT_TYPE_COLORS: Record<CardPortDefinition['dataType'], string> = 
 };
 
 export const PORT_TYPE_LABELS: Record<CardPortDefinition['dataType'], string> = {
-  asset: 'External asset',
-  layer: 'Layer / element',
-  meta: 'Metadata / attribute',
-  entry: 'Directory / archive entry',
-  output: 'Derived output',
+  asset: '外部资源',
+  layer: '图层 / 元素',
+  meta: '元数据 / 属性',
+  entry: '目录 / 压缩包条目',
+  output: '派生输出',
 };
 
 /** Port ids used on every card so schema ports and legacy edges coexist. */
@@ -45,17 +45,17 @@ export function rowPorts(
 function itemKindLabel(kind: CanvasItem['kind']): string {
   switch (kind) {
     case 'image':
-      return 'IMAGE';
+      return '图片';
     case 'file':
-      return 'FILE';
+      return '文件';
     case 'folder':
-      return 'FOLDER';
+      return '文件夹';
     case 'archive':
-      return 'ARCHIVE';
+      return '压缩包';
     case 'group':
-      return 'GROUP';
+      return '分组';
     case 'note':
-      return 'NOTE';
+      return '笔记';
   }
 }
 
@@ -93,7 +93,7 @@ export function buildCardRows(item: CanvasItem): CardFieldRow[] {
   if (typeof createdAt === 'string' && createdAt.length > 0) {
     rows.push({
       id: 'row-created',
-      label: 'Created',
+      label: '创建时间',
       value: createdAt,
       ports: [],
     });
@@ -103,7 +103,7 @@ export function buildCardRows(item: CanvasItem): CardFieldRow[] {
   if (typeof tags === 'string' && tags.trim().length > 0) {
     rows.push({
       id: 'row-tags',
-      label: 'Tags',
+      label: '标签',
       value: tags,
       ports: rowPorts('tag', 'meta'),
     });
@@ -113,7 +113,7 @@ export function buildCardRows(item: CanvasItem): CardFieldRow[] {
   if (typeof layers === 'string' && layers.trim().length > 0) {
     rows.push({
       id: 'row-layers',
-      label: 'Layers',
+      label: '图层',
       value: layers,
       ports: rowPorts('layer', 'layer'),
     });
@@ -123,7 +123,7 @@ export function buildCardRows(item: CanvasItem): CardFieldRow[] {
   if (typeof refs === 'string' && refs.trim().length > 0) {
     rows.push({
       id: 'row-refs',
-      label: 'References',
+      label: '引用',
       value: refs,
       ports: rowPorts('ref', 'asset'),
     });
@@ -133,7 +133,7 @@ export function buildCardRows(item: CanvasItem): CardFieldRow[] {
   if (typeof exportFormat === 'string' && exportFormat.trim().length > 0) {
     rows.push({
       id: 'row-export',
-      label: 'Export',
+      label: '导出',
       value: exportFormat,
       ports: rowPorts('export', 'output'),
     });
@@ -142,13 +142,13 @@ export function buildCardRows(item: CanvasItem): CardFieldRow[] {
   if (rows.length === 0) {
     const sizeLabel = formatBytes(meta.size);
     if (sizeLabel) {
-      rows.push({ id: 'row-size', label: 'Size', value: sizeLabel, ports: [] });
+      rows.push({ id: 'row-size', label: '大小', value: sizeLabel, ports: [] });
     }
     if (item.mimeType) {
       rows.push({ id: 'row-mime', label: 'MIME', value: item.mimeType, ports: [] });
     }
     if (item.sourcePath) {
-      rows.push({ id: 'row-path', label: 'Path', value: item.sourcePath, ports: [] });
+      rows.push({ id: 'row-path', label: '路径', value: item.sourcePath, ports: [] });
     }
   }
 
@@ -178,13 +178,13 @@ export function buildRelationCardModel(item: CanvasItem): RelationCardModel {
   // when no structured rows exist.
   inputPorts.unshift({
     id: DEFAULT_INPUT_HANDLE_ID,
-    label: 'Link',
+    label: '连接',
     dataType: item.kind === 'archive' ? 'entry' : 'asset',
     kind: 'target',
   });
   outputPorts.push({
     id: DEFAULT_OUTPUT_HANDLE_ID,
-    label: 'Link',
+    label: '连接',
     dataType: 'output',
     kind: 'source',
   });
@@ -259,10 +259,10 @@ export function validateFieldConnection(
   const targetPort = targetModel.inputPorts.find((port) => port.id === targetId);
 
   if (!sourcePort) {
-    return `unknown source port: ${sourceId}`;
+    return `未知源端口：${sourceId}`;
   }
   if (!targetPort) {
-    return `unknown target port: ${targetId}`;
+    return `未知目标端口：${targetId}`;
   }
 
   const compatible =
@@ -274,7 +274,7 @@ export function validateFieldConnection(
     (sourcePort.dataType === 'asset' && targetPort.dataType === 'entry');
 
   if (!compatible) {
-    return `incompatible port types: ${sourcePort.dataType} → ${targetPort.dataType}`;
+    return `端口类型不兼容：${sourcePort.dataType} → ${targetPort.dataType}`;
   }
   return true;
 }

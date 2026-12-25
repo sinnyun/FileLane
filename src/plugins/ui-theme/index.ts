@@ -16,13 +16,13 @@ export const uiThemePlugin: FrontendPluginDefinition = {
       const disposers: Array<() => void> = [
         ctx.ui.registerToolbarAction({
           id: 'ui-theme-switcher',
-          label: 'Theme',
+          label: '主题',
           order: 85,
           render: () => createElement(ThemeQuickToggle, { ctx }),
         }),
         ctx.ui.registerSidebarPanel({
           id: `${uiThemeManifest.id}-panel`,
-          title: 'Theme',
+          title: '主题',
           order: 90,
           component: ThemeSettingsPanel,
         }),

@@ -21,7 +21,7 @@ export const featureFileRelationCardPlugin: FrontendPluginDefinition = {
           const source = snapshot.items.get(candidate.sourceId);
           const target = snapshot.items.get(candidate.targetId);
           if (!source || !target) {
-            return 'missing node';
+            return '缺少节点';
           }
           // Only field-level (schema) connections are validated here; generic
           // card-to-card links keep the default behavior.
@@ -41,15 +41,15 @@ export const featureFileRelationCardPlugin: FrontendPluginDefinition = {
         disposeValidator,
         ctx.ui.registerSidebarPanel({
           id: `${featureFileRelationCardManifest.id}-panel`,
-          title: 'File Schema Card',
+          title: 'Schema',
           order: 20,
           component: RelationCardPanel,
         }),
         ctx.ui.registerContextMenuItem({
           id: 'file-relation-card-toggle-schema',
-          label: 'Toggle Schema Cards',
+          label: '切换 Schema 卡片',
           order: 30,
-          hint: 'Ports',
+          hint: '端口',
           onSelect: () => {
             api.setSchemaMode(!api.isSchemaMode());
           },

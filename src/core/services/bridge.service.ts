@@ -216,6 +216,8 @@ export class BridgeService extends Service {
       case IPC_COMMANDS.HOST_CLOSE_QUICKLOOK:
         this.ctx.emit('quicklook:target-changed', { item: null });
         return { closed: true } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.HOST_PICK_DIRECTORY:
+        return { path: null } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.FS_SCAN_DIRECTORY: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_SCAN_DIRECTORY]['request'];
         this.scanCounter += 1;
@@ -241,6 +243,21 @@ export class BridgeService extends Service {
       }
       case IPC_COMMANDS.FS_UNWATCH_DIRECTORY:
         return { watching: false } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.FS_MOVE_ENTRY: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_MOVE_ENTRY]['request'];
+        const sep = payload.targetDir.includes('\\') ? '\\' : '/';
+        const name =
+          payload.entryName ||
+          payload.sourcePath.split(/[\\/]/).filter(Boolean).pop() ||
+          'file';
+        const cleanDir = payload.targetDir.replace(/[\\/]+$/, '');
+        return {
+          moved: true,
+          oldPath: payload.sourcePath,
+          newPath: `${cleanDir}${sep}${name}`,
+          simulated: true,
+        } as IpcCommandMap[K]['response'];
+      }
       case IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT]['request'];
         return {

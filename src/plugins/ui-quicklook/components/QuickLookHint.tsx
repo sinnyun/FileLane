@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import EyeIcon from 'kubai-icons-react/line/icons/eye';
 import type { Context } from 'cordis';
 import type { CanvasItem } from '@shared/domain';
 import { getFirstSelectedItem } from '../logic/hotkey';
@@ -14,10 +15,11 @@ export function QuickLookHint({ hasSelection, onTrigger }: QuickLookHintProps) {
       type="button"
       className="fl-btn fl-toolbar-btn fl-quicklook-btn"
       disabled={!hasSelection}
-      title="Preview selected item (Space)"
+      title="预览所选项目（空格键）"
       onClick={onTrigger}
     >
-      QuickLook (Space)
+      <EyeIcon size={14} />
+      预览
     </button>
   );
 }

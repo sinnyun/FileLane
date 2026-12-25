@@ -1,6 +1,8 @@
 export type ThemePresetId =
   | 'obsidian-dark'
   | 'slate-light'
+  | 'lattice-light'
+  | 'lattice-dark'
   | 'midnight-indigo'
   | 'nordic-forest';
 

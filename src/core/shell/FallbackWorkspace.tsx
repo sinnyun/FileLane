@@ -15,9 +15,9 @@ export function FallbackWorkspace({ ctx }: WorkspaceComponentProps) {
   return (
     <div className="fl-fallback" data-testid="fallback-workspace">
       <div className="fl-fallback-header">
-        <h2 className="fl-fallback-title">Fallback Spatial List</h2>
+        <h2 className="fl-fallback-title">备用空间列表</h2>
         <span className="fl-fallback-meta">
-          {items.length} items · {state.relations.size} relations
+          {items.length} 个项目 · {state.relations.size} 条关系
         </span>
       </div>
 
@@ -25,18 +25,18 @@ export function FallbackWorkspace({ ctx }: WorkspaceComponentProps) {
         <div className="fl-fallback-empty">
           {hasWorkspaceEngine ? (
             <>
-              <strong>No items in workspace</strong>
+              <strong>工作区暂无项目</strong>
               <span>
-                Use <em>Add Folder</em> or <em>Add Node</em> in the toolbar, or open a{' '}
-                <code>.filelane.json</code> workspace file to begin.
+                点击工具栏的<em>新建文件夹</em>或<em>新建节点</em>，或打开{' '}
+                <code>.filelane.json</code> 工作区文件开始使用。
               </span>
             </>
           ) : (
             <>
-              <strong>No workspace plugin active</strong>
+              <strong>未启用工作区插件</strong>
               <span>
-                Enable a workspace engine in <em>Plugins</em> or open a <code>.filelane.json</code>{' '}
-                workspace file to begin.
+                请在<em>插件</em>中启用工作区引擎，或打开 <code>.filelane.json</code>{' '}
+                工作区文件开始使用。
               </span>
             </>
           )}

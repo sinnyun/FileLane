@@ -9,7 +9,7 @@ export const uiInspectorPlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerSidebarPanel({
         id: 'ui-inspector-panel',
-        title: 'Inspector',
+        title: '检查器',
         order: 10,
         component: InspectorPanel,
       }),

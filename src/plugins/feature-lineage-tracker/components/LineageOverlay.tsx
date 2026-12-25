@@ -32,12 +32,12 @@ export function LineageOverlay({ ctx }: LineageOverlayProps) {
       data-testid="lineage-overlay"
       className="pointer-events-none absolute top-3 left-1/2 z-25 flex -translate-x-1/2 select-none items-center gap-2.5 rounded-full border border-purple-400/45 bg-card/95 px-3 py-1 font-mono text-[11px] text-foreground shadow-lg backdrop-blur-sm"
     >
-      <span className="font-bold text-purple-400">LINEAGE</span>
-      <span>Selected {lineage.selectedIds.length}</span>
+      <span className="font-bold text-purple-400">血缘</span>
+      <span>已选 {lineage.selectedIds.length}</span>
       <span className="text-muted-foreground">|</span>
-      <span>Upstream {lineage.ancestorIds.length}</span>
+      <span>上游 {lineage.ancestorIds.length}</span>
       <span className="text-muted-foreground">|</span>
-      <span>Downstream {lineage.descendantIds.length}</span>
+      <span>下游 {lineage.descendantIds.length}</span>
     </div>
   );
 }

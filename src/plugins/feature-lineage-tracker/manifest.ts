@@ -2,10 +2,10 @@ import type { PluginManifest } from '@core/kernel/types';
 
 export const featureLineageTrackerManifest: PluginManifest = {
   id: 'feature-lineage-tracker',
-  name: 'Lineage & Version Tracker',
+  name: '血缘与版本追踪',
   version: '0.1.0',
   category: 'feature',
   description:
-    'Data-lineage highlight for version trees: walks CanvasRelations upstream/downstream from the selection, dims unrelated nodes and marks the full ancestor/descendant chain.',
+    '版本树的数据血缘高亮：从选中项向上下游遍历关系图，淡化无关节点并标记完整的前驱/后继链路。',
   defaultEnabled: true,
 };

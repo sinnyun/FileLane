@@ -67,7 +67,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
           if (requestIdRef.current !== currentReq) {
             return;
           }
-          setError(err instanceof Error ? err.message : 'Search failed');
+          setError(err instanceof Error ? err.message : '搜索失败');
           setLoading(false);
         });
     }, SEARCH_DEBOUNCE_MS);
@@ -125,7 +125,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Omni-Search"
+      aria-label="全局搜索"
       onClick={closeModal}
       className="fixed inset-0 z-1000 flex items-start justify-center bg-background/60 pt-[12vh] backdrop-blur-sm"
     >
@@ -155,7 +155,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
                 }
               }
             }}
-            placeholder="Search indexed files, images, archives..."
+            placeholder="搜索已索引的文件、图片、压缩包…"
             className="flex-1 border-0 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
           />
           <button
@@ -169,10 +169,10 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
 
         <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-1.5 text-xs text-muted-foreground">
           <span>
-            {matched.toLocaleString()} / {totalIndexed.toLocaleString()} matched
+            匹配 {matched.toLocaleString()} / 共 {totalIndexed.toLocaleString()} 项
           </span>
           <span>
-            {loading ? 'Searching...' : `${elapsedMs.toFixed(1)} ms`}
+            {loading ? '搜索中…' : `${elapsedMs.toFixed(1)} ms`}
           </span>
         </div>
 
@@ -181,7 +181,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
             <div className="p-3.5 text-[13px] text-destructive">{error}</div>
           ) : entries.length === 0 ? (
             <div className="p-5 text-center text-[13px] text-muted-foreground">
-              {loading ? 'Querying index...' : 'No matching entries found.'}
+              {loading ? '正在查询索引…' : '未找到匹配的条目。'}
             </div>
           ) : (
             entries.map((entry) => (

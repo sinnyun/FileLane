@@ -14,12 +14,38 @@ interface SingleItemFormProps {
   formattedSize: string | null;
 }
 
+function readMetaString(item: CanvasItem, key: string): string {
+  const val = item.metadata[key];
+  return typeof val === 'string' ? val : '';
+}
+
 function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormProps) {
   const [titleDraft, setTitleDraft] = useState(item.title);
   const [xDraft, setXDraft] = useState(String(Math.round(item.position.x)));
   const [yDraft, setYDraft] = useState(String(Math.round(item.position.y)));
   const [wDraft, setWDraft] = useState(String(Math.round(item.size.width)));
   const [hDraft, setHDraft] = useState(String(Math.round(item.size.height)));
+  const [stageDraft, setStageDraft] = useState(() => readMetaString(item, 'stage'));
+  const [tagsDraft, setTagsDraft] = useState(() => readMetaString(item, 'tags'));
+  const [layersDraft, setLayersDraft] = useState(() => readMetaString(item, 'layers'));
+  const [refsDraft, setRefsDraft] = useState(() => readMetaString(item, 'refs'));
+  const [exportDraft, setExportDraft] = useState(() => readMetaString(item, 'export'));
+
+  const commitMetaField = (key: string, rawValue: string): void => {
+    const trimmed = rawValue.trim();
+    const prev = readMetaString(item, key);
+    if (trimmed === prev) {
+      return;
+    }
+    const nextMeta = { ...item.metadata };
+    if (trimmed) {
+      nextMeta[key] = trimmed;
+    } else {
+      delete nextMeta[key];
+    }
+    ctx.canvasState.enqueuePatches([{ id: item.id, metadata: nextMeta }]);
+    ctx.canvasState.flush();
+  };
 
   const commitTitle = (): void => {
     const trimmed = titleDraft.trim();
@@ -76,7 +102,7 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
       </div>
 
       <label className="fl-inspector-field flex flex-col gap-1">
-        <span className="fl-inspector-label text-[11px] text-muted-foreground">Title</span>
+        <span className="fl-inspector-label text-[11px] text-muted-foreground">标题</span>
         <input
           className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
           type="text"
@@ -111,7 +137,7 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
           />
         </label>
         <label className="fl-inspector-field flex flex-col gap-1">
-          <span className="fl-inspector-label text-[11px] text-muted-foreground">Width</span>
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">宽度</span>
           <input
             className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
             type="number"
@@ -123,7 +149,7 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
           />
         </label>
         <label className="fl-inspector-field flex flex-col gap-1">
-          <span className="fl-inspector-label text-[11px] text-muted-foreground">Height</span>
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">高度</span>
           <input
             className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
             type="number"
@@ -137,28 +163,103 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
       </div>
 
       <dl className="fl-inspector-meta m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-[11px] [&>dd]:m-0 [&>dd]:truncate [&>dd]:text-foreground [&>dt]:text-muted-foreground">
-        <dt>MIME Type</dt>
+        <dt>MIME 类型</dt>
         <dd>{item.mimeType ?? '—'}</dd>
 
         {formattedSize !== null && (
           <>
-            <dt>File Size</dt>
+            <dt>文件大小</dt>
             <dd>{formattedSize}</dd>
           </>
         )}
 
-        <dt>Source Path</dt>
+        <dt>源路径</dt>
         <dd className="fl-inspector-path">{item.sourcePath ?? '—'}</dd>
 
         {item.archiveSource && (
           <>
-            <dt>Archive</dt>
+            <dt>压缩包</dt>
             <dd className="fl-inspector-path">{item.archiveSource.archivePath}</dd>
-            <dt>Archive Entry</dt>
+            <dt>压缩包条目</dt>
             <dd className="fl-inspector-path">{item.archiveSource.entryPath}</dd>
           </>
         )}
       </dl>
+
+      <div className="flex flex-col gap-2 border-t border-border/70 pt-2.5">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          轨道与 Schema 字段
+        </span>
+        <label className="fl-inspector-field flex flex-col gap-1">
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">所属轨道 (stage)</span>
+          <input
+            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
+            type="text"
+            list="fl-inspector-track-options"
+            placeholder="例如：01 设计主题 / 02 延展设计"
+            value={stageDraft}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setStageDraft(e.target.value)}
+            onBlur={() => commitMetaField('stage', stageDraft)}
+            onKeyDown={handleKeyDown(() => commitMetaField('stage', stageDraft))}
+          />
+          <datalist id="fl-inspector-track-options">
+            <option value="00 默认空白" />
+            <option value="01 设计主题" />
+            <option value="02 延展设计" />
+            <option value="03 制作文件" />
+            <option value="04 下单文件" />
+            <option value="05 归档打包" />
+          </datalist>
+        </label>
+        <label className="fl-inspector-field flex flex-col gap-1">
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">标签 (tags)</span>
+          <input
+            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
+            type="text"
+            placeholder="例如：封面, 主视觉"
+            value={tagsDraft}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setTagsDraft(e.target.value)}
+            onBlur={() => commitMetaField('tags', tagsDraft)}
+            onKeyDown={handleKeyDown(() => commitMetaField('tags', tagsDraft))}
+          />
+        </label>
+        <label className="fl-inspector-field flex flex-col gap-1">
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">图层 (layers)</span>
+          <input
+            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
+            type="text"
+            placeholder="例如：背景, 人物"
+            value={layersDraft}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setLayersDraft(e.target.value)}
+            onBlur={() => commitMetaField('layers', layersDraft)}
+            onKeyDown={handleKeyDown(() => commitMetaField('layers', layersDraft))}
+          />
+        </label>
+        <label className="fl-inspector-field flex flex-col gap-1">
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">引用 (refs)</span>
+          <input
+            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
+            type="text"
+            placeholder="例如：moodboard.png"
+            value={refsDraft}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setRefsDraft(e.target.value)}
+            onBlur={() => commitMetaField('refs', refsDraft)}
+            onKeyDown={handleKeyDown(() => commitMetaField('refs', refsDraft))}
+          />
+        </label>
+        <label className="fl-inspector-field flex flex-col gap-1">
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">导出格式 (export)</span>
+          <input
+            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
+            type="text"
+            placeholder="例如：png, webp"
+            value={exportDraft}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setExportDraft(e.target.value)}
+            onBlur={() => commitMetaField('export', exportDraft)}
+            onKeyDown={handleKeyDown(() => commitMetaField('export', exportDraft))}
+          />
+        </label>
+      </div>
     </div>
   );
 }
@@ -174,20 +275,20 @@ export function InspectorPanel({ ctx }: InspectorPanelProps) {
     return (
       <div className="fl-inspector-panel text-xs text-foreground">
         <dl className="fl-inspector-meta m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 font-mono text-[11px] [&>dd]:m-0 [&>dd]:truncate [&>dd]:text-foreground [&>dt]:text-muted-foreground">
-          <dt>Workspace</dt>
+          <dt>工作区</dt>
           <dd>{model.workspaceName}</dd>
 
-          <dt>Root Path</dt>
+          <dt>根路径</dt>
           <dd className="fl-inspector-path">{model.rootPath ?? '—'}</dd>
 
-          <dt>Canvas Items</dt>
+          <dt>画布项目</dt>
           <dd>{model.canvasItemCount.toLocaleString()}</dd>
 
-          <dt>Indexed Total</dt>
+          <dt>已索引总数</dt>
           <dd>{model.indexedTotalCount.toLocaleString()}</dd>
 
-          <dt>Scan Status</dt>
-          <dd>{model.isScanning ? 'Scanning…' : 'Idle'}</dd>
+          <dt>扫描状态</dt>
+          <dd>{model.isScanning ? '正在扫描…' : '空闲'}</dd>
         </dl>
       </div>
     );
@@ -196,13 +297,13 @@ export function InspectorPanel({ ctx }: InspectorPanelProps) {
   if (model.mode === 'multiple') {
     return (
       <div className="fl-inspector-panel flex flex-col gap-2 text-xs text-foreground">
-        <p className="fl-inspector-summary m-0 text-muted-foreground">{model.count} items selected</p>
+        <p className="fl-inspector-summary m-0 text-muted-foreground">已选中 {model.count} 个项目</p>
         <button
           type="button"
           className="fl-inspector-danger-btn cursor-pointer rounded-md border border-destructive/45 bg-destructive/15 px-2.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/25"
           onClick={() => ctx.emit('intent:remove-items', { ids: model.selectedIds })}
         >
-          Delete Selected ({model.count})
+          删除所选 ({model.count})
         </button>
       </div>
     );

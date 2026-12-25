@@ -2,9 +2,9 @@ import type { PluginManifest } from '@core/kernel/types';
 
 export const featureLodSchedulerManifest: PluginManifest = {
   id: 'feature-lod-scheduler',
-  name: 'LOD Viewport Scheduler',
+  name: 'LOD 视口调度器',
   version: '0.1.0',
   category: 'feature',
-  description: 'R-tree spatial culling, zoom-aware LOD scheduling, and LRU memory pool.',
+  description: '基于 R 树空间剔除、缩放感知的 LOD 调度以及 LRU 内存池。',
   defaultEnabled: true,
 };

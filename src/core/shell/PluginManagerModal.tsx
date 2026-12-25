@@ -109,7 +109,7 @@ export function PluginManagerModal({ kernel, open, onClose }: PluginManagerModal
       className="fl-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Plugin Manager"
+      aria-label="插件管理"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -118,17 +118,17 @@ export function PluginManagerModal({ kernel, open, onClose }: PluginManagerModal
     >
       <div className="fl-modal">
         <div className="fl-modal-header">
-          <h2 className="fl-modal-title">Plugin Manager</h2>
+          <h2 className="fl-modal-title">插件管理</h2>
           <button type="button" className="fl-btn" onClick={onClose}>
-            Close
+            关闭
           </button>
         </div>
 
         <div className="fl-modal-body">
           <section>
-            <h3 className="fl-section-heading">Frontend Plugins ({plugins.length})</h3>
+            <h3 className="fl-section-heading">前端插件 ({plugins.length})</h3>
             {plugins.length === 0 ? (
-              <div className="fl-plugin-desc">No frontend plugins registered in this host.</div>
+              <div className="fl-plugin-desc">当前宿主未注册任何前端插件。</div>
             ) : (
               <div className="fl-plugin-list">
                 {plugins.map((plugin) => (
@@ -139,7 +139,7 @@ export function PluginManagerModal({ kernel, open, onClose }: PluginManagerModal
                         <span className="fl-plugin-badge">{plugin.manifest.category}</span>
                         <span className="fl-plugin-badge">v{plugin.manifest.version}</span>
                         {plugin.active && (
-                          <span className="fl-plugin-badge fl-plugin-badge-active">active</span>
+                          <span className="fl-plugin-badge fl-plugin-badge-active">已激活</span>
                         )}
                       </div>
                       <div className="fl-plugin-desc">{plugin.manifest.description}</div>
@@ -153,7 +153,7 @@ export function PluginManagerModal({ kernel, open, onClose }: PluginManagerModal
                           void handleToggleFrontend(plugin.manifest.id, event.target.checked);
                         }}
                       />
-                      {plugin.enabled ? 'On' : 'Off'}
+                      {plugin.enabled ? '开启' : '关闭'}
                     </label>
                   </div>
                 ))}
@@ -162,11 +162,11 @@ export function PluginManagerModal({ kernel, open, onClose }: PluginManagerModal
           </section>
 
           <section>
-            <h3 className="fl-section-heading">Backend Plugins</h3>
+            <h3 className="fl-section-heading">后端插件</h3>
             {loadingBackend ? (
-              <div className="fl-plugin-desc">Loading backend plugin status…</div>
+              <div className="fl-plugin-desc">正在加载后端插件状态…</div>
             ) : !backendPlugins || backendPlugins.length === 0 ? (
-              <div className="fl-plugin-desc">No backend plugins reported by host.</div>
+              <div className="fl-plugin-desc">宿主未报告任何后端插件。</div>
             ) : (
               <div className="fl-plugin-list">
                 {backendPlugins.map((plugin) => (
@@ -175,7 +175,7 @@ export function PluginManagerModal({ kernel, open, onClose }: PluginManagerModal
                       <div className="fl-plugin-name-row">
                         <span className="fl-plugin-name">{plugin.id}</span>
                         {plugin.enabled && (
-                          <span className="fl-plugin-badge fl-plugin-badge-active">enabled</span>
+                          <span className="fl-plugin-badge fl-plugin-badge-active">已启用</span>
                         )}
                       </div>
                       {plugin.error && <div className="fl-plugin-error">{plugin.error}</div>}
@@ -188,7 +188,7 @@ export function PluginManagerModal({ kernel, open, onClose }: PluginManagerModal
                           void handleToggleBackend(plugin.id, event.target.checked);
                         }}
                       />
-                      {plugin.enabled ? 'On' : 'Off'}
+                      {plugin.enabled ? '开启' : '关闭'}
                     </label>
                   </div>
                 ))}

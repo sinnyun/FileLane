@@ -208,7 +208,7 @@ describe('StateService history (zundo) and transactions', () => {
 
     // Self loop rejected.
     kernel.ctx.emit('intent:connect-items', { sourceId: 'a', targetId: 'a' });
-    expect(rejected).toEqual(['self loop']);
+    expect(rejected).toEqual(['不能连接到自身']);
     expect(kernel.state.getState().relations.size).toBe(0);
 
     // Multiple validators are evaluated in order; first rejection wins.

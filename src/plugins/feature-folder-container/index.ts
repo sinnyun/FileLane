@@ -87,9 +87,9 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerContextMenuItem({
           id: 'folder-container-toggle-collapse',
-          label: 'Collapse / Expand Folder',
+          label: '折叠 / 展开文件夹',
           order: 25,
-          hint: 'Sub-flow',
+          hint: '子流程',
           onSelect: (targetIds) => {
             for (const id of targetIds) {
               api.toggle(id);
@@ -98,11 +98,21 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerContextMenuItem({
           id: 'folder-container-apply-swimlanes',
-          label: 'Arrange as Swimlanes',
+          label: '按轨道排列',
           order: 26,
-          hint: 'Stage',
+          hint: '阶段',
           onSelect: () => {
-            applySwimlanes({ orientation: 'horizontal' });
+            applySwimlanes({
+              orientation: 'vertical',
+              laneOrder: [
+                '00 默认空白',
+                '01 设计主题',
+                '02 延展设计',
+                '03 制作文件',
+                '04 下单文件',
+                '05 归档打包',
+              ],
+            });
           },
         }),
       ];

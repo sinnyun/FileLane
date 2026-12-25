@@ -15,7 +15,7 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
         registerAlignmentGuides(ctx),
         ctx.ui.registerContextMenuItem({
           id: 'flow-assist-duplicate',
-          label: 'Duplicate',
+          label: '创建副本',
           hint: 'Ctrl+D',
           order: 10,
           onSelect: (targetIds) => {
@@ -28,7 +28,7 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerContextMenuItem({
           id: 'flow-assist-delete',
-          label: 'Delete',
+          label: '删除',
           hint: 'Del',
           order: 90,
           danger: true,

@@ -1,4 +1,8 @@
-import { createElement } from 'react';
+import { createElement, type ComponentType } from 'react';
+import FolderInputIcon from 'kubai-icons-react/line/icons/folder-input';
+import GridIcon from 'kubai-icons-react/line/icons/grid';
+import LayoutDashboardIcon from 'kubai-icons-react/line/icons/layout-dashboard';
+import SearchIcon from 'kubai-icons-react/line/icons/search';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { FolderImportModal } from './components/FolderImportModal';
 import { OmniSearchModal } from './components/OmniSearchModal';
@@ -9,26 +13,27 @@ import {
 import {
   DEFAULT_GRID_COLUMNS,
   archiveEntryToCanvasItem,
+  buildRootFolderId,
+  createRootFolderContainer,
   entryToCanvasItem,
 } from './logic/layout';
 import { featurePhotowallManifest } from './manifest';
 
-function renderToolbarButton(label: string, onClick: () => void) {
+function renderToolbarButton(
+  label: string,
+  Icon: ComponentType<{ size?: number }>,
+  onClick: () => void,
+  title?: string,
+) {
   return createElement(
     'button',
     {
       type: 'button',
+      className: 'fl-btn',
+      title: title ?? label,
       onClick,
-      style: {
-        padding: '4px 10px',
-        borderRadius: 6,
-        border: '1px solid rgba(148, 163, 184, 0.3)',
-        backgroundColor: 'rgba(30, 41, 59, 0.85)',
-        color: '#e2e8f0',
-        fontSize: 12,
-        cursor: 'pointer',
-      },
     },
+    createElement(Icon, { size: 14 }),
     label,
   );
 }
@@ -37,45 +42,68 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
   manifest: featurePhotowallManifest,
   apply(ctx) {
     const controller = createPhotoWallController(ctx);
-    let nextStreamIndex = ctx.canvasState.getState().items.size;
+    const rootIndexByPath = new Map<string, number>();
+    const rootOrigins = new Map<string, { x: number; y: number }>();
 
     ctx.effect(() => {
       const disposers: Array<() => void> = [
         ctx.ui.registerToolbarAction({
           id: 'photowall-import',
-          label: 'Import Folder',
+          label: '导入文件夹',
           order: 10,
           render: () =>
-            renderToolbarButton('Import Folder', () => {
-              controller.setImportOpen(true);
-            }),
+            renderToolbarButton(
+              '导入目录',
+              FolderInputIcon,
+              () => {
+                controller.setImportOpen(true);
+              },
+              '扫描并导入本地目录（桌面端）',
+            ),
         }),
         ctx.ui.registerToolbarAction({
           id: 'photowall-search',
-          label: 'Search (Alt+Space)',
+          label: '搜索 (Alt+Space)',
           order: 20,
           render: () =>
-            renderToolbarButton('Search (Alt+Space)', () => {
-              controller.toggleSearch();
-            }),
+            renderToolbarButton(
+              '搜索',
+              SearchIcon,
+              () => {
+                controller.toggleSearch();
+              },
+              '全局搜索 (Alt+Space / Ctrl+K)',
+            ),
         }),
         ctx.ui.registerToolbarAction({
           id: 'photowall-layout-grid',
-          label: 'Grid Layout',
+          label: '网格布局',
           order: 30,
           render: () =>
-            renderToolbarButton('Grid Layout', () => {
-              controller.applyLayout('grid');
-            }),
+            renderToolbarButton(
+              '网格',
+              GridIcon,
+              () => {
+                controller.applyLayout('grid');
+                ctx.ui.pushToast('已应用网格布局', 'info', 1500);
+              },
+              '应用网格布局',
+            ),
         }),
         ctx.ui.registerToolbarAction({
           id: 'photowall-layout-masonry',
-          label: 'Masonry Layout',
+          label: '瀑布流布局',
           order: 40,
           render: () =>
-            renderToolbarButton('Masonry Layout', () => {
-              controller.applyLayout('masonry');
-            }),
+            renderToolbarButton(
+              '瀑布流',
+              LayoutDashboardIcon,
+              () => {
+                controller.applyLayout('masonry');
+                ctx.ui.pushToast('已应用瀑布流布局', 'info', 1500);
+              },
+              '应用瀑布流布局',
+            ),
         }),
         ctx.ui.registerOmniModal({
           id: 'photowall-omni-search',
@@ -91,12 +119,63 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
 
       disposers.push(
         ctx.on('fs:chunk-ready', (payload) => {
+          const rootId = buildRootFolderId(payload.rootPath);
+          const upserts = [];
+          let origin = rootOrigins.get(payload.rootPath);
+          const existingRoot = ctx.canvasState.getState().items.get(rootId);
+
+          if (!existingRoot && !origin) {
+            const containerIndex = rootOrigins.size;
+            const rootContainer = createRootFolderContainer(payload.rootPath, containerIndex);
+            // Place below any existing canvas items so imported directories do not overlap them.
+            const existingItems = ctx.canvasState.getState().items;
+            if (existingItems.size > 0) {
+              let maxY = 0;
+              for (const existing of existingItems.values()) {
+                if (existing.parentGroupId !== null) {
+                  continue;
+                }
+                const bottom = existing.position.y + existing.size.height;
+                if (bottom > maxY) {
+                  maxY = bottom;
+                }
+              }
+              if (maxY > 0) {
+                rootContainer.position.y = Math.round(maxY + 72);
+              }
+            }
+            origin = {
+              x: rootContainer.position.x + 24,
+              y: rootContainer.position.y + rootContainer.size.height + 24,
+            };
+            rootOrigins.set(payload.rootPath, origin);
+            rootIndexByPath.set(payload.rootPath, 0);
+            upserts.push(rootContainer);
+          } else if (!origin) {
+            const base = existingRoot ?? createRootFolderContainer(payload.rootPath, 0);
+            origin = {
+              x: base.position.x + 24,
+              y: base.position.y + base.size.height + 24,
+            };
+            rootOrigins.set(payload.rootPath, origin);
+          }
+
+          const startIdx = rootIndexByPath.get(payload.rootPath) ?? 0;
           const items = payload.entries.map((entry, idx) =>
-            entryToCanvasItem(entry, nextStreamIndex + idx, DEFAULT_GRID_COLUMNS),
+            entryToCanvasItem(
+              entry,
+              startIdx + idx,
+              DEFAULT_GRID_COLUMNS,
+              null,
+              rootId,
+              origin,
+            ),
           );
-          nextStreamIndex += items.length;
-          if (items.length > 0) {
-            ctx.canvasState.enqueueUpserts(items);
+          rootIndexByPath.set(payload.rootPath, startIdx + items.length);
+          upserts.push(...items);
+
+          if (upserts.length > 0) {
+            ctx.canvasState.enqueueUpserts(upserts);
           }
           ctx.canvasState.setIndexedTotalCount(payload.totalIndexed);
         }),
@@ -106,6 +185,14 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
         ctx.on('fs:scan-complete', (payload) => {
           ctx.canvasState.setIndexedTotalCount(payload.totalIndexed);
           ctx.canvasState.setScanState(null, false);
+          if (!payload.cancelled && payload.emittedCount > 0) {
+            const name = payload.rootPath.split(/[\\/]/).filter(Boolean).pop() || payload.rootPath;
+            ctx.ui.pushToast(
+              `已扫描「${name}」（${payload.emittedCount} 项），已收纳入折叠的根文件夹容器`,
+              'success',
+              2800,
+            );
+          }
         }),
       );
 

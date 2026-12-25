@@ -6,7 +6,8 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use crate::core::kernel::BackendKernel;
 use crate::shared::domain::{CanvasItem, HostInfo, PluginToggleState, PluginsConfigFile, WorkspaceDocument};
 use crate::shared::protocol::{
-    CloseQuickLookResponse, OpenQuickLookRequest, OpenQuickLookResponse, OpenWorkspaceRequest,
+    CloseQuickLookResponse, MoveEntryRequest, MoveEntryResponse, OpenQuickLookRequest,
+    OpenQuickLookResponse, OpenWorkspaceRequest, PickDirectoryRequest, PickDirectoryResponse,
     QuickLookTargetChangedPayload, SaveWorkspaceRequest, SaveWorkspaceResponse,
     SetBackendPluginRequest, SetBackendPluginResponse, WritePluginsConfigRequest,
     WritePluginsConfigResponse, commands, events,
@@ -275,5 +276,73 @@ pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn Qui
                 Ok(CloseQuickLookResponse { closed })
             }
         });
+    }
+
+    // host:pick-directory (native OS folder dialog)
+    {
+        let _ = bridge.register_typed(
+            commands::HOST_PICK_DIRECTORY,
+            move |req: PickDirectoryRequest| async move {
+                let picked = tokio::task::spawn_blocking(move || {
+                    let mut dialog = rfd::FileDialog::new();
+                    if let Some(title) = req.title.filter(|t| !t.trim().is_empty()) {
+                        dialog = dialog.set_title(&title);
+                    }
+                    dialog.pick_folder()
+                })
+                .await
+                .map_err(|err| format!("Failed to open native folder picker: {err}"))?;
+
+                Ok(PickDirectoryResponse {
+                    path: picked.map(|p| p.to_string_lossy().into_owned()),
+                })
+            },
+        );
+    }
+
+    // fs:move-entry (real local file/folder move into another directory)
+    {
+        let _ = bridge.register_typed(
+            commands::FS_MOVE_ENTRY,
+            move |req: MoveEntryRequest| async move {
+                let src = PathBuf::from(&req.source_path);
+                let target_dir = PathBuf::from(&req.target_dir);
+                if !src.exists() {
+                    return Err(format!("Source path does not exist: {}", req.source_path));
+                }
+                let file_name = match req.entry_name.filter(|n| !n.trim().is_empty()) {
+                    Some(name) => name,
+                    None => src
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .ok_or_else(|| format!("Invalid source file name: {}", req.source_path))?,
+                };
+                tokio::fs::create_dir_all(&target_dir)
+                    .await
+                    .map_err(|err| format!("Failed to create target directory '{}': {err}", req.target_dir))?;
+                let dest = target_dir.join(&file_name);
+                if src == dest {
+                    return Ok(MoveEntryResponse {
+                        moved: true,
+                        old_path: req.source_path,
+                        new_path: dest.to_string_lossy().into_owned(),
+                        simulated: false,
+                    });
+                }
+                if let Err(_rename_err) = tokio::fs::rename(&src, &dest).await {
+                    // Fallback for cross-volume moves on Windows/Linux.
+                    tokio::fs::copy(&src, &dest).await.map_err(|err| {
+                        format!("Failed to move '{}' to '{}': {err}", src.display(), dest.display())
+                    })?;
+                    let _ = tokio::fs::remove_file(&src).await;
+                }
+                Ok(MoveEntryResponse {
+                    moved: true,
+                    old_path: req.source_path,
+                    new_path: dest.to_string_lossy().into_owned(),
+                    simulated: false,
+                })
+            },
+        );
     }
 }

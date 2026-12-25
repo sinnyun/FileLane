@@ -90,7 +90,7 @@ function createInitialCanvasState(): CanvasState {
     selection: new Set<string>(),
     viewport: { ...DEFAULT_VIEWPORT, bounds: { ...DEFAULT_VIEWPORT.bounds } },
     rootPath: null,
-    workspaceName: 'Untitled Workspace',
+    workspaceName: '未命名工作区',
     indexedTotalCount: 0,
     activeScanTaskId: null,
     isScanning: false,
@@ -484,10 +484,10 @@ export class StateService extends Service {
   validateConnection(candidate: ConnectionCandidate): true | string {
     const state = this.store.getState();
     if (!state.items.has(candidate.sourceId) || !state.items.has(candidate.targetId)) {
-      return 'missing node';
+      return '缺少节点';
     }
     if (candidate.sourceId === candidate.targetId) {
-      return 'self loop';
+      return '不能连接到自身';
     }
     const snapshot: ConnectionValidationSnapshot = {
       items: state.items,
@@ -589,7 +589,7 @@ export class StateService extends Service {
         selection: new Set<string>(),
         viewport: { ...DEFAULT_VIEWPORT, bounds: { ...DEFAULT_VIEWPORT.bounds } },
         rootPath: null,
-        workspaceName: 'Untitled Workspace',
+        workspaceName: '未命名工作区',
         indexedTotalCount: 0,
         activeScanTaskId: null,
         isScanning: false,

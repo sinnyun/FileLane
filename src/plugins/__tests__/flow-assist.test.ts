@@ -249,7 +249,7 @@ describe('feature-flow-assist', () => {
       targetId: folder.id,
       reason: CONNECTION_REJECTION_REASONS.containsSource,
     });
-    expect(rejections[0]?.reason).toBe('only folders, groups or archives can contain items');
+    expect(rejections[0]?.reason).toBe('仅文件夹、分组或压缩包可以包含项目');
 
     // folder --contains--> image : succeeds.
     kernel.ctx.emit('intent:connect-items', {
@@ -274,7 +274,7 @@ describe('feature-flow-assist', () => {
     });
     expect(kernel.state.getState().relations.size).toBe(1);
     expect(rejections).toHaveLength(2);
-    expect(rejections[1]?.reason).toBe('duplicate relation');
+    expect(rejections[1]?.reason).toBe('重复的关系连接');
 
     // Same pair with a different kind is allowed (no duplicate).
     kernel.ctx.emit('intent:connect-items', {
@@ -292,7 +292,7 @@ describe('feature-flow-assist', () => {
       kind: 'derived',
     });
     expect(kernel.state.getState().relations.size).toBe(2);
-    expect(rejections[2]?.reason).toBe('derived links connect image or file items');
+    expect(rejections[2]?.reason).toBe('派生连接只能连接图片或文件项目');
 
     kernel.ctx.emit('intent:connect-items', {
       sourceId: image.id,
@@ -308,7 +308,7 @@ describe('feature-flow-assist', () => {
       kind: 'derived',
     });
     expect(kernel.state.getState().relations.size).toBe(3);
-    expect(rejections[3]?.reason).toBe('would create a cycle');
+    expect(rejections[3]?.reason).toBe('会形成循环依赖');
 
     // A non-cyclic derived chain extension still works: file-1 --> image-2.
     kernel.ctx.emit('intent:connect-items', {
@@ -325,7 +325,7 @@ describe('feature-flow-assist', () => {
       kind: 'reference',
     });
     expect(kernel.state.getState().relations.size).toBe(4);
-    expect(rejections[4]?.reason).toBe('reference links must start from a note or file');
+    expect(rejections[4]?.reason).toBe('引用连接必须从笔记或文件出发');
 
     kernel.ctx.emit('intent:connect-items', {
       sourceId: note.id,
@@ -341,7 +341,7 @@ describe('feature-flow-assist', () => {
       kind: 'link',
     });
     expect(kernel.state.getState().relations.size).toBe(5);
-    expect(rejections[5]?.reason).toBe('self loop');
+    expect(rejections[5]?.reason).toBe('不能连接到自身');
 
     // Pure validator: contains cycle across folders is rejected as well.
     const folderB = makeItem('folder-2', { kind: 'folder' });
@@ -364,7 +364,7 @@ describe('feature-flow-assist', () => {
       kind: 'contains',
     });
     const lastRejection = rejections[rejections.length - 1];
-    expect(lastRejection?.reason).toBe('would create a cycle');
+    expect(lastRejection?.reason).toBe('会形成循环依赖');
     expect(relations.length).toBe(5);
 
     offRejected();
@@ -388,7 +388,7 @@ describe('feature-flow-assist', () => {
 
     const container = getPortDescriptor(makeItem('f', { kind: 'folder' }));
     expect(container.sourceRelationKinds).toContain('contains');
-    expect(container.label).toBe('Folder');
+    expect(container.label).toBe('文件夹');
 
     const items = new Map<string, CanvasItem>([
       ['i1', makeItem('i1', { kind: 'image' })],
@@ -402,17 +402,17 @@ describe('feature-flow-assist', () => {
 
     expect(
       validateConnectionCandidate({ sourceId: 'i2', targetId: 'i1', kind: 'derived' }, snapshot),
-    ).toBe('would create a cycle');
+    ).toBe('会形成循环依赖');
     expect(
       validateConnectionCandidate({ sourceId: 'i1', targetId: 'n1', kind: 'derived' }, snapshot),
-    ).toBe('derived links connect image or file items');
+    ).toBe('派生连接只能连接图片或文件项目');
     expect(
       validateConnectionCandidate({ sourceId: 'n1', targetId: 'i1', kind: 'link' }, snapshot),
     ).toBe(true);
     // Note -> image 'contains' is invalid; folder -> note is not in this snapshot.
     expect(
       validateConnectionCandidate({ sourceId: 'n1', targetId: 'i1', kind: 'contains' }, snapshot),
-    ).toBe('only folders, groups or archives can contain items');
+    ).toBe('仅文件夹、分组或压缩包可以包含项目');
   });
 
   it('registers the RealFlow alignment guide computer on kernel.assist', async () => {
@@ -453,11 +453,11 @@ describe('feature-flow-assist', () => {
     const duplicate = menu.find((item) => item.id === 'flow-assist-duplicate');
     const remove = menu.find((item) => item.id === 'flow-assist-delete');
     expect(duplicate).toBeDefined();
-    expect(duplicate?.label).toBe('Duplicate');
+    expect(duplicate?.label).toBe('创建副本');
     expect(duplicate?.hint).toBe('Ctrl+D');
     expect(duplicate?.order).toBe(10);
     expect(remove).toBeDefined();
-    expect(remove?.label).toBe('Delete');
+    expect(remove?.label).toBe('删除');
     expect(remove?.hint).toBe('Del');
     expect(remove?.order).toBe(90);
     expect(remove?.danger).toBe(true);
@@ -588,7 +588,7 @@ describe('feature-flow-assist', () => {
         targetId: folder.id,
         kind: 'contains',
       }),
-    ).toBe('only folders, groups or archives can contain items');
+    ).toBe('仅文件夹、分组或压缩包可以包含项目');
     expect(kernel.ui.getSnapshot().contextMenuItems.length).toBeGreaterThanOrEqual(2);
     kernel.state.setSelection([note.id, folder.id], false);
     expect(copySelection(kernel.ctx)).not.toBeNull();

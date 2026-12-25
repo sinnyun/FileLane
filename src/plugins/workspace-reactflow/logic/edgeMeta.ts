@@ -83,11 +83,11 @@ export function getPortColor(kind: CanvasItemKind): string {
   return KIND_PORT_COLORS[kind] ?? DEFAULT_PORT_COLOR;
 }
 
-export const INPUT_PORT_TOOLTIP = `Input: accepts ${INPUT_PORT_ACCEPTED_KINDS.join(' / ')}`;
-export const OUTPUT_PORT_TOOLTIP = `Output: ${OUTPUT_PORT_TYPES.join(', ')}`;
+export const INPUT_PORT_TOOLTIP = `输入：接受 ${INPUT_PORT_ACCEPTED_KINDS.join(' / ')}`;
+export const OUTPUT_PORT_TOOLTIP = `输出：${OUTPUT_PORT_TYPES.join(', ')}`;
 
 export const INSERTED_NODE_SIZE = { width: 80, height: 40 } as const;
-export const INSERTED_NODE_TITLE = 'Inserted Node';
+export const INSERTED_NODE_TITLE = '插入节点';
 
 let insertedNodeCounter = 0;
 

@@ -13,6 +13,10 @@ export interface CanvasItemNodeData extends Record<string, unknown> {
    * group/folder items that actually contain children).
    */
   childCount?: number;
+  /** All child items (including ones referenced out onto the canvas) rendered inside folder/group nodes. */
+  childPreviews?: CanvasItem[];
+  /** Ids of child items that have been dragged out / referenced onto the canvas via a `contains` relation. */
+  referencedChildIds?: string[];
   /** Number of descendants hidden behind this collapsed container. */
   collapsedHiddenCount?: number;
   /** True when the item is a collapsed group/folder container. */

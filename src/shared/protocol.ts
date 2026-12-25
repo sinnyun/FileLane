@@ -23,11 +23,13 @@ export const IPC_COMMANDS = {
   HOST_SET_BACKEND_PLUGIN: 'host:set-backend-plugin',
   HOST_OPEN_QUICKLOOK: 'host:open-quicklook',
   HOST_CLOSE_QUICKLOOK: 'host:close-quicklook',
+  HOST_PICK_DIRECTORY: 'host:pick-directory',
   FS_SCAN_DIRECTORY: 'fs:scan-directory',
   FS_CANCEL_SCAN: 'fs:cancel-scan',
   FS_QUERY_INDEX: 'fs:query-index',
   FS_WATCH_DIRECTORY: 'fs:watch-directory',
   FS_UNWATCH_DIRECTORY: 'fs:unwatch-directory',
+  FS_MOVE_ENTRY: 'fs:move-entry',
   THUMB_SET_PRIORITY_VIEWPORT: 'thumb:set-priority-viewport',
   THUMB_REQUEST_BATCH: 'thumb:request-batch',
   ARCHIVE_LIST_ENTRIES: 'archive:list-entries',
@@ -79,6 +81,10 @@ export interface IpcCommandMap {
     request: EmptyRequest;
     response: { closed: boolean };
   };
+  [IPC_COMMANDS.HOST_PICK_DIRECTORY]: {
+    request: { title?: string };
+    response: { path: string | null };
+  };
   [IPC_COMMANDS.FS_SCAN_DIRECTORY]: {
     request: { rootPath: string; initialWindowLimit?: number; maxChunkSize?: number };
     response: { taskId: string; rootPath: string };
@@ -103,6 +109,10 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.FS_UNWATCH_DIRECTORY]: {
     request: { rootPath?: string };
     response: { watching: boolean };
+  };
+  [IPC_COMMANDS.FS_MOVE_ENTRY]: {
+    request: { sourcePath: string; targetDir: string; entryName?: string };
+    response: { moved: boolean; oldPath: string; newPath: string; simulated: boolean };
   };
   [IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT]: {
     request: { generation: number; items: ThumbTaskDescriptor[] };

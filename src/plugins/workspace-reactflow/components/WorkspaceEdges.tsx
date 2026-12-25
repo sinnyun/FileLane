@@ -124,7 +124,7 @@ const RoutedEdge = memo(function RoutedEdge({
             type="button"
             className="fl-rf-edge-btn fl-rf-edge-btn--kind"
             data-kind={meta.kind}
-            title={`Relation kind: ${meta.kind} (click to cycle)`}
+            title={`关系类型：${meta.kind}（点击切换）`}
             style={{ borderColor: color, color }}
             onClick={() => {
               actions.setRelationKind(meta.relationId, cycleRelationKind(meta.kind));
@@ -135,8 +135,8 @@ const RoutedEdge = memo(function RoutedEdge({
           <button
             type="button"
             className="fl-rf-edge-btn fl-rf-edge-btn--insert"
-            title="Insert node on connection"
-            aria-label="Insert node on connection"
+            title="在连线上插入节点"
+            aria-label="在连线上插入节点"
             onClick={() => {
               actions.insertOnRelation(meta.relationId, { x: centerX, y: centerY });
             }}
@@ -146,8 +146,8 @@ const RoutedEdge = memo(function RoutedEdge({
           <button
             type="button"
             className="fl-rf-edge-btn fl-rf-edge-btn--delete"
-            title="Delete connection"
-            aria-label="Delete connection"
+            title="删除连线"
+            aria-label="删除连线"
             onClick={() => {
               actions.removeRelation(meta.relationId);
             }}

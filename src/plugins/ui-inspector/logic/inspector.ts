@@ -29,7 +29,7 @@ export function formatLodLabel(lod: LODLevel): string {
     case 'lod2':
       return 'LOD2 (1024px)';
     case 'original':
-      return 'Original';
+      return '原图';
   }
 }
 

@@ -78,13 +78,13 @@ export function QuickLookWindow() {
   return (
     <div className="fl-quicklook" data-testid="quicklook-window">
       <header className="fl-quicklook-header">
-        <span className="fl-quicklook-title">{target ? target.title : 'QuickLook'}</span>
-        <span className="fl-fallback-meta">Press Esc to close</span>
+        <span className="fl-quicklook-title">{target ? target.title : '快速预览'}</span>
+        <span className="fl-fallback-meta">按 Esc 关闭</span>
       </header>
 
       <main className="fl-quicklook-stage">
         {!target ? (
-          <div className="fl-plugin-desc">Select an item on the canvas to preview.</div>
+          <div className="fl-plugin-desc">请在画布上选择一个项目以预览。</div>
         ) : isImage && previewUrl ? (
           <img src={previewUrl} alt={target.title} className="fl-quicklook-image" />
         ) : (
@@ -97,13 +97,13 @@ export function QuickLookWindow() {
 
       {target && (
         <footer className="fl-quicklook-meta">
-          <span className="fl-quicklook-meta-key">Type</span>
+          <span className="fl-quicklook-meta-key">类型</span>
           <span>{target.mimeType ?? target.kind}</span>
-          <span className="fl-quicklook-meta-key">Path</span>
+          <span className="fl-quicklook-meta-key">路径</span>
           <span>{target.sourcePath ?? target.archiveSource?.archivePath ?? '—'}</span>
           <span className="fl-quicklook-meta-key">LOD</span>
           <span>{target.loadedLod}</span>
-          <span className="fl-quicklook-meta-key">Position</span>
+          <span className="fl-quicklook-meta-key">位置</span>
           <span>
             ({Math.round(target.position.x)}, {Math.round(target.position.y)})
           </span>

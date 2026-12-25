@@ -37,30 +37,30 @@ export const ITEM_PORT_TYPES: Record<CanvasItemKind, string> = {
 
 /** Display metadata (label + color) used to render typed ports on node cards. */
 export const PORT_KIND_META: Record<CanvasItemKind, PortKindMeta> = {
-  image: { label: 'Image', color: '#38bdf8' },
-  file: { label: 'File', color: '#a78bfa' },
-  note: { label: 'Note', color: '#fbbf24' },
-  folder: { label: 'Folder', color: '#34d399' },
-  group: { label: 'Group', color: '#22d3ee' },
-  archive: { label: 'Archive', color: '#f472b6' },
+  image: { label: '图片', color: '#38bdf8' },
+  file: { label: '文件', color: '#a78bfa' },
+  note: { label: '笔记', color: '#fbbf24' },
+  folder: { label: '文件夹', color: '#34d399' },
+  group: { label: '分组', color: '#22d3ee' },
+  archive: { label: '压缩包', color: '#f472b6' },
 };
 
 /** Human-readable rule summary per relation kind (for tooltips / legends). */
 export const RELATION_RULES: Record<CanvasRelationKind, string> = {
-  link: 'Connects any two different items.',
-  reference: 'Starts from a note or file.',
-  contains: 'Starts from a folder, group or archive.',
-  derived: 'Connects image or file items (version / derivative chain).',
+  link: '可连接任意两个不同的项目。',
+  reference: '必须从笔记或文件出发。',
+  contains: '必须从文件夹、分组或压缩包出发。',
+  derived: '用于连接图片或文件项目（版本/派生链）。',
 };
 
 export const CONNECTION_REJECTION_REASONS = {
-  selfLoop: 'self loop',
-  missingNode: 'missing node',
-  duplicate: 'duplicate relation',
-  containsSource: 'only folders, groups or archives can contain items',
-  derivedEndpoints: 'derived links connect image or file items',
-  referenceSource: 'reference links must start from a note or file',
-  cycle: 'would create a cycle',
+  selfLoop: '不能连接到自身',
+  missingNode: '缺少节点',
+  duplicate: '重复的关系连接',
+  containsSource: '仅文件夹、分组或压缩包可以包含项目',
+  derivedEndpoints: '派生连接只能连接图片或文件项目',
+  referenceSource: '引用连接必须从笔记或文件出发',
+  cycle: '会形成循环依赖',
 } as const;
 
 const CONTAINER_KINDS: ReadonlySet<CanvasItemKind> = new Set<CanvasItemKind>([

@@ -16,15 +16,15 @@ export const featureAutoLayoutPlugin: FrontendPluginDefinition = {
       const disposers: Array<() => void> = [
         ctx.ui.registerToolbarAction({
           id: 'auto-layout-controls',
-          label: 'Auto Layout',
+          label: '自动布局',
           order: 60,
           render: () => createElement(AutoLayoutControls, { ctx }),
         }),
         ctx.ui.registerContextMenuItem({
           id: 'auto-layout-run',
-          label: 'Layout Selection',
+          label: '排列所选项目',
           order: 40,
-          hint: 'Auto Layout',
+          hint: '自动布局',
           onSelect: (ids) => {
             void controller.runLayout(ids).catch((err: unknown) => {
               console.warn('[feature-auto-layout] Layout selection failed:', err);

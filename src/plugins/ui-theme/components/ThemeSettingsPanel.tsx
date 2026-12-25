@@ -40,7 +40,7 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
     <div className="flex flex-col gap-3 text-xs text-foreground" data-testid="theme-settings-panel">
       <div className="flex flex-col gap-1.5">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Preset
+          预设主题
         </span>
         <div className="grid grid-cols-2 gap-1.5">
           {THEME_PRESETS.map((preset) => {
@@ -72,7 +72,7 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Accent
+            强调色
           </span>
           {config.accentOverride ? (
             <button
@@ -80,7 +80,7 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
               onClick={() => controller?.setAccentOverride(null)}
               className="text-[10px] text-muted-foreground hover:text-foreground"
             >
-              Default
+              默认
             </button>
           ) : null}
         </div>
@@ -92,7 +92,7 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
                 key={swatch.value}
                 type="button"
                 title={swatch.label}
-                aria-label={`Accent ${swatch.label}`}
+                aria-label={`强调色 ${swatch.label}`}
                 aria-pressed={active}
                 onClick={() => controller?.setAccentOverride(swatch.value)}
                 className={
@@ -109,7 +109,7 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
 
       <div className="flex flex-col gap-1.5">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Radius
+          圆角
         </span>
         <div className="grid grid-cols-4 gap-1">
           {RADIUS_OPTIONS.map((option) => {
@@ -139,7 +139,7 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
           onClick={() => controller?.reset()}
           className="rounded-md border border-border bg-popover px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
-          Reset Theme
+          重置主题
         </button>
       </div>
     </div>

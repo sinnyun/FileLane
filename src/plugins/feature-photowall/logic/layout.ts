@@ -19,6 +19,52 @@ function normalizeGap(gap: number): number {
   return Math.max(0, gap);
 }
 
+export const ROOT_FOLDER_ID_PREFIX = 'root-folder:';
+
+export function buildRootFolderId(rootPath: string): string {
+  return `${ROOT_FOLDER_ID_PREFIX}${rootPath}`;
+}
+
+/**
+ * Builds the collapsed root folder container representing a scanned directory.
+ * All entries streamed from that directory attach to it via `parentGroupId`
+ * so large folders do not flood the canvas.
+ */
+export function createRootFolderContainer(rootPath: string, containerIndex = 0): CanvasItem {
+  const cleanRoot = rootPath.replace(/[\\/]+$/, '');
+  const title = cleanRoot.split(/[\\/]/).filter(Boolean).pop() || rootPath || '导入目录';
+  const safeIndex = Math.max(0, Math.floor(containerIndex));
+  const col = safeIndex % 4;
+  const row = Math.floor(safeIndex / 4);
+
+  return {
+    id: buildRootFolderId(rootPath),
+    kind: 'folder',
+    title,
+    sourcePath: rootPath,
+    archiveSource: null,
+    mimeType: null,
+    position: {
+      x: 80 + col * 300,
+      y: 80 + row * 180,
+    },
+    size: {
+      width: 340,
+      height: 220,
+    },
+    rotation: 0,
+    zIndex: 0,
+    parentGroupId: null,
+    displayUrl: null,
+    loadedLod: 'lod0',
+    metadata: {
+      rootContainer: true,
+      collapsed: true,
+      collapsedAt: Date.now(),
+    },
+  };
+}
+
 /**
  * Converts a single indexed entry summary into a positioned CanvasItem.
  */
@@ -27,6 +73,8 @@ export function entryToCanvasItem(
   index: number,
   columns = DEFAULT_GRID_COLUMNS,
   archiveSource: ArchiveSourceRef | null = null,
+  parentGroupId: string | null = null,
+  origin: Point2D = { x: 0, y: 0 },
 ): CanvasItem {
   const safeColumns = normalizeColumns(columns);
   const safeIndex = Math.max(0, Math.floor(index));
@@ -41,16 +89,16 @@ export function entryToCanvasItem(
     archiveSource,
     mimeType: entry.mimeType,
     position: {
-      x: col * (DEFAULT_CELL_WIDTH + DEFAULT_LAYOUT_GAP),
-      y: row * (DEFAULT_CELL_HEIGHT + DEFAULT_LAYOUT_GAP),
+      x: origin.x + col * (DEFAULT_CELL_WIDTH + DEFAULT_LAYOUT_GAP),
+      y: origin.y + row * (DEFAULT_CELL_HEIGHT + DEFAULT_LAYOUT_GAP),
     },
     size: {
       width: DEFAULT_CELL_WIDTH,
       height: DEFAULT_CELL_HEIGHT,
     },
     rotation: 0,
-    zIndex: 0,
-    parentGroupId: null,
+    zIndex: parentGroupId ? 1 : 0,
+    parentGroupId,
     displayUrl: null,
     loadedLod: 'lod0',
     metadata: {

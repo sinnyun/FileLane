@@ -142,8 +142,8 @@ describe('feature-lineage-tracker', () => {
     kernel.state.setSelection(['b']);
     render(createElement(LineageOverlay, { ctx: kernel.ctx }));
     expect(screen.getByTestId('lineage-overlay')).toBeInTheDocument();
-    expect(screen.getByText('Upstream 1')).toBeInTheDocument();
-    expect(screen.getByText('Downstream 1')).toBeInTheDocument();
+    expect(screen.getByText('上游 1')).toBeInTheDocument();
+    expect(screen.getByText('下游 1')).toBeInTheDocument();
 
     // Disabling the plugin removes its overlay slot and resets state.
     expect(await kernel.disablePlugin('feature-lineage-tracker')).toBe(true);
@@ -344,11 +344,11 @@ describe('feature-file-relation-card', () => {
     // source layer-out -> target tag (layer→meta) rejected
     const rejected = validateFieldConnection(source, target, 'layer-out', 'tag');
     expect(typeof rejected).toBe('string');
-    expect(rejected).toContain('incompatible');
+    expect(rejected).toContain('端口类型不兼容');
     // source export-out (output) -> target default in (asset) compatible
     expect(validateFieldConnection(source, target, 'export-out', 'in')).toBe(true);
     // unknown target port rejected
-    expect(validateFieldConnection(source, target, 'ref-out', 'nope')).toContain('unknown target port');
+    expect(validateFieldConnection(source, target, 'ref-out', 'nope')).toContain('未知目标端口');
   });
 
   it('rejects incompatible field-level connections through the kernel intent while allowing generic links', async () => {
@@ -405,8 +405,8 @@ describe('feature-file-relation-card', () => {
       const PanelComponent = panel.component;
       render(createElement(PanelComponent, { ctx: kernel.ctx }));
       expect(screen.getByTestId('relation-card-panel')).toBeInTheDocument();
-      expect(screen.getByText('Layers')).toBeInTheDocument();
-      expect(screen.getByText('References')).toBeInTheDocument();
+      expect(screen.getByText('图层')).toBeInTheDocument();
+      expect(screen.getByText('引用')).toBeInTheDocument();
     }
 
     kernel.dispose();

@@ -14,12 +14,12 @@ import type { AlignMode, GizmoHandle, SelectionBounds } from '../types';
 const HANDLE_SIZE = 10;
 
 const ALIGN_BUTTONS: ReadonlyArray<{ mode: AlignMode; label: string; title: string }> = [
-  { mode: 'left', label: 'L', title: 'Align Left' },
-  { mode: 'center', label: 'C', title: 'Align Center' },
-  { mode: 'right', label: 'R', title: 'Align Right' },
-  { mode: 'top', label: 'T', title: 'Align Top' },
-  { mode: 'middle', label: 'M', title: 'Align Middle' },
-  { mode: 'bottom', label: 'B', title: 'Align Bottom' },
+  { mode: 'left', label: '左', title: '左对齐' },
+  { mode: 'center', label: '中', title: '水平居中' },
+  { mode: 'right', label: '右', title: '右对齐' },
+  { mode: 'top', label: '顶', title: '顶部对齐' },
+  { mode: 'middle', label: '垂', title: '垂直居中' },
+  { mode: 'bottom', label: '底', title: '底部对齐' },
 ];
 
 const HANDLES: ReadonlyArray<{
@@ -177,7 +177,7 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
         {selectedItems.length >= 2 && (
           <div
             role="toolbar"
-            aria-label="Align selected items"
+            aria-label="对齐所选项目"
             className="pointer-events-auto absolute bottom-[calc(100%+8px)] left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-md border border-border bg-popover/95 p-0.5 shadow-lg backdrop-blur-sm"
           >
             {ALIGN_BUTTONS.map(({ mode, label, title }) => (
@@ -201,7 +201,7 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
           <button
             key={handle}
             type="button"
-            aria-label={`Resize ${handle.toUpperCase()}`}
+            aria-label={`调整大小 ${handle.toUpperCase()}`}
             onPointerDown={(event) => {
               startResize(handle, event);
             }}

@@ -245,7 +245,7 @@ describe('feature-auto-layout', () => {
     const toolbar = kernel.ui.getSnapshot().toolbarActions;
     const slot = toolbar.find((action) => action.id === 'auto-layout-controls');
     expect(slot).toBeDefined();
-    expect(slot?.label).toBe('Auto Layout');
+    expect(slot?.label).toBe('自动布局');
 
     const controller = getAutoLayoutController(kernel.ctx);
     expect(controller).toBeDefined();

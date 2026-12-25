@@ -2,10 +2,10 @@ import type { PluginManifest } from '@core/kernel/types';
 
 export const featurePhotowallManifest: PluginManifest = {
   id: 'feature-photowall',
-  name: 'PhotoWall Streaming & Omni-Search',
+  name: '照片墙流式加载与全局搜索',
   version: '0.1.0',
   category: 'feature',
   description:
-    'Streams indexed filesystem entries into a spatial photo wall with grid/masonry layouts, archive expansion, and instant omni-search.',
+    '将已索引的文件系统条目流式加载到空间照片墙中，支持网格/瀑布流布局、压缩包展开与即时全局搜索。',
   defaultEnabled: true,
 };

@@ -268,7 +268,7 @@ describe('workspace-reactflow edge metadata helpers', () => {
     expect(item).toEqual({
       id: 'note-1700000000000-7',
       kind: 'note',
-      title: 'Inserted Node',
+      title: '插入节点',
       sourcePath: null,
       archiveSource: null,
       mimeType: null,
@@ -658,7 +658,7 @@ describe('workspace-reactflow workspace component', () => {
     expect(container.querySelector('.react-flow')).not.toBeNull();
     // Legend + smart routing toggle are rendered as a Panel.
     expect(container.querySelector('.fl-rf-legend')).not.toBeNull();
-    expect(container.querySelector('.fl-rf-legend-toggle')?.textContent).toBe('Smart routing: on');
+    expect(container.querySelector('.fl-rf-legend-toggle')?.textContent).toBe('智能路由：开启');
 
     expect(EMPTY_WORKSPACE_ACTIONS.getRelations()).toEqual([]);
     expect(WorkspaceActionsContext).toBeDefined();
@@ -679,7 +679,7 @@ describe('workspace-reactflow workspace component', () => {
     });
 
     const toast = container.querySelector('[data-testid="connection-rejected"]');
-    expect(toast?.textContent).toContain('Connection rejected: self loop');
+    expect(toast?.textContent).toContain('连接被拒绝：self loop');
   });
 
   it('reacts to fit-view intent without throwing', () => {

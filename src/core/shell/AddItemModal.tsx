@@ -11,12 +11,12 @@ export interface AddItemModalProps {
 }
 
 const NODE_KIND_OPTIONS: Array<{ value: CanvasItemKind; label: string }> = [
-  { value: 'note', label: 'Note' },
-  { value: 'file', label: 'File' },
-  { value: 'image', label: 'Image' },
-  { value: 'archive', label: 'Archive' },
-  { value: 'group', label: 'Group' },
-  { value: 'folder', label: 'Folder' },
+  { value: 'note', label: '笔记' },
+  { value: 'file', label: '文件' },
+  { value: 'image', label: '图片' },
+  { value: 'archive', label: '压缩包' },
+  { value: 'group', label: '分组' },
+  { value: 'folder', label: '文件夹' },
 ];
 
 let manualItemCounter = 0;
@@ -58,13 +58,13 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
   }
 
   const isFolder = mode === 'folder';
-  const heading = isFolder ? 'Add Folder' : 'Add Node';
+  const heading = isFolder ? '新建文件夹' : '新建节点';
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setError(isFolder ? 'Please enter a folder name.' : 'Please enter a node name.');
+      setError(isFolder ? '请输入文件夹名称。' : '请输入节点名称。');
       return;
     }
 
@@ -95,6 +95,7 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
     kernel.state.enqueueUpserts([newItem]);
     kernel.state.flush();
     kernel.state.setSelection([newItem.id], false);
+    kernel.ui.pushToast(isFolder ? `已创建文件夹：${trimmedTitle}` : `已创建节点：${trimmedTitle}`, 'success', 2000);
     onClose();
   };
 
@@ -115,13 +116,13 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
         <div className="fl-modal-header">
           <h2 className="fl-modal-title">{heading}</h2>
           <button type="button" className="fl-btn" onClick={onClose}>
-            Close
+            关闭
           </button>
         </div>
 
         <form className="fl-modal-body" onSubmit={handleSubmit}>
           <label className="fl-field">
-            <span className="fl-field-label">{isFolder ? 'Folder name' : 'Node title'}</span>
+            <span className="fl-field-label">{isFolder ? '文件夹名称' : '节点标题'}</span>
             <input
               ref={titleInputRef}
               type="text"
@@ -133,13 +134,13 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
                   setError(null);
                 }
               }}
-              placeholder={isFolder ? 'e.g. References' : 'e.g. Design Note'}
+              placeholder={isFolder ? '例如：参考资料' : '例如：设计笔记'}
             />
           </label>
 
           {!isFolder && (
             <label className="fl-field">
-              <span className="fl-field-label">Node type</span>
+              <span className="fl-field-label">节点类型</span>
               <select
                 className="fl-select fl-input"
                 value={kind}
@@ -155,13 +156,13 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
           )}
 
           <label className="fl-field">
-            <span className="fl-field-label">Path (optional)</span>
+            <span className="fl-field-label">路径（可选）</span>
             <input
               type="text"
               className="fl-input"
               value={sourcePath}
               onChange={(event) => setSourcePath(event.target.value)}
-              placeholder={isFolder ? 'e.g. /photos/references' : 'e.g. /notes/idea.md'}
+              placeholder={isFolder ? '例如：/photos/references' : '例如：/notes/idea.md'}
             />
           </label>
 
@@ -169,10 +170,10 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
 
           <div className="fl-modal-actions">
             <button type="button" className="fl-btn" onClick={onClose}>
-              Cancel
+              取消
             </button>
             <button type="submit" className="fl-btn fl-btn-primary">
-              {isFolder ? 'Create Folder' : 'Create Node'}
+              {isFolder ? '创建文件夹' : '创建节点'}
             </button>
           </div>
         </form>

@@ -74,13 +74,13 @@ export const AUTO_LAYOUT_ALGORITHMS: readonly AutoLayoutAlgorithm[] = [
 export const AUTO_LAYOUT_DIRECTIONS: readonly AutoLayoutDirection[] = ['LR', 'TB', 'RL', 'BT'];
 
 export const AUTO_LAYOUT_LABELS: Record<AutoLayoutAlgorithm, string> = {
-  layered: 'Layered (RealFlow)',
-  tree: 'Tidy Tree (RealFlow)',
-  force: 'Force-Directed (RealFlow)',
-  grid: 'Grid (RealFlow)',
-  radial: 'Radial Rings (RealFlow)',
-  dagre: 'Dagre Cards',
-  elk: 'ELK Nested Containers',
-  'd3-tree': 'Tidy Variable Tree (d3)',
-  entitree: 'Flexible Multi-Parent Tree',
+  layered: '分层布局 (RealFlow)',
+  tree: '整洁树 (RealFlow)',
+  force: '力导向 (RealFlow)',
+  grid: '网格布局 (RealFlow)',
+  radial: '径向环状 (RealFlow)',
+  dagre: 'Dagre 卡片',
+  elk: 'ELK 嵌套容器',
+  'd3-tree': '可变尺寸树 (d3)',
+  entitree: '多父节点树',
 };
