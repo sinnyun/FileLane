@@ -1,0 +1,503 @@
+//! Backend `cordis-rs` plugin providing L0/L1 project intelligence:
+//! - Default & per-project folder rules (`full` / `passive` / `ignore` + sequence folding)
+//! - Deterministic filename parsing, material discovery, and evolution chain inference
+//! - Two-level folder folding (versions/backups/exports + sequential image atlases)
+//! - Cross-session and post-delivery stale/review alerts
+
+pub mod parser;
+pub mod rules;
+pub mod sequence;
+pub mod stale;
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::sync::{Arc, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
+
+use crate::core::{BoxFuture, BridgeRegistry, EventBus, HostPaths, IndexSnapshotService};
+use crate::shared::domain::{
+    FolderRule, IndexedEntrySummary, IntelligenceSnapshot, ProjectIntelligenceConfig,
+};
+use crate::shared::protocol::{
+    AnalyzeProjectRequest, GetSnapshotRequest, IntelSnapshotReadyPayload,
+    SetDefaultFolderRulesRequest, SetIntelligenceConfigRequest, commands, events,
+};
+
+use self::rules::{
+    load_default_folder_rules, merge_rules, run_inference, save_default_folder_rules,
+};
+use self::sequence::build_folder_folds;
+use self::stale::{build_directory_pairs, build_material_summaries, compute_deliveries_and_stale};
+
+#[derive(Default)]
+struct IntelState {
+    configs: HashMap<String, ProjectIntelligenceConfig>,
+    snapshots: HashMap<String, IntelligenceSnapshot>,
+}
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+fn normalize_key(root_path: &str) -> String {
+    root_path
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase()
+}
+
+/// Pure function running the full L1 analysis pipeline over a list of indexed entries.
+pub fn analyze_entries(
+    root_path: &str,
+    entries: &[IndexedEntrySummary],
+    default_rules: &[FolderRule],
+    config: &ProjectIntelligenceConfig,
+) -> IntelligenceSnapshot {
+    let rules = merge_rules(default_rules, &config.folder_rules);
+    let mut inf = run_inference(root_path, entries, &rules, config);
+    let stale_alerts =
+        compute_deliveries_and_stale(&mut inf.items, &inf.edges, &config.deliveries);
+    let folder_folds = build_folder_folds(&inf.items, &inf.edges);
+    let materials = build_material_summaries(
+        &inf.items,
+        &inf.parent_of,
+        config.planned_materials.as_deref(),
+    );
+    let directory_pairs = build_directory_pairs(&inf.edges);
+    let visible_files_after_fold: usize = folder_folds.iter().map(|f| f.visible_count).sum();
+    let total_files = inf.items.len();
+
+    IntelligenceSnapshot {
+        root_path: root_path.to_string(),
+        analyzed_at_ms: now_epoch_ms(),
+        total_files,
+        visible_files_after_fold,
+        files: inf.items.into_iter().map(|w| w.file).collect(),
+        edges: inf.edges,
+        materials,
+        folder_folds,
+        directory_pairs,
+        stale_alerts,
+    }
+}
+
+#[derive(Default)]
+pub struct ProjectIntelligencePlugin;
+
+impl Plugin for ProjectIntelligencePlugin {
+    type Config = ();
+    type Input = ();
+    type PrepareError = Infallible;
+    type ApplyError = std::io::Error;
+
+    fn name(&self) -> Cow<'_, str> {
+        Cow::Borrowed("project_intelligence")
+    }
+
+    fn inject(&self) -> InjectSpec {
+        InjectSpec::none()
+            .require(BridgeRegistry::NAME)
+            .require(EventBus::NAME)
+            .require(HostPaths::NAME)
+    }
+
+    fn prepare(&self, _config: Self::Config) -> Result<Self::Input, Self::PrepareError> {
+        Ok(())
+    }
+
+    async fn apply(&self, ctx: Context, _input: &Self::Input) -> Result<(), Self::ApplyError> {
+        let bridge = ctx
+            .try_service::<BridgeRegistry>()
+            .map_err(|err| std::io::Error::other(format!("BridgeRegistry unavailable: {err}")))?;
+        let events = ctx
+            .try_service::<EventBus>()
+            .map_err(|err| std::io::Error::other(format!("EventBus unavailable: {err}")))?;
+        let paths = ctx
+            .try_service::<HostPaths>()
+            .map_err(|err| std::io::Error::other(format!("HostPaths unavailable: {err}")))?;
+
+        let state = Arc::new(RwLock::new(IntelState::default()));
+
+        // intel:get-default-rules
+        let get_rules_paths = Arc::clone(&paths);
+        let dispose_get_rules = bridge.register_typed(
+            commands::INTEL_GET_DEFAULT_RULES,
+            move |_req: serde_json::Value| {
+                let dir = get_rules_paths.config_dir.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || load_default_folder_rules(&dir))
+                        .await
+                        .map_err(|err| format!("intel:get-default-rules join error: {err}"))
+                }
+            },
+        );
+
+        // intel:set-default-rules
+        let set_rules_paths = Arc::clone(&paths);
+        let dispose_set_rules = bridge.register_typed(
+            commands::INTEL_SET_DEFAULT_RULES,
+            move |req: SetDefaultFolderRulesRequest| {
+                let dir = set_rules_paths.config_dir.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        save_default_folder_rules(&dir, &req.rules)?;
+                        Ok::<Vec<FolderRule>, String>(req.rules)
+                    })
+                    .await
+                    .map_err(|err| format!("intel:set-default-rules join error: {err}"))?
+                }
+            },
+        );
+
+        // intel:get-snapshot
+        let get_snap_state = Arc::clone(&state);
+        let dispose_get_snap = bridge.register_typed(
+            commands::INTEL_GET_SNAPSHOT,
+            move |req: GetSnapshotRequest| {
+                let state = Arc::clone(&get_snap_state);
+                async move {
+                    let key = normalize_key(&req.root_path);
+                    let guard = state
+                        .read()
+                        .map_err(|_| "Intelligence state lock poisoned".to_string())?;
+                    Ok::<Option<IntelligenceSnapshot>, String>(guard.snapshots.get(&key).cloned())
+                }
+            },
+        );
+
+        // intel:analyze-project
+        let an_ctx = ctx.clone();
+        let an_events = Arc::clone(&events);
+        let an_paths = Arc::clone(&paths);
+        let an_state = Arc::clone(&state);
+        let dispose_analyze = bridge.register_typed(
+            commands::INTEL_ANALYZE_PROJECT,
+            move |req: AnalyzeProjectRequest| {
+                let ctx = an_ctx.clone();
+                let events = Arc::clone(&an_events);
+                let config_dir = an_paths.config_dir.clone();
+                let state = Arc::clone(&an_state);
+                async move {
+                    let key = normalize_key(&req.root_path);
+                    let config = {
+                        let mut guard = state
+                            .write()
+                            .map_err(|_| "Intelligence state lock poisoned".to_string())?;
+                        if let Some(cfg) = req.config {
+                            guard.configs.insert(key.clone(), cfg.clone());
+                            cfg
+                        } else {
+                            guard.configs.get(&key).cloned().unwrap_or_default()
+                        }
+                    };
+                    let entries = ctx
+                        .try_service::<IndexSnapshotService>()
+                        .map(|svc| svc.0.list_project_entries(&req.root_path))
+                        .unwrap_or_default();
+                    let root_path = req.root_path.clone();
+                    let snapshot = tokio::task::spawn_blocking(move || {
+                        let defaults = load_default_folder_rules(&config_dir);
+                        analyze_entries(&root_path, &entries, &defaults, &config)
+                    })
+                    .await
+                    .map_err(|err| format!("intel:analyze-project join error: {err}"))?;
+
+                    if let Ok(mut guard) = state.write() {
+                        guard.snapshots.insert(key, snapshot.clone());
+                    }
+                    events.emit(
+                        events::INTEL_SNAPSHOT_READY,
+                        &IntelSnapshotReadyPayload {
+                            root_path: req.root_path,
+                            snapshot: snapshot.clone(),
+                        },
+                    );
+                    Ok::<IntelligenceSnapshot, String>(snapshot)
+                }
+            },
+        );
+
+        // intel:set-config
+        let cfg_ctx = ctx.clone();
+        let cfg_events = Arc::clone(&events);
+        let cfg_paths = Arc::clone(&paths);
+        let cfg_state = Arc::clone(&state);
+        let dispose_set_config = bridge.register_typed(
+            commands::INTEL_SET_CONFIG,
+            move |req: SetIntelligenceConfigRequest| {
+                let ctx = cfg_ctx.clone();
+                let events = Arc::clone(&cfg_events);
+                let config_dir = cfg_paths.config_dir.clone();
+                let state = Arc::clone(&cfg_state);
+                async move {
+                    let key = normalize_key(&req.root_path);
+                    if let Ok(mut guard) = state.write() {
+                        guard.configs.insert(key.clone(), req.config.clone());
+                    }
+                    let entries = ctx
+                        .try_service::<IndexSnapshotService>()
+                        .map(|svc| svc.0.list_project_entries(&req.root_path))
+                        .unwrap_or_default();
+                    let root_path = req.root_path.clone();
+                    let config = req.config;
+                    let snapshot = tokio::task::spawn_blocking(move || {
+                        let defaults = load_default_folder_rules(&config_dir);
+                        analyze_entries(&root_path, &entries, &defaults, &config)
+                    })
+                    .await
+                    .map_err(|err| format!("intel:set-config join error: {err}"))?;
+
+                    if let Ok(mut guard) = state.write() {
+                        guard.snapshots.insert(key, snapshot.clone());
+                    }
+                    events.emit(
+                        events::INTEL_SNAPSHOT_READY,
+                        &IntelSnapshotReadyPayload {
+                            root_path: req.root_path,
+                            snapshot: snapshot.clone(),
+                        },
+                    );
+                    Ok::<IntelligenceSnapshot, String>(snapshot)
+                }
+            },
+        );
+
+        let _ = ctx
+            .effect_sync(move || {
+                dispose_get_rules();
+                dispose_set_rules();
+                dispose_get_snap();
+                dispose_analyze();
+                dispose_set_config();
+            })
+            .map_err(|err| {
+                std::io::Error::other(format!(
+                    "Failed to register project_intelligence cleanup: {err}"
+                ))
+            })?;
+
+        Ok(())
+    }
+}
+
+pub fn spawn(ctx: &Context) -> BoxFuture<Result<FiberHandle, String>> {
+    let ctx = ctx.clone();
+    Box::pin(async move {
+        let prepared = PreparedPlugin::from_input(ProjectIntelligencePlugin, ());
+        ctx.spawn(prepared)
+            .await
+            .map_err(|err| format!("Failed to spawn project_intelligence plugin: {err}"))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::domain::{
+        CanvasItemKind, DeliveryFileSnapshot, DeliveryKind, DeliveryRecord, EdgeOverride,
+        EvolutionKind, FolderInferencePolicy, IntelligenceOverrides, WorkStage,
+    };
+
+    const MIN: u64 = 60_000;
+    const BASE: u64 = 1_760_000_000_000;
+
+    fn entry(rel: &str, size: u64, offset_min: u64) -> IndexedEntrySummary {
+        let full = format!("P:/Huawei/{rel}");
+        let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+        let kind = if name.ends_with(".jpg") || name.ends_with(".png") {
+            CanvasItemKind::Image
+        } else if name.ends_with(".zip") {
+            CanvasItemKind::Archive
+        } else {
+            CanvasItemKind::File
+        };
+        IndexedEntrySummary {
+            id: rel.to_string(),
+            name,
+            path: full,
+            kind,
+            size,
+            mtime_ms: BASE + offset_min * MIN,
+            mime_type: None,
+        }
+    }
+
+    #[test]
+    fn infers_arch_gas_station_and_mic_card_with_folder_rules() {
+        let mut entries = vec![
+            // Ignore folder `0`
+            entry("0/101-拱门-参考图.jpg", 100, 1),
+            // Passive client folder `资料`
+            entry("资料/02-能量加油站/BUG卡片文案.xlsx", 200, 2),
+            entry("资料/随机客户表.xlsx", 200, 3),
+            // Arch chain (PNG saved 1 min earlier than CDR)
+            entry("平面设计文件/101-拱门.cdr", 1000, 100),
+            entry("平面设计文件/101-拱门-1.cdr", 1000, 200),
+            entry("平面设计文件/制作文件/101-拱门-制作文件.cdr", 1000, 300),
+            entry("平面设计文件/制作文件/101-拱门-制作文件-转图.cdr", 1000, 310),
+            entry("平面设计文件/制作文件/下单文件/101-拱门-制作文件-转图_转曲X4.cdr", 1000, 320),
+            entry("平面设计文件/制作文件/下单文件/101-拱门-制作文件-转图_转曲X4.png", 100, 319),
+            // Gas station across folders with 3 branches
+            entry("平面设计文件/102-能量加油站.cdr", 1000, 100),
+            entry("平面设计文件/102-能量加油站-1.cdr", 1000, 200),
+            entry("平面设计文件/制作文件/102-能量加油站-制作文件.cdr", 1000, 300),
+            entry("平面设计文件/制作文件/102-能量加油站-制作文件-1.cdr", 1000, 350),
+            entry("平面设计文件/制作文件/下单文件/102-能量加油站-制作文件-1_转曲X4.cdr", 1000, 360),
+            entry("平面设计文件/制作文件/102-1-能量加油站卡片.cdr", 1000, 400),
+            entry("平面设计文件/制作文件/下单文件/快印类/102-1-能量加油站卡片-转曲.cdr", 1000, 410),
+            entry("平面设计文件/制作文件/未下单/102-能量加油站-插卡盒子.cdr", 1000, 500),
+            entry("平面设计文件/制作文件/未下单/二次下单文件/木质/102-能量加油站-插卡盒子_转曲X4.cdr", 1000, 510),
+            // Mic/hand card: backup reveals earlier creation before JPG exports
+            entry("平面设计文件/制作文件/Backup_of_601-麦标手卡.cdr", 900, 600),
+            entry("平面设计文件/制作文件/601-麦标手卡.cdr", 1000, 650),
+            entry("平面设计文件/制作文件/未下单/二次下单文件/601-手卡（210x148.5mm）.jpg", 200, 642),
+            entry("平面设计文件/制作文件/未下单/二次下单文件/圣/602-麦标（33x5.8cm）.jpg", 200, 642),
+            // Proposal folder `导图`: PDF version chain
+            entry("导图/成研1024-方案v1.0.pdf", 500, 150),
+            entry("导图/成研1024-方案v2.0.pdf", 520, 250),
+            // Auxiliary single design file
+            entry("平面设计文件/LOGO.psd", 300, 50),
+        ];
+        // Sequence images in `xuan/301` (6 images -> folded to 1 atlas)
+        for i in 1..=6 {
+            entries.push(entry(&format!("xuan/301/01-{i}.png"), 50, 700 + i));
+        }
+
+        let defaults = rules::builtin_default_folder_rules();
+        let snap = analyze_entries(
+            "P:/Huawei",
+            &entries,
+            &defaults,
+            &ProjectIntelligenceConfig::default(),
+        );
+
+        // `0/` is ignored: no material, no edge
+        let ref_file = snap.files.iter().find(|f| f.rel_path.starts_with("0/")).unwrap();
+        assert_eq!(ref_file.policy, FolderInferencePolicy::Ignore);
+        assert!(ref_file.materials.is_empty());
+
+        // `资料/随机客户表.xlsx` is passive: must not invent a new material
+        let random_client = snap
+            .files
+            .iter()
+            .find(|f| f.rel_path == "资料/随机客户表.xlsx")
+            .unwrap();
+        assert_eq!(random_client.policy, FolderInferencePolicy::Passive);
+        assert!(random_client.materials.is_empty());
+
+        // `资料/02-能量加油站/BUG卡片文案.xlsx` passively links to existing material
+        let gas_doc = snap
+            .files
+            .iter()
+            .find(|f| f.rel_path.contains("BUG卡片文案"))
+            .unwrap();
+        assert_eq!(gas_doc.materials, vec!["能量加油站"]);
+
+        // `导图` has stage Proposal & PDFs form a version chain
+        assert!(snap.edges.iter().any(|e| {
+            e.source_rel_path == "导图/成研1024-方案v1.0.pdf"
+                && e.target_rel_path == "导图/成研1024-方案v2.0.pdf"
+                && e.kind == EvolutionKind::Version
+        }));
+
+        // `xuan/301` folds 6 sequential images into 1 atlas card
+        let xuan_fold = snap
+            .folder_folds
+            .iter()
+            .find(|f| f.folder_rel_path == "xuan/301")
+            .unwrap();
+        assert_eq!(xuan_fold.stage, WorkStage::Render);
+        assert_eq!(xuan_fold.total_count, 6);
+        assert_eq!(xuan_fold.visible_count, 1);
+        assert_eq!(xuan_fold.atlas_groups.len(), 1);
+
+        // Arch PNG <- CDR despite PNG mtime being 1 min earlier
+        assert!(snap.edges.iter().any(|e| {
+            e.source_rel_path.ends_with("101-拱门-制作文件-转图_转曲X4.cdr")
+                && e.target_rel_path.ends_with("101-拱门-制作文件-转图_转曲X4.png")
+                && e.kind == EvolutionKind::Export
+        }));
+
+        // Mic/hand card splits 1 -> 2 across 3 folders using backup t0
+        assert!(snap.edges.iter().any(|e| {
+            e.source_rel_path.ends_with("601-麦标手卡.cdr")
+                && e.target_rel_path.contains("601-手卡")
+        }));
+        assert!(snap.edges.iter().any(|e| {
+            e.source_rel_path.ends_with("601-麦标手卡.cdr")
+                && e.target_rel_path.contains("602-麦标")
+        }));
+
+        // Auxiliary classification
+        let logo = snap.materials.iter().find(|m| m.name == "LOGO").unwrap();
+        assert!(logo.is_auxiliary);
+        let arch = snap.materials.iter().find(|m| m.name == "拱门").unwrap();
+        assert!(!arch.is_auxiliary);
+        assert!(arch.has_design && arch.has_production && arch.has_order);
+
+        // Same-session 8-minute save on 601-麦标手卡.cdr must NOT trigger stale alert
+        assert!(
+            !snap
+                .stale_alerts
+                .iter()
+                .any(|a| a.source_rel_path.ends_with("601-麦标手卡.cdr"))
+        );
+    }
+
+    #[test]
+    fn overrides_and_delivery_snapshot_trigger_expected_behavior() {
+        let entries = vec![
+            entry("平面设计文件/101-拱门.cdr", 1000, 100),
+            entry("平面设计文件/制作文件/101-拱门-制作文件.cdr", 1000, 200),
+            entry("平面设计文件/制作文件/下单文件/101-拱门-制作文件_转曲X4.cdr", 1000, 220),
+        ];
+        let defaults = rules::builtin_default_folder_rules();
+        let cfg = ProjectIntelligenceConfig {
+            version: 1,
+            folder_rules: vec![],
+            overrides: IntelligenceOverrides {
+                rejected_edges: vec![EdgeOverride {
+                    source_rel_path: "平面设计文件/101-拱门.cdr".to_string(),
+                    target_rel_path: "平面设计文件/制作文件/101-拱门-制作文件.cdr".to_string(),
+                    kind: None,
+                }],
+                ..Default::default()
+            },
+            deliveries: vec![DeliveryRecord {
+                id: "del-1".to_string(),
+                kind: DeliveryKind::FactoryOrder,
+                sent_at: "2025-10-21T20:00:00Z".to_string(),
+                recipient: "测试厂".to_string(),
+                note: None,
+                files: vec![DeliveryFileSnapshot {
+                    rel_path: "平面设计文件/制作文件/下单文件/101-拱门-制作文件_转曲X4.cdr".to_string(),
+                    mtime_ms: BASE + 210 * MIN, // older than current 220 min -> modified after delivery
+                    size: 1000,
+                }],
+            }],
+            planned_materials: None,
+        };
+
+        let snap = analyze_entries("P:/Huawei", &entries, &defaults, &cfg);
+        // Rejected edge must not reappear
+        assert!(!snap.edges.iter().any(|e| {
+            e.source_rel_path == "平面设计文件/101-拱门.cdr"
+                && e.target_rel_path == "平面设计文件/制作文件/101-拱门-制作文件.cdr"
+        }));
+        // Modified after delivery alert must fire
+        let order_file = snap
+            .files
+            .iter()
+            .find(|f| f.rel_path.ends_with("_转曲X4.cdr"))
+            .unwrap();
+        assert!(order_file.delivered);
+        assert!(order_file.needs_review);
+        assert!(!snap.stale_alerts.is_empty());
+    }
+}

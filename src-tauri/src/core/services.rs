@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use cordis::Service;
 
-use crate::shared::domain::FsChangeEvent;
+use crate::shared::domain::{FsChangeEvent, IndexedEntrySummary};
 
 /// Host-managed filesystem directories provided as a core `cordis-rs` service.
 #[derive(Debug, Clone)]
@@ -52,4 +52,18 @@ pub struct IndexUpdateService(pub Arc<dyn IndexUpdateProvider>);
 
 impl Service for IndexUpdateService {
     const NAME: &'static str = "index_update";
+}
+
+/// Core-owned read-only snapshot abstraction allowing intelligence/analytics
+/// plugins to inspect indexed project entries without importing `fs_indexer`.
+pub trait IndexSnapshotProvider: Send + Sync + 'static {
+    fn list_project_entries(&self, root_path: &str) -> Vec<IndexedEntrySummary>;
+}
+
+/// `cordis-rs` service slot exposing the active [`IndexSnapshotProvider`].
+#[derive(Clone)]
+pub struct IndexSnapshotService(pub Arc<dyn IndexSnapshotProvider>);
+
+impl Service for IndexSnapshotService {
+    const NAME: &'static str = "index_snapshot";
 }

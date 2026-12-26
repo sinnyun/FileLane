@@ -8,14 +8,15 @@ use std::sync::{Arc, RwLock};
 
 use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
 
-use crate::core::{BoxFuture, BridgeRegistry, EventBus, IndexUpdateService};
+use crate::core::{BoxFuture, BridgeRegistry, EventBus, IndexSnapshotService, IndexUpdateService};
 use crate::shared::protocol::{
     CancelScanRequest, CancelScanResponse, DriveEntry, ListChildrenRequest, ListChildrenResponse,
     ListDrivesResponse, QueryIndexRequest, ScanDirectoryRequest, commands,
 };
 
 use self::arena::{
-    ArenaIndexUpdateProvider, IndexArena, SharedIndexArena, list_direct_children_from_disk,
+    ArenaIndexSnapshotProvider, ArenaIndexUpdateProvider, IndexArena, SharedIndexArena,
+    list_direct_children_from_disk,
 };
 use self::scanner::{ScanRegistry, start_scan};
 use self::search::query_index;
@@ -63,6 +64,13 @@ impl Plugin for FsIndexerPlugin {
         ))));
         let _ = ctx.provide(updater).map_err(|err| {
             std::io::Error::other(format!("Failed to provide IndexUpdateService: {err}"))
+        })?;
+
+        let snapshot = Arc::new(IndexSnapshotService(Arc::new(ArenaIndexSnapshotProvider(
+            Arc::clone(&arena),
+        ))));
+        let _ = ctx.provide(snapshot).map_err(|err| {
+            std::io::Error::other(format!("Failed to provide IndexSnapshotService: {err}"))
         })?;
 
         let scan_arena = Arc::clone(&arena);

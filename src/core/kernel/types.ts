@@ -51,6 +51,7 @@ declare module 'cordis' {
     'fs:items-changed': (payload: IpcEventMap['fs:items-changed']) => void;
     'thumb:batch-ready': (payload: IpcEventMap['thumb:batch-ready']) => void;
     'quicklook:target-changed': (payload: IpcEventMap['quicklook:target-changed']) => void;
+    'intel:snapshot-ready': (payload: IpcEventMap['intel:snapshot-ready']) => void;
     'canvas:items-added': (payload: FrontendEventMap['canvas:items-added']) => void;
     'canvas:items-updated': (payload: FrontendEventMap['canvas:items-updated']) => void;
     'canvas:items-removed': (payload: FrontendEventMap['canvas:items-removed']) => void;

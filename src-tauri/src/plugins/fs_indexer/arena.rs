@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
-use crate::core::IndexUpdateProvider;
+use crate::core::{IndexSnapshotProvider, IndexUpdateProvider};
 use crate::shared::domain::{CanvasItemKind, FsChangeEvent, FsChangeKind, IndexedEntrySummary};
 
 /// Raw filesystem entry produced by the parallel scanner before interning.
@@ -437,6 +437,25 @@ impl IndexArena {
         )
     }
 
+    pub fn list_subtree_entries(&self, root_path: &str) -> Vec<IndexedEntrySummary> {
+        let root_key = normalize_dir_key(root_path);
+        let dir_ids = self.dir_pool.matching_subtree_ids(&root_key);
+        if dir_ids.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for dir_id in dir_ids {
+            if let Some(indices) = self.children_by_parent.get(&dir_id) {
+                for &idx in indices {
+                    if let Some(entry) = self.entries.get(idx) {
+                        out.push(self.entry_to_summary(entry));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn detach_child_index(&mut self, parent_id: u32, target_idx: usize) {
         if let Some(list) = self.children_by_parent.get_mut(&parent_id)
             && let Some(pos) = list.iter().position(|&i| i == target_idx)
@@ -509,6 +528,22 @@ impl IndexUpdateProvider for ArenaIndexUpdateProvider {
             arena.apply_fs_changes(root_path, changes);
         } else {
             tracing::error!("index arena write lock poisoned during apply_fs_changes");
+        }
+    }
+}
+
+/// Implementation of the core [`IndexSnapshotProvider`] trait backed by the
+/// shared [`IndexArena`].
+pub struct ArenaIndexSnapshotProvider(pub SharedIndexArena);
+
+impl IndexSnapshotProvider for ArenaIndexSnapshotProvider {
+    fn list_project_entries(&self, root_path: &str) -> Vec<IndexedEntrySummary> {
+        match self.0.read() {
+            Ok(arena) => arena.list_subtree_entries(root_path),
+            Err(_) => {
+                tracing::error!("index arena read lock poisoned during list_project_entries");
+                Vec::new()
+            }
         }
     }
 }

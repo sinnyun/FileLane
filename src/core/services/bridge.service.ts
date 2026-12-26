@@ -163,6 +163,12 @@ export class BridgeService extends Service {
           payload as IpcEventMap['quicklook:target-changed'],
         );
         break;
+      case 'intel:snapshot-ready':
+        this.ctx.emit(
+          'intel:snapshot-ready',
+          payload as IpcEventMap['intel:snapshot-ready'],
+        );
+        break;
     }
   }
 
@@ -311,6 +317,30 @@ export class BridgeService extends Service {
           entries: [],
           totalEntries: 0,
         } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.INTEL_ANALYZE_PROJECT:
+      case IPC_COMMANDS.INTEL_SET_CONFIG: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.INTEL_ANALYZE_PROJECT]['request'];
+        return {
+          rootPath: payload.rootPath,
+          analyzedAtMs: Date.now(),
+          totalFiles: 0,
+          visibleFilesAfterFold: 0,
+          files: [],
+          edges: [],
+          materials: [],
+          folderFolds: [],
+          directoryPairs: [],
+          staleAlerts: [],
+        } as IpcCommandMap[K]['response'];
+      }
+      case IPC_COMMANDS.INTEL_GET_SNAPSHOT:
+        return null as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.INTEL_GET_DEFAULT_RULES:
+        return [] as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.INTEL_SET_DEFAULT_RULES: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.INTEL_SET_DEFAULT_RULES]['request'];
+        return payload.rules as IpcCommandMap[K]['response'];
       }
     }
   }

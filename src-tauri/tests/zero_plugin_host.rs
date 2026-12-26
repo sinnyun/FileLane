@@ -106,6 +106,7 @@ async fn host_save_and_open_workspace_round_trip() {
             target_handle: None,
         }],
         saved_at: "2026-12-25T16:45:00Z".to_string(),
+        intelligence: None,
     };
 
     let save_req = SaveWorkspaceRequest {

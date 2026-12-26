@@ -10,6 +10,6 @@ pub use host::{
 };
 pub use kernel::{BackendKernel, PLUGINS_CONFIG_FILENAME, PluginFactory};
 pub use services::{
-    ArchiveStreamProvider, ArchiveStreamService, HostPaths, IndexUpdateProvider,
-    IndexUpdateService,
+    ArchiveStreamProvider, ArchiveStreamService, HostPaths, IndexSnapshotProvider,
+    IndexSnapshotService, IndexUpdateProvider, IndexUpdateService,
 };

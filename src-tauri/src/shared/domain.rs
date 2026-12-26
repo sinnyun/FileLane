@@ -123,6 +123,8 @@ pub struct WorkspaceDocument {
     pub items: Vec<CanvasItem>,
     pub relations: Vec<CanvasRelation>,
     pub saved_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intelligence: Option<ProjectIntelligenceConfig>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,4 +219,281 @@ pub struct HostInfo {
     pub cache_dir: String,
     pub config_dir: String,
     pub enabled_backend_plugins: Vec<String>,
+}
+
+// ── Project Intelligence (3+1 model: File / EvolutionEdge / Material / DeliveryRecord) ──
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WorkStage {
+    Reference,
+    Client,
+    #[serde(rename = "3d")]
+    ThreeD,
+    Render,
+    Design,
+    Proposal,
+    Production,
+    Order,
+    Archive,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FolderInferencePolicy {
+    /// Full material discovery, evolution chain inference, folding, and stale alerts.
+    Full,
+    /// Passive role only: no automatic new materials or internal edges; allows
+    /// matching existing materials, proposal PDF version folding, and sequence atlas folding.
+    Passive,
+    /// Skip all inference completely (pure browsing).
+    Ignore,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderRule {
+    pub pattern: String,
+    pub stage: WorkStage,
+    pub inference: FolderInferencePolicy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapse_sequence: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EvolutionKind {
+    Version,
+    Derive,
+    Split,
+    Export,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EdgeConfidence {
+    Confirmed,
+    Inferred,
+    Candidate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EdgeOverride {
+    pub source_rel_path: String,
+    pub target_rel_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<EvolutionKind>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IntelligenceOverrides {
+    #[serde(default)]
+    pub confirmed_edges: Vec<EdgeOverride>,
+    #[serde(default)]
+    pub rejected_edges: Vec<EdgeOverride>,
+    #[serde(default)]
+    pub material_aliases: BTreeMap<String, String>,
+    #[serde(default)]
+    pub file_materials: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub ignored_materials: Vec<String>,
+    #[serde(default)]
+    pub dismissed_branches: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryKind {
+    FactoryOrder,
+    ClientReview,
+    ClientConfirm,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliveryFileSnapshot {
+    pub rel_path: String,
+    pub mtime_ms: u64,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeliveryRecord {
+    pub id: String,
+    pub kind: DeliveryKind,
+    pub sent_at: String,
+    pub recipient: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub files: Vec<DeliveryFileSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectIntelligenceConfig {
+    pub version: u32,
+    #[serde(default)]
+    pub folder_rules: Vec<FolderRule>,
+    #[serde(default)]
+    pub overrides: IntelligenceOverrides,
+    #[serde(default)]
+    pub deliveries: Vec<DeliveryRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned_materials: Option<Vec<String>>,
+}
+
+impl Default for ProjectIntelligenceConfig {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            folder_rules: Vec::new(),
+            overrides: IntelligenceOverrides::default(),
+            deliveries: Vec::new(),
+            planned_materials: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzedFile {
+    pub id: String,
+    pub rel_path: String,
+    pub folder_rel_path: String,
+    pub name: String,
+    pub ext: String,
+    pub size: u64,
+    pub mtime_ms: u64,
+    pub first_seen_ms: u64,
+    pub stage: WorkStage,
+    pub policy: FolderInferencePolicy,
+    pub core: String,
+    pub code: Option<String>,
+    pub version: u32,
+    pub procs: Vec<String>,
+    pub spec: Option<String>,
+    pub is_backup: bool,
+    pub is_noise: bool,
+    pub is_package: bool,
+    pub materials: Vec<String>,
+    pub material_evidence: Option<String>,
+    pub delivered: bool,
+    pub needs_review: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvolutionEdge {
+    pub source_rel_path: String,
+    pub target_rel_path: String,
+    pub kind: EvolutionKind,
+    pub confidence: EdgeConfidence,
+    pub evidence: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialBranchSummary {
+    pub name: String,
+    pub file_rel_paths: Vec<String>,
+    pub latest_rel_path: Option<String>,
+    pub highest_stage: WorkStage,
+    pub delivered: bool,
+    pub needs_review: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialSummary {
+    pub name: String,
+    pub code: Option<String>,
+    pub is_auxiliary: bool,
+    pub sub_materials: Vec<String>,
+    pub file_count: usize,
+    pub has_design: bool,
+    pub has_production: bool,
+    pub has_order: bool,
+    pub delivered: bool,
+    pub needs_review: bool,
+    pub latest_design_rel_path: Option<String>,
+    pub latest_production_rel_path: Option<String>,
+    pub latest_order_rel_path: Option<String>,
+    pub file_rel_paths: Vec<String>,
+    pub branches: Vec<MaterialBranchSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoldedFileGroup {
+    pub primary_rel_path: String,
+    pub hidden_rel_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SequenceAtlasGroup {
+    pub folder_rel_path: String,
+    pub prefix: String,
+    pub count: usize,
+    pub cover_rel_path: String,
+    pub member_rel_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderFoldSummary {
+    pub folder_rel_path: String,
+    pub stage: WorkStage,
+    pub policy: FolderInferencePolicy,
+    pub total_count: usize,
+    pub visible_count: usize,
+    pub folded_groups: Vec<FoldedFileGroup>,
+    pub atlas_groups: Vec<SequenceAtlasGroup>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryPairSummary {
+    pub source_folder: String,
+    pub target_folder: String,
+    pub count: usize,
+    pub pairs: Vec<EvolutionEdge>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StaleAlertKind {
+    UpstreamUpdated,
+    ModifiedAfterDelivery,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaleAlert {
+    pub kind: StaleAlertKind,
+    pub file_rel_path: String,
+    pub source_rel_path: String,
+    pub reason: String,
+    pub source_mtime_ms: u64,
+    pub target_mtime_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IntelligenceSnapshot {
+    pub root_path: String,
+    pub analyzed_at_ms: u64,
+    pub total_files: usize,
+    pub visible_files_after_fold: usize,
+    pub files: Vec<AnalyzedFile>,
+    pub edges: Vec<EvolutionEdge>,
+    pub materials: Vec<MaterialSummary>,
+    pub folder_folds: Vec<FolderFoldSummary>,
+    pub directory_pairs: Vec<DirectoryPairSummary>,
+    pub stale_alerts: Vec<StaleAlert>,
 }

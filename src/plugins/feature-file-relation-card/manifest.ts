@@ -7,5 +7,5 @@ export const featureFileRelationCardManifest: PluginManifest = {
   category: 'feature',
   description:
     '将文件项转换为带行级标签端口的结构化 Schema 卡片（图层、标签、引用、导出），并校验字段级端口连接。',
-  defaultEnabled: true,
+  defaultEnabled: false,
 };

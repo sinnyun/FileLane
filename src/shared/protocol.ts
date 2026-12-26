@@ -3,11 +3,14 @@ import type {
   CanvasItem,
   CanvasRelation,
   DriveEntry,
+  FolderRule,
   FsChangeEvent,
   HostInfo,
   IndexedEntrySummary,
+  IntelligenceSnapshot,
   PluginsConfigFile,
   Point2D,
+  ProjectIntelligenceConfig,
   Size2D,
   ThumbReadyItem,
   ThumbTaskDescriptor,
@@ -43,6 +46,11 @@ export const IPC_COMMANDS = {
   THUMB_REQUEST_BATCH: 'thumb:request-batch',
   THUMB_SET_PROJECT_ROOT: 'thumb:set-project-root',
   ARCHIVE_LIST_ENTRIES: 'archive:list-entries',
+  INTEL_ANALYZE_PROJECT: 'intel:analyze-project',
+  INTEL_GET_SNAPSHOT: 'intel:get-snapshot',
+  INTEL_SET_CONFIG: 'intel:set-config',
+  INTEL_GET_DEFAULT_RULES: 'intel:get-default-rules',
+  INTEL_SET_DEFAULT_RULES: 'intel:set-default-rules',
 } as const;
 
 export const IPC_EVENTS = {
@@ -51,6 +59,7 @@ export const IPC_EVENTS = {
   FS_ITEMS_CHANGED: 'fs:items-changed',
   THUMB_BATCH_READY: 'thumb:batch-ready',
   QUICKLOOK_TARGET_CHANGED: 'quicklook:target-changed',
+  INTEL_SNAPSHOT_READY: 'intel:snapshot-ready',
 } as const;
 
 export type IpcCommandName = (typeof IPC_COMMANDS)[keyof typeof IPC_COMMANDS];
@@ -191,6 +200,26 @@ export interface IpcCommandMap {
     request: { archivePath: string; imagesOnly?: boolean };
     response: { archivePath: string; entries: ArchiveEntry[]; totalEntries: number };
   };
+  [IPC_COMMANDS.INTEL_ANALYZE_PROJECT]: {
+    request: { rootPath: string; config?: ProjectIntelligenceConfig };
+    response: IntelligenceSnapshot;
+  };
+  [IPC_COMMANDS.INTEL_GET_SNAPSHOT]: {
+    request: { rootPath: string };
+    response: IntelligenceSnapshot | null;
+  };
+  [IPC_COMMANDS.INTEL_SET_CONFIG]: {
+    request: { rootPath: string; config: ProjectIntelligenceConfig };
+    response: IntelligenceSnapshot;
+  };
+  [IPC_COMMANDS.INTEL_GET_DEFAULT_RULES]: {
+    request: EmptyRequest | void;
+    response: FolderRule[];
+  };
+  [IPC_COMMANDS.INTEL_SET_DEFAULT_RULES]: {
+    request: { rules: FolderRule[] };
+    response: FolderRule[];
+  };
 }
 
 export interface IpcEventMap {
@@ -220,6 +249,10 @@ export interface IpcEventMap {
   };
   [IPC_EVENTS.QUICKLOOK_TARGET_CHANGED]: {
     item: CanvasItem | null;
+  };
+  [IPC_EVENTS.INTEL_SNAPSHOT_READY]: {
+    rootPath: string;
+    snapshot: IntelligenceSnapshot;
   };
 }
 

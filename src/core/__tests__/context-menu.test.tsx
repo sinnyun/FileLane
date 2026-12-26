@@ -41,6 +41,8 @@ async function bootKernel() {
   kernel.registerPlugin(featureFileRelationCardPlugin);
   kernel.registerPlugin(featureAutoLayoutPlugin);
   await kernel.boot({ loadConfig: false });
+  await kernel.enablePlugin(featureStageWorkflowPlugin.manifest.id);
+  await kernel.enablePlugin(featureFileRelationCardPlugin.manifest.id);
   return kernel;
 }
 

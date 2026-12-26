@@ -359,6 +359,53 @@ export function registerGraphContextMenus(ctx: Context): () => void {
       },
     }),
     ctx.ui.registerContextMenuItem({
+      id: 'rf-folder-view-toggle',
+      label: '切换为列表视图',
+      order: 24,
+      group: 'container',
+      when: ({ items }) =>
+        items.length === 1 && (items[0]!.kind === 'folder' || items[0]!.kind === 'group'),
+      resolveLabel: ({ items }) =>
+        items[0]?.metadata.viewMode === 'list' ? '切换为网格视图' : '切换为列表视图',
+      onSelect: (targetIds) => {
+        const itemId = targetIds[0];
+        if (!itemId) {
+          return;
+        }
+        const item = ctx.canvasState.getState().items.get(itemId);
+        if (!item) {
+          return;
+        }
+        const nextMode = item.metadata.viewMode === 'list' ? 'grid' : 'list';
+        ctx.canvasState.commitGraph({
+          patches: [{ id: itemId, metadata: { ...item.metadata, viewMode: nextMode } }],
+        });
+      },
+    }),
+    ctx.ui.registerContextMenuItem({
+      id: 'rf-folder-view-stack',
+      label: '切换为堆叠视图',
+      order: 25,
+      group: 'container',
+      when: ({ items }) =>
+        items.length === 1 && (items[0]!.kind === 'folder' || items[0]!.kind === 'group'),
+      isChecked: ({ items }) => items[0]?.metadata.viewMode === 'stack',
+      onSelect: (targetIds) => {
+        const itemId = targetIds[0];
+        if (!itemId) {
+          return;
+        }
+        const item = ctx.canvasState.getState().items.get(itemId);
+        if (!item) {
+          return;
+        }
+        const nextMode = item.metadata.viewMode === 'stack' ? 'grid' : 'stack';
+        ctx.canvasState.commitGraph({
+          patches: [{ id: itemId, metadata: { ...item.metadata, viewMode: nextMode } }],
+        });
+      },
+    }),
+    ctx.ui.registerContextMenuItem({
       id: 'rf-edge-delete',
       label: '删除连线',
       hint: 'Del',

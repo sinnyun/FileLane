@@ -374,6 +374,7 @@ describe('feature-file-relation-card', () => {
     const kernel = new FrontendKernel();
     kernel.registerPlugin(featureFileRelationCardPlugin);
     await kernel.boot({ loadConfig: false });
+    await kernel.enablePlugin(featureFileRelationCardPlugin.manifest.id);
 
     const rejections: string[] = [];
     kernel.ctx.on('canvas:connection-rejected', ({ reason }) => {

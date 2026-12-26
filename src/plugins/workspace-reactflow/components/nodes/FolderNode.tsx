@@ -10,9 +10,6 @@ import {
 } from 'react';
 import { NodeResizer } from '@xyflow/react';
 import FolderIcon from 'kubai-icons-react/line/icons/folder';
-import GridIcon from 'kubai-icons-react/line/icons/grid';
-import LayersIcon from 'kubai-icons-react/line/icons/layers';
-import ListIcon from 'kubai-icons-react/line/icons/list';
 import type { CanvasItem, IndexedEntrySummary } from '@shared/domain';
 import {
   getDirectoryTier,
@@ -37,15 +34,6 @@ const FOLDER_TILE_GAP = 8;
 const FOLDER_LIST_ROW_HEIGHT = 26;
 const FOLDER_LIST_GAP = 3;
 const LAZY_PAGE_SIZE = 60;
-
-const VIEW_MODES: ReadonlyArray<{ id: FolderViewMode; label: string; title: string }> = [
-  { id: 'grid', label: '网格', title: '网格视图（固定方格 / 虚拟滚动）' },
-  { id: 'free', label: '自由', title: '自由散落视图' },
-  { id: 'stack', label: '堆叠', title: '堆叠视图（悬停扇形 / 点击旁展）' },
-  { id: 'list', label: '列表', title: '列表视图（紧凑清单 / 虚拟滚动）' },
-  { id: 'equal', label: '等高', title: '等高视图（自适应行）' },
-  { id: 'masonry', label: '瀑布', title: '瀑布流视图' },
-];
 
 function isFolderViewMode(val: unknown): val is FolderViewMode {
   return (
@@ -95,10 +83,9 @@ export const FolderNode = memo(function FolderNode({
   expandedChildKeys,
 }: FolderNodeProps) {
   const actions = useWorkspaceActions();
-  const initialMode: FolderViewMode = isFolderViewMode(item.metadata.viewMode)
+  const viewMode: FolderViewMode = isFolderViewMode(item.metadata.viewMode)
     ? item.metadata.viewMode
     : 'grid';
-  const [viewMode, setViewMode] = useState<FolderViewMode>(initialMode);
 
   const isLazyDirectory = item.metadata.lazyDirectory === true && Boolean(item.sourcePath);
   const isExpandedSubfolder = item.metadata.expandedSubfolder === true;
@@ -400,17 +387,6 @@ export const FolderNode = memo(function FolderNode({
     }
   };
 
-  const handleQuickPeek = (event: MouseEvent<HTMLButtonElement>): void => {
-    stopNodeEvent(event);
-    const rect = event.currentTarget.getBoundingClientRect();
-    actions.openQuickPeek({
-      itemId: item.id,
-      mode: 'folder',
-      anchorX: rect.right + 10,
-      anchorY: rect.top,
-    });
-  };
-
   const handleSideExpand = (event: MouseEvent<HTMLButtonElement>): void => {
     stopNodeEvent(event);
     actions.toggleSideExpand(item.id);
@@ -424,12 +400,6 @@ export const FolderNode = memo(function FolderNode({
   const handleFitToContent = (event: MouseEvent<HTMLButtonElement>): void => {
     stopNodeEvent(event);
     actions.fitFolderToContent(item.id, totalCount);
-  };
-
-  const handleSwitchView = (mode: FolderViewMode, event: MouseEvent<HTMLButtonElement>): void => {
-    stopNodeEvent(event);
-    setViewMode(mode);
-    actions.updateItemMetadata(item.id, { viewMode: mode });
   };
 
   const handleChildDoubleClick = (child: CanvasItem, event: MouseEvent<HTMLElement>): void => {
@@ -590,30 +560,12 @@ export const FolderNode = memo(function FolderNode({
             <button
               type="button"
               className="fl-rf-toolbar-btn"
-              title="悬浮速览"
-              onMouseDown={(event) => event.stopPropagation()}
-              onClick={handleQuickPeek}
-            >
-              速览
-            </button>
-            <button
-              type="button"
-              className="fl-rf-toolbar-btn"
               title={`按直接条目数 (${totalCount} 项) 恢复自动分档尺寸 (${activeTier.width}×${activeTier.height})`}
               aria-label={`适应内容大小 ${item.title}`}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={handleFitToContent}
             >
               适应内容大小
-            </button>
-            <button
-              type="button"
-              className="fl-rf-toolbar-btn"
-              title="在右侧旁展独立文件夹框"
-              onMouseDown={(event) => event.stopPropagation()}
-              onClick={handleSideExpand}
-            >
-              旁展
             </button>
             {isExpandedSubfolder ? (
               <button
@@ -650,34 +602,7 @@ export const FolderNode = memo(function FolderNode({
                 {recursiveTotal > totalCount ? `${totalCount}/${recursiveTotal}` : totalCount}
               </span>
             ) : null}
-            {sizePolicy !== 'preserve' ? (
-              <span
-                className={
-                  sizePolicy === 'auto'
-                    ? 'fl-rf-folder-policy-pill is-auto'
-                    : 'fl-rf-folder-policy-pill'
-                }
-                title={
-                  sizePolicy === 'auto'
-                    ? `自动尺寸：${activeTier.columns}×${activeTier.rows} 档 (${activeTier.width}×${activeTier.height})`
-                    : '手动尺寸：右键或浮动条可点「适应内容大小」恢复自动'
-                }
-              >
-                {sizePolicy === 'auto' ? '自动' : '手动'}
-              </span>
-            ) : null}
-
             <div className="fl-rf-folder-header-actions nodrag nopan">
-              <button
-                type="button"
-                className="fl-rf-folder-mode-btn"
-                title="悬浮速览"
-                aria-label="悬浮速览"
-                onMouseDown={(event) => event.stopPropagation()}
-                onClick={handleQuickPeek}
-              >
-                速览
-              </button>
               <button
                 type="button"
                 className={isFocused ? 'fl-rf-folder-mode-btn is-active' : 'fl-rf-folder-mode-btn'}
@@ -690,29 +615,6 @@ export const FolderNode = memo(function FolderNode({
               </button>
             </div>
           </div>
-
-          {previewList.length > 0 ? (
-            <div className="fl-rf-folder-modes-bar nodrag nopan" role="group" aria-label="文件夹视图模式">
-              {VIEW_MODES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={
-                    viewMode === m.id ? 'fl-rf-folder-mode-pill is-active' : 'fl-rf-folder-mode-pill'
-                  }
-                  title={m.title}
-                  aria-label={`${m.label}视图`}
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onClick={(event) => handleSwitchView(m.id, event)}
-                >
-                  {m.id === 'grid' ? <GridIcon size={10} /> : null}
-                  {m.id === 'list' ? <ListIcon size={10} /> : null}
-                  {m.id === 'stack' ? <LayersIcon size={10} /> : null}
-                  <span>{m.label}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
 
           {previewList.length === 0 ? (
             <div className="fl-rf-folder-empty">

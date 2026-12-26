@@ -5,7 +5,8 @@ pub mod shared;
     feature = "plugin-fs-indexer",
     feature = "plugin-fs-watcher",
     feature = "plugin-thumb-generator",
-    feature = "plugin-archive-vfs"
+    feature = "plugin-archive-vfs",
+    feature = "plugin-project-intelligence"
 ))]
 pub mod plugins;
 
@@ -73,6 +74,15 @@ pub fn register_builtin_plugins(kernel: &BackendKernel) {
         Arc::new(|ctx| {
             let ctx = ctx.clone();
             Box::pin(async move { crate::plugins::thumb_generator::spawn(&ctx).await })
+        }),
+    );
+
+    #[cfg(feature = "plugin-project-intelligence")]
+    kernel.register_plugin_factory(
+        "project_intelligence",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::project_intelligence::spawn(&ctx).await })
         }),
     );
 }

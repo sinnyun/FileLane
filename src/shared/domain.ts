@@ -72,6 +72,7 @@ export interface WorkspaceDocument {
   items: CanvasItem[];
   relations: CanvasRelation[];
   savedAt: string;
+  intelligence?: ProjectIntelligenceConfig;
 }
 
 export interface IndexedEntrySummary {
@@ -139,4 +140,184 @@ export interface HostInfo {
   cacheDir: string;
   configDir: string;
   enabledBackendPlugins: string[];
+}
+
+// ── Project Intelligence (3+1 model: File / EvolutionEdge / Material / DeliveryRecord) ──
+
+export type WorkStage =
+  | 'reference'
+  | 'client'
+  | '3d'
+  | 'render'
+  | 'design'
+  | 'proposal'
+  | 'production'
+  | 'order'
+  | 'archive'
+  | 'other';
+
+export type FolderInferencePolicy = 'full' | 'passive' | 'ignore';
+
+export interface FolderRule {
+  pattern: string;
+  stage: WorkStage;
+  inference: FolderInferencePolicy;
+  collapseSequence?: boolean;
+}
+
+export type EvolutionKind = 'version' | 'derive' | 'split' | 'export';
+export type EdgeConfidence = 'confirmed' | 'inferred' | 'candidate';
+
+export interface EdgeOverride {
+  sourceRelPath: string;
+  targetRelPath: string;
+  kind?: EvolutionKind;
+}
+
+export interface IntelligenceOverrides {
+  confirmedEdges: EdgeOverride[];
+  rejectedEdges: EdgeOverride[];
+  materialAliases: Record<string, string>;
+  fileMaterials: Record<string, string[]>;
+  ignoredMaterials: string[];
+  dismissedBranches: string[];
+}
+
+export type DeliveryKind = 'factory_order' | 'client_review' | 'client_confirm';
+
+export interface DeliveryFileSnapshot {
+  relPath: string;
+  mtimeMs: number;
+  size: number;
+}
+
+export interface DeliveryRecord {
+  id: string;
+  kind: DeliveryKind;
+  sentAt: string;
+  recipient: string;
+  note?: string;
+  files: DeliveryFileSnapshot[];
+}
+
+export interface ProjectIntelligenceConfig {
+  version: number;
+  folderRules: FolderRule[];
+  overrides: IntelligenceOverrides;
+  deliveries: DeliveryRecord[];
+  plannedMaterials?: string[];
+}
+
+export interface AnalyzedFile {
+  id: string;
+  relPath: string;
+  folderRelPath: string;
+  name: string;
+  ext: string;
+  size: number;
+  mtimeMs: number;
+  firstSeenMs: number;
+  stage: WorkStage;
+  policy: FolderInferencePolicy;
+  core: string;
+  code: string | null;
+  version: number;
+  procs: string[];
+  spec: string | null;
+  isBackup: boolean;
+  isNoise: boolean;
+  isPackage: boolean;
+  materials: string[];
+  materialEvidence: string | null;
+  delivered: boolean;
+  needsReview: boolean;
+}
+
+export interface EvolutionEdge {
+  sourceRelPath: string;
+  targetRelPath: string;
+  kind: EvolutionKind;
+  confidence: EdgeConfidence;
+  evidence: string;
+}
+
+export interface MaterialBranchSummary {
+  name: string;
+  fileRelPaths: string[];
+  latestRelPath: string | null;
+  highestStage: WorkStage;
+  delivered: boolean;
+  needsReview: boolean;
+}
+
+export interface MaterialSummary {
+  name: string;
+  code: string | null;
+  isAuxiliary: boolean;
+  subMaterials: string[];
+  fileCount: number;
+  hasDesign: boolean;
+  hasProduction: boolean;
+  hasOrder: boolean;
+  delivered: boolean;
+  needsReview: boolean;
+  latestDesignRelPath: string | null;
+  latestProductionRelPath: string | null;
+  latestOrderRelPath: string | null;
+  fileRelPaths: string[];
+  branches: MaterialBranchSummary[];
+}
+
+export interface FoldedFileGroup {
+  primaryRelPath: string;
+  hiddenRelPaths: string[];
+}
+
+export interface SequenceAtlasGroup {
+  folderRelPath: string;
+  prefix: string;
+  count: number;
+  coverRelPath: string;
+  memberRelPaths: string[];
+}
+
+export interface FolderFoldSummary {
+  folderRelPath: string;
+  stage: WorkStage;
+  policy: FolderInferencePolicy;
+  totalCount: number;
+  visibleCount: number;
+  foldedGroups: FoldedFileGroup[];
+  atlasGroups: SequenceAtlasGroup[];
+}
+
+export interface DirectoryPairSummary {
+  sourceFolder: string;
+  targetFolder: string;
+  count: number;
+  pairs: EvolutionEdge[];
+}
+
+export type StaleAlertKind = 'upstream_updated' | 'modified_after_delivery';
+
+export interface StaleAlert {
+  kind: StaleAlertKind;
+  fileRelPath: string;
+  sourceRelPath: string;
+  reason: string;
+  sourceMtimeMs: number;
+  targetMtimeMs: number;
+}
+
+export interface IntelligenceSnapshot {
+  rootPath: string;
+  analyzedAtMs: number;
+  totalFiles: number;
+  visibleFilesAfterFold: number;
+  files: AnalyzedFile[];
+  edges: EvolutionEdge[];
+  materials: MaterialSummary[];
+  folderFolds: FolderFoldSummary[];
+  directoryPairs: DirectoryPairSummary[];
+  staleAlerts: StaleAlert[];
 }

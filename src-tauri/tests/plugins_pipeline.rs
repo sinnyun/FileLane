@@ -1225,3 +1225,94 @@ async fn real_project_sync_smoke() {
         "fs_watcher leaked .filelane paths: {leaked_filelane_paths:?}"
     );
 }
+
+#[cfg(feature = "plugin-project-intelligence")]
+#[tokio::test]
+async fn project_intelligence_returns_default_rules_and_analyzes_indexed_project() {
+    use filelane_lib::shared::domain::{FolderInferencePolicy, FolderRule, IntelligenceSnapshot, WorkStage};
+    use filelane_lib::shared::protocol::AnalyzeProjectRequest;
+
+    let cache = tempdir().expect("create cache tempdir");
+    let config = tempdir().expect("create config tempdir");
+    let proj = tempdir().expect("create project tempdir");
+
+    fs::create_dir_all(proj.path().join("0")).unwrap();
+    fs::create_dir_all(proj.path().join("导图")).unwrap();
+    fs::create_dir_all(proj.path().join("平面设计文件/制作文件/下单文件")).unwrap();
+    fs::write(proj.path().join("0/101-拱门-参考.jpg"), b"ref").unwrap();
+    fs::write(proj.path().join("导图/方案v1.pdf"), b"pdf1").unwrap();
+    fs::write(proj.path().join("平面设计文件/101-拱门.cdr"), b"d1").unwrap();
+    fs::write(proj.path().join("平面设计文件/制作文件/101-拱门-制作文件.cdr"), b"p1").unwrap();
+    fs::write(
+        proj.path()
+            .join("平面设计文件/制作文件/下单文件/101-拱门-制作文件_转曲X4.cdr"),
+        b"o1",
+    )
+    .unwrap();
+
+    let kernel = build_headless_kernel(cache.path().to_path_buf(), config.path().to_path_buf())
+        .await
+        .expect("build headless kernel");
+    let mut rx = kernel.events().subscribe();
+    let root_path = proj.path().to_string_lossy().into_owned();
+
+    // 1. Verify default rules include `0`, `资料`, `xuan`, and `导图`.
+    let rules_raw = kernel
+        .bridge()
+        .invoke(commands::INTEL_GET_DEFAULT_RULES, serde_json::Value::Null)
+        .await
+        .expect("intel:get-default-rules");
+    let default_rules: Vec<FolderRule> = serde_json::from_value(rules_raw).unwrap();
+    assert!(default_rules.iter().any(|r| r.pattern == "0" && r.inference == FolderInferencePolicy::Ignore));
+    assert!(default_rules.iter().any(|r| r.pattern == "资料" && r.stage == WorkStage::Client));
+    assert!(default_rules.iter().any(|r| r.pattern == "xuan" && r.stage == WorkStage::Render));
+    assert!(default_rules.iter().any(|r| r.pattern == "导图" && r.stage == WorkStage::Proposal));
+
+    // 2. Scan project into IndexArena.
+    let scan_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_SCAN_DIRECTORY,
+            serde_json::to_value(ScanDirectoryRequest {
+                root_path: root_path.clone(),
+                initial_window_limit: Some(100),
+                max_chunk_size: Some(50),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let scan_res: ScanDirectoryResponse = serde_json::from_value(scan_raw).unwrap();
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let env = recv_event(&mut rx).await.expect("event bus open");
+            if env.event == events::FS_SCAN_COMPLETE {
+                let done: FsScanCompletePayload = serde_json::from_value(env.payload).unwrap();
+                if done.task_id == scan_res.task_id {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("scan complete");
+
+    // 3. Analyze project via IPC.
+    let snap_raw = kernel
+        .bridge()
+        .invoke(
+            commands::INTEL_ANALYZE_PROJECT,
+            serde_json::to_value(AnalyzeProjectRequest {
+                root_path,
+                config: None,
+            })
+            .unwrap(),
+        )
+        .await
+        .expect("intel:analyze-project");
+    let snap: IntelligenceSnapshot = serde_json::from_value(snap_raw).unwrap();
+    assert!(snap.total_files >= 5);
+    assert!(snap.materials.iter().any(|m| m.name == "拱门" && !m.is_auxiliary));
+
+    kernel.shutdown().await;
+}

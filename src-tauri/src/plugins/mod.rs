@@ -11,3 +11,6 @@ pub mod fs_watcher;
 
 #[cfg(feature = "plugin-thumb-generator")]
 pub mod thumb_generator;
+
+#[cfg(feature = "plugin-project-intelligence")]
+pub mod project_intelligence;

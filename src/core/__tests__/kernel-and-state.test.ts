@@ -165,8 +165,11 @@ describe('FrontendKernel and StateService', () => {
     await kernel.boot({ loadConfig: false });
 
     const pluginsBefore = kernel.getPlugins();
+    const expectedActiveCount = BUILTIN_FRONTEND_PLUGINS.filter(
+      (p) => (p.manifest.defaultEnabled ?? true) === true,
+    ).length;
     expect(pluginsBefore).toHaveLength(BUILTIN_FRONTEND_PLUGINS.length);
-    expect(pluginsBefore.every((p) => p.active)).toBe(true);
+    expect(pluginsBefore.filter((p) => p.active)).toHaveLength(expectedActiveCount);
     expect(kernel.workspace.getActiveId()).toBe('workspace-reactflow');
 
     const uiBefore = kernel.ui.getSnapshot();
@@ -212,7 +215,10 @@ describe('FrontendKernel and StateService', () => {
     expect(kernel.ctx.canvasState).toBeDefined();
     expect(kernel.ctx.canvasState.getState()).toBe(kernel.state.getState());
     expect(kernel.workspace.getActiveId()).toBe('workspace-reactflow');
-    expect(kernel.getPlugins().every((p) => p.active)).toBe(true);
+    const expectedActiveCount = BUILTIN_FRONTEND_PLUGINS.filter(
+      (p) => (p.manifest.defaultEnabled ?? true) === true,
+    ).length;
+    expect(kernel.getPlugins().filter((p) => p.active)).toHaveLength(expectedActiveCount);
 
     render(createElement(AppShell, { kernel }));
     expect(screen.getByTestId('app-shell')).toBeInTheDocument();

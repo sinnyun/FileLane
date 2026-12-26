@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::shared::domain::{
-    ArchiveEntry, CanvasItem, FsChangeEvent, IndexedEntrySummary, PluginsConfigFile,
-    ThumbReadyItem, ThumbTaskDescriptor, WorkspaceDocument,
+    ArchiveEntry, CanvasItem, FolderRule, FsChangeEvent, IndexedEntrySummary,
+    IntelligenceSnapshot, PluginsConfigFile, ProjectIntelligenceConfig, ThumbReadyItem,
+    ThumbTaskDescriptor, WorkspaceDocument,
 };
 
 pub mod commands {
@@ -36,6 +37,12 @@ pub mod commands {
     pub const THUMB_SET_PROJECT_ROOT: &str = "thumb:set-project-root";
 
     pub const ARCHIVE_LIST_ENTRIES: &str = "archive:list-entries";
+
+    pub const INTEL_ANALYZE_PROJECT: &str = "intel:analyze-project";
+    pub const INTEL_GET_SNAPSHOT: &str = "intel:get-snapshot";
+    pub const INTEL_SET_CONFIG: &str = "intel:set-config";
+    pub const INTEL_GET_DEFAULT_RULES: &str = "intel:get-default-rules";
+    pub const INTEL_SET_DEFAULT_RULES: &str = "intel:set-default-rules";
 }
 
 pub mod events {
@@ -46,6 +53,7 @@ pub mod events {
     pub const FS_ITEMS_CHANGED: &str = "fs:items-changed";
     pub const THUMB_BATCH_READY: &str = "thumb:batch-ready";
     pub const QUICKLOOK_TARGET_CHANGED: &str = "quicklook:target-changed";
+    pub const INTEL_SNAPSHOT_READY: &str = "intel:snapshot-ready";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -411,4 +419,38 @@ pub struct ThumbBatchReadyPayload {
 #[serde(rename_all = "camelCase")]
 pub struct QuickLookTargetChangedPayload {
     pub item: Option<CanvasItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzeProjectRequest {
+    pub root_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<ProjectIntelligenceConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetSnapshotRequest {
+    pub root_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetIntelligenceConfigRequest {
+    pub root_path: String,
+    pub config: ProjectIntelligenceConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetDefaultFolderRulesRequest {
+    pub rules: Vec<FolderRule>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IntelSnapshotReadyPayload {
+    pub root_path: String,
+    pub snapshot: IntelligenceSnapshot,
 }
