@@ -50,6 +50,18 @@ function isFolderItem(item: CanvasItem): boolean {
   return item.kind === 'folder' || item.kind === 'group';
 }
 
+function toRelPath(rootPath: string | null, absPath: string | null): string | null {
+  if (!rootPath || !absPath) {
+    return null;
+  }
+  const r = rootPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const f = absPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (f.toLowerCase().startsWith(`${r.toLowerCase()}/`)) {
+    return f.slice(r.length + 1);
+  }
+  return f;
+}
+
 const EMPTY_THUMB_MAP: ReadonlyMap<string, string> = new Map();
 
 export interface FolderNodeProps {
@@ -83,6 +95,17 @@ export const FolderNode = memo(function FolderNode({
   expandedChildKeys,
 }: FolderNodeProps) {
   const actions = useWorkspaceActions();
+  const intelRevision = useSyncExternalStore(
+    actions.subscribeIntelligence,
+    actions.getIntelligenceRevision,
+    actions.getIntelligenceRevision,
+  );
+  const intelRootPath = actions.getIntelligenceRootPath();
+  const intelView = useMemo(
+    () => actions.getFolderIntelligenceView(item.sourcePath ?? null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [actions, item.sourcePath, intelRevision],
+  );
   const viewMode: FolderViewMode = isFolderViewMode(item.metadata.viewMode)
     ? item.metadata.viewMode
     : 'grid';
@@ -347,7 +370,7 @@ export const FolderNode = memo(function FolderNode({
     actions.applyFolderAutoSize(item.id, totalCount);
   }, [actions, countsReady, item.id, sizePolicy, totalCount]);
 
-  // Keep subfolders and files unified in the exact same card list.
+  // Keep subfolders and files unified, applying S2 folding when active.
   const { heroChild, displayItems } = useMemo(() => {
     const hero =
       item.metadata.proportional === true
@@ -355,9 +378,30 @@ export const FolderNode = memo(function FolderNode({
           previewList.find((c) => c.kind === 'image') ??
           null
         : previewList.find((c) => !isFolderItem(c) && c.metadata.hero === true) ?? null;
-    const rest = hero ? previewList.filter((c) => c.id !== hero.id) : previewList;
-    return { heroChild: hero, displayItems: rest };
-  }, [item.metadata.proportional, previewList]);
+    const baseRest = hero ? previewList.filter((c) => c.id !== hero.id) : previewList;
+    if (!intelView) {
+      return { heroChild: hero, displayItems: baseRest };
+    }
+    const lensActive = Boolean(intelView.activeMaterialLens);
+    if (!lensActive && intelView.hiddenRelPaths.size === 0) {
+      return { heroChild: hero, displayItems: baseRest };
+    }
+    const visibleRest = baseRest.filter((child) => {
+      if (isFolderItem(child)) {
+        return true;
+      }
+      const rel = toRelPath(intelRootPath, child.sourcePath);
+      if (lensActive) {
+        return Boolean(rel && intelView.lensMatchedRelPaths.has(rel));
+      }
+      return !rel || !intelView.hiddenRelPaths.has(rel);
+    });
+    return { heroChild: hero, displayItems: visibleRest };
+  }, [intelRootPath, intelView, item.metadata.proportional, previewList]);
+
+  const isLensDimmed = Boolean(
+    intelView?.activeMaterialLens && intelView.lensMatchedRelPaths.size === 0,
+  );
 
   // Dynamic count of items NOT currently shown in the folder node's visible area.
   const heroVisibleCount = heroChild ? 1 : 0;
@@ -415,6 +459,11 @@ export const FolderNode = memo(function FolderNode({
     const isSubFolder = isFolderItem(child);
     const expanded = isChildExpanded(child);
     const badge = getFormatBadge(child);
+    const childRel = !isSubFolder ? toRelPath(intelRootPath, child.sourcePath) : null;
+    const foldedMembers = childRel ? intelView?.foldHiddenByPrimary.get(childRel) : undefined;
+    const atlasGroup = childRel ? intelView?.atlasByCover.get(childRel) : undefined;
+    const childStatus = childRel ? intelView?.fileStatusByRelPath.get(childRel) : undefined;
+    const foldExpanded = childRel ? actions.isFoldGroupExpanded(childRel) : false;
     const tileClass = [
       'fl-rf-folder-tile',
       isSubFolder ? 'fl-rf-folder-tile--folder' : '',
@@ -437,6 +486,12 @@ export const FolderNode = memo(function FolderNode({
         data-expanded={expanded ? 'true' : undefined}
         title={title}
         onPointerDown={(event) => actions.startChildDrag(item.id, child, event)}
+        onClick={(event) => {
+          if (!isSubFolder && child.sourcePath) {
+            event.stopPropagation();
+            actions.inspectFileInLineage(child.sourcePath, false);
+          }
+        }}
         onDoubleClick={(event) => handleChildDoubleClick(child, event)}
       >
         <div className="fl-rf-folder-tile-thumb">
@@ -453,6 +508,48 @@ export const FolderNode = memo(function FolderNode({
               <NodeKindIcon kind={child.kind} size={16} />
             </span>
           )}
+          {childStatus?.needsReview ? (
+            <span
+              className="fl-rf-folder-tile-status fl-rf-folder-tile-status--review"
+              title="上游或文件在发出后已修改，需复核"
+            >
+              复核
+            </span>
+          ) : childStatus?.delivered ? (
+            <span
+              className="fl-rf-folder-tile-status fl-rf-folder-tile-status--delivered"
+              title="已记录发出"
+            >
+              已发
+            </span>
+          ) : null}
+          {childRel && atlasGroup ? (
+            <button
+              type="button"
+              className="fl-rf-folder-tile-atlas-btn nodrag nopan"
+              title={foldExpanded ? '收起图集' : `展开连号图集（共 ${atlasGroup.count} 张）`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                actions.toggleFoldGroup(childRel);
+              }}
+            >
+              {foldExpanded ? '收起' : `图集 ${atlasGroup.count}`}
+            </button>
+          ) : childRel && foldedMembers && foldedMembers.length > 0 ? (
+            <button
+              type="button"
+              className="fl-rf-folder-tile-fold-btn nodrag nopan"
+              title={foldExpanded ? '收起旧版本/备份' : `展开已折叠的 ${foldedMembers.length} 个关联文件`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                actions.toggleFoldGroup(childRel);
+              }}
+            >
+              {foldExpanded ? '收起' : `×${foldedMembers.length + 1}`}
+            </button>
+          ) : null}
           {badge ? (
             <span
               className="fl-rf-folder-tile-badge"
@@ -489,6 +586,12 @@ export const FolderNode = memo(function FolderNode({
             : `${child.title}（拖出创建引用，双击预览）`
         }
         onPointerDown={(event) => actions.startChildDrag(item.id, child, event)}
+        onClick={(event) => {
+          if (!isSubFolder && child.sourcePath) {
+            event.stopPropagation();
+            actions.inspectFileInLineage(child.sourcePath, false);
+          }
+        }}
         onDoubleClick={(event) => handleChildDoubleClick(child, event)}
       >
         <span className="fl-rf-folder-list-thumb">
@@ -582,7 +685,7 @@ export const FolderNode = memo(function FolderNode({
           </>
         }
       >
-        <div className="fl-rf-folder-body">
+        <div className={isLensDimmed ? 'fl-rf-folder-body is-lens-dimmed' : 'fl-rf-folder-body'}>
           <div className="fl-rf-folder-header">
             <span className="fl-rf-folder-icon">
               <FolderIcon size={15} />
@@ -590,16 +693,54 @@ export const FolderNode = memo(function FolderNode({
             <span className="fl-rf-folder-title" title={item.sourcePath || item.title}>
               {item.title}
             </span>
+            {intelView && intelView.stage !== 'other' && item.sourcePath ? (
+              <button
+                type="button"
+                className={`fl-rf-folder-role-pill fl-rf-folder-role-pill--${intelView.policy} nodrag nopan`}
+                title={`角色：${intelView.stageLabel} · 策略：${intelView.policyLabel}（点击修改）`}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  actions.openFolderRuleModal(item.sourcePath!, item.title);
+                }}
+              >
+                {intelView.policy === 'ignore'
+                  ? `${intelView.stageLabel}·不推断`
+                  : intelView.stageLabel}
+              </button>
+            ) : null}
+            {intelView && intelView.crossDirPairCount > 0 ? (
+              <button
+                type="button"
+                className="fl-rf-folder-pairs-pill nodrag nopan"
+                title={`与其它目录存在 ${intelView.crossDirPairCount} 对文件关联（点击打开下方演化面板）`}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  actions.openLineagePanel();
+                }}
+              >
+                {intelView.crossDirPairCount}对
+              </button>
+            ) : null}
             {totalCount > 0 ? (
               <span
                 className="fl-rf-folder-count"
                 title={
-                  recursiveTotal > totalCount
-                    ? `当前层 ${totalCount} 项（含子目录共 ${recursiveTotal} 项）`
-                    : `${totalCount} 个子项`
+                  intelView && intelView.hiddenCount > 0
+                    ? `精简视图显示 ${intelView.visibleCount} / ${totalCount} 项（已折叠 ${intelView.hiddenCount} 项）`
+                    : recursiveTotal > totalCount
+                      ? `当前层 ${totalCount} 项（含子目录共 ${recursiveTotal} 项）`
+                      : `${totalCount} 个子项`
                 }
               >
-                {recursiveTotal > totalCount ? `${totalCount}/${recursiveTotal}` : totalCount}
+                {intelView?.activeMaterialLens
+                  ? `透镜 ${intelView.lensMatchedRelPaths.size}/${totalCount}`
+                  : intelView && intelView.hiddenCount > 0
+                    ? `${Math.max(0, totalCount - intelView.hiddenCount)}/${totalCount}`
+                    : recursiveTotal > totalCount
+                      ? `${totalCount}/${recursiveTotal}`
+                      : totalCount}
               </span>
             ) : null}
             <div className="fl-rf-folder-header-actions nodrag nopan">

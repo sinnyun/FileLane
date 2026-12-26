@@ -8,6 +8,7 @@ import { featureLayerGizmoPlugin } from '@plugins/feature-layer-gizmo';
 import { featureLineageTrackerPlugin } from '@plugins/feature-lineage-tracker';
 import { featureLodSchedulerPlugin } from '@plugins/feature-lod-scheduler';
 import { featurePhotowallPlugin } from '@plugins/feature-photowall';
+import { featureProjectIntelligencePlugin } from '@plugins/feature-project-intelligence';
 import { featureStageWorkflowPlugin } from '@plugins/feature-stage-workflow';
 import { featureWebHostBridgePlugin } from '@plugins/feature-web-host-bridge';
 import { uiDialogsPlugin } from '@plugins/ui-dialogs';
@@ -28,6 +29,7 @@ export const BUILTIN_FRONTEND_PLUGINS: readonly FrontendPluginDefinition[] = [
   featureLayerGizmoPlugin,
   featureLineageTrackerPlugin,
   featureFolderContainerPlugin,
+  featureProjectIntelligencePlugin,
   featureFileRelationCardPlugin,
   uiDialogsPlugin,
   uiInspectorPlugin,

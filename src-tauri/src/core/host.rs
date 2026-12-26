@@ -10,7 +10,8 @@ use crate::shared::domain::{
 };
 use crate::shared::protocol::{
     CloseQuickLookResponse, DeleteEntryRequest, DeleteEntryResponse, MoveEntryRequest,
-    MoveEntryResponse, OpenQuickLookRequest, OpenQuickLookResponse, OpenWorkspaceRequest,
+    MoveEntryResponse, OpenEntryRequest, OpenEntryResponse, OpenQuickLookRequest,
+    OpenQuickLookResponse, OpenWorkspaceRequest,
     PickDirectoryRequest, PickDirectoryResponse, QuickLookTargetChangedPayload,
     RenameEntryRequest, RenameEntryResponse, RevealEntryRequest, RevealEntryResponse,
     SaveWorkspaceRequest, SaveWorkspaceResponse,
@@ -394,6 +395,22 @@ pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn Qui
                     .map_err(|err| err.to_string())??;
                 Ok(RevealEntryResponse {
                     revealed: true,
+                    path,
+                })
+            }
+        });
+    }
+
+    // fs:open-entry (launch file with OS default application)
+    {
+        let _ = bridge.register_typed(commands::FS_OPEN_ENTRY, move |req: OpenEntryRequest| {
+            async move {
+                let path = req.path.clone();
+                tokio::task::spawn_blocking(move || super::transfer::open_entry(&req))
+                    .await
+                    .map_err(|err| err.to_string())??;
+                Ok(OpenEntryResponse {
+                    opened: true,
                     path,
                 })
             }

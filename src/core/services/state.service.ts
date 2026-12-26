@@ -7,6 +7,7 @@ import type {
   CanvasRelationKind,
   FsChangeEvent,
   IndexedEntrySummary,
+  ProjectIntelligenceConfig,
   Viewport,
   WorkspaceDocument,
 } from '@shared/domain';
@@ -22,6 +23,7 @@ export interface CanvasState {
   activeScanTaskId: string | null;
   isScanning: boolean;
   defaultRelationKind: CanvasRelationKind;
+  intelligence: ProjectIntelligenceConfig | null;
 }
 
 export interface HistoryState {
@@ -128,6 +130,7 @@ function createInitialCanvasState(): CanvasState {
     activeScanTaskId: null,
     isScanning: false,
     defaultRelationKind: 'link',
+    intelligence: null,
   };
 }
 
@@ -750,10 +753,14 @@ export class StateService extends Service {
     this.emitHistoryState();
   }
 
+  setIntelligenceConfig(config: ProjectIntelligenceConfig | null): void {
+    this.store.setState({ intelligence: config });
+  }
+
   toWorkspaceDocument(): WorkspaceDocument {
     this.buffer.flush();
     const state = this.store.getState();
-    return {
+    const doc: WorkspaceDocument = {
       version: 1,
       name: state.workspaceName,
       rootPath: state.rootPath,
@@ -765,6 +772,10 @@ export class StateService extends Service {
       relations: Array.from(state.relations.values()),
       savedAt: new Date().toISOString(),
     };
+    if (state.intelligence) {
+      doc.intelligence = state.intelligence;
+    }
+    return doc;
   }
 
   loadWorkspaceDocument(doc: WorkspaceDocument): void {
@@ -805,6 +816,7 @@ export class StateService extends Service {
         rootPath: doc.rootPath,
         workspaceName: doc.name,
         indexedTotalCount: cleanItems.length,
+        intelligence: doc.intelligence ?? null,
       });
     } finally {
       temporalState.resume();
@@ -832,6 +844,7 @@ export class StateService extends Service {
         indexedTotalCount: 0,
         activeScanTaskId: null,
         isScanning: false,
+        intelligence: null,
       });
     } finally {
       temporalState.resume();

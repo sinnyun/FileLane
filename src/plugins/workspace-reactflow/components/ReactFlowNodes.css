@@ -989,3 +989,96 @@
   border-radius: var(--fl-radius-sm, 6px);
 }
 
+.fl-rf-folder-role-pill {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #334155);
+  background: color-mix(in srgb, var(--secondary, #1e293b) 85%, transparent);
+  color: var(--muted-foreground, #94a3b8);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.fl-rf-folder-role-pill--ignore {
+  border-style: dashed;
+  color: #cbd5e1;
+}
+
+.fl-rf-folder-role-pill--passive {
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.fl-rf-folder-role-pill--full {
+  color: #86efac;
+  border-color: rgba(74, 222, 128, 0.3);
+}
+
+.fl-rf-folder-tile-fold-btn,
+.fl-rf-folder-tile-atlas-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 3;
+  padding: 1px 5px;
+  border: none;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #f8fafc;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+
+.fl-rf-folder-tile-fold-btn {
+  background: rgba(15, 23, 42, 0.82);
+}
+
+.fl-rf-folder-tile-atlas-btn {
+  background: rgba(37, 99, 235, 0.88);
+}
+
+.fl-rf-folder-body.is-lens-dimmed {
+  opacity: 0.42;
+  transition: opacity 160ms ease;
+}
+
+.fl-rf-folder-pairs-pill {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  background: rgba(192, 132, 252, 0.14);
+  color: #e9d5ff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.fl-rf-folder-tile-status {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 3;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #0f172a;
+  pointer-events: none;
+}
+
+.fl-rf-folder-tile-status--delivered {
+  background: rgba(52, 211, 153, 0.92);
+}
+
+.fl-rf-folder-tile-status--review {
+  background: rgba(251, 191, 36, 0.95);
+}
+

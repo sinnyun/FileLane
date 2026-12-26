@@ -192,6 +192,7 @@ describe('FrontendKernel and StateService', () => {
     const uiAfter = kernel.ui.getSnapshot();
     expect(uiAfter.toolbarActions).toEqual([]);
     expect(uiAfter.sidebarPanels).toEqual([]);
+    expect(uiAfter.leftTreeTabs).toEqual([]);
     expect(uiAfter.canvasOverlays).toEqual([]);
     expect(uiAfter.omniModals).toEqual([]);
     expect(uiAfter.contextMenuItems).toEqual([]);

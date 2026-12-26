@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { CanvasRelation, CanvasRelationKind } from '@shared/domain';
+import { buildMergedLineageGraph, getProjectIntelligenceLike } from '../logic/intelMerge';
 import { getLineagePanelApi } from '../logic/panelStore';
 import { BottomLineagePanel } from './BottomLineagePanel';
 
@@ -13,6 +14,7 @@ const EMPTY_PANEL_STATE = {
 
 export function BottomLineageOverlay({ ctx }: { ctx: Context }) {
   const panelApi = getLineagePanelApi(ctx);
+  const intelApi = getProjectIntelligenceLike(ctx);
 
   const subscribePanel = useCallback(
     (onChange: () => void) => (panelApi ? panelApi.subscribe(onChange) : () => {}),
@@ -23,6 +25,16 @@ export function BottomLineageOverlay({ ctx }: { ctx: Context }) {
     [panelApi],
   );
   const panel = useSyncExternalStore(subscribePanel, getPanelState, getPanelState);
+
+  const subscribeIntel = useCallback(
+    (onChange: () => void) => (intelApi ? intelApi.subscribe(onChange) : () => {}),
+    [intelApi],
+  );
+  const getIntelRevision = useCallback(
+    () => (intelApi ? intelApi.getRevision() : 0),
+    [intelApi],
+  );
+  const intelRevision = useSyncExternalStore(subscribeIntel, getIntelRevision, getIntelRevision);
 
   const subscribeCanvas = useCallback(
     (onChange: () => void) => ctx.canvasState.subscribeNonViewport(onChange),
@@ -42,16 +54,48 @@ export function BottomLineageOverlay({ ctx }: { ctx: Context }) {
     };
   }, [panel.height, panel.open]);
 
+  const merged = useMemo(() => {
+    const snap = intelApi?.getSnapshot() ?? null;
+    const inspected = intelApi?.getInspectedFileRelPath() ?? null;
+    return buildMergedLineageGraph(
+      canvasState.items,
+      canvasState.relations,
+      snap,
+      Array.from(canvasState.selection),
+      inspected,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canvasState.items, canvasState.relations, canvasState.selection, intelApi, intelRevision]);
+
   const handleLocate = useCallback(
     (id: string) => {
-      const item = ctx.canvasState.getState().items.get(id);
-      if (!item) {
+      const snap = ctx.canvasState.getState();
+      const item = snap.items.get(id);
+      if (item) {
+        ctx.canvasState.setSelection([id], false);
+        ctx.emit('intent:fit-view', { padding: 0.35 });
         return;
       }
-      ctx.canvasState.setSelection([id], false);
-      ctx.emit('intent:fit-view', { padding: 0.35 });
+      // Virtual disk file node: locate its parent folder on the canvas.
+      const virtualItem = merged.items.get(id);
+      if (virtualItem?.sourcePath) {
+        const clean = virtualItem.sourcePath.replace(/\\/g, '/');
+        const dirKey = clean.slice(0, Math.max(0, clean.lastIndexOf('/'))).toLowerCase();
+        for (const candidate of snap.items.values()) {
+          if (
+            (candidate.kind === 'folder' || candidate.kind === 'group') &&
+            candidate.sourcePath &&
+            candidate.sourcePath.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === dirKey
+          ) {
+            ctx.canvasState.setSelection([candidate.id], false);
+            ctx.emit('intent:fit-view', { padding: 0.28, nodeIds: [candidate.id] });
+            return;
+          }
+        }
+        ctx.ui.pushToast(`文件位置：${virtualItem.sourcePath}`, 'info', 2000);
+      }
     },
-    [ctx],
+    [ctx, merged.items],
   );
 
   const handleUpdateRelation = useCallback(
@@ -84,6 +128,12 @@ export function BottomLineageOverlay({ ctx }: { ctx: Context }) {
 
   const handleCreateRelation = useCallback(
     (sourceId: string, targetId: string, kind: CanvasRelationKind) => {
+      const srcRel = merged.relPathByNodeId.get(sourceId);
+      const dstRel = merged.relPathByNodeId.get(targetId);
+      if (intelApi && srcRel && dstRel) {
+        void intelApi.confirmEdge(srcRel, dstRel, 'derive');
+        return;
+      }
       const rel: CanvasRelation = {
         id: `rel-lineage-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         sourceId,
@@ -96,7 +146,7 @@ export function BottomLineageOverlay({ ctx }: { ctx: Context }) {
         relations: [...Array.from(snap.relations.values()), rel],
       });
     },
-    [ctx],
+    [ctx, intelApi, merged.relPathByNodeId],
   );
 
   if (!panelApi || !panel.open) {
@@ -105,9 +155,9 @@ export function BottomLineageOverlay({ ctx }: { ctx: Context }) {
 
   return (
     <BottomLineagePanel
-      items={canvasState.items}
-      relations={canvasState.relations}
-      selectedIds={Array.from(canvasState.selection)}
+      items={merged.items}
+      relations={merged.relations}
+      selectedIds={merged.resolvedSelectedIds}
       pinnedCenterId={panel.pinnedCenterId}
       compareIds={panel.compareIds}
       height={panel.height}
@@ -120,6 +170,13 @@ export function BottomLineageOverlay({ ctx }: { ctx: Context }) {
       onUpdateRelation={handleUpdateRelation}
       onRemoveRelation={handleRemoveRelation}
       onCreateRelation={handleCreateRelation}
+      intelEdgeMeta={merged.intelEdgeMeta}
+      onConfirmIntelEdge={
+        intelApi ? (src, dst, kind) => void intelApi.confirmEdge(src, dst, kind) : undefined
+      }
+      onRejectIntelEdge={
+        intelApi ? (src, dst) => void intelApi.rejectEdge(src, dst) : undefined
+      }
     />
   );
 }

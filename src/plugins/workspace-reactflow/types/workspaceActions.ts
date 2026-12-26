@@ -7,6 +7,8 @@ import type {
   Point2D,
 } from '@shared/domain';
 
+import type { FolderFoldViewLike } from '../logic/services';
+
 export type QuickPeekMode = 'folder' | 'version';
 
 export interface QuickPeekRequest {
@@ -103,6 +105,24 @@ export interface WorkspaceActions {
   subscribeLazyThumbs: (listener: () => void) => () => void;
   /** Current relations, used by `setRelationKind` to build the replaced list. */
   getRelations: () => readonly CanvasRelation[];
+  /** Subscribes to project intelligence snapshot/fold updates. */
+  subscribeIntelligence: (listener: () => void) => () => void;
+  /** Monotonic revision for useSyncExternalStore. */
+  getIntelligenceRevision: () => number;
+  /** Active project root path from the latest intelligence snapshot, if any. */
+  getIntelligenceRootPath: () => string | null;
+  /** Returns computed folding & role badge view for a folder path. */
+  getFolderIntelligenceView: (folderAbsPath: string | null) => FolderFoldViewLike | null;
+  /** Whether a fold group or sequence atlas is currently expanded. */
+  isFoldGroupExpanded: (key: string) => boolean;
+  /** Toggles inline expansion of a fold group or sequence atlas. */
+  toggleFoldGroup: (key: string) => void;
+  /** Opens the folder rule modal (stage role / inference policy). */
+  openFolderRuleModal: (folderAbsPath: string, title: string) => void;
+  /** Focuses a file inside the bottom lineage panel without dragging it onto the canvas. */
+  inspectFileInLineage: (absPath: string | null, openPanel?: boolean) => void;
+  /** Opens the bottom lineage panel to inspect cross-directory pairs. */
+  openLineagePanel: () => void;
 }
 
 export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
@@ -145,6 +165,15 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   getLazyThumbMap: () => EMPTY_THUMB_MAP,
   subscribeLazyThumbs: () => () => {},
   getRelations: () => [],
+  subscribeIntelligence: () => () => {},
+  getIntelligenceRevision: () => 0,
+  getIntelligenceRootPath: () => null,
+  getFolderIntelligenceView: () => null,
+  isFoldGroupExpanded: () => false,
+  toggleFoldGroup: () => {},
+  openFolderRuleModal: () => {},
+  inspectFileInLineage: () => {},
+  openLineagePanel: () => {},
 };
 
 const EMPTY_THUMB_MAP: ReadonlyMap<string, string> = new Map();

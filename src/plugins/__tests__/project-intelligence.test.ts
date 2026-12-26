@@ -1,0 +1,517 @@
+import { describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { FrontendKernel } from '@core/kernel';
+import {
+  DeliveryModal,
+  MaterialProgressList,
+  computeFolderView,
+  featureProjectIntelligencePlugin,
+  type ProjectIntelligenceApi,
+} from '@plugins/feature-project-intelligence';
+import {
+  BottomLineagePanel,
+  buildBottomLineageSnapshot,
+  deriveDirectoryPairs,
+} from '@plugins/feature-lineage-tracker';
+import { buildMergedLineageGraph } from '../feature-lineage-tracker/logic/intelMerge';
+import type { IntelligenceSnapshot } from '@shared/domain';
+import { IPC_COMMANDS } from '@shared/protocol';
+
+function makeSnapshot(): IntelligenceSnapshot {
+  return {
+    rootPath: 'P:/Huawei',
+    analyzedAtMs: 1_760_000_000_000,
+    totalFiles: 12,
+    visibleFilesAfterFold: 4,
+    files: [
+      {
+        id: 'f1',
+        relPath: '平面设计文件/制作文件/101-拱门-制作文件.cdr',
+        folderRelPath: '平面设计文件/制作文件',
+        name: '101-拱门-制作文件.cdr',
+        ext: 'cdr',
+        size: 1000,
+        mtimeMs: 200,
+        firstSeenMs: 100,
+        stage: 'production',
+        policy: 'full',
+        core: '拱门',
+        code: '101',
+        version: 0,
+        procs: ['制作文件'],
+        spec: null,
+        isBackup: false,
+        isNoise: false,
+        isPackage: false,
+        materials: ['拱门'],
+        materialEvidence: '文件名',
+        delivered: true,
+        needsReview: false,
+      },
+    ],
+    edges: [],
+    materials: [],
+    folderFolds: [
+      {
+        folderRelPath: '平面设计文件/制作文件',
+        stage: 'production',
+        policy: 'full',
+        totalCount: 4,
+        visibleCount: 1,
+        foldedGroups: [
+          {
+            primaryRelPath: '平面设计文件/制作文件/101-拱门-制作文件.cdr',
+            hiddenRelPaths: [
+              '平面设计文件/制作文件/Backup_of_101-拱门-制作文件.cdr',
+              '平面设计文件/制作文件/101-拱门-制作文件.png',
+            ],
+          },
+        ],
+        atlasGroups: [],
+      },
+      {
+        folderRelPath: 'xuan/301',
+        stage: 'render',
+        policy: 'passive',
+        totalCount: 6,
+        visibleCount: 1,
+        foldedGroups: [],
+        atlasGroups: [
+          {
+            folderRelPath: 'xuan/301',
+            prefix: '01-',
+            count: 6,
+            coverRelPath: 'xuan/301/01-1.png',
+            memberRelPaths: [
+              'xuan/301/01-1.png',
+              'xuan/301/01-2.png',
+              'xuan/301/01-3.png',
+              'xuan/301/01-4.png',
+              'xuan/301/01-5.png',
+              'xuan/301/01-6.png',
+            ],
+          },
+        ],
+      },
+      {
+        folderRelPath: '0',
+        stage: 'reference',
+        policy: 'ignore',
+        totalCount: 2,
+        visibleCount: 2,
+        foldedGroups: [],
+        atlasGroups: [],
+      },
+      {
+        folderRelPath: '导图',
+        stage: 'proposal',
+        policy: 'passive',
+        totalCount: 2,
+        visibleCount: 1,
+        foldedGroups: [],
+        atlasGroups: [],
+      },
+    ],
+    directoryPairs: [],
+    staleAlerts: [],
+  };
+}
+
+describe('feature-project-intelligence', () => {
+  it('computes folded views and respects inline expansion for versions and atlases', () => {
+    const snap = makeSnapshot();
+
+    // Production folder: folded by default
+    const prodFolded = computeFolderView(snap, 'P:\\Huawei\\平面设计文件\\制作文件', true, new Set());
+    expect(prodFolded?.stageLabel).toBe('制作');
+    expect(prodFolded?.policyLabel).toBe('完整推断');
+    expect(prodFolded?.hiddenRelPaths.size).toBe(2);
+    expect(prodFolded?.foldHiddenByPrimary.get('平面设计文件/制作文件/101-拱门-制作文件.cdr')).toHaveLength(2);
+
+    // Expanding primary reveals members
+    const prodExpanded = computeFolderView(
+      snap,
+      'P:/Huawei/平面设计文件/制作文件',
+      true,
+      new Set(['平面设计文件/制作文件/101-拱门-制作文件.cdr']),
+    );
+    expect(prodExpanded?.hiddenRelPaths.size).toBe(0);
+
+    // Fold mode off reveals everything
+    const prodAll = computeFolderView(snap, 'P:/Huawei/平面设计文件/制作文件', false, new Set());
+    expect(prodAll?.hiddenRelPaths.size).toBe(0);
+
+    // Render atlas folder
+    const xuanFolded = computeFolderView(snap, 'P:/Huawei/xuan/301', true, new Set());
+    expect(xuanFolded?.stageLabel).toBe('渲染图');
+    expect(xuanFolded?.policyLabel).toBe('被动关联');
+    expect(xuanFolded?.hiddenRelPaths.size).toBe(5);
+    expect(xuanFolded?.hiddenRelPaths.has('xuan/301/01-1.png')).toBe(false);
+    expect(xuanFolded?.hiddenRelPaths.has('xuan/301/01-6.png')).toBe(true);
+
+    // Expand atlas
+    const xuanExpanded = computeFolderView(snap, 'P:/Huawei/xuan/301', true, new Set(['xuan/301/01-1.png']));
+    expect(xuanExpanded?.hiddenRelPaths.size).toBe(0);
+
+    // Ignore & proposal role labels
+    const refView = computeFolderView(snap, 'P:/Huawei/0', true, new Set());
+    expect(refView?.stageLabel).toBe('参考素材');
+    expect(refView?.policyLabel).toBe('不推断');
+    const propView = computeFolderView(snap, 'P:/Huawei/导图', true, new Set());
+    expect(propView?.stageLabel).toBe('审阅导图');
+    expect(propView?.policyLabel).toBe('被动关联');
+  });
+
+  it('mounts cleanly, reacts to intel:snapshot-ready, and cleans up on disable', async () => {
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureProjectIntelligencePlugin);
+    await kernel.boot({ loadConfig: false });
+
+    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi | undefined;
+    expect(api).toBeDefined();
+    expect(kernel.ui.getSnapshot().toolbarActions.some((a) => a.id.includes('fold-mode'))).toBe(true);
+    expect(kernel.ui.getSnapshot().contextMenuItems.some((c) => c.id === 'intel-folder-rule')).toBe(true);
+
+    const snap = makeSnapshot();
+    kernel.ctx.emit('intel:snapshot-ready', { rootPath: snap.rootPath, snapshot: snap });
+    expect(api?.getSnapshot()?.totalFiles).toBe(12);
+
+    api?.toggleFoldGroup('xuan/301/01-1.png');
+    expect(api?.isFoldGroupExpanded('xuan/301/01-1.png')).toBe(true);
+
+    api?.openRuleModal('P:/Huawei/0', '0');
+    expect(api?.getRuleModalTarget()?.folderRelPath).toBe('0');
+    api?.closeRuleModal();
+    expect(api?.getRuleModalTarget()).toBeNull();
+    expect(kernel.ui.getSnapshot().leftTreeTabs.some((t) => t.label === '物料进度')).toBe(true);
+
+    await kernel.disablePlugin(featureProjectIntelligencePlugin.manifest.id);
+    expect(kernel.ui.getSnapshot().toolbarActions).toEqual([]);
+    expect(kernel.ui.getSnapshot().leftTreeTabs).toEqual([]);
+    expect(kernel.ui.getSnapshot().contextMenuItems).toEqual([]);
+    expect(kernel.ui.getSnapshot().omniModals).toEqual([]);
+
+    kernel.dispose();
+  });
+
+  it('filters files by material lens including sub-materials and renders MaterialProgressList', async () => {
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureProjectIntelligencePlugin);
+    await kernel.boot({ loadConfig: false });
+
+    const invokeSpy = vi.spyOn(kernel.bridge, 'invoke');
+    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
+    const snap = makeSnapshot();
+    snap.files.push({
+      id: 'f2',
+      relPath: '平面设计文件/制作文件/102-能量加油站-制作文件.cdr',
+      folderRelPath: '平面设计文件/制作文件',
+      name: '102-能量加油站-制作文件.cdr',
+      ext: 'cdr',
+      size: 1000,
+      mtimeMs: 300,
+      firstSeenMs: 250,
+      stage: 'production',
+      policy: 'full',
+      core: '能量加油站',
+      code: '102',
+      version: 0,
+      procs: ['制作文件'],
+      spec: null,
+      isBackup: false,
+      isNoise: false,
+      isPackage: false,
+      materials: ['能量加油站卡片'],
+      materialEvidence: '文件名',
+      delivered: false,
+      needsReview: true,
+    });
+    snap.materials = [
+      {
+        name: '拱门',
+        code: '101',
+        isAuxiliary: false,
+        subMaterials: [],
+        fileCount: 1,
+        hasDesign: true,
+        hasProduction: true,
+        hasOrder: true,
+        delivered: true,
+        needsReview: false,
+        latestDesignRelPath: '平面设计文件/101-拱门.cdr',
+        latestProductionRelPath: '平面设计文件/制作文件/101-拱门-制作文件.cdr',
+        latestOrderRelPath: '平面设计文件/制作文件/下单文件/101-拱门_转曲X4.cdr',
+        fileRelPaths: ['平面设计文件/制作文件/101-拱门-制作文件.cdr'],
+        branches: [],
+      },
+      {
+        name: '能量加油站',
+        code: '102',
+        isAuxiliary: false,
+        subMaterials: ['能量加油站卡片'],
+        fileCount: 1,
+        hasDesign: true,
+        hasProduction: true,
+        hasOrder: false,
+        delivered: false,
+        needsReview: true,
+        latestDesignRelPath: null,
+        latestProductionRelPath: '平面设计文件/制作文件/102-能量加油站-制作文件.cdr',
+        latestOrderRelPath: null,
+        fileRelPaths: ['平面设计文件/制作文件/102-能量加油站-制作文件.cdr'],
+        branches: [],
+      },
+      {
+        name: 'LOGO',
+        code: null,
+        isAuxiliary: true,
+        subMaterials: [],
+        fileCount: 1,
+        hasDesign: true,
+        hasProduction: false,
+        hasOrder: false,
+        delivered: false,
+        needsReview: false,
+        latestDesignRelPath: '平面设计文件/LOGO.psd',
+        latestProductionRelPath: null,
+        latestOrderRelPath: null,
+        fileRelPaths: ['平面设计文件/LOGO.psd'],
+        branches: [],
+      },
+    ];
+
+    api.setSnapshot(snap);
+
+    // Pure lens computation matches sub-material files
+    const lensView = computeFolderView(
+      snap,
+      'P:/Huawei/平面设计文件/制作文件',
+      true,
+      new Set(),
+      '能量加油站',
+    );
+    expect(lensView?.lensMatchedRelPaths.has('平面设计文件/制作文件/102-能量加油站-制作文件.cdr')).toBe(true);
+    expect(lensView?.lensMatchedRelPaths.has('平面设计文件/制作文件/101-拱门-制作文件.cdr')).toBe(false);
+
+    // Render MaterialProgressList
+    render(createElement(MaterialProgressList, { ctx: kernel.ctx }));
+    expect(screen.getByText('拱门')).toBeInTheDocument();
+    expect(screen.getByText('能量加油站')).toBeInTheDocument();
+    expect(screen.queryByText('LOGO')).not.toBeInTheDocument(); // folded under auxiliary
+
+    // Click material to enable lens
+    fireEvent.click(screen.getByText('能量加油站'));
+    expect(api.getActiveMaterialLens()).toBe('能量加油站');
+    expect(screen.getByTestId('active-lens-banner')).toBeInTheDocument();
+
+    // Press Escape to clear lens
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(api.getActiveMaterialLens()).toBeNull();
+
+    // Double-click production slot opens file with OS default app
+    const archRow = screen.getByText('拱门').closest('[data-material-name="拱门"]')!;
+    const prodBtn = archRow.querySelector('button[title^="制："]')!;
+    fireEvent.doubleClick(prodBtn);
+    expect(invokeSpy).toHaveBeenCalledWith(IPC_COMMANDS.FS_OPEN_ENTRY, {
+      path: expect.stringContaining('101-拱门-制作文件.cdr'),
+    });
+
+    // Status filter
+    fireEvent.click(screen.getByRole('button', { name: /复核 1/ }));
+    expect(screen.queryByText('拱门')).not.toBeInTheDocument();
+    expect(screen.getByText('能量加油站')).toBeInTheDocument();
+
+    cleanup();
+    kernel.dispose();
+  });
+
+  it('merges inferred disk evolution chains into BottomLineagePanel with confirm/reject actions', async () => {
+    const snap = makeSnapshot();
+    snap.files = [
+      {
+        ...snap.files[0]!,
+        id: 'm1',
+        relPath: '平面设计文件/制作文件/601-麦标手卡.cdr',
+        folderRelPath: '平面设计文件/制作文件',
+        name: '601-麦标手卡.cdr',
+      },
+      {
+        ...snap.files[0]!,
+        id: 'm2',
+        relPath: '平面设计文件/制作文件/未下单/二次下单文件/601-手卡.jpg',
+        folderRelPath: '平面设计文件/制作文件/未下单/二次下单文件',
+        name: '601-手卡.jpg',
+        ext: 'jpg',
+      },
+      {
+        ...snap.files[0]!,
+        id: 'm3',
+        relPath: '平面设计文件/制作文件/未下单/二次下单文件/圣/602-麦标.jpg',
+        folderRelPath: '平面设计文件/制作文件/未下单/二次下单文件/圣',
+        name: '602-麦标.jpg',
+        ext: 'jpg',
+      },
+    ];
+    snap.edges = [
+      {
+        sourceRelPath: '平面设计文件/制作文件/601-麦标手卡.cdr',
+        targetRelPath: '平面设计文件/制作文件/未下单/二次下单文件/601-手卡.jpg',
+        kind: 'split',
+        confidence: 'inferred',
+        evidence: '父物料/组合文件 + 时间',
+      },
+      {
+        sourceRelPath: '平面设计文件/制作文件/601-麦标手卡.cdr',
+        targetRelPath: '平面设计文件/制作文件/未下单/二次下单文件/圣/602-麦标.jpg',
+        kind: 'split',
+        confidence: 'confirmed',
+        evidence: '用户确认',
+      },
+    ];
+
+    const merged = buildMergedLineageGraph(
+      new Map(),
+      new Map(),
+      snap,
+      [],
+      '平面设计文件/制作文件/601-麦标手卡.cdr',
+    );
+    expect(merged.resolvedSelectedIds).toEqual(['intel-file:平面设计文件/制作文件/601-麦标手卡.cdr']);
+    const lineageSnap = buildBottomLineageSnapshot(
+      merged.items,
+      merged.relations,
+      merged.resolvedSelectedIds[0]!,
+    );
+    expect(lineageSnap.edges).toHaveLength(2);
+    const pairs = deriveDirectoryPairs(merged.items, merged.relations);
+    expect(pairs).toHaveLength(2);
+
+    const onConfirm = vi.fn();
+    const onReject = vi.fn();
+    render(
+      createElement(BottomLineagePanel, {
+        items: merged.items,
+        relations: merged.relations,
+        selectedIds: merged.resolvedSelectedIds,
+        pinnedCenterId: null,
+        compareIds: [],
+        height: 260,
+        onHeightChange: () => {},
+        onClose: () => {},
+        onPinCenter: () => {},
+        onLocateItem: () => {},
+        onAddCompare: () => {},
+        onRemoveCompare: () => {},
+        onUpdateRelation: () => {},
+        onRemoveRelation: () => {},
+        onCreateRelation: () => {},
+        intelEdgeMeta: merged.intelEdgeMeta,
+        onConfirmIntelEdge: onConfirm,
+        onRejectIntelEdge: onReject,
+      }),
+    );
+
+    const confirmBtn = screen.getByRole('button', { name: '✓ 确认' });
+    fireEvent.click(confirmBtn);
+    expect(onConfirm).toHaveBeenCalledWith(
+      '平面设计文件/制作文件/601-麦标手卡.cdr',
+      '平面设计文件/制作文件/未下单/二次下单文件/601-手卡.jpg',
+      'split',
+    );
+
+    const rejectBtns = screen.getAllByRole('button', { name: '× 拒绝' });
+    fireEvent.click(rejectBtns[0]!);
+    expect(onReject).toHaveBeenCalledTimes(1);
+
+    // Verify plugin API updates overrides and invokes INTEL_SET_CONFIG
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureProjectIntelligencePlugin);
+    await kernel.boot({ loadConfig: false });
+    const invokeSpy = vi.spyOn(kernel.bridge, 'invoke');
+    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
+    api.setSnapshot(snap);
+    await api.rejectEdge(
+      '平面设计文件/制作文件/601-麦标手卡.cdr',
+      '平面设计文件/制作文件/未下单/二次下单文件/601-手卡.jpg',
+    );
+    expect(invokeSpy).toHaveBeenCalledWith(
+      IPC_COMMANDS.INTEL_SET_CONFIG,
+      expect.objectContaining({
+        rootPath: 'P:/Huawei',
+        config: expect.objectContaining({
+          overrides: expect.objectContaining({
+            rejectedEdges: expect.arrayContaining([
+              expect.objectContaining({
+                targetRelPath: '平面设计文件/制作文件/未下单/二次下单文件/601-手卡.jpg',
+              }),
+            ]),
+          }),
+        }),
+      }),
+    );
+
+    cleanup();
+    kernel.dispose();
+  });
+
+  it('records delivery snapshots, persists config in WorkspaceDocument, and renders DeliveryModal', async () => {
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureProjectIntelligencePlugin);
+    await kernel.boot({ loadConfig: false });
+
+    const invokeSpy = vi.spyOn(kernel.bridge, 'invoke');
+    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
+    const snap = makeSnapshot();
+    api.setSnapshot(snap);
+
+    // Record first delivery via API
+    const rec = await api.recordDelivery({
+      kind: 'factory_order',
+      recipient: '木质厂',
+      note: '第一批',
+      relPaths: ['平面设计文件/制作文件/101-拱门-制作文件.cdr'],
+    });
+    expect(rec).not.toBeNull();
+    expect(rec?.files[0]).toEqual({
+      relPath: '平面设计文件/制作文件/101-拱门-制作文件.cdr',
+      mtimeMs: 200,
+      size: 1000,
+    });
+    expect(api.getRecentRecipients()).toEqual(['木质厂']);
+    expect(invokeSpy).toHaveBeenCalledWith(
+      IPC_COMMANDS.INTEL_SET_CONFIG,
+      expect.objectContaining({ rootPath: 'P:/Huawei' }),
+    );
+
+    // Persisted in WorkspaceDocument round-trip
+    const savedDoc = kernel.state.toWorkspaceDocument();
+    expect(savedDoc.intelligence?.deliveries).toHaveLength(1);
+    expect(savedDoc.intelligence?.deliveries[0]?.recipient).toBe('木质厂');
+
+    kernel.state.clearWorkspace();
+    expect(kernel.state.toWorkspaceDocument().intelligence).toBeUndefined();
+    kernel.state.loadWorkspaceDocument(savedDoc);
+    expect(kernel.state.getState().intelligence?.deliveries).toHaveLength(1);
+
+    // Render DeliveryModal, pick recent recipient, submit
+    act(() => {
+      api.openDeliveryModal(['平面设计文件/制作文件/101-拱门-制作文件.cdr'], '拱门');
+    });
+    render(createElement(DeliveryModal, { ctx: kernel.ctx }));
+    expect(screen.getByRole('dialog', { name: '记录发出或确认' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '木质厂' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认记录' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.getDeliveryModalTarget()).toBeNull();
+    expect(api.getConfig().deliveries).toHaveLength(2);
+
+    cleanup();
+    kernel.dispose();
+  });
+});

@@ -1,0 +1,116 @@
+import type {
+  DeliveryKind,
+  DeliveryRecord,
+  EvolutionKind,
+  FolderInferencePolicy,
+  FolderRule,
+  IntelligenceSnapshot,
+  ProjectIntelligenceConfig,
+  SequenceAtlasGroup,
+  WorkStage,
+} from '@shared/domain';
+
+export const WORK_STAGE_LABELS: Record<WorkStage, string> = {
+  reference: '参考素材',
+  client: '客户资料',
+  '3d': '3D',
+  render: '渲染图',
+  design: '设计',
+  proposal: '审阅导图',
+  production: '制作',
+  order: '下单',
+  archive: '归档',
+  other: '其他',
+};
+
+export const POLICY_LABELS: Record<FolderInferencePolicy, string> = {
+  full: '完整推断',
+  passive: '被动关联',
+  ignore: '不推断',
+};
+
+export interface FileStatusInfo {
+  relPath: string;
+  delivered: boolean;
+  needsReview: boolean;
+  materials: string[];
+}
+
+export interface FolderFoldView {
+  folderRelPath: string;
+  stage: WorkStage;
+  policy: FolderInferencePolicy;
+  stageLabel: string;
+  policyLabel: string;
+  totalCount: number;
+  visibleCount: number;
+  hiddenCount: number;
+  /** Child relPaths hidden by folding (respects user-expanded keys). */
+  hiddenRelPaths: Set<string>;
+  /** Primary file relPath -> hidden member relPaths (always populated for `×N` badges). */
+  foldHiddenByPrimary: Map<string, string[]>;
+  /** Cover file relPath -> sequence atlas group (always populated for `图集 N张` badges). */
+  atlasByCover: Map<string, SequenceAtlasGroup>;
+  /** Per-file status lookup by relPath. */
+  fileStatusByRelPath: Map<string, FileStatusInfo>;
+  /** Active material lens name, or null when no lens filter is active. */
+  activeMaterialLens: string | null;
+  /** File relPaths inside this folder that belong to the active material lens (incl. sub-materials). */
+  lensMatchedRelPaths: Set<string>;
+  /** Total cross-directory evolution edge count involving this folder. */
+  crossDirPairCount: number;
+}
+
+export interface RuleModalTarget {
+  folderAbsPath: string;
+  folderRelPath: string;
+  title: string;
+}
+
+export interface DeliveryModalTarget {
+  relPaths: string[];
+  title: string;
+}
+
+export interface RecordDeliveryInput {
+  kind: DeliveryKind;
+  recipient: string;
+  note?: string;
+  relPaths: string[];
+}
+
+export interface ProjectIntelligenceApi {
+  getSnapshot(): IntelligenceSnapshot | null;
+  getConfig(): ProjectIntelligenceConfig;
+  getDefaultRules(): FolderRule[];
+  getFoldMode(): boolean;
+  setFoldMode(enabled: boolean): void;
+  toggleFoldMode(): void;
+  getRevision(): number;
+  subscribe(listener: () => void): () => void;
+  getFolderView(folderAbsPath: string | null): FolderFoldView | null;
+  isFoldGroupExpanded(key: string): boolean;
+  toggleFoldGroup(key: string): void;
+  getActiveMaterialLens(): string | null;
+  setActiveMaterialLens(name: string | null): void;
+  toggleMaterialLens(name: string): void;
+  openFileInSystemApp(relPath: string): Promise<void>;
+  getInspectedFileRelPath(): string | null;
+  inspectFile(absOrRelPath: string | null): void;
+  confirmEdge(sourceRelPath: string, targetRelPath: string, kind?: EvolutionKind): Promise<void>;
+  rejectEdge(sourceRelPath: string, targetRelPath: string): Promise<void>;
+  getRuleModalTarget(): RuleModalTarget | null;
+  openRuleModal(folderAbsPath: string, title: string): void;
+  closeRuleModal(): void;
+  getDeliveryModalTarget(): DeliveryModalTarget | null;
+  openDeliveryModal(relPaths: string[], title: string): void;
+  closeDeliveryModal(): void;
+  getRecentRecipients(): string[];
+  recordDelivery(input: RecordDeliveryInput): Promise<DeliveryRecord | null>;
+  setSnapshot(snapshot: IntelligenceSnapshot | null): void;
+  setDefaultRules(rules: FolderRule[]): void;
+  analyzeNow(rootPath?: string): Promise<IntelligenceSnapshot | null>;
+  applyFolderRuleForProject(rule: FolderRule): Promise<void>;
+  applyFolderRuleAsGlobalDefault(rule: FolderRule): Promise<void>;
+  clearFolderRuleOverride(pattern: string): Promise<void>;
+}

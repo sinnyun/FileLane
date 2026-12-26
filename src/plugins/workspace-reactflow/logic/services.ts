@@ -213,4 +213,43 @@ export function getStageWorkflowService(ctx: Context): StageWorkflowServiceLike 
   }
 }
 
+export interface FolderFoldViewLike {
+  folderRelPath: string;
+  stage: string;
+  policy: 'full' | 'passive' | 'ignore';
+  stageLabel: string;
+  policyLabel: string;
+  totalCount: number;
+  visibleCount: number;
+  hiddenCount: number;
+  hiddenRelPaths: Set<string>;
+  foldHiddenByPrimary: Map<string, string[]>;
+  atlasByCover: Map<string, { coverRelPath: string; count: number; prefix: string; memberRelPaths: string[] }>;
+  activeMaterialLens: string | null;
+  lensMatchedRelPaths: Set<string>;
+  crossDirPairCount: number;
+  fileStatusByRelPath: Map<string, { relPath: string; delivered: boolean; needsReview: boolean }>;
+}
+
+export interface ProjectIntelligenceServiceLike {
+  getSnapshot(): { rootPath: string } | null;
+  getRevision(): number;
+  subscribe(listener: () => void): () => void;
+  getFolderView(folderAbsPath: string | null): FolderFoldViewLike | null;
+  isFoldGroupExpanded(key: string): boolean;
+  toggleFoldGroup(key: string): void;
+  inspectFile(absOrRelPath: string | null): void;
+  openRuleModal(folderAbsPath: string, title: string): void;
+}
+
+export function getProjectIntelligenceService(
+  ctx: Context,
+): ProjectIntelligenceServiceLike | undefined {
+  try {
+    return asService<ProjectIntelligenceServiceLike>(ctx.get('projectIntelligence'));
+  } catch {
+    return undefined;
+  }
+}
+
 export type { CanvasItem };

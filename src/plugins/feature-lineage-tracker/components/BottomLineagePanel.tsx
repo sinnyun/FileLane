@@ -6,13 +6,14 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { CanvasItem, CanvasItemKind, CanvasRelation, CanvasRelationKind } from '@shared/domain';
+import type { CanvasItem, CanvasItemKind, CanvasRelation, CanvasRelationKind, EvolutionKind } from '@shared/domain';
 import {
   LINEAGE_LAYER_META,
   buildBottomLineageSnapshot,
   deriveDirectoryPairs,
   type BottomLineageNode,
 } from '../logic/bottomLineage';
+import type { IntelEdgeMeta } from '../logic/intelMerge';
 import './BottomLineagePanel.css';
 
 const RELATION_KINDS: readonly CanvasRelationKind[] = ['link', 'reference', 'contains', 'derived'];
@@ -62,6 +63,9 @@ export interface BottomLineagePanelProps {
   onUpdateRelation: (relationId: string, patch: { kind?: CanvasRelationKind; label?: string | null }) => void;
   onRemoveRelation: (relationId: string) => void;
   onCreateRelation: (sourceId: string, targetId: string, kind: CanvasRelationKind) => void;
+  intelEdgeMeta?: ReadonlyMap<string, IntelEdgeMeta>;
+  onConfirmIntelEdge?: (sourceRelPath: string, targetRelPath: string, kind: EvolutionKind) => void;
+  onRejectIntelEdge?: (sourceRelPath: string, targetRelPath: string) => void;
 }
 
 const MIN_PANEL_HEIGHT = 170;
@@ -83,9 +87,12 @@ export function BottomLineagePanel({
   onUpdateRelation,
   onRemoveRelation,
   onCreateRelation,
+  intelEdgeMeta,
+  onConfirmIntelEdge,
+  onRejectIntelEdge,
 }: BottomLineagePanelProps) {
   const [mode, setMode] = useState<BottomLineageMode>('chain');
-  const [showStructural, setShowStructural] = useState(true);
+  const [showStructural, setShowStructural] = useState(false);
   const [expandAll, setExpandAll] = useState(false);
   const [expandedBranches, setExpandedBranches] = useState<Set<string>>(() => new Set());
   const [selectedPairKey, setSelectedPairKey] = useState<string | null>(null);
@@ -443,11 +450,17 @@ export function BottomLineagePanel({
                           const dst = items.get(edge.targetId);
                           const layerMeta = LINEAGE_LAYER_META[edge.layer];
                           const isEditing = editingRelId === edge.id;
+                          const intelMeta = intelEdgeMeta?.get(edge.id);
+                          const isInferred = intelMeta && intelMeta.confidence !== 'confirmed';
                           return (
                             <div
                               key={edge.id}
                               className="fl-rf-lineage-edge-chip"
-                              style={{ borderColor: `${layerMeta.color}66` }}
+                              data-intel-confidence={intelMeta?.confidence}
+                              style={{
+                                borderColor: `${layerMeta.color}88`,
+                                borderStyle: isInferred ? 'dashed' : 'solid',
+                              }}
                             >
                               <span
                                 className="fl-rf-lineage-edge-dot"
@@ -456,57 +469,98 @@ export function BottomLineagePanel({
                               <span className="fl-rf-lineage-edge-names">
                                 {src?.title ?? edge.sourceId} → {dst?.title ?? edge.targetId}
                               </span>
-                              <select
-                                className="fl-rf-lineage-kind-select"
-                                value={edge.kind}
-                                aria-label="关系类型"
-                                onChange={(e) =>
-                                  onUpdateRelation(edge.id, {
-                                    kind: e.target.value as CanvasRelationKind,
-                                  })
-                                }
-                              >
-                                {RELATION_KINDS.map((k) => (
-                                  <option key={k} value={k}>
-                                    {k}
-                                  </option>
-                                ))}
-                              </select>
-                              {isEditing ? (
-                                <input
-                                  type="text"
-                                  className="fl-rf-lineage-note-input"
-                                  value={editingNote}
-                                  autoFocus
-                                  placeholder="备注…"
-                                  onChange={(e) => setEditingNote(e.target.value)}
-                                  onBlur={() => commitEditRelation(edge.id)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      commitEditRelation(edge.id);
-                                    } else if (e.key === 'Escape') {
-                                      setEditingRelId(null);
-                                    }
-                                  }}
-                                />
+                              {intelMeta ? (
+                                <>
+                                  <span style={{ fontSize: 10, opacity: 0.72 }}>
+                                    {isInferred ? '推断' : '已确认'}
+                                  </span>
+                                  {isInferred && onConfirmIntelEdge ? (
+                                    <button
+                                      type="button"
+                                      className="fl-rf-lineage-mini-btn"
+                                      onClick={() =>
+                                        onConfirmIntelEdge(
+                                          intelMeta.sourceRelPath,
+                                          intelMeta.targetRelPath,
+                                          intelMeta.evolutionKind,
+                                        )
+                                      }
+                                      title="确认此推断关系"
+                                    >
+                                      ✓ 确认
+                                    </button>
+                                  ) : null}
+                                  {onRejectIntelEdge ? (
+                                    <button
+                                      type="button"
+                                      className="fl-rf-lineage-mini-btn is-danger"
+                                      onClick={() =>
+                                        onRejectIntelEdge(
+                                          intelMeta.sourceRelPath,
+                                          intelMeta.targetRelPath,
+                                        )
+                                      }
+                                      title="拒绝并永久屏蔽此推断关系"
+                                    >
+                                      × 拒绝
+                                    </button>
+                                  ) : null}
+                                </>
                               ) : (
-                                <button
-                                  type="button"
-                                  className="fl-rf-lineage-mini-btn"
-                                  onClick={() => beginEditRelation(edge.id, edge.label)}
-                                  title="编辑连线备注"
-                                >
-                                  {edge.label || '备注'}
-                                </button>
+                                <>
+                                  <select
+                                    className="fl-rf-lineage-kind-select"
+                                    value={edge.kind}
+                                    aria-label="关系类型"
+                                    onChange={(e) =>
+                                      onUpdateRelation(edge.id, {
+                                        kind: e.target.value as CanvasRelationKind,
+                                      })
+                                    }
+                                  >
+                                    {RELATION_KINDS.map((k) => (
+                                      <option key={k} value={k}>
+                                        {k}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {isEditing ? (
+                                    <input
+                                      type="text"
+                                      className="fl-rf-lineage-note-input"
+                                      value={editingNote}
+                                      autoFocus
+                                      placeholder="备注…"
+                                      onChange={(e) => setEditingNote(e.target.value)}
+                                      onBlur={() => commitEditRelation(edge.id)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          commitEditRelation(edge.id);
+                                        } else if (e.key === 'Escape') {
+                                          setEditingRelId(null);
+                                        }
+                                      }}
+                                    />
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="fl-rf-lineage-mini-btn"
+                                      onClick={() => beginEditRelation(edge.id, edge.label)}
+                                      title="编辑连线备注"
+                                    >
+                                      {edge.label || '备注'}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="fl-rf-lineage-mini-btn is-danger"
+                                    onClick={() => onRemoveRelation(edge.id)}
+                                    title="删除此关系"
+                                  >
+                                    ×
+                                  </button>
+                                </>
                               )}
-                              <button
-                                type="button"
-                                className="fl-rf-lineage-mini-btn is-danger"
-                                onClick={() => onRemoveRelation(edge.id)}
-                                title="删除此关系"
-                              >
-                                ×
-                              </button>
                             </div>
                           );
                         })}

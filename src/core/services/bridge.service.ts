@@ -318,6 +318,10 @@ export class BridgeService extends Service {
           totalEntries: 0,
         } as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.FS_OPEN_ENTRY: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_OPEN_ENTRY]['request'];
+        return { opened: true, path: payload.path } as IpcCommandMap[K]['response'];
+      }
       case IPC_COMMANDS.INTEL_ANALYZE_PROJECT:
       case IPC_COMMANDS.INTEL_SET_CONFIG: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.INTEL_ANALYZE_PROJECT]['request'];

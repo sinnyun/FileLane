@@ -11,11 +11,13 @@ import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
 import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
 import HardDriveIcon from 'kubai-icons-react/line/icons/hard-drive';
 import MinimizeIcon from 'kubai-icons-react/line/icons/minimize';
+import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, DriveEntry, IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { BridgeService } from '../services/bridge.service';
+import type { LeftTreeTabSlot } from '../services/ui.service';
 
-export type LeftTreeTab = 'browser' | 'canvas';
+export type LeftTreeTab = 'browser' | 'canvas' | (string & {});
 
 export interface FolderTreeSidebarProps {
   bridge: BridgeService;
@@ -26,6 +28,8 @@ export interface FolderTreeSidebarProps {
   activeTab?: LeftTreeTab;
   onTabChange?: (tab: LeftTreeTab) => void;
   activeBrowsePath?: string | null;
+  extraTabs?: readonly LeftTreeTabSlot[];
+  pluginCtx?: Context;
   onSelectFolder: (folderId: string) => void;
   onOpenSystemFolder: (entry: { name: string; path: string }) => void;
   onSelectSystemFile: (entry: IndexedEntrySummary) => void;
@@ -144,6 +148,8 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
   activeTab: controlledTab,
   onTabChange,
   activeBrowsePath,
+  extraTabs,
+  pluginCtx,
   onSelectFolder,
   onOpenSystemFolder,
   onSelectSystemFile,
@@ -799,10 +805,29 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
             <span className="fl-tree-count">{canvasRoots.length}</span>
           ) : null}
         </button>
+        {extraTabs?.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={activeTab === tab.id ? 'fl-left-tab is-active' : 'fl-left-tab'}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       <div className="fl-left-sidebar-body" role="tabpanel">
-        {activeTab === 'browser' ? (
+        {(() => {
+          const matchedExtra = extraTabs?.find((t) => t.id === activeTab);
+          if (matchedExtra && pluginCtx) {
+            const ExtraComponent = matchedExtra.component;
+            return <ExtraComponent ctx={pluginCtx} />;
+          }
+          return null;
+        })() ?? (activeTab === 'browser' ? (
           <>
             {drivesLoading ? (
               <div className="fl-left-sidebar-empty">正在读取驱动器…</div>
@@ -876,7 +901,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
           </div>
         ) : (
           canvasRoots.map((root) => renderCanvasNode(root, 0))
-        )}
+        ))}
       </div>
 
       <div className="fl-left-sidebar-legend" aria-label="格式色标图例">

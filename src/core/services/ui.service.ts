@@ -16,6 +16,13 @@ export interface SidebarPanelSlot {
   component: ComponentType<{ ctx: Context }>;
 }
 
+export interface LeftTreeTabSlot {
+  id: string;
+  label: string;
+  order?: number;
+  component: ComponentType<{ ctx: Context }>;
+}
+
 /** Which right-click target kind a menu belongs to. */
 export type ContextMenuScope = 'canvas' | 'node' | 'edge';
 
@@ -90,6 +97,7 @@ export interface ToastItem {
 export interface UISnapshot {
   toolbarActions: ToolbarActionSlot[];
   sidebarPanels: SidebarPanelSlot[];
+  leftTreeTabs: LeftTreeTabSlot[];
   contextMenuItems: ContextMenuItemSlot[];
   contextMenu: OpenContextMenuState | null;
   canvasOverlays: CanvasOverlaySlot[];
@@ -106,6 +114,7 @@ function sortByOrder<T extends { order?: number }>(items: Iterable<T>): T[] {
 export class UIService extends Service {
   private readonly toolbarActions: Map<string, ToolbarActionSlot> = new Map();
   private readonly sidebarPanels: Map<string, SidebarPanelSlot> = new Map();
+  private readonly leftTreeTabs: Map<string, LeftTreeTabSlot> = new Map();
   private readonly contextMenuItems: Map<string, ContextMenuItemSlot> = new Map();
   private readonly canvasOverlays: Map<string, CanvasOverlaySlot> = new Map();
   private readonly omniModals: Map<string, OmniModalSlot> = new Map();
@@ -116,6 +125,7 @@ export class UIService extends Service {
   private cachedSnapshot: UISnapshot = {
     toolbarActions: [],
     sidebarPanels: [],
+    leftTreeTabs: [],
     contextMenuItems: [],
     contextMenu: null,
     canvasOverlays: [],
@@ -144,6 +154,17 @@ export class UIService extends Service {
     return () => {
       if (this.sidebarPanels.get(slot.id) === slot) {
         this.sidebarPanels.delete(slot.id);
+        this.invalidate();
+      }
+    };
+  }
+
+  registerLeftTreeTab(slot: LeftTreeTabSlot): () => void {
+    this.leftTreeTabs.set(slot.id, slot);
+    this.invalidate();
+    return () => {
+      if (this.leftTreeTabs.get(slot.id) === slot) {
+        this.leftTreeTabs.delete(slot.id);
         this.invalidate();
       }
     };
@@ -257,6 +278,7 @@ export class UIService extends Service {
     this.cachedSnapshot = {
       toolbarActions: sortByOrder(this.toolbarActions.values()),
       sidebarPanels: sortByOrder(this.sidebarPanels.values()),
+      leftTreeTabs: sortByOrder(this.leftTreeTabs.values()),
       contextMenuItems: sortByOrder(this.contextMenuItems.values()),
       contextMenu: this.contextMenu,
       canvasOverlays: sortByOrder(this.canvasOverlays.values()),

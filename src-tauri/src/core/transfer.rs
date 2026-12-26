@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use super::{BackendKernel, IndexUpdateService};
 use crate::shared::domain::{FsChangeEvent, FsChangeKind};
 use crate::shared::protocol::{
-    DeleteEntryRequest, MoveEntryRequest, RenameEntryRequest, RevealEntryRequest,
+    DeleteEntryRequest, MoveEntryRequest, OpenEntryRequest, RenameEntryRequest, RevealEntryRequest,
 };
 
 /// Blocking filesystem work. Canvas labels never determine a disk filename.
@@ -329,6 +329,54 @@ fn reveal_os(path: &Path, is_dir: bool) -> Result<(), String> {
         .arg(target)
         .spawn()
         .map_err(|e| format!("无法打开文件管理器：{e}"))?;
+    Ok(())
+}
+
+/// Open a file or directory using the operating system's default associated application.
+pub(super) fn open_entry(req: &OpenEntryRequest) -> Result<(), String> {
+    let trimmed = req.path.trim();
+    if trimmed.is_empty() {
+        return Err("路径不能为空".into());
+    }
+    let path = Path::new(trimmed);
+    if !path.is_absolute() {
+        return Err("需要绝对路径".into());
+    }
+    path.symlink_metadata()
+        .map_err(|e| format!("路径不存在或无法访问：{e}"))?;
+    open_entry_os(path)
+}
+
+#[cfg(windows)]
+fn open_entry_os(path: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let normalized = path.to_string_lossy().replace('/', "\\");
+    Command::new("cmd")
+        .args(["/C", "start", "", &normalized])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("无法用系统默认程序打开：{e}"))?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn open_entry_os(path: &Path) -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg(path)
+        .spawn()
+        .map_err(|e| format!("无法用系统默认程序打开：{e}"))?;
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn open_entry_os(path: &Path) -> Result<(), String> {
+    std::process::Command::new("xdg-open")
+        .arg(path)
+        .spawn()
+        .map_err(|e| format!("无法用系统默认程序打开：{e}"))?;
     Ok(())
 }
 

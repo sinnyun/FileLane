@@ -1091,6 +1091,8 @@ export function AppShell({ kernel }: AppShellProps) {
               activeTab={leftTreeTab}
               onTabChange={setLeftTreeTab}
               activeBrowsePath={viewMode === 'browse' ? currentBrowsePath : null}
+              extraTabs={viewMode === 'project' ? uiSnapshot.leftTreeTabs : undefined}
+              pluginCtx={kernel.ctx}
               onSelectFolder={handleSelectFolder}
               onOpenSystemFolder={handleOpenSystemFolder}
               onSelectSystemFile={handleSelectSystemFile}

@@ -22,6 +22,7 @@ import {
   buildOpenSubFolderPlan,
   computeSubfolderTreeLayout,
 } from '../logic/subfolderFlow';
+import { getLineagePanelService, getProjectIntelligenceService } from '../logic/services';
 import {
   computeNextLaneSlot,
   type SwimlaneFrameLayout,
@@ -749,6 +750,30 @@ export function useWorkspaceActions({
       getLazyThumbMap: () => lazyThumbStore.getMap(),
       subscribeLazyThumbs: (listener: () => void) => lazyThumbStore.subscribe(listener),
       getRelations: () => Array.from(ctx.canvasState.getState().relations.values()),
+      subscribeIntelligence: (listener: () => void) =>
+        getProjectIntelligenceService(ctx)?.subscribe(listener) ?? (() => {}),
+      getIntelligenceRevision: () => getProjectIntelligenceService(ctx)?.getRevision() ?? 0,
+      getIntelligenceRootPath: () =>
+        getProjectIntelligenceService(ctx)?.getSnapshot()?.rootPath ?? null,
+      getFolderIntelligenceView: (folderAbsPath) =>
+        getProjectIntelligenceService(ctx)?.getFolderView(folderAbsPath) ?? null,
+      isFoldGroupExpanded: (key) =>
+        getProjectIntelligenceService(ctx)?.isFoldGroupExpanded(key) ?? false,
+      toggleFoldGroup: (key) => {
+        getProjectIntelligenceService(ctx)?.toggleFoldGroup(key);
+      },
+      openFolderRuleModal: (folderAbsPath, title) => {
+        getProjectIntelligenceService(ctx)?.openRuleModal(folderAbsPath, title);
+      },
+      inspectFileInLineage: (absPath, openPanel = false) => {
+        getProjectIntelligenceService(ctx)?.inspectFile(absPath);
+        if (openPanel) {
+          getLineagePanelService(ctx)?.setOpen(true);
+        }
+      },
+      openLineagePanel: () => {
+        getLineagePanelService(ctx)?.setOpen(true);
+      },
     }),
     [
       childDragCleanupRef,

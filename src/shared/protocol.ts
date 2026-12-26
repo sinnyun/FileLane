@@ -42,6 +42,7 @@ export const IPC_COMMANDS = {
   FS_RENAME_ENTRY: 'fs:rename-entry',
   FS_DELETE_ENTRY: 'fs:delete-entry',
   FS_REVEAL_ENTRY: 'fs:reveal-entry',
+  FS_OPEN_ENTRY: 'fs:open-entry',
   THUMB_SET_PRIORITY_VIEWPORT: 'thumb:set-priority-viewport',
   THUMB_REQUEST_BATCH: 'thumb:request-batch',
   THUMB_SET_PROJECT_ROOT: 'thumb:set-project-root',
@@ -199,6 +200,10 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.ARCHIVE_LIST_ENTRIES]: {
     request: { archivePath: string; imagesOnly?: boolean };
     response: { archivePath: string; entries: ArchiveEntry[]; totalEntries: number };
+  };
+  [IPC_COMMANDS.FS_OPEN_ENTRY]: {
+    request: { path: string };
+    response: { opened: boolean; path: string };
   };
   [IPC_COMMANDS.INTEL_ANALYZE_PROJECT]: {
     request: { rootPath: string; config?: ProjectIntelligenceConfig };
