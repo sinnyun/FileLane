@@ -27,9 +27,13 @@ export function FolderContainerOverlay({ ctx }: FolderContainerOverlayProps) {
   if (api) {
     const items = ctx.canvasState.getState().items;
     for (const entry of api.getCollapsedInfo().values()) {
+      const item = items.get(entry.id);
+      if (item?.kind === 'folder') {
+        continue;
+      }
       collapsed.push({
         id: entry.id,
-        title: items.get(entry.id)?.title ?? entry.id,
+        title: item?.title ?? entry.id,
         hiddenCount: entry.hiddenCount,
       });
     }

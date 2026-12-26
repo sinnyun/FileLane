@@ -75,6 +75,7 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
     const row = Math.floor(index / 5);
     const trimmedPath = sourcePath.trim();
 
+    const isLazyLocalFolder = itemKind === 'folder' && trimmedPath.length > 0;
     const newItem: CanvasItem = {
       id: nextItemId(itemKind),
       kind: itemKind,
@@ -83,13 +84,15 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
       archiveSource: null,
       mimeType: null,
       position: { x: 80 + col * 240, y: 80 + row * 160 },
-      size: { width: isFolder ? 200 : 180, height: isFolder ? 120 : 110 },
+      size: { width: isLazyLocalFolder ? 360 : isFolder ? 200 : 180, height: isLazyLocalFolder ? 280 : isFolder ? 120 : 110 },
       rotation: 0,
       zIndex: index,
       parentGroupId: null,
       displayUrl: null,
       loadedLod: 'lod0',
-      metadata: { manual: true },
+      metadata: isLazyLocalFolder
+        ? { manual: true, lazyDirectory: true, collapsed: true, scanRevision: 0 }
+        : { manual: true },
     };
 
     kernel.state.enqueueUpserts([newItem]);

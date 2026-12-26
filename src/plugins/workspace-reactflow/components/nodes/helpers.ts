@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import type { CanvasItem } from '@shared/domain';
+import type { CanvasItem, IndexedEntrySummary } from '@shared/domain';
 
 export function getNodeKindLabel(kind: CanvasItem['kind']): string {
   switch (kind) {
@@ -50,6 +50,8 @@ const FORMAT_BADGE_MAP: Record<string, FormatBadgeSpec> = {
   xlsx: { label: 'XLSX', bg: '#1b6e4b', fg: '#ffffff' },
   csv: { label: 'CSV', bg: '#1b6e4b', fg: '#ffffff' },
   ai: { label: 'AI', bg: '#8e4e0c', fg: '#ffffff' },
+  cdr: { label: 'CDR', bg: '#1b6e4b', fg: '#ffffff' },
+  blend: { label: '3D', bg: '#ea580c', fg: '#ffffff' },
   ase: { label: 'ASE', bg: '#5d5b7d', fg: '#ffffff' },
   wav: { label: 'WAV', bg: '#0f766e', fg: '#ffffff' },
   mp3: { label: 'MP3', bg: '#0f766e', fg: '#ffffff' },
@@ -211,4 +213,63 @@ export function getNextLatticeStage(current: string | undefined): string {
     return LATTICE_STAGE_TRACKS[index + 1]!;
   }
   return LATTICE_STAGE_TRACKS[LATTICE_STAGE_TRACKS.length - 1]!;
+}
+
+/**
+ * Computes a balanced bounding box matching a thumbnail's natural aspect ratio
+ * without cropping or distorting the image.
+ */
+export function computeAspectFitSize(
+  current: { width: number; height: number },
+  naturalWidth: number,
+  naturalHeight: number,
+  minLongEdge = 64,
+): { width: number; height: number } {
+  if (naturalWidth <= 0 || naturalHeight <= 0) {
+    return current;
+  }
+  const ratio = naturalWidth / naturalHeight;
+  const maxEdge = Math.max(minLongEdge, current.width, current.height);
+  if (ratio >= 1) {
+    const width = Math.round(maxEdge);
+    const height = Math.max(36, Math.round(width / ratio));
+    return { width, height };
+  }
+  const height = Math.round(maxEdge);
+  const width = Math.max(36, Math.round(height * ratio));
+  return { width, height };
+}
+
+/**
+ * Converts a lightweight indexed directory entry into an ephemeral CanvasItem
+ * for folder card tiles, QuickPeek, SideExpand, Lightbox, and drag-out refs.
+ */
+export function indexedEntryToPreviewItem(
+  entry: IndexedEntrySummary,
+  parentGroupId: string | null,
+  displayUrl: string | null = null,
+): CanvasItem {
+  return {
+    id: entry.id,
+    kind: entry.kind,
+    title: entry.name,
+    sourcePath: entry.path,
+    archiveSource: null,
+    mimeType: entry.mimeType,
+    position: { x: 0, y: 0 },
+    size: {
+      width: entry.kind === 'folder' ? 360 : 180,
+      height: entry.kind === 'folder' ? 280 : entry.kind === 'image' ? 124 : 84,
+    },
+    rotation: 0,
+    zIndex: 1,
+    parentGroupId,
+    displayUrl,
+    loadedLod: displayUrl ? 'lod1' : 'lod0',
+    metadata: {
+      size: entry.size,
+      mtimeMs: entry.mtimeMs,
+      ...(entry.kind === 'folder' ? { lazyDirectory: true, collapsed: true } : {}),
+    },
+  };
 }

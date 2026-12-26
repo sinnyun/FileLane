@@ -108,19 +108,34 @@ export class BatchDiffBuffer {
 
   private readonly store: StoreApi<CanvasState>;
   private readonly callbacks: BatchDiffFlushCallbacks;
+  private readonly onBeforeStateWrite?: (transientOnly: boolean) => void;
+  private readonly onAfterStateWrite?: (transientOnly: boolean) => void;
+  private hasRecordableChange = false;
   private fastTimer: ReturnType<typeof setTimeout> | null = null;
   private steadyTimer: ReturnType<typeof setTimeout> | null = null;
   private rafId: number | null = null;
   private disposed = false;
 
-  constructor(store: StoreApi<CanvasState>, callbacks: BatchDiffFlushCallbacks) {
+  constructor(
+    store: StoreApi<CanvasState>,
+    callbacks: BatchDiffFlushCallbacks,
+    historyHooks?: {
+      onBeforeStateWrite: (transientOnly: boolean) => void;
+      onAfterStateWrite: (transientOnly: boolean) => void;
+    },
+  ) {
     this.store = store;
     this.callbacks = callbacks;
+    this.onBeforeStateWrite = historyHooks?.onBeforeStateWrite;
+    this.onAfterStateWrite = historyHooks?.onAfterStateWrite;
   }
 
-  enqueueUpserts(items: CanvasItem[]): void {
+  enqueueUpserts(items: CanvasItem[], options?: { transient?: boolean }): void {
     if (this.disposed || items.length === 0) {
       return;
+    }
+    if (!options?.transient) {
+      this.hasRecordableChange = true;
     }
     for (const item of items) {
       this.pendingDeletes.delete(item.id);
@@ -130,9 +145,15 @@ export class BatchDiffBuffer {
     this.scheduleFastFlush();
   }
 
-  enqueuePatches(patches: Array<{ id: string } & Partial<CanvasItem>>): void {
+  enqueuePatches(
+    patches: Array<{ id: string } & Partial<CanvasItem>>,
+    options?: { transient?: boolean },
+  ): void {
     if (this.disposed || patches.length === 0) {
       return;
+    }
+    if (!options?.transient) {
+      this.hasRecordableChange = true;
     }
     for (const patch of patches) {
       const { id, ...rest } = patch;
@@ -150,9 +171,12 @@ export class BatchDiffBuffer {
     this.scheduleFastFlush();
   }
 
-  enqueueDeletes(ids: string[]): void {
+  enqueueDeletes(ids: string[], options?: { transient?: boolean }): void {
     if (this.disposed || ids.length === 0) {
       return;
+    }
+    if (!options?.transient) {
+      this.hasRecordableChange = true;
     }
     for (const id of ids) {
       this.pendingUpserts.delete(id);
@@ -254,18 +278,25 @@ export class BatchDiffBuffer {
       updated.push(merged);
     }
 
+    const transientOnly = !this.hasRecordableChange;
     this.pendingUpserts.clear();
     this.pendingPatches.clear();
     this.pendingDeletes.clear();
+    this.hasRecordableChange = false;
 
     if (added.length === 0 && updated.length === 0 && removedIds.length === 0) {
       return;
     }
 
-    this.store.setState({
-      items: nextItems,
-      selection: nextSelection ?? state.selection,
-    });
+    this.onBeforeStateWrite?.(transientOnly);
+    try {
+      this.store.setState({
+        items: nextItems,
+        selection: nextSelection ?? state.selection,
+      });
+    } finally {
+      this.onAfterStateWrite?.(transientOnly);
+    }
 
     this.commitCount += 1;
     this.lastMergeMs = nowMs() - start;
@@ -277,6 +308,7 @@ export class BatchDiffBuffer {
     this.pendingUpserts.clear();
     this.pendingPatches.clear();
     this.pendingDeletes.clear();
+    this.hasRecordableChange = false;
   }
 
   dispose(): void {
@@ -345,6 +377,10 @@ export class StateService extends Service {
   private relationCounter = 0;
   private duplicateCounter = 0;
   private replayingHistory = false;
+  private nonViewportSnapshot: CanvasState;
+  private readonly nonViewportListeners: Set<(state: CanvasState, prevState: CanvasState) => void> =
+    new Set();
+  private readonly viewportListeners: Set<(viewport: Viewport) => void> = new Set();
   private readonly connectionValidators: Map<symbol, ConnectionValidator> = new Map();
 
   constructor(ctx: Context) {
@@ -360,22 +396,60 @@ export class StateService extends Service {
     };
     this.store = store;
     this.temporal = store.temporal;
+    this.nonViewportSnapshot = store.getState();
 
-    this.buffer = new BatchDiffBuffer(this.store, {
-      onCommit: (added, updated, removedIds) => {
-        if (added.length > 0) {
-          this.ctx.emit('canvas:items-added', { items: added });
-        }
-        if (updated.length > 0) {
-          this.ctx.emit('canvas:items-updated', { items: updated });
-        }
-        if (removedIds.length > 0) {
-          this.ctx.emit('canvas:items-removed', { ids: removedIds });
-        }
+    this.buffer = new BatchDiffBuffer(
+      this.store,
+      {
+        onCommit: (added, updated, removedIds) => {
+          if (added.length > 0) {
+            this.ctx.emit('canvas:items-added', { items: added });
+          }
+          if (updated.length > 0) {
+            this.ctx.emit('canvas:items-updated', { items: updated });
+          }
+          if (removedIds.length > 0) {
+            this.ctx.emit('canvas:items-removed', { ids: removedIds });
+          }
+        },
       },
-    });
+      {
+        onBeforeStateWrite: (transientOnly) => {
+          if (transientOnly) {
+            this.temporal.getState().pause();
+          }
+        },
+        onAfterStateWrite: (transientOnly) => {
+          if (transientOnly) {
+            this.temporal.getState().resume();
+          }
+        },
+      },
+    );
 
     this.store.subscribe((next, prev) => {
+      const nonViewportChanged =
+        next.items !== prev.items ||
+        next.relations !== prev.relations ||
+        next.selection !== prev.selection ||
+        next.rootPath !== prev.rootPath ||
+        next.workspaceName !== prev.workspaceName ||
+        next.indexedTotalCount !== prev.indexedTotalCount ||
+        next.activeScanTaskId !== prev.activeScanTaskId ||
+        next.isScanning !== prev.isScanning ||
+        next.defaultRelationKind !== prev.defaultRelationKind;
+
+      if (nonViewportChanged) {
+        this.nonViewportSnapshot = next;
+        for (const listener of this.nonViewportListeners) {
+          listener(next, prev);
+        }
+      }
+      if (next.viewport !== prev.viewport) {
+        for (const listener of this.viewportListeners) {
+          listener(next.viewport);
+        }
+      }
       if (this.replayingHistory) {
         this.emitReplayDiff(prev, next);
       }
@@ -392,20 +466,57 @@ export class StateService extends Service {
     return this.store.getState();
   }
 
+  /**
+   * Snapshot whose reference remains stable across pure `viewport` pan/zoom updates,
+   * preventing unrelated React trees from re-rendering at 60fps during navigation.
+   */
+  getNonViewportState(): CanvasState {
+    return this.nonViewportSnapshot;
+  }
+
   subscribe(listener: (state: CanvasState, prevState: CanvasState) => void): () => void {
     return this.store.subscribe(listener);
   }
 
-  enqueueUpserts(items: CanvasItem[]): void {
-    this.buffer.enqueueUpserts(items);
+  /** Subscribe only to non-viewport state changes (items, relations, selection, scan meta). */
+  subscribeNonViewport(listener: (state: CanvasState, prevState: CanvasState) => void): () => void {
+    this.nonViewportListeners.add(listener);
+    return () => {
+      this.nonViewportListeners.delete(listener);
+    };
   }
 
-  enqueuePatches(patches: Array<{ id: string } & Partial<CanvasItem>>): void {
-    this.buffer.enqueuePatches(patches);
+  /** Subscribe only to viewport updates (e.g. status bar zoom readout, gizmo). */
+  subscribeViewport(listener: (viewport: Viewport) => void): () => void {
+    this.viewportListeners.add(listener);
+    return () => {
+      this.viewportListeners.delete(listener);
+    };
   }
 
-  enqueueDeletes(ids: string[]): void {
-    this.buffer.enqueueDeletes(ids);
+  enqueueUpserts(items: CanvasItem[], options?: { transient?: boolean }): void {
+    this.buffer.enqueueUpserts(items, options);
+  }
+
+  enqueuePatches(
+    patches: Array<{ id: string } & Partial<CanvasItem>>,
+    options?: { transient?: boolean },
+  ): void {
+    this.buffer.enqueuePatches(patches, options);
+  }
+
+  enqueueDeletes(ids: string[], options?: { transient?: boolean }): void {
+    this.buffer.enqueueDeletes(ids, options);
+  }
+
+  /** Convenience helper for non-undoable background metadata/thumbnail patches. */
+  enqueueTransientPatches(patches: Array<{ id: string } & Partial<CanvasItem>>): void {
+    this.buffer.enqueuePatches(patches, { transient: true });
+  }
+
+  /** Convenience helper for non-undoable background item upserts (e.g. scan metadata). */
+  enqueueTransientUpserts(items: CanvasItem[]): void {
+    this.buffer.enqueueUpserts(items, { transient: true });
   }
 
   flush(): void {
@@ -999,6 +1110,18 @@ export class StateService extends Service {
       newItems.map((item) => item.id),
       false,
     );
+    const taskService = this.ctx.get('tasks');
+    if (taskService) {
+      const label =
+        sourceItems.length === 1 ? sourceItems[0]!.title : `${sourceItems.length} 项`;
+      const taskId = taskService.startTask({
+        category: 'copy',
+        title: `复制画布节点 · ${label}`,
+        total: newItems.length,
+        completed: newItems.length,
+      });
+      taskService.completeTask(taskId, `已创建 ${newItems.length} 个副本`);
+    }
   }
 
   private indexedEntryToCanvasItem(entry: IndexedEntrySummary): CanvasItem {

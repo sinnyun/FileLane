@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import type { CanvasItem } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
@@ -26,14 +26,18 @@ function parseTrackHeader(title: string, order: unknown): { num: string; label: 
 /**
  * Dedicated Lattice `TrackContainer` node (NOT a FolderNode!).
  *
- * Visually matches `lattice_2/code.html` & `lattice_9/code.html`:
- * - Translucent, low-saturation background lane sitting behind member cards
- * - Minimal `TrackHeader`: stage number pill + title + node count + column toggle + focus button
- * - Zero folder icons, zero folder view mode bars, zero quick-peek/side-expand folder controls
+ * Rendered directly inside the React Flow canvas behind member cards:
+ * - Translucent, low-saturation background lane sitting directly on the dot-grid canvas
+ * - Minimal `TrackHeader`: stage number pill + title + node count + add + column toggle + focus button
+ * - Track body does not intercept pointer events over cards or empty canvas space
  */
 export function TrackNode({ item, selected = false, lineageRole, childCount = 0 }: TrackNodeProps) {
   const actions = useWorkspaceActions();
-  const [doubleCol, setDoubleCol] = useState(item.metadata.trackColumns === 2);
+  const doubleCol = item.metadata.trackColumns === 2;
+  const stageKey =
+    typeof item.metadata.swimlaneKey === 'string' && item.metadata.swimlaneKey.trim().length > 0
+      ? item.metadata.swimlaneKey.trim()
+      : item.title;
   const { num, label } = parseTrackHeader(item.title, item.metadata.swimlaneOrder);
   const isBlankTrack = num === '00' || label === 'Unassigned' || label === '默认空白';
   const displayLabel = label === 'Unassigned' ? '默认空白' : label;
@@ -43,11 +47,14 @@ export function TrackNode({ item, selected = false, lineageRole, childCount = 0 
     actions.focusedContainerId !== item.id &&
     item.parentGroupId !== actions.focusedContainerId;
 
+  const handleAddItem = (event: MouseEvent<HTMLButtonElement>): void => {
+    stopNodeEvent(event);
+    actions.addItemToTrack(item.id, stageKey);
+  };
+
   const handleToggleLayout = (event: MouseEvent<HTMLButtonElement>): void => {
     stopNodeEvent(event);
-    const next = !doubleCol;
-    setDoubleCol(next);
-    actions.updateItemMetadata(item.id, { trackColumns: next ? 2 : 1 });
+    actions.toggleTrackColumns(item.id);
   };
 
   const handleToggleFocus = (event: MouseEvent<HTMLButtonElement>): void => {
@@ -74,6 +81,7 @@ export function TrackNode({ item, selected = false, lineageRole, childCount = 0 
       className={rootClassName}
       data-item-id={item.id}
       data-item-kind="track"
+      data-track-stage={stageKey}
       data-track-columns={doubleCol ? '2' : '1'}
     >
       <header className="fl-rf-track-node-header">
@@ -104,6 +112,16 @@ export function TrackNode({ item, selected = false, lineageRole, childCount = 0 
           </span>
           <button
             type="button"
+            className="fl-rf-track-node-btn"
+            title={`新建文件到「${displayLabel}」`}
+            aria-label={`新建文件到 ${item.title}`}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={handleAddItem}
+          >
+            +
+          </button>
+          <button
+            type="button"
             className={doubleCol ? 'fl-rf-track-node-btn is-active' : 'fl-rf-track-node-btn'}
             title={doubleCol ? '切换单列轨道' : '切换双列轨道'}
             aria-label="切换轨道布局"
@@ -128,7 +146,18 @@ export function TrackNode({ item, selected = false, lineageRole, childCount = 0 
           </button>
         </div>
       </header>
-      <div className="fl-rf-track-node-body" aria-hidden="true" />
+      <div className="fl-rf-track-node-body">
+        {childCount === 0 ? (
+          <button
+            type="button"
+            className="fl-rf-track-node-empty nodrag nopan"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={handleAddItem}
+          >
+            + 添加文件到此轨道
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

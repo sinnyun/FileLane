@@ -71,8 +71,39 @@ fn open_archive(archive_path: &Path) -> Result<Archive, String> {
     Ok(archive)
 }
 
-/// List entries inside a ZIP / 7z / RAR archive without extracting payloads.
+/// List entries inside an archive without extracting payloads.
+/// Uses `rf_archive::list` for RustyFiles' 27+ supported formats (ZIP, 7z, RAR, ISO, TAR, etc.),
+/// falling back to `rarchive` if a format isn't matched by `rf_archive::is_supported`.
 pub fn list_entries(archive_path: &Path, images_only: bool) -> Result<(Vec<ArchiveEntry>, usize), String> {
+    if rf_archive::is_supported(archive_path) {
+        let raw_entries = rf_archive::list(archive_path)
+            .map_err(|err| format!("Failed to open archive '{}': {err}", archive_path.display()))?;
+        let total_entries = raw_entries.len();
+        let mut entries = Vec::with_capacity(total_entries);
+        for entry in raw_entries {
+            let entry_path = normalize_entry_path(&entry.path);
+            let name = entry_display_name(&entry_path);
+            let mime_type = if entry.is_dir {
+                None
+            } else {
+                guess_mime_type(&entry_path)
+            };
+            let is_image = !entry.is_dir && is_image_mime(mime_type.as_deref());
+            if images_only && !is_image {
+                continue;
+            }
+            entries.push(ArchiveEntry {
+                entry_path,
+                name,
+                is_dir: entry.is_dir,
+                size: entry.size,
+                mime_type,
+                is_image,
+            });
+        }
+        return Ok((entries, total_entries));
+    }
+
     let archive = open_archive(archive_path)?;
     let raw_entries = archive.entries();
     let total_entries = raw_entries.len();
@@ -202,5 +233,36 @@ mod tests {
         assert!(is_image_mime(guess_mime_type("photo.jpeg").as_deref()));
         assert!(!is_image_mime(guess_mime_type("notes.txt").as_deref()));
         assert!(!is_image_mime(None));
+    }
+
+    #[test]
+    fn lists_real_zip_via_rf_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let src_dir = dir.path().join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        let img = src_dir.join("cover.png");
+        let txt = src_dir.join("readme.txt");
+        std::fs::write(&img, b"fake-png").unwrap();
+        std::fs::write(&txt, b"hello").unwrap();
+
+        let zip_path = dir.path().join("bundle.zip");
+        rf_archive::compress(
+            &[img, txt],
+            &zip_path,
+            rf_archive::Format::Zip,
+            6,
+            &mut |_| {},
+            &|| false,
+        )
+        .unwrap();
+
+        let (all, total) = list_entries(&zip_path, false).unwrap();
+        assert_eq!(total, all.len());
+        assert!(all.iter().any(|e| e.name == "cover.png" && e.is_image));
+        assert!(all.iter().any(|e| e.name == "readme.txt" && !e.is_image));
+
+        let (images, _) = list_entries(&zip_path, true).unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].name, "cover.png");
     }
 }

@@ -4,6 +4,7 @@ import { IPC_COMMANDS } from '@shared/protocol';
 import { AssistService } from '../services/assist.service';
 import { BridgeService } from '../services/bridge.service';
 import { StateService } from '../services/state.service';
+import { TaskService } from '../services/task.service';
 import { UIService } from '../services/ui.service';
 import { WorkspaceService } from '../services/workspace.service';
 import type {
@@ -30,6 +31,7 @@ export class FrontendKernel {
   readonly bridge: BridgeService;
   readonly assist: AssistService;
   readonly state: StateService;
+  readonly tasks: TaskService;
   readonly workspace: WorkspaceService;
   readonly ui: UIService;
 
@@ -51,6 +53,7 @@ export class FrontendKernel {
     this.bridge = new BridgeService(this.ctx);
     this.assist = new AssistService(this.ctx);
     this.state = new StateService(this.ctx);
+    this.tasks = new TaskService(this.ctx);
     this.workspace = new WorkspaceService(this.ctx);
     this.ui = new UIService(this.ctx);
     this.bindCoreServices();
@@ -63,6 +66,8 @@ export class FrontendKernel {
     this.ctx.set('assist', this.assist);
     this.ctx.provide('canvasState', this.state);
     this.ctx.set('canvasState', this.state);
+    this.ctx.provide('tasks', this.tasks);
+    this.ctx.set('tasks', this.tasks);
     this.ctx.provide('workspace', this.workspace);
     this.ctx.set('workspace', this.workspace);
     this.ctx.provide('ui', this.ui);
@@ -230,7 +235,7 @@ export class FrontendKernel {
       let returnedDisposer: (() => void) | null = null;
       const fiber = this.ctx.plugin({
         name: record.definition.manifest.id,
-        inject: ['bridge', 'assist', 'canvasState', 'workspace', 'ui'],
+        inject: ['bridge', 'assist', 'canvasState', 'tasks', 'workspace', 'ui'],
         apply: (pluginCtx: Context) => {
           const result = record.definition.apply(pluginCtx);
           if (typeof result === 'function') {

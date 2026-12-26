@@ -151,6 +151,25 @@ describe('feature-lineage-tracker', () => {
     cleanup();
     kernel.dispose();
   });
+
+  it('skips redundant lineage:changed emissions when selection is empty during item updates', async () => {
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureLineageTrackerPlugin);
+    await kernel.boot({ loadConfig: false });
+
+    let emitCount = 0;
+    kernel.ctx.on('lineage:changed', () => {
+      emitCount += 1;
+    });
+
+    kernel.state.enqueueUpserts([makeItem('n1'), makeItem('n2')]);
+    kernel.state.flush();
+    kernel.state.enqueuePatches([{ id: 'n1', title: 'renamed.png' }]);
+    kernel.state.flush();
+
+    expect(emitCount).toBe(0);
+    kernel.dispose();
+  });
 });
 
 describe('feature-folder-container', () => {

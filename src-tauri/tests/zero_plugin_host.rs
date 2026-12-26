@@ -206,3 +206,25 @@ async fn host_write_and_read_plugins_config_round_trip() {
 
     kernel.shutdown().await;
 }
+
+#[tokio::test]
+async fn quicklook_snapshot_survives_late_subscription_and_clears_on_close() {
+    let root = tempdir().unwrap();
+    let kernel = build_headless_kernel(root.path().join("cache"), root.path().join("config"))
+        .await
+        .unwrap();
+    let bridge = kernel.bridge();
+    let item = serde_json::json!({
+        "id":"art", "kind":"image", "title":"demo.kra", "sourcePath":"C:/demo.kra",
+        "mimeType":"application/x-filelane-design", "position":{"x":0,"y":0},
+        "size":{"width":80,"height":80}, "rotation":0, "zIndex":1,
+        "loadedLod":"lod0", "metadata":{}
+    });
+    bridge.invoke(commands::HOST_OPEN_QUICKLOOK, serde_json::json!({"item":item})).await.unwrap();
+    let current = bridge.invoke(commands::HOST_GET_QUICKLOOK, serde_json::json!({})).await.unwrap();
+    assert_eq!(current["item"]["id"], "art");
+    bridge.invoke(commands::HOST_CLOSE_QUICKLOOK, serde_json::json!({})).await.unwrap();
+    let empty = bridge.invoke(commands::HOST_GET_QUICKLOOK, serde_json::json!({})).await.unwrap();
+    assert!(empty["item"].is_null());
+    kernel.shutdown().await;
+}

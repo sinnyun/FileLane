@@ -64,6 +64,10 @@ export interface SwimlaneOptions {
   laneKey?: string;
   /** Explicit ordering of lane keys; unknown keys sort after and "Unassigned" last. */
   laneOrder?: string[];
+  /** When true, materialize lanes for all `laneOrder` keys even if empty. */
+  includeEmptyLanes?: boolean;
+  /** When true, top-level folder items are also arranged into matching lanes. */
+  includeFolders?: boolean;
   /** Optional lane resolver overriding the metadata lookup. */
   resolveLane?: (item: CanvasItem) => string;
   nodeGap?: number;
@@ -71,6 +75,8 @@ export interface SwimlaneOptions {
   headerSize?: number;
   padding?: number;
   minLaneSize?: number;
+  minLaneWidth?: number;
+  minLaneHeight?: number;
   /** World origin of the first lane. */
   origin?: Point2D;
 }

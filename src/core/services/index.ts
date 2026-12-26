@@ -12,6 +12,15 @@ export type {
   GraphCommit,
   HistoryState,
 } from './state.service';
+export { TaskService } from './task.service';
+export type {
+  StartTaskInput,
+  TaskCategory,
+  TaskListener,
+  TaskRecord,
+  TaskStatus,
+  UpdateTaskPatch,
+} from './task.service';
 export { FALLBACK_WORKSPACE_ID, WorkspaceService } from './workspace.service';
 export type {
   WorkspaceChangeListener,

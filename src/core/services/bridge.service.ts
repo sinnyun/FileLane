@@ -213,6 +213,8 @@ export class BridgeService extends Service {
         this.ctx.emit('quicklook:target-changed', { item: payload.item });
         return { opened: true, windowLabel: 'quicklook' } as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.HOST_GET_QUICKLOOK:
+        return { item: null } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.HOST_CLOSE_QUICKLOOK:
         this.ctx.emit('quicklook:target-changed', { item: null });
         return { closed: true } as IpcCommandMap[K]['response'];
@@ -230,6 +232,8 @@ export class BridgeService extends Service {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_CANCEL_SCAN]['request'];
         return { cancelled: true, taskId: payload.taskId } as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.FS_WINDOWS_SEARCH:
+        throw new Error('Windows Search 仅在 Windows 桌面端可用');
       case IPC_COMMANDS.FS_QUERY_INDEX:
         return {
           entries: [],
@@ -237,12 +241,29 @@ export class BridgeService extends Service {
           matched: 0,
           elapsedMs: 0,
         } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.FS_LIST_CHILDREN: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_LIST_CHILDREN]['request'];
+        return {
+          parentPath: payload.parentPath,
+          entries: [],
+          totalCount: 0,
+          directFolderCount: 0,
+          directFileCount: 0,
+          totalRecursiveCount: 0,
+        } as IpcCommandMap[K]['response'];
+      }
       case IPC_COMMANDS.FS_WATCH_DIRECTORY: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_WATCH_DIRECTORY]['request'];
         return { watching: true, rootPath: payload.rootPath } as IpcCommandMap[K]['response'];
       }
       case IPC_COMMANDS.FS_UNWATCH_DIRECTORY:
         return { watching: false } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.FS_COPY_ENTRY:
+        throw new Error('磁盘复制仅在桌面端可用');
+      case IPC_COMMANDS.FS_RENAME_ENTRY:
+        throw new Error('磁盘重命名仅在桌面端可用');
+      case IPC_COMMANDS.FS_DELETE_ENTRY:
+        throw new Error('磁盘删除仅在桌面端可用');
       case IPC_COMMANDS.FS_MOVE_ENTRY: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_MOVE_ENTRY]['request'];
         const sep = payload.targetDir.includes('\\') ? '\\' : '/';

@@ -16,8 +16,10 @@ import { ContextMenu } from './ContextMenu';
 import { FallbackWorkspace } from './FallbackWorkspace';
 import { FolderTreeSidebar } from './FolderTreeSidebar';
 import { PluginManagerModal } from './PluginManagerModal';
+import { TaskPanel } from './TaskPanel';
 import { ToastHost } from './ToastHost';
 import './AppShell.css';
+import './AppShellPanels.css';
 
 interface WorkspaceTabRecord {
   id: string;
@@ -27,6 +29,20 @@ interface WorkspaceTabRecord {
 
 export interface AppShellProps {
   kernel: FrontendKernel;
+}
+
+/** Isolated status-bar zoom readout so pan/zoom never re-renders the shell tree. */
+function StatusBarViewport({ kernel }: { kernel: FrontendKernel }) {
+  const viewport = useSyncExternalStore(
+    (listener) => kernel.state.subscribeViewport(listener),
+    () => kernel.state.getState().viewport,
+  );
+  return (
+    <span>
+      缩放 {Math.round(viewport.zoom * 100)}% ({Math.round(viewport.x)},{' '}
+      {Math.round(viewport.y)})
+    </span>
+  );
 }
 
 export function AppShell({ kernel }: AppShellProps) {
@@ -55,8 +71,8 @@ export function AppShell({ kernel }: AppShellProps) {
     () => kernel.workspace.getActiveId(),
   );
   const canvasState = useSyncExternalStore(
-    (listener) => kernel.state.subscribe(listener),
-    () => kernel.state.getState(),
+    (listener) => kernel.state.subscribeNonViewport(listener),
+    () => kernel.state.getNonViewportState(),
   );
   const subscribeHistory = useCallback(
     (listener: () => void) => {
@@ -345,14 +361,17 @@ export function AppShell({ kernel }: AppShellProps) {
 
       <main className="fl-body">
         {leftTreeOpen ? (
-          <FolderTreeSidebar
-            items={canvasState.items}
-            selection={canvasState.selection}
-            onSelectFolder={(folderId) => {
-              kernel.state.setSelection([folderId], false);
-              kernel.ctx.emit('intent:fit-view', { padding: 0.28 });
-            }}
-          />
+          <div className="fl-left-rail">
+            <FolderTreeSidebar
+              items={canvasState.items}
+              selection={canvasState.selection}
+              onSelectFolder={(folderId) => {
+                kernel.state.setSelection([folderId], false);
+                kernel.ctx.emit('intent:fit-view', { padding: 0.28 });
+              }}
+            />
+            <TaskPanel tasks={kernel.tasks} />
+          </div>
         ) : null}
         <div className="fl-workspace-host">
           <ActiveWorkspaceComponent ctx={kernel.ctx} />
@@ -419,10 +438,7 @@ export function AppShell({ kernel }: AppShellProps) {
           {canvasState.isScanning && <span>正在扫描…</span>}
         </div>
         <div className="fl-status-group">
-          <span>
-            缩放 {Math.round(canvasState.viewport.zoom * 100)}% ({Math.round(canvasState.viewport.x)},{' '}
-            {Math.round(canvasState.viewport.y)})
-          </span>
+          <StatusBarViewport kernel={kernel} />
           <span>
             插件：{activePluginCount}/{plugins.length}
           </span>

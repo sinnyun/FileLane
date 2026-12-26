@@ -1,0 +1,339 @@
+import type { EdgeTypes, NodeTypes } from '@xyflow/react';
+import type { Context } from 'cordis';
+import type { AssistGuide } from '@core/services/assist.service';
+import type {
+  CanvasItem,
+  CanvasRelation,
+  IndexedEntrySummary,
+  LODLevel,
+  ThumbTaskDescriptor,
+} from '@shared/domain';
+import type { FlowEdgeRenderOptions, FlowNodeRenderOptions } from '../logic/converters';
+import { RELATION_KINDS } from '../logic/edgeMeta';
+import { EMPTY_LINEAGE_VIEW, type LineageView } from '../logic/lineage';
+import {
+  getFileRelationCardService,
+  getFolderContainerService,
+  type FileRelationCardServiceLike,
+  type FolderContainerServiceLike,
+  type RelationCardModelLike,
+} from '../logic/services';
+import type { SnapSize } from '../logic/snap';
+import { computeVisibleGraph, type VisibleGraph } from '../logic/visibility';
+import type { CanvasFlowNode } from '../types';
+import { CanvasItemNode } from './CanvasNodes';
+import {
+  OrthogonalEdgeView,
+  SmartBezierEdgeView,
+  SmartStepEdgeView,
+  SmoothStepEdgeView,
+} from './WorkspaceEdges';
+
+export interface ChildDragGhostState {
+  title: string;
+  kind: CanvasItem['kind'];
+  displayUrl: string | null;
+  x: number;
+  y: number;
+  canDrop: boolean;
+}
+
+
+export const NODE_TYPES: NodeTypes = {
+  canvasItem: CanvasItemNode,
+};
+
+export const EDGE_TYPES: EdgeTypes = {
+  smart: SmartBezierEdgeView,
+  smartStep: SmartStepEdgeView,
+  smoothstep: SmoothStepEdgeView,
+  orthogonal: OrthogonalEdgeView,
+};
+
+export const SNAP_THRESHOLD = 6;
+export const REJECTION_TOAST_MS = 2500;
+
+export const SMART_ROUTING_LEGEND: Array<{ kind: (typeof RELATION_KINDS)[number]; routing: string }> = [
+  { kind: 'link', routing: '智能贝塞尔' },
+  { kind: 'reference', routing: '智能折线' },
+  { kind: 'contains', routing: '平滑阶梯' },
+  { kind: 'derived', routing: '正交避障' },
+];
+
+export function selectionSetsEqual(a: ReadonlySet<string>, b: readonly string[]): boolean {
+  if (a.size !== b.length) {
+    return false;
+  }
+  for (const id of b) {
+    if (!a.has(id)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function guidesEqual(a: readonly AssistGuide[], b: readonly AssistGuide[]): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i];
+    const right = b[i];
+    if (
+      left.axis !== right.axis ||
+      left.value !== right.value ||
+      left.from !== right.from ||
+      left.to !== right.to
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export interface NodeRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function resolveNodeSize(node: CanvasFlowNode): SnapSize {
+  const width = node.width ?? node.measured?.width ?? node.data.item.size.width;
+  const height = node.height ?? node.measured?.height ?? node.data.item.size.height;
+  return { width, height };
+}
+
+export interface RenderOverlays {
+  lineage: LineageView;
+  visible: VisibleGraph;
+  folderContainer: FolderContainerServiceLike | undefined;
+  schemaMode: boolean;
+  schemaModels: Map<string, RelationCardModelLike>;
+}
+
+export function buildNodeOverlays(
+  overlays: RenderOverlays,
+  relations?: ReadonlyMap<string, CanvasRelation>,
+): FlowNodeRenderOptions {
+  return {
+    lineage: overlays.lineage,
+    hiddenIds: overlays.visible.hiddenIds,
+    collapsed: overlays.visible.collapsed,
+    schemaCards: overlays.schemaMode ? overlays.schemaModels : undefined,
+    relations,
+  };
+}
+
+export function buildEdgeOverlays(overlays: RenderOverlays): FlowEdgeRenderOptions {
+  return { lineage: overlays.lineage };
+}
+
+export type OverlayUpdater = (prev: RenderOverlays) => RenderOverlays;
+
+export function readSchemaModels(ctx: Context): Map<string, RelationCardModelLike> {
+  const cardService = getFileRelationCardService(ctx);
+  if (!cardService) {
+    return new Map();
+  }
+  try {
+    return cardService.getAllModels();
+  } catch {
+    return new Map();
+  }
+}
+
+export function computeVisibleGraphSafe(ctx: Context): VisibleGraph {
+  const folderContainer = getFolderContainerService(ctx);
+  try {
+    return computeVisibleGraph(folderContainer);
+  } catch {
+    return computeVisibleGraph(undefined);
+  }
+}
+
+export function readOverlays(ctx: Context): RenderOverlays {
+  const folderContainer = getFolderContainerService(ctx);
+  const visible = computeVisibleGraphSafe(ctx);
+  const cardService: FileRelationCardServiceLike | undefined = getFileRelationCardService(ctx);
+  const schemaMode = cardService ? cardService.isSchemaMode() : false;
+  const schemaModels = schemaMode
+    ? readSchemaModels(ctx)
+    : new Map<string, RelationCardModelLike>();
+  return {
+    lineage: EMPTY_LINEAGE_VIEW,
+    visible,
+    folderContainer,
+    schemaMode,
+    schemaModels,
+  };
+}
+
+const LOD_RANK: Record<LODLevel, number> = {
+  lod0: 0,
+  lod1: 1,
+  lod2: 2,
+  original: 3,
+};
+
+export function normalizeThumbPath(path: string | null | undefined): string {
+  return path ? path.replace(/\\/g, '/').toLowerCase() : '';
+}
+
+export interface LazyThumbStore {
+  getMap: () => ReadonlyMap<string, string>;
+  getUrl: (id: string, sourcePath?: string | null) => string | undefined;
+  subscribe: (listener: () => void) => () => void;
+  ingest: (
+    entries: ReadonlyArray<{ id: string; url: string; lodLevel: LODLevel; sourcePath?: string | null }>,
+  ) => void;
+  filterUnrequested: (entries: readonly IndexedEntrySummary[]) => ThumbTaskDescriptor[];
+  releaseRequested: (ids: readonly string[]) => void;
+}
+
+export function createLazyThumbStore(): LazyThumbStore {
+  let urls = new Map<string, string>();
+  const lodById = new Map<string, LODLevel>();
+  const pathById = new Map<string, string>();
+  const urlByPath = new Map<string, { url: string; lodLevel: LODLevel }>();
+  const requested = new Set<string>();
+  const listeners = new Set<() => void>();
+
+  return {
+    getMap: () => urls,
+    getUrl: (id, sourcePath) => {
+      const byId = urls.get(id);
+      if (byId) {
+        return byId;
+      }
+      const norm = normalizeThumbPath(sourcePath);
+      return norm ? urlByPath.get(norm)?.url : undefined;
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    ingest: (entries) => {
+      let next: Map<string, string> | null = null;
+      for (const { id, url, lodLevel, sourcePath } of entries) {
+        if (!url) {
+          continue;
+        }
+        const prevLod = lodById.get(id);
+        // Never downgrade an already-cached higher-res thumbnail (e.g. lod1/lod2)
+        // when the canvas requests lod0 at low zoom.
+        if (prevLod !== undefined && LOD_RANK[lodLevel] < LOD_RANK[prevLod]) {
+          continue;
+        }
+        const normPath = normalizeThumbPath(sourcePath ?? pathById.get(id));
+        if (normPath) {
+          const prevByPath = urlByPath.get(normPath);
+          if (!prevByPath || LOD_RANK[lodLevel] >= LOD_RANK[prevByPath.lodLevel]) {
+            urlByPath.set(normPath, { url, lodLevel });
+          }
+          pathById.set(id, normPath);
+        }
+        if (urls.get(id) === url && prevLod === lodLevel) {
+          continue;
+        }
+        if (!next) {
+          next = new Map(urls);
+        }
+        next.delete(id);
+        next.set(id, url);
+        lodById.set(id, lodLevel);
+      }
+      if (!next) {
+        return;
+      }
+      while (next.size > 800) {
+        const oldest = next.keys().next().value;
+        if (!oldest) {
+          break;
+        }
+        next.delete(oldest);
+        lodById.delete(oldest);
+        const oldPath = pathById.get(oldest);
+        pathById.delete(oldest);
+        if (oldPath && urlByPath.get(oldPath)?.url === urls.get(oldest)) {
+          urlByPath.delete(oldPath);
+        }
+        requested.delete(oldest);
+      }
+      urls = next;
+      for (const listener of listeners) {
+        listener();
+      }
+    },
+    filterUnrequested: (entries) => {
+      const tasks: ThumbTaskDescriptor[] = [];
+      let reusedAny = false;
+      let nextUrls: Map<string, string> | null = null;
+      for (const entry of entries) {
+        if (entry.kind !== 'image') {
+          continue;
+        }
+        if (entry.mimeType === 'image/svg+xml' || entry.path.toLowerCase().endsWith('.svg')) {
+          continue;
+        }
+        const normPath = normalizeThumbPath(entry.path);
+        if (normPath) {
+          pathById.set(entry.id, normPath);
+        }
+        if (urls.has(entry.id) || requested.has(entry.id)) {
+          continue;
+        }
+        // Reuse an already-decoded thumbnail for the same sourcePath (e.g. from
+        // a canvas node or dragged-out ref card) with zero extra backend decode.
+        const sharedByPath = normPath ? urlByPath.get(normPath) : undefined;
+        if (sharedByPath && LOD_RANK[sharedByPath.lodLevel] >= LOD_RANK.lod1) {
+          if (!nextUrls) {
+            nextUrls = new Map(urls);
+          }
+          nextUrls.set(entry.id, sharedByPath.url);
+          lodById.set(entry.id, sharedByPath.lodLevel);
+          reusedAny = true;
+          continue;
+        }
+        requested.add(entry.id);
+        tasks.push({
+          id: entry.id,
+          sourcePath: entry.path,
+          archiveSource: null,
+          mtimeMs: entry.mtimeMs,
+          targetLod: 'lod1',
+        });
+      }
+      if (reusedAny && nextUrls) {
+        urls = nextUrls;
+        for (const listener of listeners) {
+          listener();
+        }
+      }
+      return tasks;
+    },
+    releaseRequested: (ids) => {
+      for (const id of ids) {
+        if (!urls.has(id)) {
+          requested.delete(id);
+        }
+      }
+    },
+  };
+}
+
+export function listDirectChildItems(items: ReadonlyMap<string, CanvasItem>, folderId: string): CanvasItem[] {
+  const result: CanvasItem[] = [];
+  for (const it of items.values()) {
+    if (it.parentGroupId === folderId) {
+      result.push(it);
+    }
+  }
+  return result;
+}
+

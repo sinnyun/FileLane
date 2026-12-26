@@ -189,7 +189,7 @@ export function BaseCanvasNode({
           <button
             type="button"
             className="fl-rf-toolbar-btn"
-            title="创建副本"
+            title="创建画布副本，保留原文件路径"
             aria-label={`创建副本 ${item.title}`}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={handleDuplicate}

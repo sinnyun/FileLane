@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FrontendKernel } from '@core/kernel';
+import { featureFolderContainerPlugin } from '@plugins/feature-folder-container';
 import {
   LodLruPool,
   featureLodSchedulerPlugin,
@@ -167,5 +168,121 @@ describe('feature-lod-scheduler', () => {
     expect(kernel.state.getState().items.get('img-1')?.loadedLod).toBe('lod2');
     expect(kernel.state.getState().items.get('img-2')?.loadedLod).toBe('lod2');
     expect(kernel.state.getState().items.get('img-3')?.loadedLod).toBe('lod2');
+  });
+
+  it('skips hidden collapsed children and svg images, and keeps thumb updates out of undo history', async () => {
+    vi.useFakeTimers();
+
+    const kernel = new FrontendKernel();
+    activeKernel = kernel;
+    kernel.registerPlugin(featureFolderContainerPlugin);
+    kernel.registerPlugin(featureLodSchedulerPlugin);
+
+    const priorityCalls: PriorityCall[] = [];
+    kernel.bridge.setMockHandler(IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT, (req) => {
+      priorityCalls.push({ generation: req.generation, items: req.items });
+      return { accepted: req.items.length, generation: req.generation };
+    });
+
+    await kernel.boot({ loadConfig: false });
+
+    kernel.state.commitGraph({
+      upserts: [
+        {
+          id: 'folder-1',
+          kind: 'folder',
+          title: 'Collapsed',
+          sourcePath: '/collapsed',
+          archiveSource: null,
+          mimeType: null,
+          position: { x: 0, y: 0 },
+          size: { width: 200, height: 150 },
+          rotation: 0,
+          zIndex: 0,
+          parentGroupId: null,
+          displayUrl: null,
+          loadedLod: 'lod0',
+          metadata: { collapsed: true },
+        },
+        {
+          id: 'hidden-img',
+          kind: 'image',
+          title: 'hidden.png',
+          sourcePath: '/collapsed/hidden.png',
+          archiveSource: null,
+          mimeType: 'image/png',
+          position: { x: 20, y: 20 },
+          size: { width: 100, height: 100 },
+          rotation: 0,
+          zIndex: 1,
+          parentGroupId: 'folder-1',
+          displayUrl: null,
+          loadedLod: 'lod0',
+          metadata: {},
+        },
+        {
+          id: 'svg-img',
+          kind: 'image',
+          title: 'icon.svg',
+          sourcePath: '/icon.svg',
+          archiveSource: null,
+          mimeType: 'image/svg+xml',
+          position: { x: 220, y: 20 },
+          size: { width: 100, height: 100 },
+          rotation: 0,
+          zIndex: 1,
+          parentGroupId: null,
+          displayUrl: null,
+          loadedLod: 'lod0',
+          metadata: {},
+        },
+        {
+          id: 'visible-png',
+          kind: 'image',
+          title: 'visible.png',
+          sourcePath: '/visible.png',
+          archiveSource: null,
+          mimeType: 'image/png',
+          position: { x: 340, y: 20 },
+          size: { width: 100, height: 100 },
+          rotation: 0,
+          zIndex: 1,
+          parentGroupId: null,
+          displayUrl: null,
+          loadedLod: 'lod0',
+          metadata: {},
+        },
+      ],
+    });
+
+    const historyBefore = kernel.state.getHistoryState().pastCount;
+
+    kernel.ctx.emit('viewport:changed', {
+      viewport: {
+        x: 0,
+        y: 0,
+        zoom: 1,
+        width: 800,
+        height: 600,
+        bounds: { minX: 0, minY: 0, maxX: 800, maxY: 600 },
+      },
+    });
+    vi.advanceTimersByTime(60);
+
+    expect(priorityCalls).toHaveLength(1);
+    expect(priorityCalls[0]?.items.map((item) => item.id)).toEqual(['visible-png']);
+
+    // Thumb batch updates are transient and must not pollute undo history.
+    kernel.ctx.emit('thumb:batch-ready', {
+      generation: 1,
+      items: [
+        { id: 'visible-png', lodLevel: 'lod2', cachePath: '', assetUrl: 'blob:thumb-1' },
+        { id: 'lazy-only-id', lodLevel: 'lod1', cachePath: '', assetUrl: 'blob:lazy-1' },
+      ],
+    });
+    kernel.state.flush();
+
+    expect(kernel.state.getState().items.get('visible-png')?.displayUrl).toBe('blob:thumb-1');
+    expect(kernel.state.getHistoryState().pastCount).toBe(historyBefore);
   });
 });

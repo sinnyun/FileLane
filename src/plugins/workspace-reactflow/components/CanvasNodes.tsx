@@ -33,8 +33,7 @@ export const CanvasItemNode = memo(function CanvasItemNode({
     onExpandArchive,
     childCount,
     childPreviews,
-    collapsedHiddenCount,
-    collapsed,
+    expandedChildKeys,
     lineageRole,
     schema,
   } = data;
@@ -85,8 +84,7 @@ export const CanvasItemNode = memo(function CanvasItemNode({
           lineageRole={lineageRole}
           childCount={childCount}
           childPreviews={childPreviews}
-          collapsed={collapsed === true}
-          collapsedHiddenCount={collapsedHiddenCount}
+          expandedChildKeys={expandedChildKeys}
         />
       );
     case 'note':

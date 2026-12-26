@@ -10,10 +10,13 @@ use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
 
 use crate::core::{BoxFuture, BridgeRegistry, EventBus, IndexUpdateService};
 use crate::shared::protocol::{
-    CancelScanRequest, CancelScanResponse, QueryIndexRequest, ScanDirectoryRequest, commands,
+    CancelScanRequest, CancelScanResponse, ListChildrenRequest, ListChildrenResponse,
+    QueryIndexRequest, ScanDirectoryRequest, commands,
 };
 
-use self::arena::{ArenaIndexUpdateProvider, IndexArena, SharedIndexArena};
+use self::arena::{
+    ArenaIndexUpdateProvider, IndexArena, SharedIndexArena, list_direct_children_from_disk,
+};
 use self::scanner::{ScanRegistry, start_scan};
 use self::search::query_index;
 
@@ -87,6 +90,19 @@ impl Plugin for FsIndexerPlugin {
                 }
             });
 
+        #[cfg(windows)]
+        let dispose_windows_search = {
+            let index = Arc::clone(&arena);
+            bridge.register_typed(commands::FS_WINDOWS_SEARCH, move |req| {
+                let index = Arc::clone(&index);
+                async move {
+                    tokio::task::spawn_blocking(move || search::windows_search(req, &index))
+                        .await
+                        .map_err(|err| format!("Windows Search worker: {err}"))?
+                }
+            })
+        };
+
         let query_arena = Arc::clone(&arena);
         let dispose_query =
             bridge.register_typed(commands::FS_QUERY_INDEX, move |req: QueryIndexRequest| {
@@ -98,6 +114,48 @@ impl Plugin for FsIndexerPlugin {
                 }
             });
 
+        let list_arena = Arc::clone(&arena);
+        let dispose_list_children = bridge.register_typed(
+            commands::FS_LIST_CHILDREN,
+            move |req: ListChildrenRequest| {
+                let arena = Arc::clone(&list_arena);
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        let offset = req.offset.unwrap_or(0);
+                        let limit = req.limit.unwrap_or(100).clamp(1, 500);
+                        let include_hidden = req.include_hidden.unwrap_or(false);
+                        let (entries, total_count, direct_folder_count, direct_file_count, total_recursive_count) = {
+                            let guard = arena
+                                .read()
+                                .map_err(|_| "Index arena read lock poisoned".to_string())?;
+                            // A single transfer/watcher event never constitutes a full listing.
+                            if guard.has_scan(&req.parent_path) && !include_hidden {
+                                guard.list_direct_children(&req.parent_path, offset, limit, false)
+                            } else {
+                                drop(guard);
+                                list_direct_children_from_disk(
+                                    &req.parent_path,
+                                    offset,
+                                    limit,
+                                    include_hidden,
+                                )?
+                            }
+                        };
+                        Ok::<ListChildrenResponse, String>(ListChildrenResponse {
+                            parent_path: req.parent_path,
+                            entries,
+                            total_count,
+                            direct_folder_count,
+                            direct_file_count,
+                            total_recursive_count,
+                        })
+                    })
+                    .await
+                    .map_err(|err| format!("List children worker join error: {err}"))?
+                }
+            },
+        );
+
         let cleanup_registry = scan_registry;
         let _ = ctx
             .effect_sync(move || {
@@ -105,6 +163,9 @@ impl Plugin for FsIndexerPlugin {
                 dispose_scan();
                 dispose_cancel();
                 dispose_query();
+                #[cfg(windows)]
+                dispose_windows_search();
+                dispose_list_children();
             })
             .map_err(|err| {
                 std::io::Error::other(format!("Failed to register fs_indexer cleanup: {err}"))

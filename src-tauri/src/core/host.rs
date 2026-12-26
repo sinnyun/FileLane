@@ -4,11 +4,15 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::core::kernel::BackendKernel;
-use crate::shared::domain::{CanvasItem, HostInfo, PluginToggleState, PluginsConfigFile, WorkspaceDocument};
+use crate::shared::domain::{
+    CanvasItem, HostInfo, PluginToggleState, PluginsConfigFile,
+    WorkspaceDocument,
+};
 use crate::shared::protocol::{
-    CloseQuickLookResponse, MoveEntryRequest, MoveEntryResponse, OpenQuickLookRequest,
-    OpenQuickLookResponse, OpenWorkspaceRequest, PickDirectoryRequest, PickDirectoryResponse,
-    QuickLookTargetChangedPayload, SaveWorkspaceRequest, SaveWorkspaceResponse,
+    CloseQuickLookResponse, DeleteEntryRequest, DeleteEntryResponse, MoveEntryRequest,
+    MoveEntryResponse, OpenQuickLookRequest, OpenQuickLookResponse, OpenWorkspaceRequest,
+    PickDirectoryRequest, PickDirectoryResponse, QuickLookTargetChangedPayload,
+    RenameEntryRequest, RenameEntryResponse, SaveWorkspaceRequest, SaveWorkspaceResponse,
     SetBackendPluginRequest, SetBackendPluginResponse, WritePluginsConfigRequest,
     WritePluginsConfigResponse, commands, events,
 };
@@ -233,18 +237,31 @@ pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn Qui
         );
     }
 
+    // A newly created WebView may subscribe after the first target event.
+    let target = Arc::new(std::sync::Mutex::new(None::<CanvasItem>));
+    {
+        let target = Arc::clone(&target);
+        let _ = bridge.register_typed(commands::HOST_GET_QUICKLOOK, move |_: serde_json::Value| {
+            let item = target.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            async move { Ok(QuickLookTargetChangedPayload { item }) }
+        });
+    }
+
     // host:open-quicklook
     {
+        let target = Arc::clone(&target);
         let ql = Arc::clone(&quicklook);
         let events_bus = Arc::clone(kernel.events());
         let _ = bridge.register_typed(
             commands::HOST_OPEN_QUICKLOOK,
             move |req: OpenQuickLookRequest| {
                 let ql = Arc::clone(&ql);
+                let target = Arc::clone(&target);
                 let events_bus = Arc::clone(&events_bus);
                 async move {
                     let item_clone = req.item.clone();
                     let window_label = ql.open(req.item)?;
+                    *target.lock().unwrap_or_else(|e| e.into_inner()) = Some(item_clone.clone());
                     events_bus.emit(
                         events::QUICKLOOK_TARGET_CHANGED,
                         &QuickLookTargetChangedPayload {
@@ -264,11 +281,13 @@ pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn Qui
     {
         let ql = Arc::clone(&quicklook);
         let events_bus = Arc::clone(kernel.events());
-        let _ = bridge.register_typed(commands::HOST_CLOSE_QUICKLOOK, move |_: ()| {
+        let _ = bridge.register_typed(commands::HOST_CLOSE_QUICKLOOK, move |_: serde_json::Value| {
+            let target = Arc::clone(&target);
             let ql = Arc::clone(&ql);
             let events_bus = Arc::clone(&events_bus);
             async move {
                 let closed = ql.close()?;
+                *target.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 events_bus.emit(
                     events::QUICKLOOK_TARGET_CHANGED,
                     &QuickLookTargetChangedPayload { item: None },
@@ -300,49 +319,67 @@ pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn Qui
         );
     }
 
-    // fs:move-entry (real local file/folder move into another directory)
-    {
-        let _ = bridge.register_typed(
-            commands::FS_MOVE_ENTRY,
-            move |req: MoveEntryRequest| async move {
-                let src = PathBuf::from(&req.source_path);
-                let target_dir = PathBuf::from(&req.target_dir);
-                if !src.exists() {
-                    return Err(format!("Source path does not exist: {}", req.source_path));
-                }
-                let file_name = match req.entry_name.filter(|n| !n.trim().is_empty()) {
-                    Some(name) => name,
-                    None => src
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .ok_or_else(|| format!("Invalid source file name: {}", req.source_path))?,
-                };
-                tokio::fs::create_dir_all(&target_dir)
-                    .await
-                    .map_err(|err| format!("Failed to create target directory '{}': {err}", req.target_dir))?;
-                let dest = target_dir.join(&file_name);
-                if src == dest {
-                    return Ok(MoveEntryResponse {
-                        moved: true,
-                        old_path: req.source_path,
-                        new_path: dest.to_string_lossy().into_owned(),
-                        simulated: false,
-                    });
-                }
-                if let Err(_rename_err) = tokio::fs::rename(&src, &dest).await {
-                    // Fallback for cross-volume moves on Windows/Linux.
-                    tokio::fs::copy(&src, &dest).await.map_err(|err| {
-                        format!("Failed to move '{}' to '{}': {err}", src.display(), dest.display())
-                    })?;
-                    let _ = tokio::fs::remove_file(&src).await;
-                }
-                Ok(MoveEntryResponse {
-                    moved: true,
-                    old_path: req.source_path,
-                    new_path: dest.to_string_lossy().into_owned(),
-                    simulated: false,
+    for (command, copy) in [(commands::FS_MOVE_ENTRY, false), (commands::FS_COPY_ENTRY, true)] {
+        let host = Arc::clone(&kernel);
+        let _ = bridge.register_typed(command, move |req: MoveEntryRequest| {
+            let host = Arc::clone(&host);
+            async move {
+                let old_path = req.source_path.clone();
+                let new_path = tokio::task::spawn_blocking(move || {
+                    super::transfer::run(&host, &req, copy)
                 })
-            },
-        );
+                .await
+                .map_err(|err| err.to_string())??;
+                if copy {
+                    Ok(serde_json::json!({ "newPath": new_path }))
+                } else {
+                    serde_json::to_value(MoveEntryResponse {
+                        moved: true, old_path, new_path, simulated: false,
+                    }).map_err(|err| err.to_string())
+                }
+            }
+        });
+    }
+
+    // fs:rename-entry (reuses rf-core rename validation + rf-win shell rename)
+    {
+        let host = Arc::clone(&kernel);
+        let _ = bridge.register_typed(commands::FS_RENAME_ENTRY, move |req: RenameEntryRequest| {
+            let host = Arc::clone(&host);
+            async move {
+                let old_path = req.source_path.clone();
+                let new_path = tokio::task::spawn_blocking(move || {
+                    super::transfer::rename(&host, &req)
+                })
+                .await
+                .map_err(|err| err.to_string())??;
+                Ok(RenameEntryResponse {
+                    renamed: true,
+                    old_path,
+                    new_path,
+                })
+            }
+        });
+    }
+
+    // fs:delete-entry (reuses rf-win Recycle Bin / permanent delete)
+    {
+        let host = Arc::clone(&kernel);
+        let _ = bridge.register_typed(commands::FS_DELETE_ENTRY, move |req: DeleteEntryRequest| {
+            let host = Arc::clone(&host);
+            async move {
+                let permanent = req.permanent;
+                let deleted_paths = tokio::task::spawn_blocking(move || {
+                    super::transfer::delete(&host, &req)
+                })
+                .await
+                .map_err(|err| err.to_string())??;
+                Ok(DeleteEntryResponse {
+                    deleted: true,
+                    paths: deleted_paths,
+                    permanent,
+                })
+            }
+        });
     }
 }

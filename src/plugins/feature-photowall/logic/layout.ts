@@ -26,9 +26,9 @@ export function buildRootFolderId(rootPath: string): string {
 }
 
 /**
- * Builds the collapsed root folder container representing a scanned directory.
- * All entries streamed from that directory attach to it via `parentGroupId`
- * so large folders do not flood the canvas.
+ * Builds the shallow lazy root folder container representing a scanned directory.
+ * Children remain in the backend/web index and are queried level-by-level via
+ * `fs:list-children` instead of materializing hundreds/thousands of CanvasItems.
  */
 export function createRootFolderContainer(rootPath: string, containerIndex = 0): CanvasItem {
   const cleanRoot = rootPath.replace(/[\\/]+$/, '');
@@ -49,8 +49,8 @@ export function createRootFolderContainer(rootPath: string, containerIndex = 0):
       y: 80 + row * 180,
     },
     size: {
-      width: 340,
-      height: 220,
+      width: 360,
+      height: 280,
     },
     rotation: 0,
     zIndex: 0,
@@ -59,8 +59,11 @@ export function createRootFolderContainer(rootPath: string, containerIndex = 0):
     loadedLod: 'lod0',
     metadata: {
       rootContainer: true,
+      lazyDirectory: true,
       collapsed: true,
       collapsedAt: Date.now(),
+      indexedCount: 0,
+      scanRevision: 0,
     },
   };
 }

@@ -17,14 +17,7 @@ export function isSwimlaneItem(item: CanvasItem | undefined): boolean {
   return item !== undefined && item.kind === 'group' && item.metadata.swimlane === true;
 }
 
-/**
- * Returns all transitive descendant ids of the given container, using the
- * `parentGroupId` chain. Cycle-safe.
- */
-export function collectDescendantIds(
-  items: ReadonlyMap<string, CanvasItem>,
-  containerId: string,
-): string[] {
+function buildChildrenIndex(items: ReadonlyMap<string, CanvasItem>): Map<string, string[]> {
   const childrenByParent = new Map<string, string[]>();
   for (const item of items.values()) {
     if (!item.parentGroupId) {
@@ -37,12 +30,19 @@ export function collectDescendantIds(
       childrenByParent.set(item.parentGroupId, [item.id]);
     }
   }
+  return childrenByParent;
+}
 
+function collectDescendantIdsFromIndex(
+  childrenByParent: ReadonlyMap<string, string[]>,
+  containerId: string,
+): string[] {
   const visited = new Set<string>([containerId]);
   const result: string[] = [];
+  let head = 0;
   const queue: string[] = [containerId];
-  while (queue.length > 0) {
-    const current = queue.shift();
+  while (head < queue.length) {
+    const current = queue[head++];
     if (!current) {
       continue;
     }
@@ -56,6 +56,17 @@ export function collectDescendantIds(
     }
   }
   return result;
+}
+
+/**
+ * Returns all transitive descendant ids of the given container, using the
+ * `parentGroupId` chain. Cycle-safe.
+ */
+export function collectDescendantIds(
+  items: ReadonlyMap<string, CanvasItem>,
+  containerId: string,
+): string[] {
+  return collectDescendantIdsFromIndex(buildChildrenIndex(items), containerId);
 }
 
 /**
@@ -79,11 +90,15 @@ export function computeHiddenIds(
   collapsedIds: ReadonlySet<string>,
 ): Set<string> {
   const hidden = new Set<string>();
+  if (collapsedIds.size === 0) {
+    return hidden;
+  }
+  const childrenByParent = buildChildrenIndex(items);
   for (const containerId of collapsedIds) {
     if (!items.has(containerId)) {
       continue;
     }
-    for (const descendantId of collectDescendantIds(items, containerId)) {
+    for (const descendantId of collectDescendantIdsFromIndex(childrenByParent, containerId)) {
       hidden.add(descendantId);
     }
   }
@@ -197,12 +212,16 @@ export function computeCollapsedInfo(
   collapsedIds: ReadonlySet<string>,
 ): Map<string, CollapsedContainerInfo> {
   const info = new Map<string, CollapsedContainerInfo>();
+  if (collapsedIds.size === 0) {
+    return info;
+  }
+  const childrenByParent = buildChildrenIndex(items);
   for (const containerId of collapsedIds) {
     const container = items.get(containerId);
     if (!container) {
       continue;
     }
-    const descendantIds = collectDescendantIds(items, containerId);
+    const descendantIds = collectDescendantIdsFromIndex(childrenByParent, containerId);
     const rects: RectBounds[] = [
       {
         x: container.position.x,

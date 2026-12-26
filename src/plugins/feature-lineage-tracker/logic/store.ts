@@ -50,13 +50,23 @@ export interface LineageRecomputeInput {
  */
 export function recomputeLineage(ctx: Context): LineageState {
   const canvasState = ctx.canvasState.getState();
+  const key = resolveContextKey(ctx);
+  const previous = trackerByContext.get(key);
+
+  // Fast-path: when nothing is selected and lineage was already inactive, skip
+  // recomputation and avoid emitting redundant `lineage:changed` rebuilds.
+  if (canvasState.selection.size === 0 && previous && !previous.state.active) {
+    return previous.state;
+  }
+
   const next = computeLineageState(
     canvasState.items,
     canvasState.relations,
     Array.from(canvasState.selection),
   );
-  const key = resolveContextKey(ctx);
-  const previous = trackerByContext.get(key);
+  if (previous && !previous.state.active && !next.active) {
+    return previous.state;
+  }
   const nextRecord: TrackerRecord = {
     state: next,
     revision: (previous?.revision ?? 0) + 1,

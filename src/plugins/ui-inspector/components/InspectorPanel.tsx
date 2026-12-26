@@ -266,8 +266,8 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
 
 export function InspectorPanel({ ctx }: InspectorPanelProps) {
   const canvasState = useSyncExternalStore(
-    (onStoreChange) => ctx.canvasState.subscribe(onStoreChange),
-    () => ctx.canvasState.getState(),
+    (onStoreChange) => ctx.canvasState.subscribeNonViewport(onStoreChange),
+    () => ctx.canvasState.getNonViewportState(),
   );
   const model = buildInspectorViewModel(canvasState);
 

@@ -31,6 +31,36 @@ function getMtimeMs(item: CanvasItem): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
 }
 
+const LOD_RANK: Record<LODLevel, number> = {
+  lod0: 0,
+  lod1: 1,
+  lod2: 2,
+  original: 3,
+};
+
+interface FolderContainerHiddenProvider {
+  getHiddenIds?: () => ReadonlySet<string>;
+}
+
+function getHiddenItemIds(ctx: { get?: (name: string) => unknown }): ReadonlySet<string> | null {
+  try {
+    const service = ctx.get?.('folderContainer') as FolderContainerHiddenProvider | undefined;
+    if (service && typeof service.getHiddenIds === 'function') {
+      return service.getHiddenIds();
+    }
+  } catch {
+    // ignore optional service absence
+  }
+  return null;
+}
+
+function isNonRasterImage(item: CanvasItem): boolean {
+  if (item.mimeType === 'image/svg+xml') {
+    return true;
+  }
+  return typeof item.sourcePath === 'string' && item.sourcePath.toLowerCase().endsWith('.svg');
+}
+
 export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
   manifest: featureLodSchedulerManifest,
   apply(ctx) {
@@ -59,7 +89,7 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
       if (disposed) {
         return;
       }
-      ctx.canvasState.enqueuePatches([{ id, loadedLod: 'lod0' }]);
+      ctx.canvasState.enqueueTransientPatches([{ id, loadedLod: 'lod0' }]);
     });
 
     const updateStats = (patch: Partial<LodSchedulerStats>): void => {
@@ -86,9 +116,13 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
       const visibleIds = rtree.queryBounds(viewport.bounds);
       const targetLod = computeTargetLod(viewport.zoom);
       const itemsMap = ctx.canvasState.getState().items;
+      const hiddenIds = getHiddenItemIds(ctx as unknown as { get?: (name: string) => unknown });
       const tasks: ThumbTaskDescriptor[] = [];
 
       for (const id of visibleIds) {
+        if (hiddenIds?.has(id)) {
+          continue;
+        }
         const item = itemsMap.get(id);
         if (!item) {
           continue;
@@ -97,6 +131,12 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
           continue;
         }
         if (!item.sourcePath && !item.archiveSource) {
+          continue;
+        }
+        if (isNonRasterImage(item)) {
+          continue;
+        }
+        if (item.displayUrl && LOD_RANK[item.loadedLod] >= LOD_RANK[targetLod]) {
           continue;
         }
         tasks.push({
@@ -117,10 +157,27 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
         lastTargetLod: targetLod,
       });
 
-      void ctx.bridge.invoke(IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT, {
-        generation,
-        items: tasks,
-      });
+      const thumbTaskId =
+        tasks.length > 0
+          ? ctx.tasks.registerThumbnailBatch(
+              tasks.map((t) => t.id),
+              '视口缩略图',
+            )
+          : null;
+
+      void ctx.bridge
+        .invoke(IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT, {
+          generation,
+          items: tasks,
+        })
+        .catch((err: unknown) => {
+          if (thumbTaskId) {
+            ctx.tasks.failTask(
+              thumbTaskId,
+              err instanceof Error ? err.message : String(err),
+            );
+          }
+        });
     };
 
     const scheduleViewport = (viewport: Viewport): void => {
@@ -193,8 +250,14 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
           if (items.length === 0) {
             return;
           }
+          const currentItems = ctx.canvasState.getState().items;
           const patches: Array<{ id: string } & Partial<CanvasItem>> = [];
           for (const ready of items) {
+            // Lazy folder preview thumbnails are consumed directly by the workspace
+            // preview cache and do not belong to CanvasState.items.
+            if (!currentItems.has(ready.id)) {
+              continue;
+            }
             const url = ready.cachePath
               ? ctx.bridge.toAssetUrl(ready.cachePath)
               : (ready.assetUrl ?? '');
@@ -207,8 +270,10 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
               loadedLod: ready.lodLevel,
             });
           }
-          ctx.canvasState.enqueuePatches(patches);
-          updateStats({});
+          if (patches.length > 0) {
+            ctx.canvasState.enqueueTransientPatches(patches);
+            updateStats({});
+          }
         }),
         ctx.ui.registerCanvasOverlay({
           id: `${featureLodSchedulerManifest.id}-overlay`,

@@ -14,10 +14,11 @@ use filelane_lib::build_headless_kernel;
 use filelane_lib::shared::domain::{ArchiveSourceRef, LodLevel, ThumbTaskDescriptor};
 use filelane_lib::shared::protocol::{
     FsChunkReadyPayload, FsItemsChangedPayload, FsScanCompletePayload, IpcPushEnvelope,
-    ListArchiveEntriesRequest, ListArchiveEntriesResponse, QueryIndexRequest, QueryIndexResponse,
-    ScanDirectoryRequest, ScanDirectoryResponse, SetPriorityViewportRequest,
-    SetPriorityViewportResponse, ThumbBatchReadyPayload, UnwatchDirectoryRequest,
-    UnwatchDirectoryResponse, WatchDirectoryRequest, WatchDirectoryResponse, commands, events,
+    ListArchiveEntriesRequest, ListArchiveEntriesResponse, ListChildrenRequest,
+    ListChildrenResponse, QueryIndexRequest, QueryIndexResponse, ScanDirectoryRequest,
+    ScanDirectoryResponse, SetPriorityViewportRequest, SetPriorityViewportResponse,
+    ThumbBatchReadyPayload, UnwatchDirectoryRequest, UnwatchDirectoryResponse,
+    WatchDirectoryRequest, WatchDirectoryResponse, commands, events,
 };
 use image::{ImageFormat, Rgb, RgbImage};
 use tempfile::tempdir;
@@ -501,4 +502,529 @@ async fn fs_watcher_debounces_changes() {
     assert!(!unwatch_res.watching);
 
     kernel.shutdown().await;
+}
+
+#[tokio::test]
+async fn fs_list_children_returns_shallow_paginated_entries_and_ignores_lane_dir() {
+    let cache = tempdir().expect("create cache tempdir");
+    let config = tempdir().expect("create config tempdir");
+    let root_dir = tempdir().expect("create root tempdir");
+
+    // Top-level structure: 1 ignored dir (.lane), 2 visible dirs, 2 visible files, plus deep nested files.
+    fs::create_dir_all(root_dir.path().join(".lane")).expect("create .lane");
+    fs::write(root_dir.path().join(".lane/project.json"), "{}").expect("write .lane project");
+    fs::create_dir_all(root_dir.path().join("3D")).expect("create 3D dir");
+    fs::create_dir_all(root_dir.path().join("Design/Sub")).expect("create Design/Sub dir");
+    fs::write(root_dir.path().join("hero.png"), create_tiny_png_bytes(10, 20, 30))
+        .expect("write hero.png");
+    fs::write(root_dir.path().join("spec.pdf"), "pdf").expect("write spec.pdf");
+    for i in 0..12 {
+        fs::write(root_dir.path().join("3D").join(format!("render_{i:02}.png")), "png")
+            .expect("write nested file");
+    }
+
+    let kernel = build_headless_kernel(cache.path().to_path_buf(), config.path().to_path_buf())
+        .await
+        .expect("build headless kernel");
+
+    let root_path = root_dir.path().to_string_lossy().into_owned();
+
+    // 1) Even BEFORE scanning, fs:list-children falls back to fast single-level read_dir.
+    let pre_scan_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_LIST_CHILDREN,
+            serde_json::to_value(ListChildrenRequest {
+                parent_path: root_path.clone(),
+                offset: Some(0),
+                limit: Some(10),
+                include_hidden: Some(false),
+            })
+            .expect("serialize ListChildrenRequest"),
+        )
+        .await
+        .expect("invoke pre-scan fs:list-children");
+    let pre_scan: ListChildrenResponse =
+        serde_json::from_value(pre_scan_raw).expect("deserialize pre-scan ListChildrenResponse");
+    assert_eq!(pre_scan.total_count, 4);
+    assert_eq!(pre_scan.direct_folder_count, 2);
+    assert_eq!(pre_scan.direct_file_count, 2);
+    assert!(!pre_scan.entries.iter().any(|e| e.name == ".lane"));
+
+    // 2) Scan full tree, then verify arena-backed list_children returns direct counts + recursive total.
+    let mut rx = kernel.events().subscribe();
+    let scan_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_SCAN_DIRECTORY,
+            serde_json::to_value(ScanDirectoryRequest {
+                root_path: root_path.clone(),
+                initial_window_limit: Some(500),
+                max_chunk_size: Some(200),
+            })
+            .expect("serialize ScanDirectoryRequest"),
+        )
+        .await
+        .expect("invoke fs:scan-directory");
+    let scan_res: ScanDirectoryResponse =
+        serde_json::from_value(scan_raw).expect("deserialize ScanDirectoryResponse");
+
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let env = recv_event(&mut rx).await.expect("event bus stayed open");
+            if env.event == events::FS_SCAN_COMPLETE {
+                let done: FsScanCompletePayload =
+                    serde_json::from_value(env.payload).expect("deserialize FsScanCompletePayload");
+                if done.task_id == scan_res.task_id {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("timed out waiting for scan complete");
+
+    let post_scan_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_LIST_CHILDREN,
+            serde_json::to_value(ListChildrenRequest {
+                parent_path: root_path.clone(),
+                offset: Some(0),
+                limit: Some(2),
+                include_hidden: Some(false),
+            })
+            .expect("serialize ListChildrenRequest"),
+        )
+        .await
+        .expect("invoke post-scan fs:list-children");
+    let post_scan: ListChildrenResponse =
+        serde_json::from_value(post_scan_raw).expect("deserialize post-scan ListChildrenResponse");
+    assert_eq!(post_scan.total_count, 4);
+    assert_eq!(post_scan.entries.len(), 2);
+    assert_eq!(post_scan.direct_folder_count, 2);
+    assert_eq!(post_scan.direct_file_count, 2);
+    // 4 top-level + 12 in 3D + 1 Sub in Design = 17 total recursive entries (.lane excluded)
+    assert_eq!(post_scan.total_recursive_count, 17);
+
+    // 3) Query direct children of nested `3D` folder with pagination.
+    let sub_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_LIST_CHILDREN,
+            serde_json::to_value(ListChildrenRequest {
+                parent_path: root_dir.path().join("3D").to_string_lossy().into_owned(),
+                offset: Some(5),
+                limit: Some(4),
+                include_hidden: Some(false),
+            })
+            .expect("serialize sub ListChildrenRequest"),
+        )
+        .await
+        .expect("invoke sub fs:list-children");
+    let sub_res: ListChildrenResponse =
+        serde_json::from_value(sub_raw).expect("deserialize sub ListChildrenResponse");
+    assert_eq!(sub_res.total_count, 12);
+    assert_eq!(sub_res.entries.len(), 4);
+
+    kernel.shutdown().await;
+}
+
+#[tokio::test]
+#[ignore = "Manual real-folder performance benchmark (set FILELANE_BENCH_DIR)"]
+async fn bench_real_folder_pipeline() {
+    use filelane_lib::shared::protocol::RequestThumbBatchRequest;
+
+    let target = std::env::var("FILELANE_BENCH_DIR")
+        .unwrap_or_else(|_| r"D:\桌面文件夹\测试\huawei1024\restored".to_string());
+    let target_path = Path::new(&target);
+    assert!(target_path.exists(), "benchmark folder does not exist: {target}");
+
+    let cache = tempdir().expect("create cache tempdir");
+    let config = tempdir().expect("create config tempdir");
+    let kernel = build_headless_kernel(cache.path().to_path_buf(), config.path().to_path_buf())
+        .await
+        .expect("build headless kernel");
+
+    // 1. Pre-scan single-level fallback fs:list-children
+    let t0 = Instant::now();
+    let pre_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_LIST_CHILDREN,
+            serde_json::to_value(ListChildrenRequest {
+                parent_path: target.clone(),
+                offset: Some(0),
+                limit: Some(24),
+                include_hidden: Some(false),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let pre_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let pre: ListChildrenResponse = serde_json::from_value(pre_raw).unwrap();
+
+    // 2. Full recursive scan
+    let mut rx = kernel.events().subscribe();
+    let t_scan = Instant::now();
+    let scan_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_SCAN_DIRECTORY,
+            serde_json::to_value(ScanDirectoryRequest {
+                root_path: target.clone(),
+                initial_window_limit: Some(500),
+                max_chunk_size: Some(200),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let invoke_ms = t_scan.elapsed().as_secs_f64() * 1000.0;
+    let scan_res: ScanDirectoryResponse = serde_json::from_value(scan_raw).unwrap();
+
+    let complete = timeout(Duration::from_secs(15), async {
+        loop {
+            let env = recv_event(&mut rx).await.expect("event bus open");
+            if env.event == events::FS_SCAN_COMPLETE {
+                let done: FsScanCompletePayload = serde_json::from_value(env.payload).unwrap();
+                if done.task_id == scan_res.task_id {
+                    return done;
+                }
+            }
+        }
+    })
+    .await
+    .expect("scan complete");
+    let scan_total_ms = t_scan.elapsed().as_secs_f64() * 1000.0;
+
+    // 3. Post-scan O(1) list-children on root and 3D/ (191 items)
+    let t_root = Instant::now();
+    let post_root_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_LIST_CHILDREN,
+            serde_json::to_value(ListChildrenRequest {
+                parent_path: target.clone(),
+                offset: Some(0),
+                limit: Some(24),
+                include_hidden: Some(false),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let post_root_ms = t_root.elapsed().as_secs_f64() * 1000.0;
+    let post_root: ListChildrenResponse = serde_json::from_value(post_root_raw).unwrap();
+
+    let sub_3d = target_path.join("3D").to_string_lossy().into_owned();
+    let t_3d = Instant::now();
+    let post_3d_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_LIST_CHILDREN,
+            serde_json::to_value(ListChildrenRequest {
+                parent_path: sub_3d.clone(),
+                offset: Some(0),
+                limit: Some(24),
+                include_hidden: Some(false),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let post_3d_ms = t_3d.elapsed().as_secs_f64() * 1000.0;
+    let post_3d: ListChildrenResponse = serde_json::from_value(post_3d_raw).unwrap();
+
+    // 4. Fuzzy search benchmark
+    let t_q = Instant::now();
+    let q_raw = kernel
+        .bridge()
+        .invoke(
+            commands::FS_QUERY_INDEX,
+            serde_json::to_value(QueryIndexRequest {
+                query: "KV".to_string(),
+                root_path: Some(target.clone()),
+                limit: Some(50),
+                offset: Some(0),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let query_ms = t_q.elapsed().as_secs_f64() * 1000.0;
+    let q_res: QueryIndexResponse = serde_json::from_value(q_raw).unwrap();
+
+    // 5. Cold vs warm thumbnail batch for the first 16 raster PNG/JPG images in 3D/
+    let img_tasks: Vec<ThumbTaskDescriptor> = post_3d
+        .entries
+        .iter()
+        .filter(|e| {
+            e.kind == filelane_lib::shared::domain::CanvasItemKind::Image
+                && e.size > 0
+                && !e.path.to_ascii_lowercase().ends_with(".svg")
+        })
+        .take(16)
+        .map(|e| ThumbTaskDescriptor {
+            id: e.id.clone(),
+            source_path: Some(e.path.clone()),
+            archive_source: None,
+            mtime_ms: e.mtime_ms,
+            target_lod: LodLevel::Lod1,
+        })
+        .collect();
+    let expected_thumbs = img_tasks.len();
+
+    let t_cold = Instant::now();
+    let _ = kernel
+        .bridge()
+        .invoke(
+            commands::THUMB_REQUEST_BATCH,
+            serde_json::to_value(RequestThumbBatchRequest {
+                generation: Some(1),
+                items: img_tasks.clone(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut got_cold = 0usize;
+    let _ = timeout(Duration::from_secs(10), async {
+        while got_cold < expected_thumbs {
+            if let Some(env) = recv_event(&mut rx).await
+                && env.event == events::THUMB_BATCH_READY
+            {
+                let batch: ThumbBatchReadyPayload = serde_json::from_value(env.payload).unwrap();
+                if batch.generation == 1 {
+                    got_cold += batch.items.len();
+                }
+            }
+        }
+    })
+    .await;
+    let cold_thumb_ms = t_cold.elapsed().as_secs_f64() * 1000.0;
+
+    // Warm in-memory hit-cache repeat
+    let t_warm = Instant::now();
+    let _ = kernel
+        .bridge()
+        .invoke(
+            commands::THUMB_REQUEST_BATCH,
+            serde_json::to_value(RequestThumbBatchRequest {
+                generation: Some(2),
+                items: img_tasks,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut got_warm = 0usize;
+    let _ = timeout(Duration::from_secs(5), async {
+        while got_warm < expected_thumbs {
+            if let Some(env) = recv_event(&mut rx).await
+                && env.event == events::THUMB_BATCH_READY
+            {
+                let batch: ThumbBatchReadyPayload = serde_json::from_value(env.payload).unwrap();
+                if batch.generation == 2 {
+                    got_warm += batch.items.len();
+                }
+            }
+        }
+    })
+    .await;
+    let warm_thumb_ms = t_warm.elapsed().as_secs_f64() * 1000.0;
+
+    println!("=== REAL BENCHMARK: {target} ===");
+    println!(
+        "1. Pre-scan shallow list-children(root): {pre_ms:.2} ms (direct={}, folders={}, files={})",
+        pre.total_count, pre.direct_folder_count, pre.direct_file_count
+    );
+    println!(
+        "2. fs:scan-directory invoke: {invoke_ms:.2} ms | full scan: {scan_total_ms:.2} ms (total_indexed={})",
+        complete.total_indexed
+    );
+    println!(
+        "3. Post-scan O(1) list-children(root): {post_root_ms:.3} ms (direct={}, recursive={})",
+        post_root.total_count, post_root.total_recursive_count
+    );
+    println!(
+        "4. Post-scan O(1) list-children(3D/):  {post_3d_ms:.3} ms (direct={}, page={})",
+        post_3d.total_count, post_3d.entries.len()
+    );
+    println!(
+        "5. Fuzzy query 'KV':                   {query_ms:.3} ms (matched={}/{})",
+        q_res.matched, q_res.total_indexed
+    );
+    println!(
+        "6. Thumbs cold ({got_cold}/{expected_thumbs} imgs):         {cold_thumb_ms:.2} ms | warm hit-cache ({got_warm}/{expected_thumbs}): {warm_thumb_ms:.2} ms"
+    );
+
+    kernel.shutdown().await;
+}
+
+#[tokio::test]
+async fn disk_transfers_preserve_names_and_unscanned_siblings() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let kernel = build_headless_kernel(dir.join("cache"), dir.join("config")).await.unwrap();
+    let target = dir.join("target");
+    fs::create_dir(&target).unwrap();
+    let src = dir.join("素材.png");
+    fs::write(&src, b"original").unwrap();
+    fs::write(target.join("existing.txt"), b"keep").unwrap();
+    let req = serde_json::json!({"sourcePath":src,"targetDir":target});
+    let bridge = kernel.bridge();
+    let copied = bridge.invoke(commands::FS_COPY_ENTRY, req.clone()).await.unwrap();
+    assert_eq!(fs::read(copied["newPath"].as_str().unwrap()).unwrap(), b"original");
+    fs::write(&src, b"changed").unwrap();
+    for cmd in [commands::FS_MOVE_ENTRY, commands::FS_COPY_ENTRY] {
+        assert!(bridge.invoke(cmd, req.clone()).await.is_err());
+    }
+    assert_eq!(fs::read(target.join("素材.png")).unwrap(), b"original");
+    let page = bridge.invoke(commands::FS_LIST_CHILDREN, serde_json::json!({"parentPath":target})).await.unwrap();
+    assert_eq!(page["totalCount"], 2);
+    let other = dir.join("other");
+    fs::create_dir(&other).unwrap();
+    let moved = bridge.invoke(commands::FS_MOVE_ENTRY, serde_json::json!({"sourcePath":src,"targetDir":other})).await.unwrap();
+    assert_eq!(moved["moved"], true);
+    assert!(!src.exists());
+    assert_eq!(fs::read(other.join("素材.png")).unwrap(), b"changed");
+    #[cfg(windows)]
+    for query in ["*.PNG", "素材 ext:png", "素?.png"] {
+        let results = bridge.invoke(commands::FS_QUERY_INDEX, serde_json::json!({"query":query,"rootPath":target})).await.unwrap();
+        assert_eq!(results["matched"], 1, "{query}");
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn native_psd_thumbnail_preserves_color() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let kernel = build_headless_kernel(dir.join("cache"), dir.join("config")).await.unwrap();
+    let mut rx = kernel.events().subscribe();
+    let path = dir.join("red.psd");
+    // Flattened 1x1 RGB PSD, uncompressed, with no embedded JPEG.
+    let mut data = [0u8; 43];
+    data[..4].copy_from_slice(b"8BPS");
+    for (index, value) in [(5,1), (13,3), (17,1), (21,1), (23,8), (25,3), (40,255)] {
+        data[index] = value;
+    }
+    fs::write(&path, data).unwrap();
+    kernel.bridge().invoke(commands::THUMB_SET_PRIORITY_VIEWPORT, serde_json::json!({
+        "generation": 1,
+        "items": [{"id":"red","sourcePath":path,"mtimeMs":1,"targetLod":"lod1"}]
+    })).await.unwrap();
+    let item = timeout(Duration::from_secs(8), async {
+        loop {
+            let event = recv_event(&mut rx).await.unwrap();
+            if event.event == events::THUMB_BATCH_READY {
+                let batch: ThumbBatchReadyPayload = serde_json::from_value(event.payload).unwrap();
+                return batch.items.into_iter().find(|i| i.id == "red").unwrap();
+            }
+        }
+    }).await.unwrap();
+    let pixels = image::open(item.cache_path).unwrap().into_rgba8();
+    assert_eq!(pixels.get_pixel(0,0).0, [255,0,0,255]);
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn transfer_between_temp_and_build_volumes() {
+    let source = tempdir().unwrap();
+    let target = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let dir = source.path();
+    let kernel = build_headless_kernel(dir.join("cache"), dir.join("config")).await.unwrap();
+    let path = dir.join("volume-test.bin");
+    let bytes = vec![17u8; 65537];
+    fs::write(&path, &bytes).unwrap();
+    kernel.bridge().invoke(commands::FS_MOVE_ENTRY, serde_json::json!({
+        "sourcePath":path,"targetDir":target.path()
+    })).await.unwrap();
+    assert_eq!(fs::read(target.path().join("volume-test.bin")).unwrap(), bytes);
+    assert!(!path.exists());
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn native_listing_and_design_previews_share_paths_and_colors() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("设计");
+    fs::create_dir(&dir).unwrap();
+    let kernel = build_headless_kernel(tmp.path().join("cache"), tmp.path().join("config")).await.unwrap();
+    let mut rx = kernel.events().subscribe();
+    let png = create_tiny_png_bytes(10, 70, 130);
+    for (name, preview) in [
+        ("a.CDR", "previews/thumbnail.png"),
+        ("b.kra", "mergedimage.png"),
+        ("c.sketch", "previews/preview.png"),
+        ("d.fig", "thumbnail.png"),
+    ] {
+        create_store_zip(&dir.join(name), preview, &png);
+    }
+    fs::create_dir(dir.join(".lane")).unwrap();
+    let bridge = kernel.bridge();
+    let mut tasks = Vec::new();
+    for offset in [0, 2] {
+        let page = bridge.invoke(commands::FS_LIST_CHILDREN, serde_json::json!({
+            "parentPath": dir, "offset":offset, "limit":2
+        })).await.unwrap();
+        let page: ListChildrenResponse = serde_json::from_value(page).unwrap();
+        assert_eq!(page.total_count, 4);
+        assert_eq!(page.entries.len(), 2);
+        for item in page.entries {
+            assert!(item.mtime_ms > 0 && item.size > 0);
+            assert_eq!(serde_json::to_value(item.kind).unwrap(), "image");
+            assert_eq!(Path::new(&item.path), dir.join(&item.name));
+            tasks.push(serde_json::json!({
+                "id":item.id,"sourcePath":item.path,"mtimeMs":item.mtime_ms,"targetLod":"lod2"
+            }));
+        }
+    }
+    bridge.invoke(commands::THUMB_REQUEST_BATCH, serde_json::json!({"items":tasks})).await.unwrap();
+    let mut seen = std::collections::HashSet::new();
+    timeout(Duration::from_secs(8), async {
+        while seen.len() < 4 {
+            let event = recv_event(&mut rx).await.unwrap();
+            if event.event == events::THUMB_BATCH_READY {
+                let batch: ThumbBatchReadyPayload = serde_json::from_value(event.payload).unwrap();
+                for item in batch.items {
+                    let pixels = image::open(item.cache_path).unwrap().into_rgba8();
+                    assert_eq!(pixels.get_pixel(0, 0).0, [10, 70, 130, 255]);
+                    seen.insert(item.id);
+                }
+            }
+        }
+    }).await.expect("missing native preview");
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_search_requires_scope_and_limits_local_fallback() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let kernel = build_headless_kernel(dir.join("cache"), dir.join("config")).await.unwrap();
+    let bridge = kernel.bridge();
+    assert!(bridge.invoke(commands::FS_WINDOWS_SEARCH, serde_json::json!({
+        "rootPath":"", "query":"report"
+    })).await.is_err());
+    let src = dir.join("report.txt");
+    fs::write(&src, "test").unwrap();
+    for name in ["inside", "outside"] {
+        fs::create_dir(dir.join(name)).unwrap();
+        bridge.invoke(commands::FS_COPY_ENTRY, serde_json::json!({
+            "sourcePath":src, "targetDir":dir.join(name)
+        })).await.unwrap();
+    }
+    let result = bridge.invoke(commands::FS_WINDOWS_SEARCH, serde_json::json!({
+        "rootPath":dir.join("inside"), "query":"report", "limit":1
+    })).await.unwrap();
+    if result["fallback"] == true {
+        assert_eq!(result["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(result["hasMore"], false);
+    }
+    for entry in result["entries"].as_array().unwrap() {
+        assert!(Path::new(entry["path"].as_str().unwrap()).starts_with(dir.join("inside")));
+    }
 }

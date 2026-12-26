@@ -3,6 +3,7 @@ import type { FrontendEventMap, IpcEventMap } from '@shared/protocol';
 import type { AssistService } from '../services/assist.service';
 import type { BridgeService } from '../services/bridge.service';
 import type { StateService } from '../services/state.service';
+import type { TaskService } from '../services/task.service';
 import type { UIService } from '../services/ui.service';
 import type { WorkspaceService } from '../services/workspace.service';
 
@@ -39,6 +40,7 @@ declare module 'cordis' {
     bridge: BridgeService;
     assist: AssistService;
     canvasState: StateService;
+    tasks: TaskService;
     workspace: WorkspaceService;
     ui: UIService;
   }
@@ -54,6 +56,7 @@ declare module 'cordis' {
     'canvas:items-removed': (payload: FrontendEventMap['canvas:items-removed']) => void;
     'canvas:relations-changed': (payload: FrontendEventMap['canvas:relations-changed']) => void;
     'canvas:selection-changed': (payload: FrontendEventMap['canvas:selection-changed']) => void;
+    'canvas:drag-positions': (payload: FrontendEventMap['canvas:drag-positions']) => void;
     'viewport:changed': (payload: FrontendEventMap['viewport:changed']) => void;
     'workspace:switched': (payload: FrontendEventMap['workspace:switched']) => void;
     'intent:move-items': (payload: FrontendEventMap['intent:move-items']) => void;

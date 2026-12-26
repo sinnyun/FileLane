@@ -33,6 +33,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": ["RustyFiles-LICENSE.txt"],
     "category": "DeveloperTool",
     "shortDescription": "Dual-end Cordis microkernel spatial file canvas",
     "longDescription": "FileLane pairs a Cordis microkernel React spatial canvas with a Tauri 2 + cordis-rs non-blocking Rust backend.",

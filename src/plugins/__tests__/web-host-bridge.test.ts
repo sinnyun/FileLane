@@ -48,16 +48,36 @@ describe('feature-web-host-bridge', () => {
     const expectedCount = buildSimulatedDirectoryEntries(scanRes.rootPath).length;
     const rootId = `root-folder:${scanRes.rootPath}`;
     const items = kernel.state.getState().items;
-    // Root folder container + all scanned entries
-    expect(items.size).toBe(expectedCount + 1);
+    // Stage 2 shallow-lazy architecture: only the root folder node is placed on
+    // the canvas; nested entries stay indexed and are queried via fs:list-children.
+    expect(items.size).toBe(1);
     const rootFolder = items.get(rootId);
     expect(rootFolder).toBeDefined();
     expect(rootFolder?.kind).toBe('folder');
     expect(rootFolder?.title).toBe('restored');
     expect(rootFolder?.metadata.collapsed).toBe(true);
     expect(rootFolder?.metadata.rootContainer).toBe(true);
-    const children = Array.from(items.values()).filter((item) => item.id !== rootId);
-    expect(children.every((item) => item.parentGroupId === rootId)).toBe(true);
+    expect(rootFolder?.metadata.lazyDirectory).toBe(true);
+    expect(rootFolder?.metadata.indexedCount).toBe(expectedCount);
+
+    const childrenRes = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
+      parentPath: scanRes.rootPath,
+      offset: 0,
+      limit: 5,
+    });
+    expect(childrenRes.totalCount).toBe(expectedCount);
+    expect(childrenRes.entries).toHaveLength(5);
+    expect(childrenRes.directFolderCount).toBe(2);
+    expect(childrenRes.directFileCount).toBe(expectedCount - 2);
+    // Folders sort ahead of files.
+    expect(childrenRes.entries[0]?.kind).toBe('folder');
+
+    const page2 = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
+      parentPath: scanRes.rootPath,
+      offset: 5,
+      limit: 5,
+    });
+    expect(page2.entries).toHaveLength(expectedCount - 5);
 
     const searchRes = await kernel.bridge.invoke(IPC_COMMANDS.FS_QUERY_INDEX, {
       query: '主视觉',

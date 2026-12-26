@@ -15,7 +15,6 @@ import {
   archiveEntryToCanvasItem,
   buildRootFolderId,
   createRootFolderContainer,
-  entryToCanvasItem,
 } from './logic/layout';
 import { featurePhotowallManifest } from './manifest';
 
@@ -42,8 +41,67 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
   manifest: featurePhotowallManifest,
   apply(ctx) {
     const controller = createPhotoWallController(ctx);
-    const rootIndexByPath = new Map<string, number>();
-    const rootOrigins = new Map<string, { x: number; y: number }>();
+    const createdRoots = new Set<string>();
+    const scanRevisions = new Map<string, number>();
+
+    const ensureRootFolderNode = (rootPath: string, totalIndexed: number, bumpRevision: boolean): void => {
+      const rootId = buildRootFolderId(rootPath);
+      const state = ctx.canvasState.getState();
+      const existingRoot = state.items.get(rootId);
+      const prevRev = scanRevisions.get(rootPath) ?? 0;
+      const nextRev = bumpRevision ? prevRev + 1 : prevRev;
+      scanRevisions.set(rootPath, nextRev);
+
+      if (!existingRoot) {
+        const containerIndex = createdRoots.size;
+        const rootContainer = createRootFolderContainer(rootPath, containerIndex);
+        rootContainer.metadata = {
+          ...rootContainer.metadata,
+          indexedCount: totalIndexed,
+          scanRevision: nextRev,
+        };
+        if (state.items.size > 0) {
+          let maxY = 0;
+          for (const existing of state.items.values()) {
+            if (existing.parentGroupId !== null) {
+              continue;
+            }
+            const bottom = existing.position.y + existing.size.height;
+            if (bottom > maxY) {
+              maxY = bottom;
+            }
+          }
+          if (maxY > 0) {
+            rootContainer.position.y = Math.round(maxY + 72);
+          }
+        }
+        createdRoots.add(rootPath);
+        ctx.canvasState.enqueueUpserts([rootContainer]);
+        return;
+      }
+
+      const prevCount =
+        typeof existingRoot.metadata.indexedCount === 'number'
+          ? existingRoot.metadata.indexedCount
+          : -1;
+      const prevStoredRev =
+        typeof existingRoot.metadata.scanRevision === 'number'
+          ? existingRoot.metadata.scanRevision
+          : -1;
+      if (prevCount !== totalIndexed || prevStoredRev !== nextRev) {
+        ctx.canvasState.enqueueTransientPatches([
+          {
+            id: rootId,
+            metadata: {
+              ...existingRoot.metadata,
+              lazyDirectory: true,
+              indexedCount: totalIndexed,
+              scanRevision: nextRev,
+            },
+          },
+        ]);
+      }
+    };
 
     ctx.effect(() => {
       const disposers: Array<() => void> = [
@@ -119,76 +177,24 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
 
       disposers.push(
         ctx.on('fs:chunk-ready', (payload) => {
-          const rootId = buildRootFolderId(payload.rootPath);
-          const upserts = [];
-          let origin = rootOrigins.get(payload.rootPath);
-          const existingRoot = ctx.canvasState.getState().items.get(rootId);
-
-          if (!existingRoot && !origin) {
-            const containerIndex = rootOrigins.size;
-            const rootContainer = createRootFolderContainer(payload.rootPath, containerIndex);
-            // Place below any existing canvas items so imported directories do not overlap them.
-            const existingItems = ctx.canvasState.getState().items;
-            if (existingItems.size > 0) {
-              let maxY = 0;
-              for (const existing of existingItems.values()) {
-                if (existing.parentGroupId !== null) {
-                  continue;
-                }
-                const bottom = existing.position.y + existing.size.height;
-                if (bottom > maxY) {
-                  maxY = bottom;
-                }
-              }
-              if (maxY > 0) {
-                rootContainer.position.y = Math.round(maxY + 72);
-              }
-            }
-            origin = {
-              x: rootContainer.position.x + 24,
-              y: rootContainer.position.y + rootContainer.size.height + 24,
-            };
-            rootOrigins.set(payload.rootPath, origin);
-            rootIndexByPath.set(payload.rootPath, 0);
-            upserts.push(rootContainer);
-          } else if (!origin) {
-            const base = existingRoot ?? createRootFolderContainer(payload.rootPath, 0);
-            origin = {
-              x: base.position.x + 24,
-              y: base.position.y + base.size.height + 24,
-            };
-            rootOrigins.set(payload.rootPath, origin);
-          }
-
-          const startIdx = rootIndexByPath.get(payload.rootPath) ?? 0;
-          const items = payload.entries.map((entry, idx) =>
-            entryToCanvasItem(
-              entry,
-              startIdx + idx,
-              DEFAULT_GRID_COLUMNS,
-              null,
-              rootId,
-              origin,
-            ),
-          );
-          rootIndexByPath.set(payload.rootPath, startIdx + items.length);
-          upserts.push(...items);
-
-          if (upserts.length > 0) {
-            ctx.canvasState.enqueueUpserts(upserts);
-          }
+          // Stage 2 shallow-lazy architecture: keep only the root folder node on
+          // the canvas; nested entries stay in the backend/web index and are
+          // fetched level-by-level via `fs:list-children`.
+          ensureRootFolderNode(payload.rootPath, payload.totalIndexed, false);
           ctx.canvasState.setIndexedTotalCount(payload.totalIndexed);
         }),
       );
 
       disposers.push(
         ctx.on('fs:scan-complete', (payload) => {
+          ensureRootFolderNode(payload.rootPath, payload.totalIndexed, true);
+          ctx.canvasState.flush();
           ctx.canvasState.setIndexedTotalCount(payload.totalIndexed);
           ctx.canvasState.setScanState(null, false);
-          if (!payload.cancelled && payload.emittedCount > 0) {
+          if (!payload.cancelled && payload.totalIndexed > 0) {
             const name = payload.rootPath.split(/[\\/]/).filter(Boolean).pop() || payload.rootPath;
             ctx.ui.pushToast(
-              `已扫描「${name}」（${payload.emittedCount} 项），已收纳入折叠的根文件夹容器`,
+              `已挂载目录「${name}」（共索引 ${payload.totalIndexed} 项，按层懒加载）`,
               'success',
               2800,
             );

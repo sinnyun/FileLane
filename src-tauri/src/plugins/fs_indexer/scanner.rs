@@ -12,7 +12,9 @@ use crate::shared::protocol::{
     events,
 };
 
-use super::arena::{RawScannedEntry, SharedIndexArena, system_time_to_ms};
+use super::arena::{
+    RawScannedEntry, SharedIndexArena, is_ignored_entry_name, system_time_to_ms,
+};
 
 pub const DEFAULT_INITIAL_WINDOW_LIMIT: usize = 500;
 pub const DEFAULT_MAX_CHUNK_SIZE: usize = 200;
@@ -155,6 +157,13 @@ fn run_scan_blocking(
             .hidden(false)
             .ignore(false)
             .git_ignore(false)
+            .filter_entry(|entry| {
+                if entry.depth() == 0 {
+                    return true;
+                }
+                let name = entry.file_name().to_string_lossy();
+                !is_ignored_entry_name(&name)
+            })
             .threads(threads)
             .build_parallel();
 
@@ -260,7 +269,9 @@ fn run_scan_blocking(
 
     let cancelled = cancel_flag.load(Ordering::Relaxed);
     drop(rx);
-    let _ = walker_handle.join();
+    if walker_handle.join().is_ok() && !cancelled && let Ok(mut guard) = arena.write() {
+        guard.finish_scan(&root_path);
+    }
     registry.finish(&task_id);
 
     events.emit(

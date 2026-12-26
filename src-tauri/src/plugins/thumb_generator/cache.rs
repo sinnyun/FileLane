@@ -112,6 +112,85 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     }
 }
 
+/// Default persistent thumbnail disk cache limit in bytes (from `rf_core::thumbcache::DISK_DEFAULT_MB` on Windows).
+pub fn default_disk_limit_bytes() -> u64 {
+    #[cfg(windows)]
+    {
+        u64::from(rf_core::thumbcache::disk_limit_mb(None)) * 1024 * 1024
+    }
+    #[cfg(not(windows))]
+    {
+        512 * 1024 * 1024
+    }
+}
+
+/// Prune oldest cached PNG thumbnails in `cache_dir/thumbnails` to stay within `limit_bytes`.
+/// Reuses `rf_win::thumb_disk::eviction_victims` on Windows.
+pub fn prune_cache_dir(cache_dir: &Path, limit_bytes: u64) -> usize {
+    let root = cache_dir.join("thumbnails");
+    let Ok(lod_dirs) = fs::read_dir(&root) else {
+        return 0;
+    };
+    let mut entries: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    for lod_entry in lod_dirs.flatten() {
+        let Ok(files) = fs::read_dir(lod_entry.path()) else {
+            continue;
+        };
+        for file_entry in files.flatten() {
+            let path = file_entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("png") {
+                continue;
+            }
+            let Ok(meta) = file_entry.metadata() else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+            entries.push((path, meta.len(), mtime));
+        }
+    }
+    let victims = select_eviction_victims(&entries, limit_bytes);
+    let mut removed = 0usize;
+    for path in victims {
+        if fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+#[cfg(windows)]
+fn select_eviction_victims(
+    entries: &[(PathBuf, u64, std::time::SystemTime)],
+    limit_bytes: u64,
+) -> Vec<PathBuf> {
+    rf_win::thumb_disk::eviction_victims(entries, limit_bytes)
+}
+
+#[cfg(not(windows))]
+fn select_eviction_victims(
+    entries: &[(PathBuf, u64, std::time::SystemTime)],
+    limit_bytes: u64,
+) -> Vec<PathBuf> {
+    let mut total: u64 = entries.iter().map(|(_, len, _)| *len).sum();
+    if total <= limit_bytes {
+        return Vec::new();
+    }
+    let mut sorted = entries.to_vec();
+    sorted.sort_by_key(|(_, _, mtime)| *mtime);
+    let mut victims = Vec::new();
+    for (path, len, _) in sorted {
+        if total <= limit_bytes {
+            break;
+        }
+        total = total.saturating_sub(len);
+        victims.push(path);
+    }
+    victims
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +221,23 @@ mod tests {
         assert_ne!(cache_key(&base), cache_key(&newer));
         assert_ne!(cache_key(&base), cache_key(&higher));
         assert_eq!(cache_key(&base).len(), 64);
+    }
+
+    #[test]
+    fn prunes_oldest_png_files_to_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let lod_dir = dir.path().join("thumbnails").join("lod0");
+        fs::create_dir_all(&lod_dir).unwrap();
+        let old = lod_dir.join("old.png");
+        let new = lod_dir.join("new.png");
+        fs::write(&old, vec![0u8; 64]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        fs::write(&new, vec![0u8; 64]).unwrap();
+
+        // rf_win::thumb_disk::eviction_victims evicts until remaining bytes <= 90% of limit.
+        let removed = prune_cache_dir(dir.path(), 80);
+        assert_eq!(removed, 1);
+        assert!(!old.exists());
+        assert!(new.exists());
     }
 }

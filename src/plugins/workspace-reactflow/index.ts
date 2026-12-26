@@ -124,6 +124,7 @@ export type {
 } from './types';
 export {
   EDGE_MARKER_END,
+  MAX_FOLDER_CARD_PREVIEWS,
   computeViewportBounds,
   toFlowEdges,
   toFlowNodes,
@@ -201,11 +202,14 @@ export type { RelationEdgeData, RelationEdgeType } from './logic/edgeMeta';
 export {
   buildOrthogonalPath,
   collectObstacleRects,
+  computeEdgeCorridor,
   pointsToSvgPath,
   polylineMidpoint,
+  rectIntersectsCorridor,
   toOrthogonalSide,
 } from './logic/orthogonal';
 export type {
+  ObstacleCorridor,
   ObstacleRect,
   OrthogonalPathInput,
   OrthogonalPathResult,
@@ -221,6 +225,18 @@ export {
   isGroupLikeKind,
 } from './logic/groups';
 export type { MovedNodeSnapshot, ReparentRequest } from './logic/groups';
+export {
+  DEFAULT_SUBFOLDER_NODE_HEIGHT,
+  DEFAULT_SUBFOLDER_NODE_WIDTH,
+  SUBFOLDER_COLUMN_GAP,
+  SUBFOLDER_ROW_GAP,
+  buildCloseSubFolderPlan,
+  buildOpenSubFolderPlan,
+  computeSubfolderTreeLayout,
+  findSubfolderTreeRoot,
+  getExpandedSubFolderKeys,
+} from './logic/subfolderFlow';
+export type { CloseSubFolderPlan, OpenSubFolderPlan } from './logic/subfolderFlow';
 export {
   EMPTY_WORKSPACE_ACTIONS,
   WorkspaceActionsContext,

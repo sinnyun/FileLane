@@ -19,6 +19,19 @@ const ARCHIVE_EXTENSIONS = new Set(['zip', 'cbz', 'rar', '7z', 'tar', 'gz']);
 
 const NOTE_EXTENSIONS = new Set(['md', 'markdown', 'txt', 'json', 'yaml', 'yml', 'csv', 'log']);
 
+const IGNORED_ENTRY_NAMES = new Set([
+  '.lane',
+  '.git',
+  'node_modules',
+  '.DS_Store',
+  'Thumbs.db',
+  'desktop.ini',
+]);
+
+export function isIgnoredEntryName(name: string): boolean {
+  return IGNORED_ENTRY_NAMES.has(name);
+}
+
 function getExtension(filename: string): string {
   const dot = filename.lastIndexOf('.');
   if (dot <= 0 || dot === filename.length - 1) {
@@ -97,15 +110,72 @@ interface WindowWithDirectoryPicker extends Window {
   showDirectoryPicker?: (options?: { mode?: 'read' }) => Promise<FsDirectoryHandleLike>;
 }
 
-function createObjectUrlSafe(file: File): string | null {
+function createObjectUrlSafe(blob: Blob): string | null {
   if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
     return null;
   }
   try {
-    return URL.createObjectURL(file);
+    return URL.createObjectURL(blob);
   } catch {
     return null;
   }
+}
+
+/**
+ * Generates a downscaled thumbnail blob URL for a local browser File on demand
+ * (avoiding eager full-resolution decoding of hundreds of images during import).
+ */
+export async function generateWebThumbnailUrl(
+  file: File,
+  maxDim = 180,
+): Promise<string | null> {
+  if (file.type === 'image/svg+xml' || maxDim <= 0) {
+    return createObjectUrlSafe(file);
+  }
+  if (typeof createImageBitmap !== 'function') {
+    return createObjectUrlSafe(file);
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const longest = Math.max(bitmap.width, bitmap.height, 1);
+      if (longest <= maxDim) {
+        return createObjectUrlSafe(file);
+      }
+      const scale = maxDim / longest;
+      const targetW = Math.max(1, Math.round(bitmap.width * scale));
+      const targetH = Math.max(1, Math.round(bitmap.height * scale));
+      if (typeof OffscreenCanvas !== 'undefined') {
+        const canvas = new OffscreenCanvas(targetW, targetH);
+        const ctx2d = canvas.getContext('2d');
+        if (ctx2d) {
+          ctx2d.drawImage(bitmap, 0, 0, targetW, targetH);
+          const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.78 });
+          return createObjectUrlSafe(blob);
+        }
+      }
+      if (typeof document !== 'undefined') {
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx2d = canvas.getContext('2d');
+        if (ctx2d) {
+          ctx2d.drawImage(bitmap, 0, 0, targetW, targetH);
+          const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, 'image/webp', 0.78),
+          );
+          if (blob) {
+            return createObjectUrlSafe(blob);
+          }
+        }
+      }
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    // Fall back to direct object URL when createImageBitmap fails (e.g. unsupported format).
+  }
+  return createObjectUrlSafe(file);
 }
 
 function makeEntryId(path: string, index: number): string {
@@ -125,6 +195,9 @@ async function collectFromDirectoryHandle(
     if (out.length >= maxEntries) {
       return;
     }
+    if (isIgnoredEntryName(name)) {
+      continue;
+    }
     const childPath = prefix ? `${prefix}/${name}` : name;
     if (child.kind === 'directory') {
       out.push({
@@ -136,22 +209,26 @@ async function collectFromDirectoryHandle(
         mtimeMs: Date.now(),
         mimeType: null,
         previewUrl: null,
+        file: null,
       });
       await collectFromDirectoryHandle(child, childPath, out, maxEntries);
     } else {
-      const file = await child.getFile();
       const kind = inferItemKind(name, false);
-      const mimeType = inferMimeType(name, file.type);
-      const previewUrl = kind === 'image' ? createObjectUrlSafe(file) : null;
+      const mimeType = inferMimeType(name);
+      // Avoid calling `await child.getFile()` during scan (700+ serial FS IPC calls).
+      // Keep the lightweight handle and materialize File bytes lazily only when
+      // a thumbnail or QuickLook preview is actually requested for this entry.
       out.push({
         id: makeEntryId(childPath, out.length),
         path: childPath,
         name,
         kind,
-        size: file.size,
-        mtimeMs: file.lastModified,
+        size: 0,
+        mtimeMs: 0,
         mimeType,
-        previewUrl,
+        previewUrl: null,
+        file: null,
+        fileHandle: kind === 'image' ? child : null,
       });
     }
   }
@@ -190,6 +267,9 @@ function pickWithFileInput(): Promise<WebDirectoryPickerResult | null> {
       for (const file of files) {
         const rel = file.webkitRelativePath || `${rootName}/${file.name}`;
         const parts = rel.split('/').filter(Boolean);
+        if (parts.some((part, idx) => idx > 0 && isIgnoredEntryName(part))) {
+          continue;
+        }
         let acc = '';
         for (let i = 0; i < parts.length - 1; i += 1) {
           acc = acc ? `${acc}/${parts[i]}` : parts[i]!;
@@ -204,12 +284,12 @@ function pickWithFileInput(): Promise<WebDirectoryPickerResult | null> {
               mtimeMs: file.lastModified,
               mimeType: null,
               previewUrl: null,
+              file: null,
             });
           }
         }
         const kind = inferItemKind(file.name, false);
         const mimeType = inferMimeType(file.name, file.type);
-        const previewUrl = kind === 'image' ? createObjectUrlSafe(file) : null;
         entries.push({
           id: makeEntryId(rel, entries.length),
           path: rel,
@@ -218,7 +298,8 @@ function pickWithFileInput(): Promise<WebDirectoryPickerResult | null> {
           size: file.size,
           mtimeMs: file.lastModified,
           mimeType,
-          previewUrl,
+          previewUrl: null,
+          file: kind === 'image' ? file : null,
         });
       }
 
@@ -236,7 +317,7 @@ function pickWithFileInput(): Promise<WebDirectoryPickerResult | null> {
  * File System Access API (`showDirectoryPicker`) when available, falling back
  * to `<input type="file" webkitdirectory>` otherwise.
  */
-export async function pickLocalDirectory(maxEntries = 1000): Promise<WebDirectoryPickerResult | null> {
+export async function pickLocalDirectory(maxEntries = 5000): Promise<WebDirectoryPickerResult | null> {
   if (typeof window === 'undefined') {
     return null;
   }

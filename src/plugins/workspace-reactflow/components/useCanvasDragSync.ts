@@ -1,0 +1,645 @@
+import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import type { OnConnect, OnNodeDrag, OnNodesChange } from '@xyflow/react';
+import type { Context } from 'cordis';
+import type { AssistGuide } from '@core/services/assist.service';
+import type { CanvasItem, Point2D } from '@shared/domain';
+import { computeReparents, type MovedNodeSnapshot } from '../logic/groups';
+import { snapDragPositions, type SnapRect, type SnapSize } from '../logic/snap';
+import type { CanvasFlowNode } from '../types';
+import { SNAP_THRESHOLD, guidesEqual, resolveNodeSize, type NodeRect } from './workspaceHelpers';
+
+export interface DragSnapCache {
+  dragIdsKey: string;
+  sizesById: Map<string, SnapSize>;
+  others: SnapRect[];
+  folderRects: Array<{ id: string; rect: NodeRect }>;
+  trackSnapXs: number[];
+}
+
+export interface UseCanvasDragSyncParams {
+  ctx: Context;
+  nodesRef: MutableRefObject<CanvasFlowNode[]>;
+  activeDragIdsRef: MutableRefObject<Set<string>>;
+  dragSnapCacheRef: MutableRefObject<DragSnapCache | null>;
+  trackConstraint: boolean;
+  commitNodes: (next: CanvasFlowNode[]) => void;
+  setGuides: Dispatch<SetStateAction<AssistGuide[]>>;
+  setSelectedEdgeId: Dispatch<SetStateAction<string | null>>;
+  setDropTargetFolderId: Dispatch<SetStateAction<string | null>>;
+}
+
+export function useCanvasDragSync({
+  ctx,
+  nodesRef,
+  activeDragIdsRef,
+  dragSnapCacheRef,
+  trackConstraint,
+  commitNodes,
+  setGuides,
+  setSelectedEdgeId,
+  setDropTargetFolderId,
+}: UseCanvasDragSyncParams) {
+  const clearGuides = useCallback(() => {
+    setGuides((prev) => (prev.length === 0 ? prev : []));
+  }, [setGuides]);
+
+  const handleNodesChange: OnNodesChange<CanvasFlowNode> = useCallback(
+    (changes) => {
+      const prev = nodesRef.current;
+      const positionChanges = changes.getByType('position');
+      const draggingChanges = positionChanges.filter(
+        (change) => change.dragging === true && change.position !== undefined,
+      );
+
+      if (draggingChanges.length > 0) {
+        const rawPositions = new Map<string, Point2D>();
+        const draggedIds = new Set<string>();
+        let dragIdsKey = '';
+        for (const change of draggingChanges) {
+          if (!change.position) {
+            continue;
+          }
+          draggedIds.add(change.id);
+          dragIdsKey += `${change.id}|`;
+          rawPositions.set(change.id, change.position);
+        }
+
+        // Reuse static snap target rects & folder hitboxes across 60fps drag frames
+        // instead of scanning all nodes and allocating Maps on every pointermove.
+        let cache = dragSnapCacheRef.current;
+        if (!cache || cache.dragIdsKey !== dragIdsKey) {
+          const sizesById = new Map<string, SnapSize>();
+          const others: SnapRect[] = [];
+          const folderRects: Array<{ id: string; rect: NodeRect }> = [];
+          const trackSnapXs: number[] = [];
+          for (const node of prev) {
+            const size = resolveNodeSize(node);
+            if (draggedIds.has(node.id)) {
+              sizesById.set(node.id, size);
+              continue;
+            }
+            const rect: NodeRect = {
+              x: node.position.x,
+              y: node.position.y,
+              width: size.width,
+              height: size.height,
+            };
+            if (node.data.item.metadata.swimlane === true) {
+              trackSnapXs.push(node.position.x + 16);
+              continue;
+            }
+            others.push(rect);
+            if (node.data.item.kind === 'folder' || node.data.item.kind === 'group') {
+              folderRects.push({ id: node.id, rect });
+            }
+          }
+          trackSnapXs.sort((a, b) => a - b);
+          cache = { dragIdsKey, sizesById, others, folderRects, trackSnapXs };
+          dragSnapCacheRef.current = cache;
+        }
+
+        const assist = ctx.assist;
+        const snap = snapDragPositions({
+          rawPositions,
+          sizes: cache.sizesById,
+          others: cache.others,
+          computeGuides: (moving, rects, threshold) =>
+            assist.computeGuides(moving, rects, threshold),
+          threshold: SNAP_THRESHOLD,
+        });
+        activeDragIdsRef.current = draggedIds;
+
+        // Detect hovered folder target using pre-filtered folder hitboxes only.
+        let hoverFolderId: string | null = null;
+        const firstDrag = draggingChanges[0];
+        if (firstDrag?.position && cache.folderRects.length > 0) {
+          const dragSize = cache.sizesById.get(firstDrag.id) ?? { width: 160, height: 100 };
+          const cx = firstDrag.position.x + dragSize.width / 2;
+          const cy = firstDrag.position.y + dragSize.height / 2;
+          for (const candidate of cache.folderRects) {
+            const { rect } = candidate;
+            if (
+              cx >= rect.x &&
+              cx <= rect.x + rect.width &&
+              cy >= rect.y &&
+              cy <= rect.y + rect.height
+            ) {
+              hoverFolderId = candidate.id;
+              break;
+            }
+          }
+        }
+        setDropTargetFolderId((curr) => (curr === hoverFolderId ? curr : hoverFolderId));
+
+        const dragPositions: Array<{ id: string; position: Point2D }> = [];
+        const next = changes.applyTo(prev).map((node) => {
+          const position = snap.positions.get(node.id);
+          if (!position) {
+            return node;
+          }
+          let snappedX = position.x;
+          if (trackConstraint) {
+            if (cache.trackSnapXs.length > 0) {
+              let bestX = cache.trackSnapXs[0]!;
+              let bestDist = Math.abs(position.x - bestX);
+              for (let i = 1; i < cache.trackSnapXs.length; i += 1) {
+                const candidate = cache.trackSnapXs[i]!;
+                const dist = Math.abs(position.x - candidate);
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  bestX = candidate;
+                }
+              }
+              snappedX = bestX;
+            } else {
+              snappedX = Math.round(position.x / 300) * 300 + 40;
+            }
+          }
+          const finalPosition = trackConstraint
+            ? {
+                x: snappedX,
+                y: Math.round(position.y / 20) * 20,
+              }
+            : position;
+          dragPositions.push({ id: node.id, position: finalPosition });
+          return { ...node, position: finalPosition, dragging: true };
+        });
+        commitNodes(next);
+        ctx.emit('canvas:drag-positions', { positions: dragPositions });
+        setGuides((current) => (guidesEqual(current, snap.guides) ? current : snap.guides));
+        return;
+      }
+
+      const activeIds = activeDragIdsRef.current;
+      const hasDragStopEcho =
+        activeIds.size > 0 &&
+        positionChanges.some((change) => activeIds.has(change.id) && change.dragging === false);
+
+      if (hasDragStopEcho) {
+        // React Flow's trailing `dragging: false` change carries the raw
+        // pointer position. Keep the SNAPPED positions already on screen so
+        // there's no jump before the core commit re-syncs.
+        const prevById = new Map(prev.map((n) => [n.id, n]));
+        const applied = changes.applyTo(prev);
+        const next = applied.map((node) => {
+          if (!activeIds.has(node.id)) {
+            return node;
+          }
+          const before = prevById.get(node.id);
+          return {
+            ...node,
+            position: before ? { ...before.position } : node.position,
+            dragging: false,
+          };
+        });
+        const settled = next.map((node) =>
+          activeIds.has(node.id) && node.dragging ? { ...node, dragging: false } : node,
+        );
+        activeDragIdsRef.current = new Set();
+        dragSnapCacheRef.current = null;
+        clearGuides();
+        commitNodes(settled);
+        return;
+      }
+
+      const applied = changes.applyTo(prev);
+      const dimensionChanges = changes.getByType('dimensions');
+      let resizingById: Map<string, { width: number; height: number }> | null = null;
+      for (const change of dimensionChanges) {
+        if (change.dimensions && (change.resizing === true || change.setAttributes === true)) {
+          if (!resizingById) {
+            resizingById = new Map();
+          }
+          resizingById.set(change.id, change.dimensions);
+        }
+      }
+      if (resizingById) {
+        commitNodes(
+          applied.map((node) => {
+            const dims = resizingById.get(node.id);
+            if (!dims) {
+              return node;
+            }
+            return {
+              ...node,
+              width: dims.width,
+              height: dims.height,
+              style: {
+                ...node.style,
+                width: dims.width,
+                height: dims.height,
+              },
+            };
+          }),
+        );
+        return;
+      }
+
+      commitNodes(applied);
+    },
+    [
+      clearGuides,
+      commitNodes,
+      ctx,
+      nodesRef,
+      activeDragIdsRef,
+      dragSnapCacheRef,
+      setDropTargetFolderId,
+      setGuides,
+      trackConstraint,
+    ],
+  );
+
+  const handleNodeDragStart: OnNodeDrag<CanvasFlowNode> = useCallback(
+    (_event, _node, draggedNodes) => {
+      const ids = new Set<string>();
+      for (const node of draggedNodes) {
+        ids.add(node.id);
+      }
+      activeDragIdsRef.current = ids;
+      dragSnapCacheRef.current = null;
+      setSelectedEdgeId(null);
+      clearGuides();
+    },
+    [clearGuides, activeDragIdsRef, dragSnapCacheRef, setSelectedEdgeId],
+  );
+
+  const handleNodeDragStop: OnNodeDrag<CanvasFlowNode> = useCallback(
+    (_event, node, draggedNodes) => {
+      activeDragIdsRef.current = new Set();
+      dragSnapCacheRef.current = null;
+      setDropTargetFolderId(null);
+      clearGuides();
+      const rawList = draggedNodes.length > 0 ? draggedNodes : node ? [node] : [];
+      if (rawList.length === 0) {
+        ctx.emit('canvas:drag-positions', { positions: [] });
+        return;
+      }
+      const localById = new Map(nodesRef.current.map((n) => [n.id, n]));
+      const moves = rawList.map((n) => {
+        const local = localById.get(n.id);
+        const position = local ? local.position : n.position;
+        return { id: n.id, position: { x: position.x, y: position.y } };
+      });
+
+      // Compute reparents against the post-drag positions so move + reparent
+      // land as ONE undoable graph commit.
+      const fresh = ctx.canvasState.getState();
+      const moveMap = new Map(moves.map((m) => [m.id, m.position]));
+      const moved: MovedNodeSnapshot[] = [];
+      for (const move of moves) {
+        const item = fresh.items.get(move.id);
+        if (!item) {
+          continue;
+        }
+        moved.push({
+          id: item.id,
+          kind: item.kind,
+          position: move.position,
+          size: item.size,
+          parentGroupId: item.parentGroupId,
+        });
+      }
+      const projectedItems = new Map(fresh.items);
+      for (const [id, position] of moveMap) {
+        const item = projectedItems.get(id);
+        if (item) {
+          projectedItems.set(id, { ...item, position });
+        }
+      }
+      const reparents = computeReparents(moved, projectedItems);
+      if (reparents.length > 0) {
+        const reparentById = new Map(reparents.map((r) => [r.id, r.parentGroupId]));
+        const nextRelations = new Map(fresh.relations);
+        let relationsChanged = false;
+        const extraPatches: Array<{ id: string } & Partial<CanvasItem>> = [];
+        const patchById = new Map<string, { id: string } & Partial<CanvasItem>>();
+        const copy = ctx.bridge.isTauri() && _event?.ctrlKey === true;
+        const moveOps: Array<{
+          oldLinks: string[];
+          itemId: string;
+          title: string;
+          sourcePath: string;
+          targetDir: string;
+          targetFolderId: string;
+          targetTitle: string;
+          oldFolderId: string | null;
+        }> = [];
+
+        const normalizeDirPath = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '');
+        const parentDirOf = (p: string): string => {
+          const norm = normalizeDirPath(p);
+          const idx = norm.lastIndexOf('/');
+          return idx > 0 ? norm.slice(0, idx) : '';
+        };
+        const queuePatch = (patch: { id: string } & Partial<CanvasItem>) => {
+          const existing = patchById.get(patch.id);
+          if (existing) {
+            Object.assign(existing, patch);
+          } else {
+            patchById.set(patch.id, patch);
+            extraPatches.push(patch);
+          }
+        };
+
+        for (const r of reparents) {
+          const item = fresh.items.get(r.id);
+          if (!item) {
+            continue;
+          }
+          const targetContainer = r.parentGroupId ? fresh.items.get(r.parentGroupId) : undefined;
+          const isSwimlaneDrop = targetContainer?.metadata.swimlane === true;
+          const isFolderDrop = targetContainer?.kind === 'folder';
+
+          if (isSwimlaneDrop && targetContainer) {
+            const stageValue =
+              typeof targetContainer.metadata.swimlaneKey === 'string' &&
+              targetContainer.metadata.swimlaneKey.trim().length > 0
+                ? targetContainer.metadata.swimlaneKey.trim()
+                : targetContainer.title;
+            queuePatch({
+              id: item.id,
+              position: r.position,
+              parentGroupId: targetContainer.id,
+              metadata: {
+                ...item.metadata,
+                stage: stageValue,
+              },
+            });
+            continue;
+          }
+
+          // Track the previous folder linked to this node (via ref metadata,
+          // parentGroupId, or an incoming folder `contains`/`reference` edge).
+          let oldFolderId: string | null =
+            typeof item.metadata.refSourceFolder === 'string' &&
+            item.metadata.refSourceFolder.length > 0
+              ? item.metadata.refSourceFolder
+              : item.parentGroupId;
+          const hadRefEdge = item.metadata.isRef === true;
+
+          const oldLinks: string[] = [];
+          // Remove previous folder `contains` and folder `reference` edges pointing to this node.
+          for (const [relId, rel] of Array.from(nextRelations.entries())) {
+            if (rel.targetId !== r.id) {
+              continue;
+            }
+            const sourceItem = fresh.items.get(rel.sourceId);
+            if (!sourceItem || (sourceItem.kind !== 'folder' && sourceItem.kind !== 'group')) {
+              continue;
+            }
+            const isFolderLink =
+              rel.kind === 'contains' ||
+              (isFolderDrop &&
+                rel.kind === 'reference' &&
+                (rel.label === '引用' || rel.sourceId === oldFolderId));
+            if (isFolderLink) {
+              if (!oldFolderId && sourceItem.kind === 'folder') {
+                oldFolderId = sourceItem.id;
+              }
+              oldLinks.push(relId);
+            }
+          }
+
+          if (
+            isFolderDrop &&
+            targetContainer.sourcePath &&
+            item.sourcePath &&
+            (copy || oldFolderId !== targetContainer.id)
+          ) {
+            // Wait for disk success before changing ownership, paths or edges.
+            queuePatch({ id: item.id, position: item.position });
+            moveOps.push({
+              oldLinks,
+              itemId: item.id,
+              title: item.title,
+              sourcePath: item.sourcePath,
+              targetDir: targetContainer.sourcePath,
+              targetFolderId: targetContainer.id,
+              targetTitle: targetContainer.title,
+              oldFolderId,
+            });
+            continue;
+          }
+          for (const link of oldLinks) {
+            nextRelations.delete(link);
+            relationsChanged = true;
+          }
+          if (targetContainer) {
+            const isSameFolder = oldFolderId !== null && oldFolderId === targetContainer.id;
+            const nextEdgeKind = isFolderDrop && hadRefEdge ? 'reference' : 'contains';
+            const newRelId =
+              nextEdgeKind === 'reference'
+                ? `rel-ref-${targetContainer.id}-${r.id}`
+                : `rel-contains-${targetContainer.id}-${r.id}`;
+            nextRelations.set(newRelId, {
+              id: newRelId,
+              sourceId: targetContainer.id,
+              targetId: r.id,
+              kind: nextEdgeKind,
+              label: nextEdgeKind === 'reference' ? '引用' : null,
+            });
+            relationsChanged = true;
+
+            if (isFolderDrop) {
+              // Keep the canvas node visibly displayed at its original position
+              // on the canvas — only switch its connecting edge to the new folder!
+              queuePatch({
+                id: item.id,
+                parentGroupId: null,
+                position: { x: item.position.x, y: item.position.y },
+                metadata: {
+                  ...item.metadata,
+                  refSourceFolder: targetContainer.id,
+                },
+              });
+
+              // Also relocate a materialized original child item (for demo/virtual
+              // folders) so the old folder immediately drops it and the target
+              // folder displays it.
+              if (
+                !isSameFolder &&
+                typeof item.metadata.refOf === 'string' &&
+                item.metadata.refOf !== item.id
+              ) {
+                const origChild = fresh.items.get(item.metadata.refOf);
+                if (origChild && origChild.parentGroupId !== targetContainer.id) {
+                  queuePatch({
+                    id: origChild.id,
+                    parentGroupId: targetContainer.id,
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        const patches: Array<{ id: string } & Partial<CanvasItem>> = [];
+        for (const m of moves) {
+          const override = patchById.get(m.id);
+          if (override) {
+            patches.push(override);
+            patchById.delete(m.id);
+            continue;
+          }
+          if (reparentById.has(m.id)) {
+            patches.push({
+              id: m.id,
+              position: m.position,
+              parentGroupId: reparentById.get(m.id) ?? null,
+            });
+          } else {
+            patches.push({ id: m.id, position: m.position });
+          }
+        }
+        for (const rest of extraPatches) {
+          if (patchById.has(rest.id)) {
+            patches.push(rest);
+          }
+        }
+        ctx.canvasState.commitGraph({
+          patches,
+          ...(relationsChanged ? { relations: nextRelations } : {}),
+        });
+
+        // Actually move local files on disk (or update simulated web index) when moved into another folder.
+        for (const op of moveOps) {
+          const verb = copy ? '复制' : '移动';
+          const moveTaskId = ctx.tasks.startTask({
+            category: copy ? 'copy' : 'move',
+            title: `${verb}文件 · ${op.title}`,
+            detail: `${verb}至「${op.targetTitle}」`,
+            total: 1,
+          });
+          const request = { sourcePath: op.sourcePath, targetDir: op.targetDir };
+          const operation = copy
+            ? ctx.bridge
+                .invoke('fs:copy-entry', request)
+                .then(({ newPath }) => ({ newPath, moved: true, simulated: false }))
+            : ctx.bridge.invoke('fs:move-entry', request);
+          void operation
+            .then((res) => {
+              if (res.moved) {
+                const latest = ctx.canvasState.getState();
+                const refreshPatches: Array<{ id: string } & Partial<CanvasItem>> = [];
+                const current = latest.items.get(op.itemId);
+                const relations = new Map(latest.relations);
+                if (!copy && current?.sourcePath === op.sourcePath) {
+                  const linked = latest.items.has(op.targetFolderId);
+                  refreshPatches.push({
+                    id: current.id,
+                    sourcePath: res.newPath,
+                    parentGroupId: null,
+                    metadata: {
+                      ...current.metadata,
+                      refSourceFolder: linked ? op.targetFolderId : null,
+                    },
+                  });
+                  for (const id of op.oldLinks) relations.delete(id);
+                  if (linked) {
+                    const ref = current.metadata.isRef === true;
+                    const id = `rel-${ref ? 'ref' : 'contains'}-${op.targetFolderId}-${current.id}`;
+                    relations.set(id, {
+                      id,
+                      sourceId: op.targetFolderId,
+                      targetId: current.id,
+                      kind: ref ? 'reference' : 'contains',
+                      label: ref ? '引用' : null,
+                    });
+                    const original = current.metadata.refOf;
+                    if (
+                      typeof original === 'string' &&
+                      original !== current.id &&
+                      latest.items.get(original)?.sourcePath === op.sourcePath
+                    ) {
+                      refreshPatches.push({
+                        id: original,
+                        parentGroupId: op.targetFolderId,
+                        sourcePath: res.newPath,
+                      });
+                    }
+                  }
+                }
+                // Bump `scanRevision` on both source and target folders (plus any
+                // folder pointing at the same directories) so lazy FolderNodes
+                // immediately re-fetch and remove the moved card from the old folder.
+                const oldDirNorm = parentDirOf(op.sourcePath);
+                const newDirNorm = normalizeDirPath(op.targetDir);
+                const foldersToRefresh = new Set<string>([op.targetFolderId]);
+                if (op.oldFolderId) {
+                  foldersToRefresh.add(op.oldFolderId);
+                }
+                for (const candidate of latest.items.values()) {
+                  if (candidate.kind !== 'folder' || !candidate.sourcePath) {
+                    continue;
+                  }
+                  const candNorm = normalizeDirPath(candidate.sourcePath);
+                  if (candNorm === oldDirNorm || candNorm === newDirNorm) {
+                    foldersToRefresh.add(candidate.id);
+                  }
+                }
+                for (const folderId of foldersToRefresh) {
+                  const folderItem = latest.items.get(folderId);
+                  if (!folderItem) {
+                    continue;
+                  }
+                  const prevRev =
+                    typeof folderItem.metadata.scanRevision === 'number'
+                      ? folderItem.metadata.scanRevision
+                      : 0;
+                  refreshPatches.push({
+                    id: folderId,
+                    metadata: {
+                      ...folderItem.metadata,
+                      scanRevision: prevRev + 1,
+                    },
+                  });
+                }
+                ctx.canvasState.commitGraph({
+                  patches: refreshPatches,
+                  ...(!copy ? { relations } : {}),
+                });
+                const detail = `已${verb}「${op.title}」至「${op.targetTitle}」${res.simulated ? '（网页模拟）' : ''}`;
+                ctx.tasks.completeTask(moveTaskId, detail);
+                ctx.ui.pushToast(detail, 'success', 2600);
+              } else {
+                ctx.tasks.failTask(moveTaskId, `${verb}未完成`);
+              }
+            })
+            .catch((err: unknown) => {
+              const msg = err instanceof Error ? err.message : String(err);
+              ctx.tasks.failTask(moveTaskId, msg);
+              ctx.ui.pushToast(`${verb}本地文件失败：${msg}`, 'error', 3400);
+            });
+        }
+      } else {
+        ctx.emit('intent:move-items', { moves });
+      }
+      ctx.emit('canvas:drag-positions', { positions: [] });
+    },
+    [clearGuides, ctx, nodesRef, activeDragIdsRef, dragSnapCacheRef, setDropTargetFolderId],
+  );
+
+  const handleConnect: OnConnect = useCallback(
+    (connection) => {
+      if (!connection.source || !connection.target) {
+        return;
+      }
+      ctx.emit('intent:connect-items', {
+        sourceId: connection.source,
+        targetId: connection.target,
+        sourceHandle: connection.sourceHandle ?? null,
+        targetHandle: connection.targetHandle ?? null,
+      });
+    },
+    [ctx],
+  );
+
+  return {
+    clearGuides,
+    handleNodesChange,
+    handleNodeDragStart,
+    handleNodeDragStop,
+    handleConnect,
+  };
+}

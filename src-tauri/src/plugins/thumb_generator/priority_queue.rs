@@ -7,6 +7,7 @@ use crate::shared::domain::ThumbTaskDescriptor;
 #[derive(Debug, Clone)]
 pub struct ThumbJob {
     pub generation: u64,
+    pub background: bool,
     pub task: ThumbTaskDescriptor,
 }
 
@@ -81,11 +82,15 @@ impl PriorityThumbQueue {
             return 0;
         }
 
-        state.items.retain(|job| job.generation >= generation);
+        state.items.retain(|job| job.background || job.generation >= generation);
 
         let accepted = items.len();
         for task in items.into_iter().rev() {
-            state.items.push_front(ThumbJob { generation, task });
+            state.items.push_front(ThumbJob {
+                generation,
+                background: false,
+                task,
+            });
         }
 
         if accepted > 0 {
@@ -109,21 +114,25 @@ impl PriorityThumbQueue {
         }
 
         let current = self.current_generation.load(Ordering::Acquire);
+        let is_background = generation.is_none();
         let target_gen = generation.unwrap_or(current);
-        if target_gen < current {
+        if !is_background && target_gen < current {
             return 0;
         }
 
-        if target_gen > current {
+        if !is_background && target_gen > current {
             self.current_generation
                 .store(target_gen, Ordering::Release);
-            state.items.retain(|job| job.generation >= target_gen);
+            state
+                .items
+                .retain(|job| job.background || job.generation >= target_gen);
         }
 
         let queued = items.len();
         for task in items {
             state.items.push_back(ThumbJob {
                 generation: target_gen,
+                background: is_background,
                 task,
             });
         }
@@ -145,7 +154,8 @@ impl PriorityThumbQueue {
                 return None;
             }
             if let Some(job) = state.items.pop_front() {
-                if job.generation < self.current_generation.load(Ordering::Acquire) {
+                if !job.background && job.generation < self.current_generation.load(Ordering::Acquire)
+                {
                     continue;
                 }
                 return Some(job);
@@ -200,5 +210,24 @@ mod tests {
         assert_eq!(q.set_priority_viewport(3, vec![make_task("stale")]), 0);
         assert_eq!(q.enqueue_batch(Some(4), vec![make_task("stale_batch")]), 0);
         assert_eq!(q.pop_next().unwrap().task.id, "cur");
+    }
+
+    #[test]
+    fn background_batches_survive_viewport_generation_bumps() {
+        let q = PriorityThumbQueue::new();
+        assert_eq!(q.enqueue_batch(None, vec![make_task("folder_a_1")]), 1);
+        assert_eq!(q.enqueue_batch(None, vec![make_task("folder_b_1")]), 1);
+        assert_eq!(q.set_priority_viewport(1, vec![make_task("vp_1")]), 1);
+        assert_eq!(q.set_priority_viewport(2, vec![make_task("vp_2")]), 1);
+
+        // Newest viewport item pops first, old viewport item is dropped, and BOTH
+        // background folder preview items remain intact.
+        let ids: Vec<String> = vec![
+            q.pop_next().unwrap().task.id,
+            q.pop_next().unwrap().task.id,
+            q.pop_next().unwrap().task.id,
+        ];
+        assert_eq!(ids, vec!["vp_2", "folder_a_1", "folder_b_1"]);
+        assert_eq!(q.current_generation(), 2);
     }
 }

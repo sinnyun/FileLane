@@ -26,6 +26,34 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
       ctx.provide('folderContainer', null);
       ctx.set('folderContainer', api);
 
+      const clearSwimlanes = (): void => {
+        const state = ctx.canvasState.getState();
+        const laneIds: string[] = [];
+        const laneIdSet = new Set<string>();
+        for (const item of state.items.values()) {
+          if (
+            item.kind === 'group' &&
+            (item.metadata.swimlane === true || item.id.startsWith(SWIMLANE_GROUP_PREFIX))
+          ) {
+            laneIds.push(item.id);
+            laneIdSet.add(item.id);
+          }
+        }
+        if (laneIds.length === 0) {
+          return;
+        }
+        const patches: Array<{ id: string; parentGroupId: null }> = [];
+        for (const item of state.items.values()) {
+          if (item.parentGroupId && laneIdSet.has(item.parentGroupId)) {
+            patches.push({ id: item.id, parentGroupId: null });
+          }
+        }
+        ctx.canvasState.commitGraph({
+          ...(patches.length > 0 ? { patches } : {}),
+          deletes: laneIds,
+        });
+      };
+
       const applySwimlanes = (options: ApplySwimlanesHandlerOptions = {}): void => {
         const state = ctx.canvasState.getState();
         const result = computeSwimlaneLayout(state.items, {
@@ -70,10 +98,19 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
           api.setCollapsed(itemId, collapsed);
         }),
         ctx.on('intent:apply-swimlanes', (payload) => {
+          if (payload.clear) {
+            clearSwimlanes();
+            return;
+          }
           applySwimlanes({
             orientation: payload.orientation,
             laneKey: payload.laneKey,
             laneOrder: payload.laneOrder,
+            includeEmptyLanes: payload.includeEmptyLanes,
+            includeFolders: payload.includeFolders,
+            ...(payload.includeEmptyLanes
+              ? { minLaneWidth: 252, minLaneHeight: 540, laneGap: 24 }
+              : {}),
           });
         }),
         ctx.on('canvas:items-added', () => {
@@ -87,12 +124,15 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerContextMenuItem({
           id: 'folder-container-toggle-collapse',
-          label: '折叠 / 展开文件夹',
+          label: '折叠 / 展开分组',
           order: 25,
           hint: '子流程',
           onSelect: (targetIds) => {
+            const items = ctx.canvasState.getState().items;
             for (const id of targetIds) {
-              api.toggle(id);
+              if (items.get(id)?.kind === 'group') {
+                api.toggle(id);
+              }
             }
           },
         }),
@@ -104,6 +144,11 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
           onSelect: () => {
             applySwimlanes({
               orientation: 'vertical',
+              includeEmptyLanes: true,
+              includeFolders: true,
+              minLaneWidth: 252,
+              minLaneHeight: 540,
+              laneGap: 24,
               laneOrder: [
                 '00 默认空白',
                 '01 设计主题',

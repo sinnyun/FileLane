@@ -30,13 +30,13 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
 
   useEffect(() => {
     const syncState = () => {
-      const state = ctx.canvasState.getState();
+      const state = ctx.canvasState.getNonViewportState();
       setIsScanning(state.isScanning);
       setActiveTaskId(state.activeScanTaskId);
       setIndexedCount(state.indexedTotalCount);
     };
     syncState();
-    return ctx.canvasState.subscribe(syncState);
+    return ctx.canvasState.subscribeNonViewport(syncState);
   }, [ctx]);
 
   useEffect(() => {

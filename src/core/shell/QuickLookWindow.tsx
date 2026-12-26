@@ -4,13 +4,21 @@ import { listen } from '@tauri-apps/api/event';
 import type { CanvasItem } from '@shared/domain';
 import { IPC_COMMANDS, IPC_EVENTS, type IpcEventMap, type IpcPushEnvelope } from '@shared/protocol';
 import './AppShell.css';
+import './AppShellPanels.css';
 
 function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+function needsNativePreview(item: CanvasItem): boolean {
+  return (
+    item.mimeType === 'application/x-filelane-design' ||
+    item.mimeType === 'image/vnd.adobe.photoshop'
+  );
+}
+
 function resolvePreviewUrl(item: CanvasItem): string | null {
-  const candidate = item.displayUrl ?? item.sourcePath;
+  const candidate = item.displayUrl ?? (needsNativePreview(item) ? null : item.sourcePath);
   if (!candidate) {
     return null;
   }
@@ -30,6 +38,7 @@ function resolvePreviewUrl(item: CanvasItem): string | null {
 }
 
 export function QuickLookWindow() {
+  const [waiting, setWaiting] = useState(false);
   const [target, setTarget] = useState<CanvasItem | null>(null);
 
   useEffect(() => {
@@ -51,24 +60,88 @@ export function QuickLookWindow() {
     };
     window.addEventListener('keydown', onKeyDown);
 
+    let disposed = false;
+    let receivedTarget = false;
+    let requestId: string | null = null;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     let unlisten: (() => void) | undefined;
+    const show = (item: CanvasItem | null) => {
+      clearTimeout(timeout);
+      setTarget(item);
+      setWaiting(false);
+      requestId = null;
+      if (
+        !item?.sourcePath ||
+        !needsNativePreview(item) ||
+        (item.displayUrl && item.loadedLod === 'original')
+      )
+        return;
+      const id = `quicklook-${crypto.randomUUID()}`;
+      requestId = id;
+      setWaiting(true);
+      const stopWaiting = () => {
+        if (!disposed && requestId === id) setWaiting(false);
+      };
+      timeout = setTimeout(stopWaiting, 8000);
+      void tauriInvoke('ipc_invoke', {
+        command: IPC_COMMANDS.THUMB_REQUEST_BATCH,
+        payload: {
+          items: [
+            {
+              id,
+              sourcePath: item.sourcePath,
+              archiveSource: null,
+              mtimeMs: item.metadata.mtimeMs ?? 0,
+              targetLod: 'original',
+            },
+          ],
+        },
+      }).catch(stopWaiting);
+    };
     if (isTauriRuntime()) {
-      void listen<IpcPushEnvelope>('ipc:push', (event) => {
-        const envelope = event.payload;
-        if (envelope?.event === IPC_EVENTS.QUICKLOOK_TARGET_CHANGED) {
-          const payload = envelope.payload as IpcEventMap['quicklook:target-changed'];
-          setTarget(payload.item);
+      void listen<IpcPushEnvelope>('ipc:push', ({ payload: envelope }) => {
+        if (disposed) return;
+        if (envelope.event === IPC_EVENTS.QUICKLOOK_TARGET_CHANGED) {
+          receivedTarget = true;
+          show((envelope.payload as IpcEventMap['quicklook:target-changed']).item);
+        } else if (requestId && envelope.event === IPC_EVENTS.THUMB_BATCH_READY) {
+          const batch = envelope.payload as IpcEventMap['thumb:batch-ready'];
+          const ready = batch.items.find((entry) => entry.id === requestId);
+          if (!ready?.cachePath) return;
+          requestId = null;
+          clearTimeout(timeout);
+          setWaiting(false);
+          setTarget(
+            (prev) =>
+              prev && {
+                ...prev,
+                displayUrl: convertFileSrc(ready.cachePath),
+                loadedLod: ready.lodLevel,
+              },
+          );
         }
-      }).then((fn) => {
-        unlisten = fn;
-      });
+      })
+        .then(async (fn) => {
+          if (disposed) return fn();
+          unlisten = fn;
+          if (receivedTarget) return;
+          const snapshot = await tauriInvoke<IpcEventMap['quicklook:target-changed']>(
+            'ipc_invoke',
+            {
+              command: IPC_COMMANDS.HOST_GET_QUICKLOOK,
+              payload: {},
+            },
+          );
+          if (!disposed && !receivedTarget) show(snapshot.item);
+        })
+        .catch((error: unknown) => console.warn('QuickLook initialization failed', error));
     }
 
     return () => {
+      disposed = true;
+      clearTimeout(timeout);
       window.removeEventListener('keydown', onKeyDown);
-      if (unlisten) {
-        unlisten();
-      }
+      unlisten?.();
     };
   }, []);
 
@@ -90,7 +163,13 @@ export function QuickLookWindow() {
         ) : (
           <div className="fl-fallback-empty">
             <strong>{target.title}</strong>
-            <span>{target.mimeType ?? target.kind}</span>
+            <span>
+              {needsNativePreview(target)
+                ? waiting
+                  ? '正在读取设计预览…'
+                  : '未能读取预览图'
+                : (target.mimeType ?? target.kind)}
+            </span>
           </div>
         )}
       </main>
@@ -98,7 +177,11 @@ export function QuickLookWindow() {
       {target && (
         <footer className="fl-quicklook-meta">
           <span className="fl-quicklook-meta-key">类型</span>
-          <span>{target.mimeType ?? target.kind}</span>
+          <span>
+            {needsNativePreview(target)
+              ? target.sourcePath?.split('.').pop()?.toUpperCase()
+              : (target.mimeType ?? target.kind)}
+          </span>
           <span className="fl-quicklook-meta-key">路径</span>
           <span>{target.sourcePath ?? target.archiveSource?.archivePath ?? '—'}</span>
           <span className="fl-quicklook-meta-key">LOD</span>

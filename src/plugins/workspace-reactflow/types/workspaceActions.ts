@@ -1,5 +1,11 @@
-import { createContext, useContext } from 'react';
-import type { CanvasItem, CanvasRelation, CanvasRelationKind, Point2D } from '@shared/domain';
+import { createContext, useContext, type PointerEvent as ReactPointerEvent } from 'react';
+import type {
+  CanvasItem,
+  CanvasRelation,
+  CanvasRelationKind,
+  IndexedEntrySummary,
+  Point2D,
+} from '@shared/domain';
 
 export type QuickPeekMode = 'folder' | 'version';
 
@@ -8,6 +14,15 @@ export interface QuickPeekRequest {
   mode: QuickPeekMode;
   anchorX: number;
   anchorY: number;
+}
+
+export interface FolderChildrenPage {
+  parentPath: string;
+  entries: IndexedEntrySummary[];
+  totalCount: number;
+  directFolderCount: number;
+  directFileCount: number;
+  totalRecursiveCount: number;
 }
 
 /**
@@ -36,6 +51,10 @@ export interface WorkspaceActions {
   advanceStage: (itemId: string) => void;
   /** Duplicates a node as a parallel branch connected by a `derived` edge. */
   branchItem: (itemId: string) => void;
+  /** Adds a new file/note card directly inside a canvas TrackNode. */
+  addItemToTrack: (trackId: string, stage: string) => void;
+  /** Toggles a canvas TrackNode between 1-column and 2-column layout and reflows lanes. */
+  toggleTrackColumns: (trackId: string) => void;
   /** Enters Focus Mode on a folder / container (recedes siblings). */
   focusContainer: (itemId: string) => void;
   /** Exits Focus Mode and restores the global canvas view. */
@@ -50,10 +69,36 @@ export interface WorkspaceActions {
   toggleSideExpand: (folderId: string) => void;
   /** Opens the frameless Lightbox viewer for an image / file item. */
   openLightbox: (item: CanvasItem) => void;
+  /** Starts a reliable pointer-event drag of a child card from inside a folder onto the canvas. */
+  startChildDrag: (
+    sourceFolderId: string,
+    childItem: CanvasItem,
+    event: ReactPointerEvent<HTMLElement>,
+  ) => void;
   /** Creates an independent reference card on the canvas while keeping the original inside the folder. */
   pinRefCard: (sourceFolderId: string, childItem: CanvasItem, worldPos?: Point2D) => void;
-  /** Lists direct children of a folder item (used for recursive nested expansion). */
+  /** Opens / expands a subfolder tile as a connected folder node directly to the right. */
+  openSubFolderNode: (parentFolderId: string, subFolder: CanvasItem) => void;
+  /** Closes an expanded subfolder node (and its spawned descendants) and reflows siblings. */
+  collapseSubFolderNode: (subFolderId: string) => void;
+  /** Persists a resized node's bounds and reflows any connected subfolder tree. */
+  resizeItem: (itemId: string, position: Point2D, size: { width: number; height: number }) => void;
+  /** Transiently adjusts a node's box size (e.g. matching a loaded thumbnail's natural aspect ratio) without adding an undo entry. */
+  fitItemSize: (itemId: string, size: { width: number; height: number }) => void;
+  /** Lists direct children of a folder item. */
   getChildItems: (folderId: string) => CanvasItem[];
+  /** Lazily queries direct children of a filesystem directory from the backend/web index. */
+  listFolderChildren: (
+    parentPath: string,
+    offset?: number,
+    limit?: number,
+  ) => Promise<FolderChildrenPage>;
+  /** Requests low-res thumbnails on demand for currently visible folder preview entries. */
+  requestFolderThumbnails: (entries: readonly IndexedEntrySummary[], label?: string) => void;
+  /** Returns immutable snapshot map of loaded lazy thumbnail URLs by entry id. */
+  getLazyThumbMap: () => ReadonlyMap<string, string>;
+  /** Subscribes to lazy thumbnail cache updates. */
+  subscribeLazyThumbs: (listener: () => void) => () => void;
   /** Current relations, used by `setRelationKind` to build the replaced list. */
   getRelations: () => readonly CanvasRelation[];
 }
@@ -69,6 +114,8 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   updateItemMetadata: () => {},
   advanceStage: () => {},
   branchItem: () => {},
+  addItemToTrack: () => {},
+  toggleTrackColumns: () => {},
   focusContainer: () => {},
   exitFocus: () => {},
   focusedContainerId: null,
@@ -76,10 +123,28 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   openQuickPeek: () => {},
   toggleSideExpand: () => {},
   openLightbox: () => {},
+  startChildDrag: () => {},
   pinRefCard: () => {},
+  openSubFolderNode: () => {},
+  collapseSubFolderNode: () => {},
+  resizeItem: () => {},
+  fitItemSize: () => {},
   getChildItems: () => [],
+  listFolderChildren: async (parentPath) => ({
+    parentPath,
+    entries: [],
+    totalCount: 0,
+    directFolderCount: 0,
+    directFileCount: 0,
+    totalRecursiveCount: 0,
+  }),
+  requestFolderThumbnails: () => {},
+  getLazyThumbMap: () => EMPTY_THUMB_MAP,
+  subscribeLazyThumbs: () => () => {},
   getRelations: () => [],
 };
+
+const EMPTY_THUMB_MAP: ReadonlyMap<string, string> = new Map();
 
 export const WorkspaceActionsContext = createContext<WorkspaceActions>(EMPTY_WORKSPACE_ACTIONS);
 

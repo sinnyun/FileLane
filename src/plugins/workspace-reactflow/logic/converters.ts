@@ -10,6 +10,7 @@ import {
   type LineageView,
 } from './lineage';
 import { buildSchemaCardLayout, type SchemaCardLayout } from './schemaCards';
+import { getExpandedSubFolderKeys } from './subfolderFlow';
 import type { RelationCardModelLike } from './services';
 import type { CollapsedRenderInfo } from './visibility';
 import type {
@@ -36,6 +37,14 @@ export interface FlowNodeRenderOptions {
 export interface FlowEdgeRenderOptions {
   lineage?: LineageView;
 }
+
+/**
+ * Hard cap on preview tiles embedded inside a single collapsed/canvas FolderNode
+ * card. Prevents DOM explosion when a folder contains hundreds of children;
+ * remaining items are surfaced via the "+N more" indicator and virtualized
+ * QuickPeek / SideExpand drawers.
+ */
+export const MAX_FOLDER_CARD_PREVIEWS = 24;
 
 export const EDGE_MARKER_END = {
   type: MarkerType.ArrowClosed,
@@ -98,21 +107,25 @@ export function toFlowNodes(
   const schemaCards = options?.schemaCards;
   const relations = options?.relations;
 
+  const swimlanes: CanvasItem[] = [];
   const groups: CanvasItem[] = [];
   const rest: CanvasItem[] = [];
   for (const item of items.values()) {
     if (hiddenIds?.has(item.id)) {
       continue;
     }
-    if (item.kind === 'group' || item.kind === 'folder') {
+    if (item.metadata.swimlane === true) {
+      swimlanes.push(item);
+    } else if (item.kind === 'group' || item.kind === 'folder') {
       groups.push(item);
     } else {
       rest.push(item);
     }
   }
 
-  const ordered = [...groups, ...rest];
+  const ordered = [...swimlanes, ...groups, ...rest];
   const childCounts = countChildrenByGroup(items);
+  const expandedSubKeysByGroup = relations ? getExpandedSubFolderKeys(items, relations) : null;
   const childPreviewsByGroup = new Map<string, CanvasItem[]>();
   const childIdsByGroup = new Map<string, Set<string>>();
   const referencedIdsByGroup = new Map<string, Set<string>>();
@@ -176,12 +189,15 @@ export function toFlowNodes(
       addPreview(source.id, target, isReferencedOut);
     }
   }
-  for (const list of childPreviewsByGroup.values()) {
+  for (const [groupId, list] of childPreviewsByGroup) {
     list.sort((a, b) => {
       const aHasImg = a.kind === 'image' && Boolean(a.displayUrl) ? 0 : a.kind === 'image' ? 1 : a.kind === 'folder' ? 2 : 3;
       const bHasImg = b.kind === 'image' && Boolean(b.displayUrl) ? 0 : b.kind === 'image' ? 1 : b.kind === 'folder' ? 2 : 3;
       return aHasImg - bHasImg;
     });
+    if (list.length > MAX_FOLDER_CARD_PREVIEWS) {
+      childPreviewsByGroup.set(groupId, list.slice(0, MAX_FOLDER_CARD_PREVIEWS));
+    }
   }
   const nodes: CanvasFlowNode[] = [];
   for (const item of ordered) {
@@ -193,6 +209,10 @@ export function toFlowNodes(
     const referencedSet = referencedIdsByGroup.get(item.id);
     const referencedChildIds =
       referencedSet && referencedSet.size > 0 ? Array.from(referencedSet) : undefined;
+    const expandedChildKeys =
+      item.kind === 'folder' || item.kind === 'group'
+        ? expandedSubKeysByGroup?.get(item.id)
+        : undefined;
     const collapsedInfo = collapsed?.get(item.id);
     const role = lineage ? lineageNodeRole(lineage, item.id) : null;
     const opacity = lineage ? lineageNodeOpacity(lineage, item.id) : 1;
@@ -209,6 +229,7 @@ export function toFlowNodes(
       ...(childCount !== undefined ? { childCount } : {}),
       ...(childPreviews && childPreviews.length > 0 ? { childPreviews } : {}),
       ...(referencedChildIds ? { referencedChildIds } : {}),
+      ...(expandedChildKeys && expandedChildKeys.length > 0 ? { expandedChildKeys } : {}),
       ...(collapsedInfo
         ? { collapsedHiddenCount: collapsedInfo.hiddenCount, collapsed: true }
         : {}),
@@ -216,6 +237,7 @@ export function toFlowNodes(
       ...(schema ? { schema } : {}),
     };
 
+    const isSwimlane = item.metadata.swimlane === true;
     nodes.push({
       id: item.id,
       type: 'canvasItem',
@@ -224,6 +246,12 @@ export function toFlowNodes(
       height,
       selected: selection.has(item.id),
       zIndex: item.zIndex,
+      ...(isSwimlane
+        ? {
+            className: 'fl-rf-node-wrapper--track',
+            dragHandle: '.fl-rf-track-node-header',
+          }
+        : {}),
       style: {
         width,
         height,
@@ -235,11 +263,40 @@ export function toFlowNodes(
   return nodes;
 }
 
+function samePreviewList(a?: readonly CanvasItem[], b?: readonly CanvasItem[]): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (!a || !b || a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameStringArray(a?: readonly string[], b?: readonly string[]): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (!a || !b || a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Copies React Flow's runtime `measured` size from the previously rendered
- * nodes onto freshly built ones. Without this, a controlled re-sync drops
- * `measured` (and React Flow v13 then clears internal handle bounds until the
- * ResizeObserver reports again), which makes edges vanish for a frame.
+ * nodes onto freshly built ones, and reuses unchanged `data` references so
+ * `React.memo` on `CanvasItemNode` / `FolderNode` avoids needless subtree diffs.
  */
 export function withPreservedMeasured(
   previous: readonly CanvasFlowNode[],
@@ -248,31 +305,46 @@ export function withPreservedMeasured(
   if (previous.length === 0) {
     return next;
   }
-  const measuredById = new Map<string, { width: number; height: number }>();
+  const prevById = new Map<string, CanvasFlowNode>();
   for (const node of previous) {
-    const width = node.measured?.width;
-    const height = node.measured?.height;
-    if (width !== undefined && height !== undefined) {
-      measuredById.set(node.id, { width, height });
-    }
-  }
-  if (measuredById.size === 0) {
-    return next;
+    prevById.set(node.id, node);
   }
   return next.map((node) => {
-    const measured = measuredById.get(node.id);
-    if (!measured) {
+    const prev = prevById.get(node.id);
+    if (!prev) {
       return node;
     }
-    // A node whose requested size changed (e.g. schema cards growing taller)
-    // must not keep the stale measurement — React Flow re-measures it.
-    if (
-      (node.width !== undefined && node.width !== measured.width) ||
-      (node.height !== undefined && node.height !== measured.height)
-    ) {
+
+    const canReuseData =
+      prev.data.item === node.data.item &&
+      prev.data.onExpandArchive === node.data.onExpandArchive &&
+      prev.data.childCount === node.data.childCount &&
+      prev.data.collapsed === node.data.collapsed &&
+      prev.data.collapsedHiddenCount === node.data.collapsedHiddenCount &&
+      prev.data.lineageRole === node.data.lineageRole &&
+      prev.data.schema === node.data.schema &&
+      samePreviewList(prev.data.childPreviews, node.data.childPreviews) &&
+      sameStringArray(prev.data.referencedChildIds, node.data.referencedChildIds) &&
+      sameStringArray(prev.data.expandedChildKeys, node.data.expandedChildKeys);
+
+    const measured = prev.measured;
+    const keepMeasured =
+      measured?.width !== undefined &&
+      measured?.height !== undefined &&
+      !(
+        (node.width !== undefined && node.width !== measured.width) ||
+        (node.height !== undefined && node.height !== measured.height)
+      );
+
+    if (!canReuseData && !keepMeasured) {
       return node;
     }
-    return { ...node, measured };
+
+    return {
+      ...node,
+      ...(canReuseData ? { data: prev.data } : {}),
+      ...(keepMeasured ? { measured: { width: measured.width, height: measured.height } } : {}),
+    };
   });
 }
 

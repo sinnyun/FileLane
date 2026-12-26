@@ -17,6 +17,8 @@ export interface CanvasItemNodeData extends Record<string, unknown> {
   childPreviews?: CanvasItem[];
   /** Ids of child items that have been dragged out / referenced onto the canvas via a `contains` relation. */
   referencedChildIds?: string[];
+  /** Ids and sourcePaths of subfolder items currently expanded as connected nodes to the right. */
+  expandedChildKeys?: string[];
   /** Number of descendants hidden behind this collapsed container. */
   collapsedHiddenCount?: number;
   /** True when the item is a collapsed group/folder container. */

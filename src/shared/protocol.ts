@@ -22,14 +22,20 @@ export const IPC_COMMANDS = {
   HOST_WRITE_PLUGINS_CONFIG: 'host:write-plugins-config',
   HOST_SET_BACKEND_PLUGIN: 'host:set-backend-plugin',
   HOST_OPEN_QUICKLOOK: 'host:open-quicklook',
+  HOST_GET_QUICKLOOK: 'host:get-quicklook',
   HOST_CLOSE_QUICKLOOK: 'host:close-quicklook',
   HOST_PICK_DIRECTORY: 'host:pick-directory',
   FS_SCAN_DIRECTORY: 'fs:scan-directory',
   FS_CANCEL_SCAN: 'fs:cancel-scan',
+  FS_WINDOWS_SEARCH: 'fs:windows-search',
   FS_QUERY_INDEX: 'fs:query-index',
+  FS_LIST_CHILDREN: 'fs:list-children',
   FS_WATCH_DIRECTORY: 'fs:watch-directory',
   FS_UNWATCH_DIRECTORY: 'fs:unwatch-directory',
+  FS_COPY_ENTRY: 'fs:copy-entry',
   FS_MOVE_ENTRY: 'fs:move-entry',
+  FS_RENAME_ENTRY: 'fs:rename-entry',
+  FS_DELETE_ENTRY: 'fs:delete-entry',
   THUMB_SET_PRIORITY_VIEWPORT: 'thumb:set-priority-viewport',
   THUMB_REQUEST_BATCH: 'thumb:request-batch',
   ARCHIVE_LIST_ENTRIES: 'archive:list-entries',
@@ -77,6 +83,10 @@ export interface IpcCommandMap {
     request: { item: CanvasItem };
     response: { opened: boolean; windowLabel: string };
   };
+  [IPC_COMMANDS.HOST_GET_QUICKLOOK]: {
+    request: EmptyRequest;
+    response: { item: CanvasItem | null };
+  };
   [IPC_COMMANDS.HOST_CLOSE_QUICKLOOK]: {
     request: EmptyRequest;
     response: { closed: boolean };
@@ -93,6 +103,15 @@ export interface IpcCommandMap {
     request: { taskId: string };
     response: { cancelled: boolean; taskId: string };
   };
+  [IPC_COMMANDS.FS_WINDOWS_SEARCH]: {
+    request: { query: string; rootPath: string; limit?: number };
+    response: {
+      entries: IndexedEntrySummary[];
+      hasMore: boolean;
+      fallback: boolean;
+      elapsedMs: number;
+    };
+  };
   [IPC_COMMANDS.FS_QUERY_INDEX]: {
     request: { query: string; rootPath?: string; limit?: number; offset?: number };
     response: {
@@ -100,6 +119,22 @@ export interface IpcCommandMap {
       totalIndexed: number;
       matched: number;
       elapsedMs: number;
+    };
+  };
+  [IPC_COMMANDS.FS_LIST_CHILDREN]: {
+    request: {
+      parentPath: string;
+      offset?: number;
+      limit?: number;
+      includeHidden?: boolean;
+    };
+    response: {
+      parentPath: string;
+      entries: IndexedEntrySummary[];
+      totalCount: number;
+      directFolderCount: number;
+      directFileCount: number;
+      totalRecursiveCount: number;
     };
   };
   [IPC_COMMANDS.FS_WATCH_DIRECTORY]: {
@@ -110,9 +145,21 @@ export interface IpcCommandMap {
     request: { rootPath?: string };
     response: { watching: boolean };
   };
+  [IPC_COMMANDS.FS_COPY_ENTRY]: {
+    request: { sourcePath: string; targetDir: string };
+    response: { newPath: string };
+  };
   [IPC_COMMANDS.FS_MOVE_ENTRY]: {
     request: { sourcePath: string; targetDir: string; entryName?: string };
     response: { moved: boolean; oldPath: string; newPath: string; simulated: boolean };
+  };
+  [IPC_COMMANDS.FS_RENAME_ENTRY]: {
+    request: { sourcePath: string; newName: string };
+    response: { renamed: boolean; oldPath: string; newPath: string };
+  };
+  [IPC_COMMANDS.FS_DELETE_ENTRY]: {
+    request: { paths: string[]; permanent?: boolean };
+    response: { deleted: boolean; paths: string[]; permanent: boolean };
   };
   [IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT]: {
     request: { generation: number; items: ThumbTaskDescriptor[] };
@@ -174,6 +221,7 @@ export interface FrontendEventMap {
   'canvas:items-removed': { ids: string[] };
   'canvas:relations-changed': { relations: CanvasRelation[] };
   'canvas:selection-changed': { selectedIds: string[] };
+  'canvas:drag-positions': { positions: Array<{ id: string; position: Point2D }> };
   'viewport:changed': { viewport: Viewport };
   'workspace:switched': { workspaceId: string };
   'intent:move-items': { moves: Array<{ id: string; position: Point2D }> };
@@ -214,6 +262,9 @@ export interface FrontendEventMap {
     orientation?: 'horizontal' | 'vertical';
     laneKey?: string;
     laneOrder?: string[];
+    includeEmptyLanes?: boolean;
+    includeFolders?: boolean;
+    clear?: boolean;
   };
   'canvas:history-changed': {
     canUndo: boolean;

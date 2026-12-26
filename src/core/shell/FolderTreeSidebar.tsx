@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
 import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
 import FolderIcon from 'kubai-icons-react/line/icons/folder';
@@ -26,7 +26,7 @@ const FORMAT_LEGEND = [
  * - Clicking a folder selects it on the canvas
  * - Compact fixed format color legend at the bottom
  */
-export function FolderTreeSidebar({
+export const FolderTreeSidebar = memo(function FolderTreeSidebar({
   items,
   selection,
   onSelectFolder,
@@ -145,4 +145,4 @@ export function FolderTreeSidebar({
       </div>
     </aside>
   );
-}
+});

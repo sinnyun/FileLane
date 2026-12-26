@@ -1,0 +1,210 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+
+export interface VirtualViewportStats {
+  columns: number;
+  visibleCount: number;
+  loadedCount: number;
+}
+
+export interface VirtualScrollGridProps<T> {
+  items: readonly T[];
+  columns: number;
+  rowHeight: number;
+  gap?: number;
+  overscanRows?: number;
+  /**
+   * When set, overrides `columns` and dynamically computes how many fixed-width
+   * tiles fit per row based on the container's measured width (`ResizeObserver`).
+   */
+  fixedItemWidth?: number;
+  className?: string;
+  getKey: (item: T, index: number) => string;
+  renderItem: (item: T, index: number) => ReactNode;
+  onVisibleItemsChange?: (visibleItems: readonly T[]) => void;
+  onViewportStatsChange?: (stats: VirtualViewportStats) => void;
+  onEndReached?: () => void;
+}
+
+/**
+ * Lightweight zero-dependency virtualized grid/list renderer.
+ * Keeps DOM node count O(visible viewport) even when browsing folders with
+ * hundreds or thousands of direct children.
+ */
+export function VirtualScrollGrid<T>({
+  items,
+  columns,
+  rowHeight,
+  gap = 8,
+  overscanRows = 2,
+  fixedItemWidth,
+  className,
+  getKey,
+  renderItem,
+  onVisibleItemsChange,
+  onViewportStatsChange,
+  onEndReached,
+}: VirtualScrollGridProps<T>) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const lastEndCountRef = useRef(-1);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) {
+      return;
+    }
+    const measure = () => {
+      setViewportWidth(el.clientWidth);
+      setViewportHeight(el.clientHeight);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, []);
+
+  // Reset end-reached guard when list shrinks or reloads from scratch.
+  useEffect(() => {
+    if (items.length < lastEndCountRef.current) {
+      lastEndCountRef.current = -1;
+    }
+  }, [items.length]);
+
+  const safeCols = useMemo(() => {
+    if (fixedItemWidth && fixedItemWidth > 0) {
+      if (viewportWidth <= 0) {
+        return Math.max(1, Math.floor(columns));
+      }
+      return Math.max(1, Math.floor((viewportWidth + gap) / (fixedItemWidth + gap)));
+    }
+    return Math.max(1, Math.floor(columns));
+  }, [columns, fixedItemWidth, gap, viewportWidth]);
+
+  const rowStride = rowHeight + gap;
+  const totalRows = Math.ceil(items.length / safeCols);
+  const totalHeight = totalRows > 0 ? totalRows * rowStride - gap : 0;
+
+  const handleScroll = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) {
+      return;
+    }
+    setScrollTop(el.scrollTop);
+    if (
+      onEndReached &&
+      items.length > 0 &&
+      el.scrollTop + el.clientHeight >= el.scrollHeight - rowStride * 2 &&
+      lastEndCountRef.current !== items.length
+    ) {
+      lastEndCountRef.current = items.length;
+      onEndReached();
+    }
+  }, [items.length, onEndReached, rowStride]);
+
+  const { startIndex, endIndex, offsetY, visibleCount } = useMemo(() => {
+    if (items.length === 0) {
+      return { startIndex: 0, endIndex: 0, offsetY: 0, visibleCount: 0 };
+    }
+    // Fallback window for jsdom / unmeasured initial render so tests and
+    // initial paint never mount unbounded DOM nodes.
+    const effectiveHeight = viewportHeight > 0 ? viewportHeight : rowStride * 6;
+    const rawStartRow = Math.floor(scrollTop / rowStride);
+    const visibleRowCount = Math.max(1, Math.ceil(effectiveHeight / rowStride));
+    const startRow = Math.max(0, rawStartRow - overscanRows);
+    const endRow = Math.min(totalRows, rawStartRow + visibleRowCount + overscanRows);
+
+    const exactFirstRow = Math.max(0, Math.floor(scrollTop / rowStride));
+    const exactLastRow = Math.min(
+      totalRows - 1,
+      Math.floor((scrollTop + Math.max(0, effectiveHeight - 1)) / rowStride),
+    );
+    const visStart = exactFirstRow * safeCols;
+    const visEnd = Math.min(items.length, (exactLastRow + 1) * safeCols);
+
+    return {
+      startIndex: startRow * safeCols,
+      endIndex: Math.min(items.length, endRow * safeCols),
+      offsetY: startRow * rowStride,
+      visibleCount: Math.max(0, visEnd - visStart),
+    };
+  }, [items.length, overscanRows, rowStride, safeCols, scrollTop, totalRows, viewportHeight]);
+
+  const visibleSlice = useMemo(
+    () => items.slice(startIndex, endIndex),
+    [endIndex, items, startIndex],
+  );
+
+  useEffect(() => {
+    if (onVisibleItemsChange && visibleSlice.length > 0) {
+      onVisibleItemsChange(visibleSlice);
+    }
+  }, [onVisibleItemsChange, visibleSlice]);
+
+  // Also proactively request more pages if the initial loaded slice doesn't
+  // fill the resized viewport yet.
+  useEffect(() => {
+    if (
+      onEndReached &&
+      items.length > 0 &&
+      viewportHeight > 0 &&
+      totalHeight <= viewportHeight + rowStride &&
+      lastEndCountRef.current !== items.length
+    ) {
+      lastEndCountRef.current = items.length;
+      onEndReached();
+    }
+  }, [items.length, onEndReached, rowStride, totalHeight, viewportHeight]);
+
+  useEffect(() => {
+    if (onViewportStatsChange) {
+      onViewportStatsChange({
+        columns: safeCols,
+        visibleCount,
+        loadedCount: items.length,
+      });
+    }
+  }, [items.length, onViewportStatsChange, safeCols, visibleCount]);
+
+  return (
+    <div
+      ref={containerRef}
+      className={className}
+      onScroll={handleScroll}
+      style={{ position: 'relative', overflowY: 'auto', overflowX: 'hidden' }}
+    >
+      <div style={{ position: 'relative', height: `${totalHeight}px`, width: '100%' }}>
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            transform: `translate3d(0, ${offsetY}px, 0)`,
+            display: 'grid',
+            gridTemplateColumns:
+              fixedItemWidth && fixedItemWidth > 0
+                ? `repeat(${safeCols}, ${fixedItemWidth}px)`
+                : `repeat(${safeCols}, minmax(0, 1fr))`,
+            justifyContent: fixedItemWidth && fixedItemWidth > 0 ? 'start' : undefined,
+            gridAutoRows: `${rowHeight}px`,
+            gap: `${gap}px`,
+          }}
+        >
+          {visibleSlice.map((item, offset) => {
+            const index = startIndex + offset;
+            return (
+              <div key={getKey(item, index)} style={{ minWidth: 0, minHeight: 0 }}>
+                {renderItem(item, index)}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

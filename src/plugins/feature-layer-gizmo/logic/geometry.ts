@@ -73,6 +73,8 @@ export function computeScreenBounds(
 
 /**
  * Resizes a bounding box from a corner handle, anchoring the opposite corner.
+ * When `keepAspectRatio` is true, scaling is strictly uniform using the
+ * dominant drag axis so the box can never be freely stretched out of proportion.
  */
 export function resizeBoundsFromHandle(
   startBounds: SelectionBounds,
@@ -80,8 +82,41 @@ export function resizeBoundsFromHandle(
   deltaX: number,
   deltaY: number,
   minSize = DEFAULT_MIN_SIZE,
+  keepAspectRatio = false,
 ): SelectionBounds {
   const safeMin = Math.max(1, minSize);
+
+  if (keepAspectRatio && startBounds.width > 0 && startBounds.height > 0) {
+    const rawWidth =
+      handle === 'se' || handle === 'ne'
+        ? startBounds.width + deltaX
+        : startBounds.width - deltaX;
+    const rawHeight =
+      handle === 'se' || handle === 'sw'
+        ? startBounds.height + deltaY
+        : startBounds.height - deltaY;
+
+    const scaleFromW = rawWidth / startBounds.width;
+    const scaleFromH = rawHeight / startBounds.height;
+    const minScale = Math.max(safeMin / startBounds.width, safeMin / startBounds.height);
+    const dominantScale =
+      Math.abs(scaleFromW - 1) >= Math.abs(scaleFromH - 1) ? scaleFromW : scaleFromH;
+    const chosenScale = Math.max(minScale, dominantScale);
+
+    const width = startBounds.width * chosenScale;
+    const height = startBounds.height * chosenScale;
+    const x =
+      handle === 'sw' || handle === 'nw'
+        ? startBounds.x + (startBounds.width - width)
+        : startBounds.x;
+    const y =
+      handle === 'ne' || handle === 'nw'
+        ? startBounds.y + (startBounds.height - height)
+        : startBounds.y;
+
+    return { x, y, width, height };
+  }
+
   let x = startBounds.x;
   let y = startBounds.y;
   let width = startBounds.width;
@@ -131,19 +166,28 @@ export function computeResizedItems(
   nextBounds: SelectionBounds,
   handle: GizmoHandle,
   minItemSize = DEFAULT_MIN_SIZE,
+  keepAspectRatio = false,
 ): ItemResizeUpdate[] {
   if (items.length === 0) {
     return [];
   }
 
   const safeMin = Math.max(1, minItemSize);
-  const scaleX = startBounds.width > 0 ? nextBounds.width / startBounds.width : 1;
-  const scaleY = startBounds.height > 0 ? nextBounds.height / startBounds.height : 1;
+  const rawScaleX = startBounds.width > 0 ? nextBounds.width / startBounds.width : 1;
+  const rawScaleY = startBounds.height > 0 ? nextBounds.height / startBounds.height : 1;
+  const scaleX = keepAspectRatio ? rawScaleX : rawScaleX;
+  const scaleY = keepAspectRatio ? rawScaleX : rawScaleY;
   const movePosition = handle === 'nw' || handle === 'ne' || handle === 'sw' || items.length > 1;
 
   return items.map((item) => {
-    const nextWidth = Math.max(safeMin, Math.round(item.size.width * scaleX));
-    const nextHeight = Math.max(safeMin, Math.round(item.size.height * scaleY));
+    let nextWidth = Math.max(safeMin, Math.round(item.size.width * scaleX));
+    let nextHeight = Math.max(safeMin, Math.round(item.size.height * scaleY));
+    if (keepAspectRatio && item.size.width > 0 && item.size.height > 0) {
+      const minScale = Math.max(safeMin / item.size.width, safeMin / item.size.height);
+      const uniform = Math.max(minScale, scaleX);
+      nextWidth = Math.round(item.size.width * uniform);
+      nextHeight = Math.round(item.size.height * uniform);
+    }
 
     if (!movePosition) {
       return {

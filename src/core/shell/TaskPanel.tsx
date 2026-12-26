@@ -1,0 +1,229 @@
+import { memo, useMemo, useState, useSyncExternalStore } from 'react';
+import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
+import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
+import TrashIcon from 'kubai-icons-react/line/icons/trash';
+import type { TaskCategory, TaskRecord, TaskService, TaskStatus } from '../services/task.service';
+
+export interface TaskPanelProps {
+  tasks: TaskService;
+}
+
+type TaskFilter = 'all' | 'running' | 'folder' | 'thumbnail' | 'copy' | 'move';
+
+const FILTER_OPTIONS: ReadonlyArray<{ id: TaskFilter; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'running', label: '进行中' },
+  { id: 'folder', label: '文件夹' },
+  { id: 'thumbnail', label: '缩略图' },
+  { id: 'copy', label: '复制' },
+  { id: 'move', label: '移动' },
+];
+
+const CATEGORY_LABELS: Record<TaskCategory, string> = {
+  folder: '文件夹',
+  thumbnail: '缩略图',
+  copy: '复制',
+  move: '移动',
+  other: '任务',
+};
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  running: '进行中',
+  completed: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+};
+
+function formatDuration(record: TaskRecord): string {
+  const end = record.finishedAt ?? Date.now();
+  const ms = Math.max(0, end - record.startedAt);
+  if (ms < 1000) {
+    return `${Math.round(ms)}ms`;
+  }
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function formatClock(ts: number): string {
+  const d = new Date(ts);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function getProgressPercent(record: TaskRecord): number | null {
+  if (record.total > 0) {
+    return Math.max(0, Math.min(100, Math.round((record.completed / record.total) * 100)));
+  }
+  if (record.status === 'completed') {
+    return 100;
+  }
+  return null;
+}
+
+/**
+ * Left-rail task panel displaying live and historical progress for folder
+ * scans/loads, thumbnail generation batches, copies, and file moves.
+ */
+export const TaskPanel = memo(function TaskPanel({ tasks }: TaskPanelProps) {
+  const [expanded, setExpanded] = useState(true);
+  const [filter, setFilter] = useState<TaskFilter>('all');
+
+  const records = useSyncExternalStore(
+    (listener) => tasks.subscribe(listener),
+    () => tasks.getSnapshot(),
+    () => tasks.getSnapshot(),
+  );
+
+  const runningCount = useMemo(
+    () => records.reduce((acc, r) => acc + (r.status === 'running' ? 1 : 0), 0),
+    [records],
+  );
+  const hasHistory = useMemo(() => records.some((r) => r.status !== 'running'), [records]);
+
+  const filteredRecords = useMemo(() => {
+    if (filter === 'all') {
+      return records;
+    }
+    if (filter === 'running') {
+      return records.filter((r) => r.status === 'running');
+    }
+    return records.filter((r) => r.category === filter);
+  }, [filter, records]);
+
+  return (
+    <section
+      className={expanded ? 'fl-task-panel is-expanded' : 'fl-task-panel'}
+      aria-label="任务面板"
+      data-testid="task-panel"
+    >
+      <div className="fl-task-panel-header">
+        <button
+          type="button"
+          className="fl-task-panel-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+          <span>任务</span>
+          {runningCount > 0 ? (
+            <span className="fl-task-running-pill" data-testid="task-running-count">
+              <i className="fl-task-running-dot" />
+              {runningCount}
+            </span>
+          ) : (
+            <span className="fl-tree-count">{records.length}</span>
+          )}
+        </button>
+
+        {hasHistory ? (
+          <button
+            type="button"
+            className="fl-task-clear-btn"
+            title="清空已完成的历史任务"
+            aria-label="清空历史任务"
+            onClick={() => tasks.clearHistory()}
+          >
+            <TrashIcon size={11} />
+            清空
+          </button>
+        ) : null}
+      </div>
+
+      {expanded ? (
+        <>
+          <div className="fl-task-filters" role="group" aria-label="任务筛选">
+            {FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={filter === opt.id ? 'fl-task-filter-pill is-active' : 'fl-task-filter-pill'}
+                onClick={() => setFilter(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="fl-task-list">
+            {filteredRecords.length === 0 ? (
+              <div className="fl-task-empty">
+                {records.length === 0
+                  ? '暂无任务记录（加载文件夹、生成缩略图、复制或移动文件后显示）'
+                  : '当前筛选下无任务'}
+              </div>
+            ) : (
+              filteredRecords.map((record) => {
+                const percent = getProgressPercent(record);
+                const progressText =
+                  record.total > 0
+                    ? `${record.completed}/${record.total}`
+                    : record.completed > 0
+                      ? `${record.completed}`
+                      : '';
+                const detailText = record.error ?? record.detail ?? '';
+                const durationText =
+                  record.status === 'running'
+                    ? formatClock(record.startedAt)
+                    : formatDuration(record);
+                const metaLeft =
+                  detailText && detailText !== durationText ? detailText : progressText;
+                const metaRight =
+                  progressText && metaLeft !== progressText
+                    ? `${progressText} · ${durationText}`
+                    : durationText;
+                return (
+                  <div
+                    key={record.id}
+                    className={`fl-task-card fl-task-card--${record.status}`}
+                    data-task-id={record.id}
+                    data-task-category={record.category}
+                    data-task-status={record.status}
+                  >
+                    <div className="fl-task-card-top">
+                      <span className={`fl-task-cat-chip fl-task-cat-chip--${record.category}`}>
+                        {CATEGORY_LABELS[record.category]}
+                      </span>
+                      <span className="fl-task-title truncate" title={record.title}>
+                        {record.title}
+                      </span>
+                      <span className={`fl-task-status fl-task-status--${record.status}`}>
+                        {STATUS_LABELS[record.status]}
+                      </span>
+                    </div>
+
+                    <div
+                      className="fl-task-progress-track"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={record.total > 0 ? record.total : 100}
+                      aria-valuenow={
+                        record.total > 0 ? record.completed : percent !== null ? percent : undefined
+                      }
+                    >
+                      <div
+                        className={
+                          percent === null && record.status === 'running'
+                            ? 'fl-task-progress-bar is-indeterminate'
+                            : 'fl-task-progress-bar'
+                        }
+                        style={percent !== null ? { width: `${percent}%` } : undefined}
+                      />
+                    </div>
+
+                    <div className="fl-task-meta">
+                      <span className="fl-task-detail truncate" title={metaLeft}>
+                        {metaLeft}
+                      </span>
+                      <span className="fl-task-time">{metaRight}</span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+});

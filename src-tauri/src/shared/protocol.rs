@@ -13,15 +13,21 @@ pub mod commands {
     pub const HOST_WRITE_PLUGINS_CONFIG: &str = "host:write-plugins-config";
     pub const HOST_SET_BACKEND_PLUGIN: &str = "host:set-backend-plugin";
     pub const HOST_OPEN_QUICKLOOK: &str = "host:open-quicklook";
+    pub const HOST_GET_QUICKLOOK: &str = "host:get-quicklook";
     pub const HOST_CLOSE_QUICKLOOK: &str = "host:close-quicklook";
     pub const HOST_PICK_DIRECTORY: &str = "host:pick-directory";
 
     pub const FS_SCAN_DIRECTORY: &str = "fs:scan-directory";
     pub const FS_CANCEL_SCAN: &str = "fs:cancel-scan";
+    pub const FS_WINDOWS_SEARCH: &str = "fs:windows-search";
     pub const FS_QUERY_INDEX: &str = "fs:query-index";
+    pub const FS_LIST_CHILDREN: &str = "fs:list-children";
     pub const FS_WATCH_DIRECTORY: &str = "fs:watch-directory";
     pub const FS_UNWATCH_DIRECTORY: &str = "fs:unwatch-directory";
+    pub const FS_COPY_ENTRY: &str = "fs:copy-entry";
     pub const FS_MOVE_ENTRY: &str = "fs:move-entry";
+    pub const FS_RENAME_ENTRY: &str = "fs:rename-entry";
+    pub const FS_DELETE_ENTRY: &str = "fs:delete-entry";
 
     pub const THUMB_SET_PRIORITY_VIEWPORT: &str = "thumb:set-priority-viewport";
     pub const THUMB_REQUEST_BATCH: &str = "thumb:request-batch";
@@ -171,6 +177,23 @@ pub struct CancelScanResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WindowsSearchRequest {
+    pub root_path: String,
+    pub query: String,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsSearchResponse {
+    pub entries: Vec<IndexedEntrySummary>,
+    pub has_more: bool,
+    pub fallback: bool,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QueryIndexRequest {
     pub query: String,
     pub root_path: Option<String>,
@@ -185,6 +208,26 @@ pub struct QueryIndexResponse {
     pub total_indexed: usize,
     pub matched: usize,
     pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListChildrenRequest {
+    pub parent_path: String,
+    pub offset: Option<usize>,
+    pub limit: Option<usize>,
+    pub include_hidden: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListChildrenResponse {
+    pub parent_path: String,
+    pub entries: Vec<IndexedEntrySummary>,
+    pub total_count: usize,
+    pub direct_folder_count: usize,
+    pub direct_file_count: usize,
+    pub total_recursive_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -204,6 +247,37 @@ pub struct WatchDirectoryResponse {
 #[serde(rename_all = "camelCase")]
 pub struct UnwatchDirectoryRequest {
     pub root_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameEntryRequest {
+    pub source_path: String,
+    pub new_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameEntryResponse {
+    pub renamed: bool,
+    pub old_path: String,
+    pub new_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteEntryRequest {
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub permanent: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteEntryResponse {
+    pub deleted: bool,
+    pub paths: Vec<String>,
+    pub permanent: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

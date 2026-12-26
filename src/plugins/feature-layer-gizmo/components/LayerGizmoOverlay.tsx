@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { Context } from 'cordis';
-import type { CanvasItem, Viewport } from '@shared/domain';
+import type { CanvasItem, Point2D, Viewport } from '@shared/domain';
 import {
   computeAlignmentMoves,
   computeResizedItems,
@@ -41,6 +41,7 @@ interface DragSession {
   startZoom: number;
   startBounds: SelectionBounds;
   startItems: CanvasItem[];
+  keepAspectRatio: boolean;
 }
 
 function getSelectedItems(ctx: Context): CanvasItem[] {
@@ -58,15 +59,52 @@ function getSelectedItems(ctx: Context): CanvasItem[] {
 export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
   const [selectedItems, setSelectedItems] = useState<CanvasItem[]>(() => getSelectedItems(ctx));
   const [viewport, setViewport] = useState<Viewport>(() => ctx.canvasState.getState().viewport);
+  const [dragPositions, setDragPositions] = useState<ReadonlyMap<string, Point2D>>(
+    () => new Map(),
+  );
   const dragRef = useRef<DragSession | null>(null);
 
   useEffect(() => {
-    const sync = (): void => {
-      setSelectedItems(getSelectedItems(ctx));
-      setViewport(ctx.canvasState.getState().viewport);
+    const syncSelection = (): void => {
+      const next = getSelectedItems(ctx);
+      setSelectedItems(next);
+      if (next.length > 0) {
+        setViewport(ctx.canvasState.getState().viewport);
+      } else {
+        setDragPositions((prev) => (prev.size === 0 ? prev : new Map()));
+      }
     };
-    sync();
-    return ctx.canvasState.subscribe(sync);
+    syncSelection();
+    const unsubGraph = ctx.canvasState.subscribeNonViewport(syncSelection);
+    const unsubViewport = ctx.canvasState.subscribeViewport((nextViewport) => {
+      if (ctx.canvasState.getState().selection.size > 0) {
+        setViewport(nextViewport);
+      }
+    });
+    const unsubDrag = ctx.on('canvas:drag-positions', ({ positions }) => {
+      if (positions.length === 0) {
+        setDragPositions((prev) => (prev.size === 0 ? prev : new Map()));
+        return;
+      }
+      const selection = ctx.canvasState.getState().selection;
+      if (selection.size === 0) {
+        return;
+      }
+      const next = new Map<string, Point2D>();
+      for (const entry of positions) {
+        if (selection.has(entry.id)) {
+          next.set(entry.id, entry.position);
+        }
+      }
+      if (next.size > 0) {
+        setDragPositions(next);
+      }
+    });
+    return () => {
+      unsubGraph();
+      unsubViewport();
+      unsubDrag();
+    };
   }, [ctx]);
 
   useEffect(() => {
@@ -84,12 +122,16 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
         session.handle,
         deltaWorldX,
         deltaWorldY,
+        undefined,
+        session.keepAspectRatio,
       );
       const resizes = computeResizedItems(
         session.startItems,
         session.startBounds,
         nextBounds,
         session.handle,
+        undefined,
+        session.keepAspectRatio,
       );
       if (resizes.length > 0) {
         ctx.emit('intent:resize-items', { resizes });
@@ -111,15 +153,36 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
     };
   }, [ctx]);
 
-  const worldBounds = useMemo(() => computeWorldBounds(selectedItems), [selectedItems]);
+  const effectiveItems = useMemo(() => {
+    if (dragPositions.size === 0) {
+      return selectedItems;
+    }
+    let changed = false;
+    const next = selectedItems.map((item) => {
+      const dragPos = dragPositions.get(item.id);
+      if (!dragPos) {
+        return item;
+      }
+      changed = true;
+      return { ...item, position: dragPos };
+    });
+    return changed ? next : selectedItems;
+  }, [selectedItems, dragPositions]);
+
+  const worldBounds = useMemo(() => computeWorldBounds(effectiveItems), [effectiveItems]);
   const screenBounds = useMemo(
-    () => computeScreenBounds(selectedItems, viewport),
-    [selectedItems, viewport],
+    () => computeScreenBounds(effectiveItems, viewport),
+    [effectiveItems, viewport],
+  );
+
+  const lockAspectRatio = useMemo(
+    () => effectiveItems.some((item) => item.kind === 'image'),
+    [effectiveItems],
   );
 
   const startResize = useCallback(
     (handle: GizmoHandle, event: ReactPointerEvent<HTMLButtonElement>) => {
-      if (!worldBounds || selectedItems.length === 0) {
+      if (!worldBounds || effectiveItems.length === 0) {
         return;
       }
       event.preventDefault();
@@ -130,27 +193,28 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
         startClientY: event.clientY,
         startZoom: viewport.zoom || 1,
         startBounds: worldBounds,
-        startItems: selectedItems.map((item) => ({
+        startItems: effectiveItems.map((item) => ({
           ...item,
           position: { ...item.position },
           size: { ...item.size },
         })),
+        keepAspectRatio: effectiveItems.some((item) => item.kind === 'image'),
       };
     },
-    [selectedItems, viewport.zoom, worldBounds],
+    [effectiveItems, viewport.zoom, worldBounds],
   );
 
   const applyAlignment = useCallback(
     (mode: AlignMode) => {
-      const moves = computeAlignmentMoves(selectedItems, mode);
+      const moves = computeAlignmentMoves(effectiveItems, mode);
       if (moves.length > 0) {
         ctx.emit('intent:move-items', { moves });
       }
     },
-    [ctx, selectedItems],
+    [ctx, effectiveItems],
   );
 
-  if (!screenBounds || !worldBounds || selectedItems.length === 0) {
+  if (!screenBounds || !worldBounds || effectiveItems.length === 0) {
     return null;
   }
 
@@ -221,6 +285,7 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
           className="pointer-events-none absolute top-[calc(100%+6px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-popover/95 px-1.5 py-0.5 text-[11px] tabular-nums text-foreground shadow-sm"
         >
           {Math.round(worldBounds.width)} × {Math.round(worldBounds.height)}
+          {lockAspectRatio ? ' · 等比' : ''}
         </div>
       </div>
     </div>

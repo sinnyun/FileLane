@@ -20,62 +20,79 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
     () => getPhotoWallController(ctx)?.isSearchOpen() ?? false,
     () => false,
   );
+  const windows = ctx.bridge.isTauri() && navigator.userAgent.includes('Windows');
+  const [scope, setScope] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [entries, setEntries] = useState<IndexedEntrySummary[]>([]);
-  const [matched, setMatched] = useState(0);
-  const [totalIndexed, setTotalIndexed] = useState(0);
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    query: string;
+    scope: string | null;
+    entries: IndexedEntrySummary[];
+    matched?: number;
+    totalIndexed?: number;
+    elapsedMs?: number;
+    fallback?: boolean;
+    hasMore?: boolean;
+    error?: string;
+  } | null>(null);
+  const current = result?.query === query && result.scope === scope ? result : null;
+  const loading = !current && (!scope || !!query.trim());
+  const {
+    entries = [],
+    error,
+    fallback,
+    matched = 0,
+    totalIndexed = 0,
+    elapsedMs = 0,
+    hasMore,
+  } = current ?? {};
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const requestIdRef = useRef(0);
+  const pickScope = async () => {
+    try {
+      const { path } = await ctx.bridge.invoke('host:pick-directory', {
+        title: '选择 Windows Search 搜索目录',
+      });
+      if (path) setScope(path);
+      inputRef.current?.focus();
+    } catch (err) {
+      ctx.ui.pushToast(String(err), 'error', 3200);
+    }
+  };
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
-    inputRef.current?.focus();
+    if (open) inputRef.current?.focus();
   }, [open]);
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      const currentReq = requestIdRef.current + 1;
-      requestIdRef.current = currentReq;
-      setLoading(true);
-      setError(null);
-
-      ctx.bridge
-        .invoke('fs:query-index', {
-          query,
-          limit: SEARCH_LIMIT,
-        })
-        .then((response) => {
-          if (requestIdRef.current !== currentReq) {
-            return;
-          }
-          setEntries(response.entries);
-          setMatched(response.matched);
-          setTotalIndexed(response.totalIndexed);
-          setElapsedMs(response.elapsedMs);
-          setLoading(false);
-        })
-        .catch((err: unknown) => {
-          if (requestIdRef.current !== currentReq) {
-            return;
-          }
-          setError(err instanceof Error ? err.message : '搜索失败');
-          setLoading(false);
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
+    if (!open || (scope && !query.trim())) return;
+    let active = true;
+    const timer = setTimeout(
+      async () => {
+        try {
+          const response = scope
+            ? await ctx.bridge.invoke('fs:windows-search', {
+                rootPath: scope,
+                query,
+                limit: SEARCH_LIMIT,
+              })
+            : await ctx.bridge.invoke('fs:query-index', { query, limit: SEARCH_LIMIT });
+          if (active) setResult({ query, scope, ...response });
+        } catch (err) {
+          if (active)
+            setResult({
+              query,
+              scope,
+              entries: [],
+              error: err instanceof Error ? err.message : String(err),
+            });
+        }
+      },
+      scope ? 250 : SEARCH_DEBOUNCE_MS,
+    );
     return () => {
+      active = false;
       clearTimeout(timer);
     };
-  }, [ctx, open, query]);
+  }, [ctx, open, query, scope]);
 
   const closeModal = useCallback(() => {
     getPhotoWallController(ctx)?.setSearchOpen(false);
@@ -155,7 +172,13 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
                 }
               }
             }}
-            placeholder="搜索已索引的文件、图片、压缩包…"
+            placeholder={
+              scope
+                ? '搜索文件名或内容，支持 kind:picture、size:>10MB'
+                : windows
+                  ? '搜索已索引文件，支持 *.png、ext:psd'
+                  : '搜索已索引的文件、图片、压缩包…'
+            }
             className="flex-1 border-0 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground"
           />
           <button
@@ -167,13 +190,43 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
           </button>
         </div>
 
+        {windows && (
+          <div className="flex items-center gap-2 border-b border-border/60 px-3.5 py-2 text-xs">
+            <button
+              type="button"
+              aria-pressed={!scope}
+              onClick={() => setScope(null)}
+              className="cursor-pointer rounded px-2 py-1 hover:bg-accent aria-pressed:bg-accent"
+            >
+              FileLane 索引
+            </button>
+            <button
+              type="button"
+              aria-pressed={!!scope}
+              onClick={() => void pickScope()}
+              className="cursor-pointer rounded px-2 py-1 hover:bg-accent aria-pressed:bg-accent"
+            >
+              Windows Search · 选择目录
+            </button>
+            {scope && (
+              <span className="min-w-0 flex-1 truncate text-muted-foreground" title={scope}>
+                {scope}
+              </span>
+            )}
+          </div>
+        )}
+        {fallback && (
+          <div role="status" className="px-3.5 pt-2 text-xs text-muted-foreground">
+            系统索引不可用，已改用此目录的 FileLane 文件名索引。内容和系统筛选条件无法使用。
+          </div>
+        )}
         <div className="flex items-center justify-between border-b border-border/60 px-3.5 py-1.5 text-xs text-muted-foreground">
           <span>
-            匹配 {matched.toLocaleString()} / 共 {totalIndexed.toLocaleString()} 项
+            {scope
+              ? `显示 ${entries.length} 项${hasMore ? '，请缩小搜索范围' : ''}`
+              : `匹配 ${matched.toLocaleString()} / 共 ${totalIndexed.toLocaleString()} 项`}
           </span>
-          <span>
-            {loading ? '搜索中…' : `${elapsedMs.toFixed(1)} ms`}
-          </span>
+          <span>{loading ? '搜索中…' : `${elapsedMs.toFixed(1)} ms`}</span>
         </div>
 
         <div className="flex-1 overflow-y-auto p-1.5">
@@ -181,7 +234,11 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
             <div className="p-3.5 text-[13px] text-destructive">{error}</div>
           ) : entries.length === 0 ? (
             <div className="p-5 text-center text-[13px] text-muted-foreground">
-              {loading ? '正在查询索引…' : '未找到匹配的条目。'}
+              {loading
+                ? '正在查询索引…'
+                : scope && !query.trim()
+                  ? '输入关键词以搜索所选目录及其子目录。'
+                  : '未找到匹配的条目。'}
             </div>
           ) : (
             entries.map((entry) => (

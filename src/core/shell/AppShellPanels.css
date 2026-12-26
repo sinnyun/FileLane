@@ -1,0 +1,811 @@
+/* =========================================================
+   Lucian UX/UI inspired motion & polished shell components
+   ========================================================= */
+
+@keyframes fl-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fl-bloom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes fl-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fl-toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes fl-float-slow {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes fl-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fl-modal-backdrop {
+  animation: fl-panel-in 160ms var(--ux-ease);
+}
+
+.fl-modal {
+  animation: fl-pop-in 260ms var(--ux-spring);
+}
+
+.fl-context-menu {
+  transform-origin: top left;
+  animation: fl-bloom-in 220ms var(--ux-spring);
+  backdrop-filter: blur(12px);
+}
+
+.fl-context-menu-item {
+  transition:
+    background 120ms var(--ux-ease),
+    color 120ms var(--ux-ease),
+    transform 180ms var(--ux-spring);
+}
+
+.fl-context-menu-item:active {
+  transform: scale(0.97);
+}
+
+/* Responsive topbar wrapping — never clip or overlap buttons */
+.fl-toolbar-slot {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Collapsible tabbed right sidebar */
+.fl-sidebar {
+  transition:
+    width 240ms var(--ux-ease),
+    opacity 180ms var(--ux-ease);
+}
+
+.fl-sidebar-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--fl-border);
+  background: var(--fl-surface);
+  flex-shrink: 0;
+}
+
+.fl-sidebar-tab {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--fl-radius-sm);
+  background: transparent;
+  color: var(--fl-text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    color 160ms var(--ux-ease),
+    background 160ms var(--ux-ease),
+    transform 220ms var(--ux-spring);
+}
+
+.fl-sidebar-tab:hover {
+  color: var(--fl-text);
+  background: var(--fl-surface-elevated);
+}
+
+.fl-sidebar-tab--active {
+  color: var(--fl-text);
+  background: var(--fl-surface-elevated);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--fl-accent);
+}
+
+.fl-sidebar-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fl-radius-sm);
+  background: transparent;
+  color: var(--fl-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    color 140ms var(--ux-ease),
+    background 140ms var(--ux-ease),
+    transform 220ms var(--ux-spring);
+}
+
+.fl-sidebar-collapse-btn:hover {
+  color: var(--fl-text);
+  background: var(--fl-surface-elevated);
+}
+
+.fl-sidebar-panel-animated {
+  animation: fl-panel-in 200ms var(--ux-ease);
+}
+
+/* Toast notifications (stacked, spring-in, progress bar) */
+.fl-toast-stack {
+  position: fixed;
+  right: 16px;
+  bottom: 40px;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  max-width: min(340px, calc(100vw - 32px));
+}
+
+.fl-toast {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--fl-border-strong);
+  background: color-mix(in srgb, var(--fl-surface) 92%, transparent);
+  color: var(--fl-text);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+  overflow: hidden;
+  animation: fl-toast-in 320ms var(--ux-spring);
+}
+
+.fl-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.fl-toast--info .fl-toast-icon {
+  color: var(--fl-accent);
+  background: color-mix(in srgb, var(--fl-accent) 16%, transparent);
+}
+
+.fl-toast--success .fl-toast-icon {
+  color: var(--fl-success);
+  background: color-mix(in srgb, var(--fl-success) 16%, transparent);
+}
+
+.fl-toast--warning .fl-toast-icon {
+  color: var(--fl-warning);
+  background: color-mix(in srgb, var(--fl-warning) 16%, transparent);
+}
+
+.fl-toast--error .fl-toast-icon {
+  color: var(--fl-danger);
+  background: color-mix(in srgb, var(--fl-danger) 16%, transparent);
+}
+
+.fl-toast-msg {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.fl-toast-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fl-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms var(--ux-ease), color 120ms var(--ux-ease);
+}
+
+.fl-toast-close:hover {
+  background: var(--fl-surface-elevated);
+  color: var(--fl-text);
+}
+
+.fl-toast-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  transform-origin: 0 50%;
+  background: var(--fl-accent);
+  opacity: 0.55;
+  animation: fl-toast-progress linear forwards;
+}
+
+.fl-toast--success .fl-toast-bar {
+  background: var(--fl-success);
+}
+
+.fl-toast--warning .fl-toast-bar {
+  background: var(--fl-warning);
+}
+
+.fl-toast--error .fl-toast-bar {
+  background: var(--fl-danger);
+}
+
+/* Reduced motion preference (from Lucian UX/UI tokens) */
+@media (prefers-reduced-motion: reduce) {
+  .fl-shell,
+  .fl-shell *,
+  .fl-shell *::before,
+  .fl-shell *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── Lattice Multi-Workspace Tabs, Breadcrumbs & Left Directory Tree ── */
+.fl-workspace-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--muted, #161920);
+  border-bottom: 1px solid var(--border, #262b36);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.fl-ws-tab {
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground, #8b93a7);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 80ms ease-out, color 80ms ease-out;
+}
+
+.fl-ws-tab:hover {
+  background: color-mix(in srgb, var(--accent, #242936) 70%, transparent);
+  color: var(--foreground, #e6e9ef);
+}
+
+.fl-ws-tab.is-active {
+  background: var(--card, #1d212a);
+  color: var(--foreground, #e6e9ef);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.fl-ws-tab-add {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground, #8b93a7);
+  cursor: pointer;
+}
+
+.fl-ws-tab-add:hover {
+  background: var(--accent, #242936);
+  color: var(--foreground, #e6e9ef);
+}
+
+.fl-breadcrumb {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 42vw;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  color: var(--muted-foreground, #8b93a7);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.fl-breadcrumb-sep {
+  opacity: 0.45;
+}
+
+.fl-left-rail {
+  width: 236px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--popover, #151821);
+  border-right: 1px solid var(--border, #262b36);
+  overflow: hidden;
+}
+
+.fl-left-sidebar {
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  border-right: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.fl-left-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground, #8b93a7);
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #262b36) 65%, transparent);
+}
+
+.fl-left-sidebar-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fl-left-sidebar-empty {
+  padding: 16px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted-foreground, #8b93a7);
+  text-align: center;
+}
+
+.fl-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding-right: 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--foreground, #e6e9ef);
+  cursor: pointer;
+  transition: background 80ms ease-out;
+}
+
+.fl-tree-row:hover {
+  background: color-mix(in srgb, var(--accent, #242936) 75%, transparent);
+}
+
+.fl-tree-row.is-selected {
+  background: color-mix(in srgb, var(--primary, #004369) 16%, transparent);
+  color: var(--primary, #95ccff);
+  font-weight: 600;
+}
+
+.fl-tree-chevron {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground, #8b93a7);
+  cursor: pointer;
+  padding: 0;
+}
+
+.fl-tree-chevron-spacer {
+  width: 16px;
+  flex-shrink: 0;
+}
+
+.fl-tree-icon {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.85;
+}
+
+.fl-tree-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fl-tree-count {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-foreground, #8b93a7) 18%, transparent);
+  color: var(--muted-foreground, #8b93a7);
+}
+
+.fl-left-sidebar-legend {
+  padding: 8px 10px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--border, #262b36) 65%, transparent);
+}
+
+.fl-legend-mini-title {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted-foreground, #8b93a7);
+  margin-bottom: 6px;
+}
+
+.fl-legend-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.fl-legend-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10px;
+  color: var(--foreground, #e6e9ef);
+}
+
+.fl-legend-mini-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+[data-theme='lattice-light'] .fl-left-rail,
+[data-theme='lattice-light'] .fl-left-sidebar,
+[data-theme='lattice-light'] .fl-workspace-tabs {
+  border-color: transparent;
+  box-shadow: 0 2px 10px rgba(25, 27, 35, 0.055), 0 1px 3px rgba(25, 27, 35, 0.03);
+}
+
+/* ── Left Task Panel ── */
+@keyframes fl-task-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.fl-task-panel {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border, #262b36);
+  background: color-mix(in srgb, var(--card, #171a21) 55%, var(--popover, #151821));
+  user-select: none;
+  min-height: 0;
+}
+
+.fl-task-panel.is-expanded {
+  flex: 0 0 256px;
+  max-height: 48%;
+}
+
+.fl-task-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #262b36) 55%, transparent);
+}
+
+.fl-task-panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground, #8b93a7);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fl-task-panel-toggle:hover {
+  color: var(--foreground, #e6e9ef);
+}
+
+.fl-task-running-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fl-accent, #5b8cff) 18%, transparent);
+  color: var(--fl-accent, #5b8cff);
+  font-family: var(--fl-mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fl-task-running-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.fl-task-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground, #8b93a7);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.fl-task-clear-btn:hover {
+  background: color-mix(in srgb, var(--accent, #242936) 75%, transparent);
+  color: var(--foreground, #e6e9ef);
+}
+
+.fl-task-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 6px 8px 4px;
+  flex-shrink: 0;
+}
+
+.fl-task-filter-pill {
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--border, #262b36) 80%, transparent);
+  background: transparent;
+  color: var(--muted-foreground, #8b93a7);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.fl-task-filter-pill:hover {
+  color: var(--foreground, #e6e9ef);
+  border-color: color-mix(in srgb, var(--fl-accent, #5b8cff) 40%, var(--border, #262b36));
+}
+
+.fl-task-filter-pill.is-active {
+  background: color-mix(in srgb, var(--fl-accent, #5b8cff) 18%, transparent);
+  border-color: color-mix(in srgb, var(--fl-accent, #5b8cff) 55%, transparent);
+  color: var(--fl-accent, #5b8cff);
+  font-weight: 600;
+}
+
+.fl-task-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  scrollbar-width: thin;
+}
+
+.fl-task-empty {
+  padding: 16px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted-foreground, #8b93a7);
+  text-align: center;
+}
+
+.fl-task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--border, #262b36) 80%, transparent);
+  background: var(--card, #171a21);
+  font-size: 11px;
+}
+
+.fl-task-card--failed {
+  border-color: color-mix(in srgb, var(--fl-danger, #f87171) 50%, transparent);
+}
+
+.fl-task-card-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fl-task-cat-chip {
+  flex-shrink: 0;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--muted-foreground, #8b93a7) 18%, transparent);
+  color: var(--foreground, #e6e9ef);
+}
+
+.fl-task-cat-chip--folder {
+  background: color-mix(in srgb, #60a5fa 18%, transparent);
+  color: #60a5fa;
+}
+
+.fl-task-cat-chip--thumbnail {
+  background: color-mix(in srgb, #f472b6 18%, transparent);
+  color: #f472b6;
+}
+
+.fl-task-cat-chip--copy {
+  background: color-mix(in srgb, #34d399 18%, transparent);
+  color: #34d399;
+}
+
+.fl-task-cat-chip--move {
+  background: color-mix(in srgb, #fbbf24 18%, transparent);
+  color: #fbbf24;
+}
+
+.fl-task-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--foreground, #e6e9ef);
+}
+
+.fl-task-status {
+  flex-shrink: 0;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.fl-task-status--running {
+  color: var(--fl-accent, #5b8cff);
+}
+
+.fl-task-status--completed {
+  color: var(--fl-success, #34d399);
+}
+
+.fl-task-status--failed {
+  color: var(--fl-danger, #f87171);
+}
+
+.fl-task-status--cancelled {
+  color: var(--muted-foreground, #8b93a7);
+}
+
+.fl-task-progress-track {
+  position: relative;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--muted-foreground, #8b93a7) 22%, transparent);
+}
+
+.fl-task-progress-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--fl-accent, #5b8cff);
+  transition: width 160ms var(--ux-ease, ease);
+}
+
+.fl-task-card--completed .fl-task-progress-bar {
+  background: var(--fl-success, #34d399);
+}
+
+.fl-task-card--failed .fl-task-progress-bar {
+  background: var(--fl-danger, #f87171);
+}
+
+.fl-task-card--cancelled .fl-task-progress-bar {
+  background: var(--muted-foreground, #8b93a7);
+}
+
+.fl-task-progress-bar.is-indeterminate {
+  width: 34%;
+  animation: fl-task-indeterminate 1.2s ease-in-out infinite;
+}
+
+.fl-task-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--muted-foreground, #8b93a7);
+  font-family: var(--fl-mono);
+}
+
+.fl-task-detail {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.fl-task-card--failed .fl-task-detail {
+  color: var(--fl-danger, #f87171);
+}
+
+.fl-task-time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}

@@ -16,38 +16,32 @@ import {
   svgDrawStraightLinePath,
 } from '@integratorivan/react-flow-smart-edge';
 import { cycleRelationKind, readRelationEdgeData, RELATION_KIND_COLORS } from '../logic/edgeMeta';
-import { buildOrthogonalPath, collectObstacleRects, toOrthogonalSide } from '../logic/orthogonal';
+import {
+  buildOrthogonalPath,
+  collectObstacleRects,
+  computeEdgeCorridor,
+  rectIntersectsCorridor,
+  toOrthogonalSide,
+} from '../logic/orthogonal';
 import { useWorkspaceActions } from '../types/workspaceActions';
 import type { CanvasFlowEdge } from '../types';
 
 type EdgeViewProps = EdgeProps<CanvasFlowEdge>;
 
 const FALLBACK_COLOR = '#7c8599';
+const SMART_CORRIDOR_MARGIN = 64;
 
-/**
- * React Flow v13 sets `measured` via its ResizeObserver path. Smart-edge only
- * reads `node.measured`, so fill it from the explicit width/height we already
- * set on every node — routing stays obstacle-aware even before the first
- * resize observation fires.
- */
-function useSmartNodes(): Node[] {
-  const nodes = useNodes();
-  return useMemo(
-    () =>
-      nodes.map((node) => {
-        const width = node.measured?.width ?? node.width;
-        const height = node.measured?.height ?? node.height;
-        if (
-          width !== undefined &&
-          height !== undefined &&
-          (node.measured?.width === undefined || node.measured?.height === undefined)
-        ) {
-          return { ...node, measured: { width, height } };
-        }
-        return node;
-      }),
-    [nodes],
-  );
+function toMeasuredNode(node: Node): Node {
+  const width = node.measured?.width ?? node.width;
+  const height = node.measured?.height ?? node.height;
+  if (
+    width !== undefined &&
+    height !== undefined &&
+    (node.measured?.width === undefined || node.measured?.height === undefined)
+  ) {
+    return { ...node, measured: { width, height } };
+  }
+  return node;
 }
 
 interface RoutedEdgeProps {
@@ -191,13 +185,90 @@ interface SmartRouteResult {
   centerY: number;
 }
 
+function computeFastFallback(
+  mode: 'bezier' | 'step',
+  sourceX: number,
+  sourceY: number,
+  sourcePosition: EdgeViewProps['sourcePosition'],
+  targetX: number,
+  targetY: number,
+  targetPosition: EdgeViewProps['targetPosition'],
+): SmartRouteResult {
+  if (mode === 'bezier') {
+    const [path, labelX, labelY] = getBezierPath({
+      sourceX,
+      sourceY,
+      sourcePosition,
+      targetX,
+      targetY,
+      targetPosition,
+    });
+    return { path, centerX: labelX, centerY: labelY };
+  }
+  const [path, labelX, labelY] = getSmoothStepPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition,
+    borderRadius: 0,
+  });
+  return { path, centerX: labelX, centerY: labelY };
+}
+
 function useSmartRoute(props: EdgeViewProps, mode: 'bezier' | 'step'): SmartRouteResult {
-  const nodes = useSmartNodes();
-  const { sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition } = props;
+  const nodes = useNodes();
+  const { source, target, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition } =
+    props;
+
+  // 1) Active drag fast-path + corridor obstacle culling:
+  //    - While dragging, skip expensive A* grid searches for 60fps interaction;
+  //      full obstacle-avoiding route snaps cleanly on drag stop.
+  //    - When stationary, only feed obstacles inside this edge's padded corridor.
+  //      If 0 obstacles intersect the corridor, skip A* entirely (O(1) fallback).
+  const { isDragging, corridorNodes } = useMemo(() => {
+    let dragging = false;
+    const corridor = computeEdgeCorridor(sourceX, sourceY, targetX, targetY, SMART_CORRIDOR_MARGIN);
+    const filtered: Node[] = [];
+    for (const node of nodes) {
+      if (node.dragging) {
+        dragging = true;
+      }
+      if (node.id === source || node.id === target) {
+        continue;
+      }
+      const width = node.measured?.width ?? node.width ?? 0;
+      const height = node.measured?.height ?? node.height ?? 0;
+      if (width <= 0 || height <= 0) {
+        continue;
+      }
+      if (
+        rectIntersectsCorridor(
+          { x: node.position.x, y: node.position.y, width, height },
+          corridor,
+        )
+      ) {
+        filtered.push(toMeasuredNode(node));
+      }
+    }
+    return { isDragging: dragging, corridorNodes: filtered };
+  }, [nodes, source, target, sourceX, sourceY, targetX, targetY]);
 
   return useMemo(() => {
+    if (isDragging || corridorNodes.length === 0) {
+      return computeFastFallback(
+        mode,
+        sourceX,
+        sourceY,
+        sourcePosition,
+        targetX,
+        targetY,
+        targetPosition,
+      );
+    }
     const smart = getSmartEdge({
-      nodes,
+      nodes: corridorNodes,
       sourceX,
       sourceY,
       sourcePosition,
@@ -209,13 +280,13 @@ function useSmartRoute(props: EdgeViewProps, mode: 'bezier' | 'step'): SmartRout
           ? {
               drawEdge: svgDrawSmoothLinePath,
               generatePath: pathfindingAStarDiagonal,
-              gridRatio: 10,
+              gridRatio: 12,
               nodePadding: 10,
             }
           : {
               drawEdge: svgDrawStraightLinePath,
               generatePath: pathfindingJumpPointNoDiagonal,
-              gridRatio: 10,
+              gridRatio: 12,
               nodePadding: 10,
             },
     });
@@ -226,30 +297,16 @@ function useSmartRoute(props: EdgeViewProps, mode: 'bezier' | 'step'): SmartRout
         centerY: smart.edgeCenterY,
       };
     }
-    // Fallback when pathfinding fails (e.g. grid too large or endpoint inside
-    // an obstacle): plain bezier for `smart`, orthogonal step for `smartStep`.
-    if (mode === 'bezier') {
-      const [path, labelX, labelY] = getBezierPath({
-        sourceX,
-        sourceY,
-        sourcePosition,
-        targetX,
-        targetY,
-        targetPosition,
-      });
-      return { path, centerX: labelX, centerY: labelY };
-    }
-    const [path, labelX, labelY] = getSmoothStepPath({
+    return computeFastFallback(
+      mode,
       sourceX,
       sourceY,
       sourcePosition,
       targetX,
       targetY,
       targetPosition,
-      borderRadius: 0,
-    });
-    return { path, centerX: labelX, centerY: labelY };
-  }, [nodes, mode, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition]);
+    );
+  }, [isDragging, corridorNodes, mode, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition]);
 }
 
 /** `link` relation: obstacle-avoiding smooth bezier (smart-edge). */
@@ -307,28 +364,45 @@ export const SmoothStepEdgeView = memo(function SmoothStepEdgeView(props: EdgeVi
   );
 });
 
-/** `derived` relation: RealFlow orthogonal A* routing around node obstacles. */
+/** `derived` relation: RealFlow orthogonal A* routing around corridor obstacles. */
 export const OrthogonalEdgeView = memo(function OrthogonalEdgeView(props: EdgeViewProps) {
   const { id, source, target, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition } =
     props;
   const nodes = useNodes();
-  const obstacles = useMemo(
-    () => collectObstacleRects(nodes, new Set([source, target])),
-    [nodes, source, target],
-  );
-  const route = useMemo(
-    () =>
-      buildOrthogonalPath({
+  const { isDragging, obstacles } = useMemo(() => {
+    const dragging = nodes.some((n) => n.dragging);
+    if (dragging) {
+      return { isDragging: true, obstacles: [] };
+    }
+    const corridor = computeEdgeCorridor(sourceX, sourceY, targetX, targetY, 96);
+    return {
+      isDragging: false,
+      obstacles: collectObstacleRects(nodes, new Set([source, target]), corridor),
+    };
+  }, [nodes, source, target, sourceX, sourceY, targetX, targetY]);
+  const route = useMemo(() => {
+    if (isDragging) {
+      const [path, labelX, labelY] = getSmoothStepPath({
         sourceX,
         sourceY,
-        sourceSide: toOrthogonalSide(sourcePosition),
+        sourcePosition,
         targetX,
         targetY,
-        targetSide: toOrthogonalSide(targetPosition),
-        obstacles,
-      }),
-    [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, obstacles],
-  );
+        targetPosition,
+        borderRadius: 4,
+      });
+      return { path, labelX, labelY };
+    }
+    return buildOrthogonalPath({
+      sourceX,
+      sourceY,
+      sourceSide: toOrthogonalSide(sourcePosition),
+      targetX,
+      targetY,
+      targetSide: toOrthogonalSide(targetPosition),
+      obstacles,
+    });
+  }, [isDragging, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, obstacles]);
   return (
     <RoutedEdge
       id={id}
