@@ -538,7 +538,7 @@ pub fn normalize_dir_key(raw: &str) -> String {
 pub fn is_ignored_entry_name(name: &str) -> bool {
     matches!(
         name,
-        ".lane" | ".git" | "node_modules" | ".DS_Store" | "Thumbs.db" | "desktop.ini"
+        ".filelane" | ".lane" | ".git" | "node_modules" | ".DS_Store" | "Thumbs.db" | "desktop.ini"
     )
 }
 

@@ -294,6 +294,16 @@ export class BridgeService extends Service {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.THUMB_REQUEST_BATCH]['request'];
         return { queued: payload.items.length } as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.THUMB_SET_PROJECT_ROOT: {
+        const payload =
+          request as IpcCommandMap[typeof IPC_COMMANDS.THUMB_SET_PROJECT_ROOT]['request'];
+        const sep = payload.rootPath?.includes('\\') ? '\\' : '/';
+        const clean = payload.rootPath?.replace(/[\\/]+$/, '') ?? null;
+        return {
+          rootPath: payload.rootPath,
+          cacheDir: clean ? `${clean}${sep}.filelane${sep}thumbnails` : null,
+        } as IpcCommandMap[K]['response'];
+      }
       case IPC_COMMANDS.ARCHIVE_LIST_ENTRIES: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.ARCHIVE_LIST_ENTRIES]['request'];
         return {

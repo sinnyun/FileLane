@@ -10,6 +10,7 @@ import PuzzleIcon from 'kubai-icons-react/line/icons/puzzle';
 import RedoIcon from 'kubai-icons-react/line/icons/redo-2';
 import SaveIcon from 'kubai-icons-react/line/icons/save';
 import UndoIcon from 'kubai-icons-react/line/icons/undo-2';
+import XIcon from 'kubai-icons-react/line/icons/x';
 import type { CanvasItem, IndexedEntrySummary, WorkspaceDocument } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { FrontendKernel } from '../kernel/kernel';
@@ -20,6 +21,8 @@ import { ContextMenu } from './ContextMenu';
 import { FallbackWorkspace } from './FallbackWorkspace';
 import { FolderTreeSidebar, type LeftTreeTab } from './FolderTreeSidebar';
 import { PluginManagerModal } from './PluginManagerModal';
+import { startProjectBackgroundSync } from './projectBackgroundSync';
+import { ProjectHomeView } from './ProjectHomeView';
 import { ProjectManagerModal } from './ProjectManagerModal';
 import {
   BROWSE_NODE_ID,
@@ -86,18 +89,30 @@ export function AppShell({ kernel }: AppShellProps) {
   const [browseHistoryIndex, setBrowseHistoryIndex] = useState(-1);
   const [browseRefreshTick, setBrowseRefreshTick] = useState(0);
   const [projects, setProjects] = useState<ProjectRecord[]>(() => loadProjects());
+  const [openProjectIds, setOpenProjectIds] = useState<string[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [showProjectHome, setShowProjectHome] = useState(true);
   const [projectSaveState, setProjectSaveState] = useState<ProjectSaveState>('idle');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isLoadingDocRef = useRef(false);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const browseDocCacheRef = useRef<WorkspaceDocument | null>(null);
+  const projectDocCacheRef = useRef<Map<string, WorkspaceDocument>>(new Map());
+  const prewarmedProjectIdsRef = useRef<Set<string>>(new Set());
   const closeAddItemModal = useCallback(() => setAddItemMode(null), []);
 
+  const openProjectIdSet = useMemo(() => new Set(openProjectIds), [openProjectIds]);
+  const openProjects = useMemo(
+    () =>
+      openProjectIds
+        .map((id) => projects.find((p) => p.id === id))
+        .filter((p): p is ProjectRecord => Boolean(p)),
+    [openProjectIds, projects],
+  );
   const activeProject = useMemo(
-    () => projects.find((p) => p.id === activeProjectId) ?? null,
-    [projects, activeProjectId],
+    () => (showProjectHome ? null : (projects.find((p) => p.id === activeProjectId) ?? null)),
+    [projects, activeProjectId, showProjectHome],
   );
   const currentBrowsePath =
     browseHistoryIndex >= 0 && browseHistoryIndex < browseHistory.length
@@ -157,6 +172,35 @@ export function AppShell({ kernel }: AppShellProps) {
     [kernel],
   );
 
+  const syncThumbProjectRoot = useCallback(
+    (rootPath: string | null) => {
+      void kernel.bridge.invoke(IPC_COMMANDS.THUMB_SET_PROJECT_ROOT, { rootPath });
+    },
+    [kernel],
+  );
+
+  // Keep backend mirrored thumbnail storage, idle full pre-warming, and live file
+  // watching bound to the active project root.
+  useEffect(() => {
+    if (viewMode !== 'project' || !activeProject || showProjectHome) {
+      syncThumbProjectRoot(null);
+      return;
+    }
+    syncThumbProjectRoot(activeProject.rootPath);
+    const shouldPrewarm = !prewarmedProjectIdsRef.current.has(activeProject.id);
+    if (shouldPrewarm) {
+      prewarmedProjectIdsRef.current.add(activeProject.id);
+    }
+    return startProjectBackgroundSync({
+      ctx: kernel.ctx,
+      bridge: kernel.bridge,
+      tasks: kernel.tasks,
+      rootPath: activeProject.rootPath,
+      projectName: activeProject.name,
+      prewarm: shouldPrewarm,
+    });
+  }, [activeProject, kernel, showProjectHome, syncThumbProjectRoot, viewMode]);
+
   const persistProjectDoc = useCallback(
     async (project: ProjectRecord, doc?: WorkspaceDocument, silent = false) => {
       const snapshot = doc ?? kernel.state.toWorkspaceDocument();
@@ -166,6 +210,7 @@ export function AppShell({ kernel }: AppShellProps) {
         rootPath: project.rootPath,
         savedAt: new Date().toISOString(),
       };
+      projectDocCacheRef.current.set(project.id, stamped);
       setProjectSaveState('saving');
       saveWebProjectDoc(project.id, stamped);
       try {
@@ -315,15 +360,17 @@ export function AppShell({ kernel }: AppShellProps) {
 
   const openProjectRecord = useCallback(
     async (project: ProjectRecord, fallbackInitialDoc?: WorkspaceDocument) => {
-      if (viewMode === 'project' && activeProject && activeProject.id !== project.id) {
-        await persistProjectDoc(activeProject, undefined, true);
+      if (viewMode === 'project' && activeProject && !showProjectHome && activeProject.id !== project.id) {
+        const outgoingDoc = kernel.state.toWorkspaceDocument();
+        projectDocCacheRef.current.set(activeProject.id, outgoingDoc);
+        void persistProjectDoc(activeProject, outgoingDoc, true);
       }
       if (viewMode === 'browse') {
         browseDocCacheRef.current = kernel.state.toWorkspaceDocument();
       }
 
-      let loadedDoc: WorkspaceDocument | null = null;
-      if (kernel.bridge.isTauri()) {
+      let loadedDoc: WorkspaceDocument | null = projectDocCacheRef.current.get(project.id) ?? null;
+      if (!loadedDoc && kernel.bridge.isTauri()) {
         try {
           loadedDoc = await kernel.bridge.invoke(IPC_COMMANDS.HOST_OPEN_WORKSPACE, {
             path: project.workspaceFilePath,
@@ -341,27 +388,76 @@ export function AppShell({ kernel }: AppShellProps) {
         await persistProjectDoc(project, loadedDoc, true);
       }
 
+      projectDocCacheRef.current.set(project.id, loadedDoc);
       const now = new Date().toISOString();
       const updatedProject: ProjectRecord = { ...project, lastOpenedAt: now };
       setProjects((prev) => {
+        const targetPathKey = normalizePathKey(updatedProject.rootPath);
         const next = sortProjects([
           updatedProject,
-          ...prev.filter((p) => p.id !== updatedProject.id),
+          ...prev.filter(
+            (p) => p.id !== updatedProject.id && normalizePathKey(p.rootPath) !== targetPathKey,
+          ),
         ]);
         saveProjects(next);
         return next;
       });
+      setOpenProjectIds((prev) => (prev.includes(updatedProject.id) ? prev : [...prev, updatedProject.id]));
       setActiveProjectId(updatedProject.id);
+      setShowProjectHome(false);
       setViewMode('project');
       setLeftTreeTab('canvas');
       setProjectSaveState('saved');
+      syncThumbProjectRoot(updatedProject.rootPath);
       loadDocumentSilently(loadedDoc);
       window.setTimeout(() => {
         kernel.ctx.emit('intent:fit-view', { padding: 0.22 });
       }, 60);
     },
-    [activeProject, kernel, loadDocumentSilently, persistProjectDoc, viewMode],
+    [activeProject, kernel, loadDocumentSilently, persistProjectDoc, showProjectHome, syncThumbProjectRoot, viewMode],
   );
+
+  const handleCloseProjectTab = useCallback(
+    (projectId: string) => {
+      const closing = projects.find((p) => p.id === projectId);
+      if (closing && activeProjectId === projectId && !showProjectHome) {
+        const outgoing = kernel.state.toWorkspaceDocument();
+        projectDocCacheRef.current.set(projectId, outgoing);
+        void persistProjectDoc(closing, outgoing, true);
+      }
+      setOpenProjectIds((prev) => {
+        const next = prev.filter((id) => id !== projectId);
+        if (activeProjectId === projectId) {
+          const fallbackId = next[next.length - 1] ?? null;
+          if (fallbackId) {
+            const fallbackProj = projects.find((p) => p.id === fallbackId);
+            if (fallbackProj) {
+              void openProjectRecord(fallbackProj);
+            } else {
+              setActiveProjectId(null);
+              setShowProjectHome(true);
+            }
+          } else {
+            setActiveProjectId(null);
+            setShowProjectHome(true);
+          }
+        }
+        return next;
+      });
+    },
+    [activeProjectId, kernel, openProjectRecord, persistProjectDoc, projects, showProjectHome],
+  );
+
+  const handleGoProjectHome = useCallback(() => {
+    if (viewMode === 'project' && activeProject && !showProjectHome) {
+      const outgoing = kernel.state.toWorkspaceDocument();
+      projectDocCacheRef.current.set(activeProject.id, outgoing);
+      void persistProjectDoc(activeProject, outgoing, true);
+    }
+    setViewMode('project');
+    setShowProjectHome(true);
+    setLeftTreeTab('canvas');
+  }, [activeProject, kernel, persistProjectDoc, showProjectHome, viewMode]);
 
   const handlePromoteToProject = useCallback(
     (folderPath: string, name?: string) => {
@@ -402,32 +498,34 @@ export function AppShell({ kernel }: AppShellProps) {
           loadDocumentSilently(browseDocCacheRef.current);
         }
       } else {
-        // Switching to Project Mode
+        // Switching to Project Mode always opens Project Home if no project tab is active.
         if (viewMode === 'browse') {
           browseDocCacheRef.current = kernel.state.toWorkspaceDocument();
         }
-        if (activeProject) {
-          void openProjectRecord(activeProject);
-        } else if (projects.length > 0) {
-          setViewMode('project');
-          setLeftTreeTab('canvas');
-          setProjectManagerOpen(true);
-        } else {
-          setViewMode('project');
-          setLeftTreeTab('canvas');
-          setProjectManagerOpen(true);
+        setViewMode('project');
+        setLeftTreeTab('canvas');
+        if (activeProjectId && openProjectIds.includes(activeProjectId) && !showProjectHome) {
+          const target = projects.find((p) => p.id === activeProjectId);
+          if (target) {
+            void openProjectRecord(target);
+            return;
+          }
         }
+        setShowProjectHome(true);
       }
     },
     [
       activeProject,
+      activeProjectId,
       currentBrowsePath,
       kernel,
       loadDocumentSilently,
       navigateBrowse,
+      openProjectIds,
       openProjectRecord,
       persistProjectDoc,
-      projects.length,
+      projects,
+      showProjectHome,
       viewMode,
     ],
   );
@@ -472,6 +570,8 @@ export function AppShell({ kernel }: AppShellProps) {
   const handleRemoveProject = useCallback(
     (projectId: string) => {
       removeWebProjectDoc(projectId);
+      projectDocCacheRef.current.delete(projectId);
+      setOpenProjectIds((prev) => prev.filter((id) => id !== projectId));
       setProjects((prev) => {
         const next = prev.filter((p) => p.id !== projectId);
         saveProjects(next);
@@ -479,6 +579,7 @@ export function AppShell({ kernel }: AppShellProps) {
       });
       if (activeProjectId === projectId) {
         setActiveProjectId(null);
+        setShowProjectHome(true);
         setProjectSaveState('idle');
       }
       kernel.ui.pushToast('已从项目列表移除（磁盘文件未被删除）', 'info', 2000);
@@ -715,30 +816,98 @@ export function AppShell({ kernel }: AppShellProps) {
   return (
     <div className="fl-shell" data-testid="app-shell">
       <div className="fl-workspace-tabs" role="tablist" aria-label="工作区标签栏">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={tab.id === activeTabId}
-            className={tab.id === activeTabId ? 'fl-ws-tab is-active' : 'fl-ws-tab'}
-            onClick={() => handleSwitchTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-        <button
-          type="button"
-          className="fl-ws-tab-add"
-          title="新建空白工作区标签"
-          aria-label="新建工作区标签"
-          onClick={handleAddTab}
-        >
-          <PlusIcon size={12} />
-        </button>
+        {viewMode === 'project' ? (
+          <>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showProjectHome || activeProjectId === null}
+              className={
+                showProjectHome || activeProjectId === null
+                  ? 'fl-ws-tab fl-ws-tab-home is-active'
+                  : 'fl-ws-tab fl-ws-tab-home'
+              }
+              onClick={handleGoProjectHome}
+            >
+              <FolderKanbanIcon size={11} />
+              项目主页
+            </button>
+            {openProjects.map((proj) => {
+              const isSelected = !showProjectHome && proj.id === activeProjectId;
+              return (
+                <div
+                  key={proj.id}
+                  role="tab"
+                  aria-selected={isSelected}
+                  className={isSelected ? 'fl-ws-tab fl-ws-tab-proj is-active' : 'fl-ws-tab fl-ws-tab-proj'}
+                  onClick={() => {
+                    if (proj.id !== activeProjectId || showProjectHome) {
+                      void openProjectRecord(proj);
+                    }
+                  }}
+                >
+                  <span className="truncate" style={{ maxWidth: 150 }}>
+                    {proj.name}
+                  </span>
+                  <button
+                    type="button"
+                    className="fl-ws-tab-close"
+                    title={`关闭「${proj.name}」标签（自动保存）`}
+                    aria-label={`关闭 ${proj.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCloseProjectTab(proj.id);
+                    }}
+                  >
+                    <XIcon size={10} />
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="fl-ws-tab-add"
+              title="回到项目主页打开或新建项目"
+              aria-label="打开更多项目"
+              onClick={handleGoProjectHome}
+            >
+              <PlusIcon size={12} />
+            </button>
+          </>
+        ) : (
+          <>
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={tab.id === activeTabId}
+                className={tab.id === activeTabId ? 'fl-ws-tab is-active' : 'fl-ws-tab'}
+                onClick={() => handleSwitchTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="fl-ws-tab-add"
+              title="新建空白工作区标签"
+              aria-label="新建工作区标签"
+              onClick={handleAddTab}
+            >
+              <PlusIcon size={12} />
+            </button>
+          </>
+        )}
         <div className="fl-breadcrumb" title={breadcrumbLabel ?? canvasState.workspaceName}>
-          <span>{canvasState.workspaceName || 'FileLane'}</span>
-          {breadcrumbLabel ? (
+          <span>
+            {viewMode === 'project' && showProjectHome
+              ? '项目主页'
+              : viewMode === 'project' && activeProject
+                ? activeProject.name
+                : canvasState.workspaceName || 'FileLane'}
+          </span>
+          {breadcrumbLabel && !(viewMode === 'project' && showProjectHome) ? (
             <>
               <span className="fl-breadcrumb-sep">/</span>
               <span className="truncate">{breadcrumbLabel}</span>
@@ -961,14 +1130,41 @@ export function AppShell({ kernel }: AppShellProps) {
             }}
           />
           <div style={{ position: 'relative', flex: '1 1 0', minHeight: 0, width: '100%' }}>
-            <ActiveWorkspaceComponent ctx={kernel.ctx} />
-            {uiSnapshot.canvasOverlays.length > 0 && (
-              <div className="fl-overlays-layer">
-                {uiSnapshot.canvasOverlays.map((overlay) => {
-                  const Overlay = overlay.component;
-                  return <Overlay key={overlay.id} ctx={kernel.ctx} />;
-                })}
-              </div>
+            {viewMode === 'project' && showProjectHome ? (
+              <ProjectHomeView
+                projects={projects}
+                openProjectIds={openProjectIdSet}
+                currentBrowsePath={currentBrowsePath}
+                onOpenProject={(projectId) => {
+                  const target = projects.find((p) => p.id === projectId);
+                  if (target) {
+                    void openProjectRecord(target);
+                  }
+                }}
+                onCreateFromPicker={() => {
+                  void handleCreateProjectFromPicker();
+                }}
+                onPromoteCurrentBrowse={() => {
+                  if (currentBrowsePath) {
+                    handlePromoteToProject(currentBrowsePath);
+                  }
+                }}
+                onRenameProject={handleRenameProject}
+                onTogglePinProject={handleTogglePinProject}
+                onRemoveProject={handleRemoveProject}
+              />
+            ) : (
+              <>
+                <ActiveWorkspaceComponent ctx={kernel.ctx} />
+                {uiSnapshot.canvasOverlays.length > 0 && (
+                  <div className="fl-overlays-layer">
+                    {uiSnapshot.canvasOverlays.map((overlay) => {
+                      const Overlay = overlay.component;
+                      return <Overlay key={overlay.id} ctx={kernel.ctx} />;
+                    })}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

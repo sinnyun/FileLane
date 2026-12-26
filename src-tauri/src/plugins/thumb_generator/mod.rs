@@ -12,7 +12,7 @@ use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
 use crate::core::{BoxFuture, BridgeRegistry, EventBus, HostPaths};
 use crate::shared::protocol::{
     RequestThumbBatchRequest, RequestThumbBatchResponse, SetPriorityViewportRequest,
-    SetPriorityViewportResponse, commands,
+    SetPriorityViewportResponse, SetThumbProjectRootRequest, SetThumbProjectRootResponse, commands,
 };
 
 use self::priority_queue::PriorityThumbQueue;
@@ -93,10 +93,32 @@ impl Plugin for ThumbGeneratorPlugin {
             },
         );
 
+        let proj_runtime = Arc::clone(&runtime);
+        let dispose_project_root = bridge.register_typed(
+            commands::THUMB_SET_PROJECT_ROOT,
+            move |req: SetThumbProjectRootRequest| {
+                let runtime = Arc::clone(&proj_runtime);
+                async move {
+                    let normalized = req
+                        .root_path
+                        .map(|p| p.trim().to_string())
+                        .filter(|p| !p.is_empty());
+                    let cache_dir = runtime
+                        .set_project_root(normalized.as_deref().map(std::path::PathBuf::from))
+                        .map(|p| p.to_string_lossy().to_string());
+                    Ok(SetThumbProjectRootResponse {
+                        root_path: normalized,
+                        cache_dir,
+                    })
+                }
+            },
+        );
+
         let _ = ctx
             .effect(move || async move {
                 dispose_viewport();
                 dispose_batch();
+                dispose_project_root();
                 let _ = tokio::task::spawn_blocking(move || {
                     runtime.shutdown_and_join();
                 })

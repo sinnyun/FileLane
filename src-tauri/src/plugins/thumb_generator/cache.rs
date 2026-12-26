@@ -62,11 +62,132 @@ pub fn cache_path(cache_dir: &Path, job: &ThumbTaskDescriptor) -> PathBuf {
         .join(format!("{}.png", cache_key(job)))
 }
 
+/// Strip `project_root` from `source_path` (case-insensitive on Windows) and
+/// normalize separators into relative components. Returns `None` if `source_path`
+/// is outside `project_root` or inside `.filelane/`.
+fn relative_path_in_project(project_root: &Path, source_path: &Path) -> Option<PathBuf> {
+    if let Ok(rel) = source_path.strip_prefix(project_root) {
+        if rel.as_os_str().is_empty() {
+            return None;
+        }
+        if rel
+            .components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case(".filelane"))
+        {
+            return None;
+        }
+        return Some(rel.to_path_buf());
+    }
+
+    #[cfg(windows)]
+    {
+        let root_norm = project_root
+            .to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase();
+        let src_str = source_path.to_string_lossy().replace('/', "\\");
+        let src_lower = src_str.to_lowercase();
+        if let Some(rest) = src_lower.strip_prefix(&root_norm)
+            && let Some(stripped) = rest.strip_prefix('\\')
+            && !stripped.is_empty()
+        {
+            let original_rel = &src_str[root_norm.len() + 1..];
+            let rel = PathBuf::from(original_rel);
+            if rel
+                .components()
+                .any(|c| c.as_os_str().eq_ignore_ascii_case(".filelane"))
+            {
+                return None;
+            }
+            return Some(rel);
+        }
+    }
+
+    None
+}
+
+/// Compute the mirrored thumbnail root directory inside a project folder.
+pub fn project_thumb_root(project_root: &Path) -> PathBuf {
+    project_root.join(".filelane").join("thumbnails")
+}
+
+/// Compute a short deterministic 8-char hex ID from the source identity (path or
+/// archive entry) so thumbnail filenames remain stable without a random UUID.
+pub fn short_source_id(job: &ThumbTaskDescriptor) -> String {
+    let source_id = if let Some(archive) = &job.archive_source {
+        format!("archive:{}::{}", archive.archive_path, archive.entry_path)
+    } else if let Some(path) = &job.source_path {
+        path.replace('\\', "/").to_lowercase()
+    } else {
+        job.id.clone()
+    };
+
+    let mut hasher = Sha256::new();
+    hasher.update(source_id.as_bytes());
+    let digest = hasher.finalize();
+
+    let mut hex = String::with_capacity(8);
+    for byte in &digest[..4] {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
+}
+
+/// Resolve the thumbnail cache path, mirroring the exact project folder
+/// structure directly under `<project_root>/.filelane/thumbnails/<relative_dir>/`
+/// with `<filename>.<id>.<lod>.png` (no leading LOD directory).
+pub fn resolve_cache_path(
+    global_cache_dir: &Path,
+    project_root: Option<&Path>,
+    job: &ThumbTaskDescriptor,
+) -> PathBuf {
+    if job.archive_source.is_none()
+        && let Some(root) = project_root
+        && let Some(src) = job.source_path.as_deref()
+        && let Some(rel) = relative_path_in_project(root, Path::new(src))
+    {
+        let mut mirrored = project_thumb_root(root).join(rel);
+        let id = short_source_id(job);
+        let lod = lod_dir_name(job.target_lod);
+        let file_name = mirrored
+            .file_name()
+            .map(|n| format!("{}.{id}.{lod}.png", n.to_string_lossy()))
+            .unwrap_or_else(|| format!("{id}.{lod}.png"));
+        mirrored.set_file_name(file_name);
+        return mirrored;
+    }
+    cache_path(global_cache_dir, job)
+}
+
 /// Check whether a non-empty cached thumbnail already exists on disk.
 pub fn exists(path: &Path) -> bool {
     fs::metadata(path)
         .map(|meta| meta.is_file() && meta.len() > 0)
         .unwrap_or(false)
+}
+
+/// Check whether a cached thumbnail exists and is not older than `source_mtime_ms`.
+/// When `source_mtime_ms` is 0, presence and non-zero size are sufficient.
+pub fn is_fresh(path: &Path, source_mtime_ms: u64) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() == 0 {
+        return false;
+    }
+    if source_mtime_ms == 0 {
+        return true;
+    }
+    let Ok(modified) = meta.modified() else {
+        return true;
+    };
+    let Ok(duration) = modified.duration_since(std::time::UNIX_EPOCH) else {
+        return true;
+    };
+    // Allow 2s filesystem timestamp granularity tolerance.
+    duration.as_millis() as u64 + 2000 >= source_mtime_ms
 }
 
 /// Atomically persist encoded thumbnail bytes to `path` using a sibling temp file + rename.
@@ -221,6 +342,44 @@ mod tests {
         assert_ne!(cache_key(&base), cache_key(&newer));
         assert_ne!(cache_key(&base), cache_key(&higher));
         assert_eq!(cache_key(&base).len(), 64);
+    }
+
+    #[test]
+    fn mirrors_project_folder_structure_for_thumbnails() {
+        let global = tempfile::tempdir().unwrap();
+        let proj = tempfile::tempdir().unwrap();
+        let src_inside = proj.path().join("平面设计").join("制作").join("poster.psd");
+        let job_inside = ThumbTaskDescriptor {
+            id: "item-psd".to_string(),
+            source_path: Some(src_inside.to_string_lossy().to_string()),
+            archive_source: None,
+            mtime_ms: 1000,
+            target_lod: LodLevel::Lod1,
+        };
+
+        let resolved = resolve_cache_path(global.path(), Some(proj.path()), &job_inside);
+        let id = short_source_id(&job_inside);
+        let expected = proj
+            .path()
+            .join(".filelane")
+            .join("thumbnails")
+            .join("平面设计")
+            .join("制作")
+            .join(format!("poster.psd.{id}.lod1.png"));
+        assert_eq!(resolved, expected);
+
+        // Files outside the project root fall back to the global app cache.
+        let external = ThumbTaskDescriptor {
+            id: "item-ext".to_string(),
+            source_path: Some("/outside/dir/photo.jpg".to_string()),
+            archive_source: None,
+            mtime_ms: 1000,
+            target_lod: LodLevel::Lod1,
+        };
+        assert_eq!(
+            resolve_cache_path(global.path(), Some(proj.path()), &external),
+            cache_path(global.path(), &external)
+        );
     }
 
     #[test]

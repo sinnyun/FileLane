@@ -47,6 +47,7 @@ struct ThumbJobResult {
 /// batched IPC event emitter thread.
 pub struct ThumbWorkerRuntime {
     queue: Arc<PriorityThumbQueue>,
+    project_root: Arc<RwLock<Option<PathBuf>>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -76,6 +77,8 @@ impl ThumbWorkerRuntime {
             .map_err(|err| format!("Failed to spawn thumbnail emitter thread: {err}"))?;
 
         let dispatcher_queue = Arc::clone(&queue);
+        let project_root: Arc<RwLock<Option<PathBuf>>> = Arc::new(RwLock::new(None));
+        let dispatcher_project_root = Arc::clone(&project_root);
         let failed_cache = Arc::new(RwLock::new(HashSet::<String>::new()));
         let hit_cache = Arc::new(RwLock::new(HashSet::<PathBuf>::new()));
         let prune_dir = cache_dir.clone();
@@ -95,6 +98,7 @@ impl ThumbWorkerRuntime {
                     ctx,
                     dispatcher_queue,
                     cache_dir,
+                    dispatcher_project_root,
                     tx,
                     failed_cache,
                     hit_cache,
@@ -104,8 +108,17 @@ impl ThumbWorkerRuntime {
 
         Ok(Self {
             queue,
+            project_root,
             threads: Mutex::new(vec![dispatcher_handle, emitter_handle]),
         })
+    }
+
+    pub fn set_project_root(&self, root: Option<PathBuf>) -> Option<PathBuf> {
+        let out_cache = root.as_deref().map(cache::project_thumb_root);
+        if let Ok(mut guard) = self.project_root.write() {
+            *guard = root;
+        }
+        out_cache
     }
 
     pub fn shutdown_and_join(&self) {
@@ -125,6 +138,7 @@ fn run_dispatcher_loop(
     ctx: Context,
     queue: Arc<PriorityThumbQueue>,
     cache_dir: PathBuf,
+    project_root: Arc<RwLock<Option<PathBuf>>>,
     tx: mpsc::Sender<ThumbJobResult>,
     failed_cache: Arc<RwLock<HashSet<String>>>,
     hit_cache: Arc<RwLock<HashSet<PathBuf>>>,
@@ -136,7 +150,9 @@ fn run_dispatcher_loop(
 
         // Fast-path memory hit check on dispatcher thread avoids rayon scheduling
         // and disk stat syscalls for already-generated thumbnails.
-        let out_path = cache::cache_path(&cache_dir, &job.task);
+        let active_project_root = project_root.read().ok().and_then(|g| g.clone());
+        let out_path =
+            cache::resolve_cache_path(&cache_dir, active_project_root.as_deref(), &job.task);
         if hit_cache.read().is_ok_and(|guard| guard.contains(&out_path)) {
             let _ = tx.send(ThumbJobResult {
                 generation: job.generation,
@@ -163,6 +179,7 @@ fn run_dispatcher_loop(
                 &job_ctx,
                 &job_queue,
                 &job_cache_dir,
+                active_project_root.as_deref(),
                 job,
                 &job_tx,
                 &job_failed,
@@ -198,6 +215,7 @@ fn process_job(
     ctx: &Context,
     queue: &PriorityThumbQueue,
     cache_dir: &Path,
+    project_root: Option<&Path>,
     job: ThumbJob,
     tx: &mpsc::Sender<ThumbJobResult>,
     failed_cache: &RwLock<HashSet<String>>,
@@ -226,8 +244,8 @@ fn process_job(
         return;
     }
 
-    let out_path = cache::cache_path(cache_dir, &job.task);
-    if cache::exists(&out_path) {
+    let out_path = cache::resolve_cache_path(cache_dir, project_root, &job.task);
+    if cache::is_fresh(&out_path, job.task.mtime_ms) {
         record_hit(hit_cache, out_path.clone());
         let _ = tx.send(ThumbJobResult {
             generation: job.generation,
@@ -246,7 +264,7 @@ fn process_job(
     let decoded = match decode_source(ctx, &job, max_dim) {
         Ok(img) => img,
         Err(err) => {
-            tracing::warn!(id = %job.task.id, error = %err, "thumbnail unavailable");
+            tracing::debug!(id = %job.task.id, error = %err, "thumbnail unavailable");
             if !fail_key.starts_with(':') {
                 record_failed(failed_cache, fail_key);
             }
@@ -344,7 +362,26 @@ fn decode_source(ctx: &Context, job: &ThumbJob, _size: u32) -> Result<image::Dyn
             return Err("No native preview available".into());
         }
     }
-    image::load_from_memory(&load_source_bytes(ctx, job)?).map_err(|e| e.to_string())
+    match image::load_from_memory(&load_source_bytes(ctx, job)?) {
+        Ok(img) => Ok(img),
+        Err(err) => {
+            // Fall back to Windows shell thumbnail when raster decode hits memory limits
+            // (e.g. massive print posters) or unsupported pixel layouts.
+            #[cfg(windows)]
+            if job.task.archive_source.is_none()
+                && let Some(path) = job.task.source_path.as_deref().map(Path::new)
+                && let Some(mut bgra) = rf_win::thumbs::picture_only(path, _size)
+            {
+                for pixel in bgra.data.chunks_exact_mut(4) {
+                    pixel.swap(0, 2);
+                }
+                if let Some(rgba) = image::RgbaImage::from_raw(bgra.width, bgra.height, bgra.data) {
+                    return Ok(image::DynamicImage::ImageRgba8(rgba));
+                }
+            }
+            Err(err.to_string())
+        }
+    }
 }
 
 fn load_source_bytes(ctx: &Context, job: &ThumbJob) -> Result<Vec<u8>, String> {

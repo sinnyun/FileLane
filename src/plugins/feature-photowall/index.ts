@@ -44,15 +44,49 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
     const createdRoots = new Set<string>();
     const scanRevisions = new Map<string, number>();
 
-    const ensureRootFolderNode = (rootPath: string, totalIndexed: number, bumpRevision: boolean): void => {
+    const normalizePathKey = (raw: string): string =>
+      raw.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+    const findExistingRootFolder = (
+      items: ReadonlyMap<string, import('@shared/domain').CanvasItem>,
+      rootPath: string,
+    ) => {
       const rootId = buildRootFolderId(rootPath);
+      const byId = items.get(rootId);
+      if (byId) {
+        return byId;
+      }
+      const targetKey = normalizePathKey(rootPath);
+      for (const candidate of items.values()) {
+        if (
+          (candidate.kind === 'folder' || candidate.kind === 'group') &&
+          candidate.sourcePath &&
+          normalizePathKey(candidate.sourcePath) === targetKey
+        ) {
+          return candidate;
+        }
+      }
+      return undefined;
+    };
+
+    const ensureRootFolderNode = (
+      rootPath: string,
+      totalIndexed: number,
+      bumpRevision: boolean,
+    ): { matchedProjectRoot: boolean } => {
       const state = ctx.canvasState.getState();
-      const existingRoot = state.items.get(rootId);
+      const existingRoot = findExistingRootFolder(state.items, rootPath);
       const prevRev = scanRevisions.get(rootPath) ?? 0;
       const nextRev = bumpRevision ? prevRev + 1 : prevRev;
       scanRevisions.set(rootPath, nextRev);
 
       if (!existingRoot) {
+        // If the active workspace already owns this project root (e.g. background
+        // thumbnail prewarm in Project Mode after user removed/reorganized nodes),
+        // do not spawn an unsolicited duplicate root folder node.
+        if (state.rootPath && normalizePathKey(state.rootPath) === normalizePathKey(rootPath) && state.items.size > 0) {
+          return { matchedProjectRoot: true };
+        }
         const containerIndex = createdRoots.size;
         const rootContainer = createRootFolderContainer(rootPath, containerIndex);
         rootContainer.metadata = {
@@ -77,7 +111,7 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
         }
         createdRoots.add(rootPath);
         ctx.canvasState.enqueueUpserts([rootContainer]);
-        return;
+        return { matchedProjectRoot: false };
       }
 
       const prevCount =
@@ -91,7 +125,7 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
       if (prevCount !== totalIndexed || prevStoredRev !== nextRev) {
         ctx.canvasState.enqueueTransientPatches([
           {
-            id: rootId,
+            id: existingRoot.id,
             metadata: {
               ...existingRoot.metadata,
               lazyDirectory: true,
@@ -101,6 +135,7 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
           },
         ]);
       }
+      return { matchedProjectRoot: existingRoot.metadata.isProjectRoot === true };
     };
 
     ctx.effect(() => {
@@ -187,11 +222,15 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
 
       disposers.push(
         ctx.on('fs:scan-complete', (payload) => {
-          ensureRootFolderNode(payload.rootPath, payload.totalIndexed, true);
+          const { matchedProjectRoot } = ensureRootFolderNode(
+            payload.rootPath,
+            payload.totalIndexed,
+            true,
+          );
           ctx.canvasState.flush();
           ctx.canvasState.setIndexedTotalCount(payload.totalIndexed);
           ctx.canvasState.setScanState(null, false);
-          if (!payload.cancelled && payload.totalIndexed > 0) {
+          if (!payload.cancelled && payload.totalIndexed > 0 && !matchedProjectRoot) {
             const name = payload.rootPath.split(/[\\/]/).filter(Boolean).pop() || payload.rootPath;
             ctx.ui.pushToast(
               `已挂载目录「${name}」（共索引 ${payload.totalIndexed} 项，按层懒加载）`,

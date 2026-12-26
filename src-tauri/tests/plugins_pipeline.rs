@@ -1028,3 +1028,200 @@ async fn windows_search_requires_scope_and_limits_local_fallback() {
         assert!(Path::new(entry["path"].as_str().unwrap()).starts_with(dir.join("inside")));
     }
 }
+
+#[tokio::test]
+#[ignore = "Manual real-project smoke test (set FILELANE_TEST_PROJECT_DIR)"]
+async fn real_project_sync_smoke() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            std::env::var("RUST_LOG").unwrap_or_else(|_| "info,filelane_lib=info".to_string()),
+        )
+        .with_test_writer()
+        .try_init();
+
+    let project_dir = std::env::var("FILELANE_TEST_PROJECT_DIR")
+        .unwrap_or_else(|_| r"D:\桌面文件夹\测试".to_string());
+    let tmp = tempdir().unwrap();
+    let kernel = build_headless_kernel(tmp.path().join("cache"), tmp.path().join("config"))
+        .await
+        .unwrap();
+    let mut rx = kernel.events().subscribe();
+    let bridge = kernel.bridge();
+
+    // 1. Bind mirrored thumbnail root to project directory.
+    let root_resp = bridge
+        .invoke(
+            commands::THUMB_SET_PROJECT_ROOT,
+            serde_json::json!({ "rootPath": project_dir }),
+        )
+        .await
+        .unwrap();
+    println!("[test] thumb:set-project-root => {root_resp}");
+
+    // 2. Start watching the project directory (exact same order as projectBackgroundSync).
+    let watch_resp = bridge
+        .invoke(
+            commands::FS_WATCH_DIRECTORY,
+            serde_json::json!({ "rootPath": project_dir }),
+        )
+        .await
+        .unwrap();
+    println!("[test] fs:watch-directory => {watch_resp}");
+
+    // 3. Save initial single-root project.json inside <project>/.filelane/project.json.
+    let project_file = Path::new(&project_dir)
+        .join(".filelane")
+        .join("project.json");
+    let _ = bridge
+        .invoke(
+            commands::HOST_SAVE_WORKSPACE,
+            serde_json::json!({
+                "path": project_file,
+                "document": {
+                    "version": 1,
+                    "name": "测试",
+                    "rootPath": project_dir,
+                    "viewport": {
+                        "x": 0, "y": 0, "zoom": 1, "width": 1280, "height": 720,
+                        "bounds": { "minX": 0, "minY": 0, "maxX": 1280, "maxY": 720 }
+                    },
+                    "items": [{
+                        "id": "proj-root-test",
+                        "kind": "folder",
+                        "title": "测试",
+                        "sourcePath": project_dir,
+                        "archiveSource": null,
+                        "mimeType": null,
+                        "position": { "x": 100, "y": 80 },
+                        "size": { "width": 520, "height": 380 },
+                        "rotation": 0,
+                        "zIndex": 1,
+                        "parentGroupId": null,
+                        "displayUrl": null,
+                        "loadedLod": "lod0",
+                        "metadata": { "manual": true, "lazyDirectory": true, "isProjectRoot": true }
+                    }],
+                    "relations": [],
+                    "savedAt": "2026-12-26T16:00:00Z"
+                }
+            }),
+        )
+        .await
+        .unwrap();
+
+    // 4. Launch full background scan and queue lod1 thumbnails for image/design entries.
+    let scan_resp = bridge
+        .invoke(
+            commands::FS_SCAN_DIRECTORY,
+            serde_json::json!({ "rootPath": project_dir }),
+        )
+        .await
+        .unwrap();
+    println!("[test] fs:scan-directory => {scan_resp}");
+
+    let mut total_indexed = 0usize;
+    let mut queued_thumbs = 0usize;
+    let mut ready_thumbs = 0usize;
+    let mut watcher_events = 0usize;
+    let mut leaked_filelane_paths: Vec<String> = Vec::new();
+    let mut watcher_paths: Vec<String> = Vec::new();
+    let mut scan_done = false;
+    let idle_deadline = Duration::from_secs(3);
+
+    loop {
+        let wait_dur = if scan_done {
+            idle_deadline
+        } else {
+            Duration::from_secs(20)
+        };
+        match timeout(wait_dur, recv_event(&mut rx)).await {
+            Ok(Some(ev)) => match ev.event.as_str() {
+                events::FS_CHUNK_READY => {
+                    let payload: FsChunkReadyPayload = serde_json::from_value(ev.payload).unwrap();
+                    total_indexed = payload.total_indexed;
+                    let batch: Vec<serde_json::Value> = payload
+                        .entries
+                        .into_iter()
+                        .filter(|e| {
+                            let p = e.path.replace('\\', "/").to_lowercase();
+                            if p.contains("/.filelane/") {
+                                return false;
+                            }
+                            let ext = Path::new(&e.name)
+                                .extension()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("")
+                                .to_ascii_lowercase();
+                            matches!(e.kind, filelane_lib::shared::domain::CanvasItemKind::Image)
+                                || matches!(
+                                    ext.as_str(),
+                                    "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico" | "avif"
+                                        | "heic" | "heif" | "tif" | "tiff" | "psd" | "psb" | "ai"
+                                        | "eps" | "raw" | "dng" | "cr2" | "cr3" | "nef" | "arw"
+                                )
+                        })
+                        .map(|e| {
+                            serde_json::json!({
+                                "id": e.id,
+                                "sourcePath": e.path,
+                                "archiveSource": null,
+                                "mtimeMs": e.mtime_ms,
+                                "targetLod": "lod1"
+                            })
+                        })
+                        .collect();
+                    if !batch.is_empty() {
+                        queued_thumbs += batch.len();
+                        let _ = bridge
+                            .invoke(
+                                commands::THUMB_REQUEST_BATCH,
+                                serde_json::json!({ "items": batch }),
+                            )
+                            .await;
+                    }
+                }
+                events::FS_SCAN_COMPLETE => {
+                    let payload: FsScanCompletePayload =
+                        serde_json::from_value(ev.payload).unwrap();
+                    total_indexed = payload.total_indexed;
+                    scan_done = true;
+                    println!(
+                        "[test] fs:scan-complete total_indexed={} elapsed_ms={} queued_thumbs={}",
+                        payload.total_indexed, payload.elapsed_ms, queued_thumbs
+                    );
+                }
+                events::THUMB_BATCH_READY => {
+                    let payload: ThumbBatchReadyPayload =
+                        serde_json::from_value(ev.payload).unwrap();
+                    ready_thumbs += payload.items.len();
+                }
+                events::FS_ITEMS_CHANGED => {
+                    let payload: FsItemsChangedPayload =
+                        serde_json::from_value(ev.payload).unwrap();
+                    watcher_events += payload.changes.len();
+                    for ch in payload.changes {
+                        let norm = ch.path.replace('\\', "/").to_lowercase();
+                        if norm.contains("/.filelane/") || norm.ends_with("/.filelane") {
+                            leaked_filelane_paths.push(ch.path.clone());
+                        }
+                        watcher_paths.push(ch.path);
+                    }
+                }
+                _ => {}
+            },
+            Ok(None) | Err(_) => break,
+        }
+    }
+
+    println!(
+        "[test] SUMMARY: total_indexed={total_indexed}, queued_thumbs={queued_thumbs}, ready_thumbs={ready_thumbs}, watcher_events={watcher_events}, leaked_filelane={}",
+        leaked_filelane_paths.len()
+    );
+    if !watcher_paths.is_empty() {
+        println!("[test] watcher_paths: {watcher_paths:?}");
+    }
+    assert!(
+        leaked_filelane_paths.is_empty(),
+        "fs_watcher leaked .filelane paths: {leaked_filelane_paths:?}"
+    );
+}

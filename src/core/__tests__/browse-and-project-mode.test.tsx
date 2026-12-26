@@ -1,10 +1,15 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Viewport } from '@shared/domain';
+import { IPC_COMMANDS } from '@shared/protocol';
+import { FrontendKernel } from '../kernel';
+import { AppShell } from '../shell/AppShell';
 import { BrowseAddressBar } from '../shell/BrowseAddressBar';
+import { ProjectHomeView } from '../shell/ProjectHomeView';
 import { ProjectManagerModal } from '../shell/ProjectManagerModal';
 import {
   BROWSE_NODE_ID,
+  PROJECTS_STORAGE_KEY,
   createBrowseWorkspaceDocument,
   createProjectRootDocument,
   getParentPath,
@@ -190,5 +195,108 @@ describe('ProjectManagerModal', () => {
 
     fireEvent.click(screen.getByText('打开'));
     expect(onOpenProject).toHaveBeenCalledWith(project.id);
+  });
+});
+
+describe('ProjectHomeView', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders project cards and opens a project on click', () => {
+    const projA = makeProjectRecord('D:\\Projects\\Brand', '品牌设计');
+    const projB = makeProjectRecord('D:\\Projects\\Video', '视频包装');
+    const onOpenProject = vi.fn();
+    const onCreateFromPicker = vi.fn();
+
+    render(
+      <ProjectHomeView
+        projects={[projA, projB]}
+        openProjectIds={new Set([projA.id])}
+        currentBrowsePath={'D:\\Temp'}
+        onOpenProject={onOpenProject}
+        onCreateFromPicker={onCreateFromPicker}
+        onPromoteCurrentBrowse={vi.fn()}
+        onRenameProject={vi.fn()}
+        onTogglePinProject={vi.fn()}
+        onRemoveProject={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('项目主页')).toBeInTheDocument();
+    expect(screen.getByText('品牌设计')).toBeInTheDocument();
+    expect(screen.getByText('已打开')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('视频包装'));
+    expect(onOpenProject).toHaveBeenCalledWith(projB.id);
+
+    fireEvent.click(screen.getByText('新建 / 打开项目'));
+    expect(onCreateFromPicker).toHaveBeenCalledTimes(1);
+  });
+
+  it('generates distinct deterministic IDs for Chinese/Unicode project paths on the same drive', () => {
+    const a = makeProjectRecord('D:\\桌面文件夹\\测试');
+    const b = makeProjectRecord('D:\\桌面文件夹\\新项目');
+    const aAgain = makeProjectRecord('d:/桌面文件夹/测试/');
+    expect(a.id).not.toBe(b.id);
+    expect(a.id).toBe(aAgain.id);
+  });
+
+  it('adds multiple Chinese projects on the same drive and switches between them in AppShell', async () => {
+    localStorage.removeItem(PROJECTS_STORAGE_KEY);
+    const kernel = new FrontendKernel();
+    await kernel.boot({ loadConfig: false });
+
+    const pickedPaths = ['D:\\桌面文件夹\\测试', 'D:\\桌面文件夹\\新项目'];
+    let pickIndex = 0;
+    kernel.bridge.setMockHandler(IPC_COMMANDS.HOST_PICK_DIRECTORY, async () => ({
+      path: pickedPaths[pickIndex++] ?? null,
+    }));
+
+    try {
+      render(<AppShell kernel={kernel} />);
+
+      // Switch to Project Mode (shows Project Home).
+      fireEvent.click(screen.getByRole('button', { name: /项目模式/ }));
+      expect(await screen.findByTestId('project-home-view')).toBeInTheDocument();
+
+      // Add first Chinese project on D:.
+      fireEvent.click(screen.getByRole('button', { name: /新建 \/ 打开项目/ }));
+      await waitFor(() => {
+        expect(kernel.state.getState().rootPath).toBe('D:\\桌面文件夹\\测试');
+      });
+
+      // Return to Project Home and add second Chinese project on D:.
+      fireEvent.click(screen.getByRole('tab', { name: /项目主页/ }));
+      expect(await screen.findByTestId('project-home-view')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /新建 \/ 打开项目/ }));
+      await waitFor(() => {
+        expect(kernel.state.getState().rootPath).toBe('D:\\桌面文件夹\\新项目');
+      });
+
+      // Both projects exist and have their own tabs.
+      expect(screen.getByRole('button', { name: '项目 (2)' })).toBeInTheDocument();
+      const tabA = screen.getByRole('tab', { name: /测试/ });
+      const tabB = screen.getByRole('tab', { name: /新项目/ });
+      expect(tabB).toHaveAttribute('aria-selected', 'true');
+
+      // Switch back to first project tab.
+      fireEvent.click(tabA);
+      await waitFor(() => {
+        expect(kernel.state.getState().rootPath).toBe('D:\\桌面文件夹\\测试');
+      });
+      expect(tabA).toHaveAttribute('aria-selected', 'true');
+
+      // Switch back to second project tab.
+      fireEvent.click(tabB);
+      await waitFor(() => {
+        expect(kernel.state.getState().rootPath).toBe('D:\\桌面文件夹\\新项目');
+      });
+      expect(tabB).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      cleanup();
+      await kernel.dispose();
+      localStorage.removeItem(PROJECTS_STORAGE_KEY);
+    }
   });
 });

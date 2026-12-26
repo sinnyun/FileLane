@@ -33,6 +33,7 @@ pub mod commands {
 
     pub const THUMB_SET_PRIORITY_VIEWPORT: &str = "thumb:set-priority-viewport";
     pub const THUMB_REQUEST_BATCH: &str = "thumb:request-batch";
+    pub const THUMB_SET_PROJECT_ROOT: &str = "thumb:set-project-root";
 
     pub const ARCHIVE_LIST_ENTRIES: &str = "archive:list-entries";
 }
@@ -340,6 +341,19 @@ pub struct RequestThumbBatchRequest {
 #[serde(rename_all = "camelCase")]
 pub struct RequestThumbBatchResponse {
     pub queued: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetThumbProjectRootRequest {
+    pub root_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetThumbProjectRootResponse {
+    pub root_path: Option<String>,
+    pub cache_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

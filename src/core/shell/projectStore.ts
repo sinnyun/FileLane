@@ -235,6 +235,31 @@ export function sortProjects(projects: readonly ProjectRecord[]): ProjectRecord[
   });
 }
 
+function hashPathKey(normalizedKey: string): string {
+  // Deterministic 64-bit hex digest (dual 32-bit FNV/mix) so Unicode/CJK paths
+  // on the same drive never collide on project IDs.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < normalizedKey.length; i += 1) {
+    const ch = normalizedKey.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+export function buildProjectId(rootPath: string): string {
+  const normalized = normalizePathKey(rootPath);
+  const asciiSlug = normalized
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 24);
+  const hash = hashPathKey(normalized);
+  return asciiSlug ? `proj-${asciiSlug}-${hash}` : `proj-${hash}`;
+}
+
 export function loadProjects(): ProjectRecord[] {
   if (typeof localStorage === 'undefined') {
     return [];
@@ -248,16 +273,30 @@ export function loadProjects(): ProjectRecord[] {
     if (!Array.isArray(parsed)) {
       return [];
     }
-    return sortProjects(
-      parsed.filter(
-        (entry): entry is ProjectRecord =>
-          Boolean(entry) &&
-          typeof entry === 'object' &&
-          typeof (entry as ProjectRecord).id === 'string' &&
-          typeof (entry as ProjectRecord).rootPath === 'string' &&
-          typeof (entry as ProjectRecord).name === 'string',
-      ),
-    );
+    const seenPaths = new Set<string>();
+    const seenIds = new Set<string>();
+    const normalized: ProjectRecord[] = [];
+    for (const entry of parsed) {
+      if (
+        !entry ||
+        typeof entry !== 'object' ||
+        typeof (entry as ProjectRecord).id !== 'string' ||
+        typeof (entry as ProjectRecord).rootPath !== 'string' ||
+        typeof (entry as ProjectRecord).name !== 'string'
+      ) {
+        continue;
+      }
+      const rec = entry as ProjectRecord;
+      const pathKey = normalizePathKey(rec.rootPath);
+      if (seenPaths.has(pathKey)) {
+        continue;
+      }
+      seenPaths.add(pathKey);
+      const id = seenIds.has(rec.id) ? buildProjectId(rec.rootPath) : rec.id;
+      seenIds.add(id);
+      normalized.push(id === rec.id ? rec : { ...rec, id });
+    }
+    return sortProjects(normalized);
   } catch {
     return [];
   }
@@ -317,8 +356,7 @@ export function removeWebProjectDoc(projectId: string): void {
 
 export function makeProjectRecord(rootPath: string, name?: string): ProjectRecord {
   const now = new Date().toISOString();
-  const key = normalizePathKey(rootPath).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const id = `proj-${key || Date.now()}`;
+  const id = buildProjectId(rootPath);
   return {
     id,
     name: name?.trim() || getPathBaseName(rootPath),

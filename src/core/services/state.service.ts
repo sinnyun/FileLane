@@ -78,6 +78,37 @@ export interface BatchDiffFlushCallbacks {
   ) => void;
 }
 
+function isEphemeralThumbAssetUrl(url: string | null | undefined): boolean {
+  if (!url) {
+    return false;
+  }
+  const normalized = decodeURIComponentSafe(url).replace(/\\/g, '/').toLowerCase();
+  return (
+    normalized.startsWith('asset://') ||
+    normalized.includes('://asset.localhost/') ||
+    normalized.includes('/.filelane/thumbnails/')
+  );
+}
+
+function decodeURIComponentSafe(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function isInternalMetadataPath(path: string | null | undefined): boolean {
+  if (!path) {
+    return false;
+  }
+  return path
+    .replace(/\\/g, '/')
+    .toLowerCase()
+    .split('/')
+    .some((seg) => seg === '.filelane' || seg === '.lane');
+}
+
 function nowMs(): number {
   if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
     return performance.now();
@@ -192,31 +223,104 @@ export class BatchDiffBuffer {
     if (this.disposed || changes.length === 0) {
       return;
     }
+    const normalizePath = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    const parentOf = (p: string) => {
+      const norm = normalizePath(p);
+      const slash = norm.lastIndexOf('/');
+      return slash > 0 ? norm.slice(0, slash) : '';
+    };
+
+    const items = this.store.getState().items;
     const itemsByPath = new Map<string, string>();
-    for (const [id, item] of this.store.getState().items) {
+    const lazyFolderIdsByPath = new Map<string, string[]>();
+    for (const [id, item] of items) {
       if (item.sourcePath) {
-        itemsByPath.set(item.sourcePath, id);
+        const key = normalizePath(item.sourcePath);
+        itemsByPath.set(key, id);
+        if (
+          (item.kind === 'folder' || item.kind === 'group') &&
+          item.metadata.lazyDirectory === true
+        ) {
+          const list = lazyFolderIdsByPath.get(key) ?? [];
+          list.push(id);
+          lazyFolderIdsByPath.set(key, list);
+        }
       }
     }
 
+    const touchedFolderIds = new Set<string>();
+
     for (const change of changes) {
+      if (isInternalMetadataPath(change.path)) {
+        continue;
+      }
+      const pathKey = normalizePath(change.path);
+      const parentKey = parentOf(change.path);
+      for (const folderId of lazyFolderIdsByPath.get(parentKey) ?? []) {
+        touchedFolderIds.add(folderId);
+      }
+
       if (change.kind === 'removed') {
-        const existingId = change.entry?.id ?? itemsByPath.get(change.path);
+        const existingId =
+          itemsByPath.get(pathKey) ??
+          (change.entry && items.has(change.entry.id) ? change.entry.id : undefined);
         if (existingId) {
           this.pendingUpserts.delete(existingId);
           this.pendingPatches.delete(existingId);
           this.pendingDeletes.add(existingId);
         }
       } else if (change.entry) {
-        const item = entryToItem(change.entry);
-        const existingId = itemsByPath.get(change.path);
-        if (existingId && existingId !== item.id) {
-          this.pendingDeletes.add(existingId);
+        // Shallow-lazy architecture: live watcher events MUST NOT blindly spawn
+        // arbitrary nested files onto the canvas. Only update items already on
+        // the canvas; lazy folder nodes refresh in-place via scanRevision.
+        const existingId =
+          itemsByPath.get(pathKey) ?? (items.has(change.entry.id) ? change.entry.id : undefined);
+        if (!existingId) {
+          continue;
         }
-        this.pendingDeletes.delete(item.id);
-        this.pendingUpserts.set(item.id, item);
-        this.pendingPatches.delete(item.id);
+        const existingItem = items.get(existingId);
+        if (!existingItem) {
+          continue;
+        }
+        const incoming = entryToItem(change.entry);
+        this.pendingDeletes.delete(existingId);
+        this.enqueuePatches(
+          [
+            {
+              id: existingId,
+              title: incoming.title,
+              mimeType: incoming.mimeType,
+              metadata: {
+                ...existingItem.metadata,
+                size: change.entry.size,
+                mtimeMs: change.entry.mtimeMs,
+              },
+            },
+          ],
+          { transient: true },
+        );
       }
+    }
+
+    for (const folderId of touchedFolderIds) {
+      const folder = items.get(folderId);
+      if (!folder) {
+        continue;
+      }
+      const nextRev =
+        (typeof folder.metadata.scanRevision === 'number' ? folder.metadata.scanRevision : 0) + 1;
+      this.enqueuePatches(
+        [
+          {
+            id: folderId,
+            metadata: {
+              ...folder.metadata,
+              scanRevision: nextRev,
+            },
+          },
+        ],
+        { transient: true },
+      );
     }
     this.scheduleSteadyFlush();
   }
@@ -666,12 +770,26 @@ export class StateService extends Service {
   loadWorkspaceDocument(doc: WorkspaceDocument): void {
     this.buffer.clearPending();
     const nextItems = new Map<string, CanvasItem>();
+    const cleanItems: CanvasItem[] = [];
     for (const item of doc.items) {
-      nextItems.set(item.id, item);
+      if (isInternalMetadataPath(item.sourcePath)) {
+        continue;
+      }
+      const sanitizedItem =
+        (item.sourcePath || item.archiveSource) && isEphemeralThumbAssetUrl(item.displayUrl)
+          ? { ...item, displayUrl: null, loadedLod: 'lod0' as const }
+          : item;
+      nextItems.set(sanitizedItem.id, sanitizedItem);
+      cleanItems.push(sanitizedItem);
     }
     const nextRelations = new Map<string, CanvasRelation>();
+    const cleanRelations: CanvasRelation[] = [];
     for (const relation of doc.relations) {
+      if (!nextItems.has(relation.sourceId) || !nextItems.has(relation.targetId)) {
+        continue;
+      }
       nextRelations.set(relation.id, relation);
+      cleanRelations.push(relation);
     }
     const temporalState = this.temporal.getState();
     temporalState.pause();
@@ -686,15 +804,15 @@ export class StateService extends Service {
         },
         rootPath: doc.rootPath,
         workspaceName: doc.name,
-        indexedTotalCount: doc.items.length,
+        indexedTotalCount: cleanItems.length,
       });
     } finally {
       temporalState.resume();
     }
     temporalState.clear();
     this.emitHistoryState();
-    this.ctx.emit('canvas:items-added', { items: doc.items });
-    this.ctx.emit('canvas:relations-changed', { relations: doc.relations });
+    this.ctx.emit('canvas:items-added', { items: cleanItems });
+    this.ctx.emit('canvas:relations-changed', { relations: cleanRelations });
     this.ctx.emit('viewport:changed', { viewport: doc.viewport });
   }
 

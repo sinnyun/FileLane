@@ -185,4 +185,68 @@ describe('FolderTreeSidebar dual tabs', () => {
       );
     });
   });
+
+  it('nests multi-level subfolders by sourcePath and lazy directory expansion', async () => {
+    const root = makeFolder('root', '项目', 'D:\\Proj');
+    const sub = makeFolder('sub', '平面设计', 'D:\\Proj\\平面设计');
+    const grand = makeFolder('grand', '制作', 'D:\\Proj\\平面设计\\制作');
+    const items = new Map<string, CanvasItem>([
+      [root.id, root],
+      [sub.id, sub],
+      [grand.id, grand],
+    ]);
+
+    const bridge = createMockBridge({
+      'D:\\Proj': [
+        {
+          id: 'dir-design',
+          name: '平面设计',
+          path: 'D:\\Proj\\平面设计',
+          kind: 'folder',
+          size: 0,
+          mtimeMs: 1,
+          mimeType: null,
+        },
+        {
+          id: 'dir-video',
+          name: '视频',
+          path: 'D:\\Proj\\视频',
+          kind: 'folder',
+          size: 0,
+          mtimeMs: 1,
+          mimeType: null,
+        },
+      ],
+    });
+
+    render(
+      <FolderTreeSidebar
+        bridge={bridge}
+        items={items}
+        relations={new Map()}
+        selection={new Set()}
+        activeTab="canvas"
+        onSelectFolder={vi.fn()}
+        onOpenSystemFolder={vi.fn()}
+        onSelectSystemFile={vi.fn()}
+        onPreviewSystemFile={vi.fn()}
+        onExpandSubFolder={vi.fn()}
+        onCollapseSubFolder={vi.fn()}
+      />,
+    );
+
+    // All three levels render nested by sourcePath ancestor automatically.
+    const rootRow = screen.getByText('项目').closest('.fl-tree-row') as HTMLElement;
+    const subRow = screen.getByText('平面设计').closest('.fl-tree-row') as HTMLElement;
+    const grandRow = screen.getByText('制作').closest('.fl-tree-row') as HTMLElement;
+    expect(Number.parseInt(subRow.style.paddingLeft, 10)).toBeGreaterThan(
+      Number.parseInt(rootRow.style.paddingLeft, 10),
+    );
+    expect(Number.parseInt(grandRow.style.paddingLeft, 10)).toBeGreaterThan(
+      Number.parseInt(subRow.style.paddingLeft, 10),
+    );
+
+    // Root's lazy subfolders also auto-load on the canvas tree tab.
+    await screen.findByText('视频');
+  });
 });

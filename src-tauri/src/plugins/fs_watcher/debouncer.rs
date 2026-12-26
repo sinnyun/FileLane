@@ -37,6 +37,16 @@ pub fn create_debouncer(
     Ok(debouncer)
 }
 
+fn is_ignored_watch_path(path: &Path) -> bool {
+    path.components().any(|comp| {
+        let name = comp.as_os_str().to_string_lossy().to_ascii_lowercase();
+        matches!(
+            name.as_str(),
+            ".filelane" | ".lane" | ".git" | "node_modules" | ".ds_store" | "thumbs.db" | "desktop.ini"
+        )
+    })
+}
+
 fn handle_debounced_result(
     root_path: &str,
     result: DebounceEventResult,
@@ -49,6 +59,9 @@ fn handle_debounced_result(
             let mut changes = Vec::new();
 
             for event in batch {
+                if is_ignored_watch_path(&event.path) {
+                    continue;
+                }
                 if seen.insert(event.path.clone()) {
                     changes.push(classify_change(&event.path));
                 }
@@ -173,6 +186,24 @@ fn classify_entry(path: &Path, is_dir: bool) -> (CanvasItemKind, Option<String>)
         Some("md") => (CanvasItemKind::File, Some("text/markdown".to_string())),
         Some("txt" | "log" | "csv") => (CanvasItemKind::File, Some("text/plain".to_string())),
         _ => (CanvasItemKind::File, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_internal_filelane_and_lane_paths_case_insensitively() {
+        assert!(is_ignored_watch_path(Path::new(
+            "D:/Proj/.filelane/thumbnails/sub/poster.png.12345678.lod1.png"
+        )));
+        assert!(is_ignored_watch_path(Path::new(
+            "D:/Proj/.FileLane/project.json"
+        )));
+        assert!(is_ignored_watch_path(Path::new("D:/Proj/.lane/state.json")));
+        assert!(is_ignored_watch_path(Path::new("D:/Proj/Thumbs.db")));
+        assert!(!is_ignored_watch_path(Path::new("D:/Proj/design/poster.psd")));
     }
 }
 

@@ -41,6 +41,7 @@ export const IPC_COMMANDS = {
   FS_REVEAL_ENTRY: 'fs:reveal-entry',
   THUMB_SET_PRIORITY_VIEWPORT: 'thumb:set-priority-viewport',
   THUMB_REQUEST_BATCH: 'thumb:request-batch',
+  THUMB_SET_PROJECT_ROOT: 'thumb:set-project-root',
   ARCHIVE_LIST_ENTRIES: 'archive:list-entries',
 } as const;
 
@@ -181,6 +182,10 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.THUMB_REQUEST_BATCH]: {
     request: { generation?: number; items: ThumbTaskDescriptor[] };
     response: { queued: number };
+  };
+  [IPC_COMMANDS.THUMB_SET_PROJECT_ROOT]: {
+    request: { rootPath: string | null };
+    response: { rootPath: string | null; cacheDir: string | null };
   };
   [IPC_COMMANDS.ARCHIVE_LIST_ENTRIES]: {
     request: { archivePath: string; imagesOnly?: boolean };
