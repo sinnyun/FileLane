@@ -213,6 +213,67 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
             store.notify();
           }
         },
+        mergeMaterialAlias: async (sourceName, targetName) => {
+          const rootPath = store.snapshot?.rootPath ?? ctx.canvasState.getState().rootPath;
+          store.config = {
+            ...store.config,
+            overrides: {
+              ...store.config.overrides,
+              materialAliases: {
+                ...store.config.overrides.materialAliases,
+                [sourceName]: targetName,
+              },
+            },
+          };
+          syncConfigToDocument();
+          if (!rootPath) {
+            store.notify();
+            return;
+          }
+          try {
+            const snapshot = await ctx.bridge.invoke(IPC_COMMANDS.INTEL_SET_CONFIG, {
+              rootPath,
+              config: store.config,
+            });
+            if (!disposed) {
+              store.snapshot = snapshot;
+              store.notify();
+              ctx.ui.pushToast(`已合并「${sourceName}」→「${targetName}」`, 'success', 1800);
+            }
+          } catch {
+            store.notify();
+          }
+        },
+        dismissMaterialAlias: async (sourceName) => {
+          const rootPath = store.snapshot?.rootPath ?? ctx.canvasState.getState().rootPath;
+          const nextIgnored = store.config.overrides.ignoredMaterials.includes(sourceName)
+            ? store.config.overrides.ignoredMaterials
+            : [...store.config.overrides.ignoredMaterials, sourceName];
+          store.config = {
+            ...store.config,
+            overrides: {
+              ...store.config.overrides,
+              ignoredMaterials: nextIgnored,
+            },
+          };
+          syncConfigToDocument();
+          if (!rootPath) {
+            store.notify();
+            return;
+          }
+          try {
+            const snapshot = await ctx.bridge.invoke(IPC_COMMANDS.INTEL_SET_CONFIG, {
+              rootPath,
+              config: store.config,
+            });
+            if (!disposed) {
+              store.snapshot = snapshot;
+              store.notify();
+            }
+          } catch {
+            store.notify();
+          }
+        },
         getRuleModalTarget: () => store.ruleModalTarget,
         openRuleModal: (folderAbsPath, title) => {
           const rootPath = store.snapshot?.rootPath ?? ctx.canvasState.getState().rootPath;

@@ -309,6 +309,13 @@ export interface StaleAlert {
   targetMtimeMs: number;
 }
 
+export interface MaterialAliasSuggestion {
+  sourceName: string;
+  targetName: string;
+  reason: string;
+  score: number;
+}
+
 export interface IntelligenceSnapshot {
   rootPath: string;
   analyzedAtMs: number;
@@ -320,4 +327,5 @@ export interface IntelligenceSnapshot {
   folderFolds: FolderFoldSummary[];
   directoryPairs: DirectoryPairSummary[];
   staleAlerts: StaleAlert[];
+  aliasSuggestions?: MaterialAliasSuggestion[];
 }

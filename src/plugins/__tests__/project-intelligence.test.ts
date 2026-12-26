@@ -514,4 +514,45 @@ describe('feature-project-intelligence', () => {
     cleanup();
     kernel.dispose();
   });
+
+  it('renders alias suggestions and applies mergeMaterialAlias via INTEL_SET_CONFIG', async () => {
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureProjectIntelligencePlugin);
+    await kernel.boot({ loadConfig: false });
+
+    const invokeSpy = vi.spyOn(kernel.bridge, 'invoke');
+    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
+    const snap = makeSnapshot();
+    snap.aliasSuggestions = [
+      {
+        sourceName: '华为1024食堂桁架',
+        targetName: '食堂桁架',
+        reason: '相同后缀物料名',
+        score: 85,
+      },
+    ];
+    api.setSnapshot(snap);
+
+    render(createElement(MaterialProgressList, { ctx: kernel.ctx }));
+    expect(screen.getByTestId('alias-suggestions-box')).toBeInTheDocument();
+    expect(screen.getByText('华为1024食堂桁架 → 食堂桁架')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '合并' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(invokeSpy).toHaveBeenCalledWith(
+      IPC_COMMANDS.INTEL_SET_CONFIG,
+      expect.objectContaining({
+        config: expect.objectContaining({
+          overrides: expect.objectContaining({
+            materialAliases: { 华为1024食堂桁架: '食堂桁架' },
+          }),
+        }),
+      }),
+    );
+
+    cleanup();
+    kernel.dispose();
+  });
 });

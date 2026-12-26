@@ -4,10 +4,12 @@
 //! - Two-level folder folding (versions/backups/exports + sequential image atlases)
 //! - Cross-session and post-delivery stale/review alerts
 
+pub mod normalize;
 pub mod parser;
 pub mod rules;
 pub mod sequence;
 pub mod stale;
+pub mod visual;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -26,11 +28,13 @@ use crate::shared::protocol::{
     SetDefaultFolderRulesRequest, SetIntelligenceConfigRequest, commands, events,
 };
 
+use self::normalize::suggest_material_aliases;
 use self::rules::{
     load_default_folder_rules, merge_rules, run_inference, save_default_folder_rules,
 };
 use self::sequence::build_folder_folds;
 use self::stale::{build_directory_pairs, build_material_summaries, compute_deliveries_and_stale};
+use self::visual::infer_visual_candidate_edges;
 
 #[derive(Default)]
 struct IntelState {
@@ -61,6 +65,15 @@ pub fn analyze_entries(
 ) -> IntelligenceSnapshot {
     let rules = merge_rules(default_rules, &config.folder_rules);
     let mut inf = run_inference(root_path, entries, &rules, config);
+    let rejected_set: std::collections::HashSet<(String, String)> = config
+        .overrides
+        .rejected_edges
+        .iter()
+        .map(|e| (e.source_rel_path.clone(), e.target_rel_path.clone()))
+        .collect();
+    let visual_edges =
+        infer_visual_candidate_edges(root_path, &inf.items, &inf.edges, &rejected_set);
+    inf.edges.extend(visual_edges);
     let stale_alerts =
         compute_deliveries_and_stale(&mut inf.items, &inf.edges, &config.deliveries);
     let folder_folds = build_folder_folds(&inf.items, &inf.edges);
@@ -69,6 +82,7 @@ pub fn analyze_entries(
         &inf.parent_of,
         config.planned_materials.as_deref(),
     );
+    let alias_suggestions = suggest_material_aliases(&materials, &config.overrides);
     let directory_pairs = build_directory_pairs(&inf.edges);
     let visible_files_after_fold: usize = folder_folds.iter().map(|f| f.visible_count).sum();
     let total_files = inf.items.len();
@@ -84,6 +98,7 @@ pub fn analyze_entries(
         folder_folds,
         directory_pairs,
         stale_alerts,
+        alias_suggestions,
     }
 }
 
@@ -499,5 +514,97 @@ mod tests {
         assert!(order_file.delivered);
         assert!(order_file.needs_review);
         assert!(!snap.stale_alerts.is_empty());
+    }
+
+    #[test]
+    fn suggests_material_aliases_and_matches_similar_images_via_dhash() {
+        use image::{ImageBuffer, Rgb};
+
+        // 1. Alias normalization suggestions
+        let alias_entries = vec![
+            entry("平面设计文件/制作文件/食堂桁架.cdr", 1000, 10),
+            entry("平面设计文件/延展画面/一次下单文件/华为1024食堂桁架.cdr", 1000, 20),
+            entry("平面设计文件/制作文件/101-拱门.cdr", 1000, 30),
+            entry("平面设计文件/制作文件/101-门头.cdr", 1000, 35),
+        ];
+        let defaults = rules::builtin_default_folder_rules();
+        let alias_snap = analyze_entries(
+            "P:/Huawei",
+            &alias_entries,
+            &defaults,
+            &ProjectIntelligenceConfig::default(),
+        );
+        assert!(alias_snap.alias_suggestions.iter().any(|s| {
+            s.source_name == "华为1024食堂桁架" && s.target_name == "食堂桁架"
+        }));
+        assert!(alias_snap.alias_suggestions.iter().any(|s| {
+            (s.source_name == "门头" && s.target_name == "拱门")
+                || (s.source_name == "拱门" && s.target_name == "门头")
+        }));
+
+        // 2. Visual dHash candidate edge matching on real PNGs in a tempdir
+        let dir = tempfile::tempdir().unwrap();
+        let d_design = dir.path().join("平面设计文件");
+        let d_export = dir.path().join("导出");
+        std::fs::create_dir_all(&d_design).unwrap();
+        std::fs::create_dir_all(&d_export).unwrap();
+
+        let make_gradient = |flip: bool| {
+            ImageBuffer::from_fn(32, 32, |x, y| {
+                let v = if flip { 255 - (x * 8) as u8 } else { (x * 8) as u8 };
+                Rgb([v, (y * 6) as u8, 128])
+            })
+        };
+        let p_anchor = d_design.join("101-拱门.png");
+        let p_same = d_export.join("05.png");
+        let p_diff = d_export.join("06.png");
+        make_gradient(false).save(&p_anchor).unwrap();
+        make_gradient(false).save(&p_same).unwrap();
+        make_gradient(true).save(&p_diff).unwrap();
+
+        let root_str = dir.path().to_string_lossy().into_owned();
+        let img_entries = vec![
+            IndexedEntrySummary {
+                id: "a".into(),
+                name: "101-拱门.png".into(),
+                path: p_anchor.to_string_lossy().into_owned(),
+                kind: CanvasItemKind::Image,
+                size: 100,
+                mtime_ms: BASE + 10 * MIN,
+                mime_type: Some("image/png".into()),
+            },
+            IndexedEntrySummary {
+                id: "s".into(),
+                name: "05.png".into(),
+                path: p_same.to_string_lossy().into_owned(),
+                kind: CanvasItemKind::Image,
+                size: 100,
+                mtime_ms: BASE + 20 * MIN,
+                mime_type: Some("image/png".into()),
+            },
+            IndexedEntrySummary {
+                id: "d".into(),
+                name: "06.png".into(),
+                path: p_diff.to_string_lossy().into_owned(),
+                kind: CanvasItemKind::Image,
+                size: 100,
+                mtime_ms: BASE + 20 * MIN,
+                mime_type: Some("image/png".into()),
+            },
+        ];
+        let v_snap = analyze_entries(
+            &root_str,
+            &img_entries,
+            &defaults,
+            &ProjectIntelligenceConfig::default(),
+        );
+        assert!(v_snap.edges.iter().any(|e| {
+            e.source_rel_path == "平面设计文件/101-拱门.png"
+                && e.target_rel_path == "导出/05.png"
+                && e.confidence == crate::shared::domain::EdgeConfidence::Candidate
+        }));
+        assert!(!v_snap.edges.iter().any(|e| {
+            e.target_rel_path == "导出/06.png"
+        }));
     }
 }

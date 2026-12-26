@@ -485,6 +485,15 @@ pub struct StaleAlert {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MaterialAliasSuggestion {
+    pub source_name: String,
+    pub target_name: String,
+    pub reason: String,
+    pub score: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IntelligenceSnapshot {
     pub root_path: String,
     pub analyzed_at_ms: u64,
@@ -496,4 +505,6 @@ pub struct IntelligenceSnapshot {
     pub folder_folds: Vec<FolderFoldSummary>,
     pub directory_pairs: Vec<DirectoryPairSummary>,
     pub stale_alerts: Vec<StaleAlert>,
+    #[serde(default)]
+    pub alias_suggestions: Vec<MaterialAliasSuggestion>,
 }

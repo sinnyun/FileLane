@@ -336,6 +336,7 @@ export class BridgeService extends Service {
           folderFolds: [],
           directoryPairs: [],
           staleAlerts: [],
+          aliasSuggestions: [],
         } as IpcCommandMap[K]['response'];
       }
       case IPC_COMMANDS.INTEL_GET_SNAPSHOT:

@@ -99,6 +99,8 @@ export interface ProjectIntelligenceApi {
   inspectFile(absOrRelPath: string | null): void;
   confirmEdge(sourceRelPath: string, targetRelPath: string, kind?: EvolutionKind): Promise<void>;
   rejectEdge(sourceRelPath: string, targetRelPath: string): Promise<void>;
+  mergeMaterialAlias(sourceName: string, targetName: string): Promise<void>;
+  dismissMaterialAlias(sourceName: string): Promise<void>;
   getRuleModalTarget(): RuleModalTarget | null;
   openRuleModal(folderAbsPath: string, title: string): void;
   closeRuleModal(): void;

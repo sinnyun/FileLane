@@ -238,6 +238,54 @@ export function MaterialProgressList({ ctx }: MaterialProgressListProps) {
         </div>
       ) : null}
 
+      {snapshot.aliasSuggestions && snapshot.aliasSuggestions.length > 0 ? (
+        <div
+          data-testid="alias-suggestions-box"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            padding: '6px 7px',
+            borderRadius: 6,
+            border: '1px dashed rgba(251, 191, 36, 0.45)',
+            background: 'rgba(251, 191, 36, 0.08)',
+            fontSize: 11,
+          }}
+        >
+          <div style={{ opacity: 0.85, fontWeight: 600 }}>
+            合并建议 ({snapshot.aliasSuggestions.length})
+          </div>
+          {snapshot.aliasSuggestions.slice(0, 3).map((sug) => (
+            <div
+              key={`${sug.sourceName}→${sug.targetName}`}
+              style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+              title={sug.reason}
+            >
+              <span className="truncate" style={{ flex: 1 }}>
+                {sug.sourceName} → {sug.targetName}
+              </span>
+              <button
+                type="button"
+                className="fl-toolbar-btn"
+                style={{ padding: '1px 5px', fontSize: 10 }}
+                onClick={() => void api.mergeMaterialAlias(sug.sourceName, sug.targetName)}
+              >
+                合并
+              </button>
+              <button
+                type="button"
+                className="fl-toolbar-btn"
+                style={{ padding: '1px 4px', fontSize: 10 }}
+                aria-label={`忽略 ${sug.sourceName}`}
+                onClick={() => void api.dismissMaterialAlias(sug.sourceName)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         {primary.length === 0 ? (
           <div style={{ fontSize: 12, opacity: 0.65, padding: '8px 4px' }}>暂无匹配物料</div>
