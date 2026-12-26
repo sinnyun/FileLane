@@ -6,15 +6,43 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { CanvasItem, CanvasRelation, CanvasRelationKind } from '@shared/domain';
+import type { CanvasItem, CanvasItemKind, CanvasRelation, CanvasRelationKind } from '@shared/domain';
 import {
   LINEAGE_LAYER_META,
   buildBottomLineageSnapshot,
   deriveDirectoryPairs,
   type BottomLineageNode,
 } from '../logic/bottomLineage';
-import { RELATION_KINDS, RELATION_KIND_COLORS } from '../logic/edgeMeta';
-import { NodeKindIcon } from './nodes/BaseCanvasNode';
+import './BottomLineagePanel.css';
+
+const RELATION_KINDS: readonly CanvasRelationKind[] = ['link', 'reference', 'contains', 'derived'];
+const RELATION_KIND_COLORS: Record<CanvasRelationKind, string> = {
+  link: '#60a5fa',
+  reference: '#fbbf24',
+  contains: '#34d399',
+  derived: '#c084fc',
+};
+
+const KIND_LABELS: Record<CanvasItemKind, string> = {
+  image: 'IMG',
+  file: 'DOC',
+  folder: 'DIR',
+  group: 'GRP',
+  note: 'TXT',
+  archive: 'ZIP',
+};
+
+function NodeKindIcon({ kind }: { kind: CanvasItemKind; size?: number }) {
+  return (
+    <span
+      className="fl-bl-kind-badge"
+      aria-hidden="true"
+      style={{ fontSize: 9, fontWeight: 700, opacity: 0.78 }}
+    >
+      {KIND_LABELS[kind] ?? 'ITEM'}
+    </span>
+  );
+}
 
 export type BottomLineageMode = 'chain' | 'pairs';
 

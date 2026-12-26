@@ -8,6 +8,13 @@ import {
   isCollapsedContainer,
   isContainerKind,
 } from './containers';
+import {
+  DEFAULT_COLLISION_GAP,
+  clampDirectorySize,
+  computeCollisionAvoidancePatches,
+  getDirectorySizeForCount,
+  readDirectorySizePolicy,
+} from './directorySize';
 import type {
   CollapsedContainerInfo,
   FolderContainerApi,
@@ -142,6 +149,11 @@ export function createFolderContainerApi(ctx: Context): FolderContainerApi {
       }
       return best;
     },
+    getDirectorySizeForCount,
+    clampDirectorySize,
+    readDirectorySizePolicy,
+    computeCollisionAvoidancePatches: (items, resizedId, resizedPos, resizedSize, gap = DEFAULT_COLLISION_GAP) =>
+      computeCollisionAvoidancePatches(items, resizedId, resizedPos, resizedSize, gap),
   };
 
   record.api = api;

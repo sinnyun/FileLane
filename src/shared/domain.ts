@@ -84,6 +84,12 @@ export interface IndexedEntrySummary {
   mimeType: string | null;
 }
 
+export interface DriveEntry {
+  name: string;
+  path: string;
+  label: string;
+}
+
 export type FsChangeKind = 'created' | 'modified' | 'removed' | 'renamed';
 
 export interface FsChangeEvent {

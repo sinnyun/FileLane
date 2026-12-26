@@ -22,6 +22,7 @@ pub mod commands {
     pub const FS_WINDOWS_SEARCH: &str = "fs:windows-search";
     pub const FS_QUERY_INDEX: &str = "fs:query-index";
     pub const FS_LIST_CHILDREN: &str = "fs:list-children";
+    pub const FS_LIST_DRIVES: &str = "fs:list-drives";
     pub const FS_WATCH_DIRECTORY: &str = "fs:watch-directory";
     pub const FS_UNWATCH_DIRECTORY: &str = "fs:unwatch-directory";
     pub const FS_COPY_ENTRY: &str = "fs:copy-entry";
@@ -229,6 +230,20 @@ pub struct ListChildrenResponse {
     pub direct_folder_count: usize,
     pub direct_file_count: usize,
     pub total_recursive_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveEntry {
+    pub name: String,
+    pub path: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListDrivesResponse {
+    pub drives: Vec<DriveEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

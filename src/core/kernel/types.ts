@@ -73,6 +73,9 @@ declare module 'cordis' {
     'intent:insert-on-relation': (payload: FrontendEventMap['intent:insert-on-relation']) => void;
     'intent:duplicate-items': (payload: FrontendEventMap['intent:duplicate-items']) => void;
     'intent:fit-view': (payload: FrontendEventMap['intent:fit-view']) => void;
+    'intent:browse-navigate': (payload: FrontendEventMap['intent:browse-navigate']) => void;
+    'intent:open-subfolder': (payload: FrontendEventMap['intent:open-subfolder']) => void;
+    'intent:collapse-subfolder': (payload: FrontendEventMap['intent:collapse-subfolder']) => void;
     'intent:toggle-folder-collapse': (
       payload: FrontendEventMap['intent:toggle-folder-collapse'],
     ) => void;
@@ -86,5 +89,11 @@ declare module 'cordis' {
     'canvas:connection-rejected': (
       payload: FrontendEventMap['canvas:connection-rejected'],
     ) => void;
+    'ui:open-rename-dialog': (payload: { itemId: string }) => void;
+    'ui:close-rename-dialog': () => void;
+    'ui:open-edge-label-dialog': (payload: { relationId: string }) => void;
+    'ui:close-edge-label-dialog': () => void;
+    'ui:open-lightbox': (payload: { itemId: string }) => void;
+    'ui:close-lightbox': () => void;
   }
 }

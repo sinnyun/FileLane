@@ -466,10 +466,16 @@
   align-items: center;
   gap: 4px;
   margin-left: 224px !important;
+  margin-bottom: 14px !important;
   padding: 4px;
   border-radius: 999px;
   background: var(--card);
   box-shadow: var(--fl-shadow-elevated);
+}
+
+.fl-rf-workspace .react-flow__controls,
+.fl-rf-workspace .react-flow__minimap {
+  margin-bottom: 14px !important;
 }
 
 .fl-rf-quick-pill {

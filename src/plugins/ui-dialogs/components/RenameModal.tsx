@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CanvasItem, CanvasRelation } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
-import type { FrontendKernel } from '../kernel/kernel';
+import type { FrontendKernel } from '@core/kernel/kernel';
 
 export interface RenameModalProps {
   kernel: FrontendKernel;

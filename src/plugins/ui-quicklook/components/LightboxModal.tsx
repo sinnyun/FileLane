@@ -1,8 +1,30 @@
 import { useEffect } from 'react';
 import XIcon from 'kubai-icons-react/line/icons/x';
 import type { CanvasItem } from '@shared/domain';
-import { getFormatBadge } from './nodes/helpers';
-import { NodeKindIcon } from './nodes/BaseCanvasNode';
+
+function getFormatBadge(item: CanvasItem): { label: string; bg: string; fg: string } | null {
+  const path = item.sourcePath ?? item.title;
+  const dot = path.lastIndexOf('.');
+  let label: string | null = null;
+  if (dot > 0 && dot < path.length - 1) {
+    const ext = path.slice(dot + 1).toUpperCase();
+    if (ext.length <= 6 && /^[A-Z0-9]+$/.test(ext)) {
+      label = ext;
+    }
+  }
+  if (!label) {
+    label = item.kind === 'image' ? 'IMG' : item.kind === 'archive' ? 'ZIP' : null;
+  }
+  return label ? { label, bg: 'rgba(148, 163, 184, 0.2)', fg: '#e2e8f0' } : null;
+}
+
+function NodeKindIcon({ kind }: { kind: CanvasItem['kind']; size?: number }) {
+  return (
+    <span style={{ fontSize: 18, fontWeight: 700, opacity: 0.72 }} aria-hidden="true">
+      {kind.toUpperCase()}
+    </span>
+  );
+}
 
 export interface LightboxModalProps {
   item: CanvasItem;

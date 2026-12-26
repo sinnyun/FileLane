@@ -2,6 +2,7 @@ import type {
   ArchiveEntry,
   CanvasItem,
   CanvasRelation,
+  DriveEntry,
   FsChangeEvent,
   HostInfo,
   IndexedEntrySummary,
@@ -30,6 +31,7 @@ export const IPC_COMMANDS = {
   FS_WINDOWS_SEARCH: 'fs:windows-search',
   FS_QUERY_INDEX: 'fs:query-index',
   FS_LIST_CHILDREN: 'fs:list-children',
+  FS_LIST_DRIVES: 'fs:list-drives',
   FS_WATCH_DIRECTORY: 'fs:watch-directory',
   FS_UNWATCH_DIRECTORY: 'fs:unwatch-directory',
   FS_COPY_ENTRY: 'fs:copy-entry',
@@ -136,6 +138,12 @@ export interface IpcCommandMap {
       directFolderCount: number;
       directFileCount: number;
       totalRecursiveCount: number;
+    };
+  };
+  [IPC_COMMANDS.FS_LIST_DRIVES]: {
+    request: EmptyRequest | void;
+    response: {
+      drives: DriveEntry[];
     };
   };
   [IPC_COMMANDS.FS_WATCH_DIRECTORY]: {
@@ -250,7 +258,10 @@ export interface FrontendEventMap {
   };
   'intent:insert-on-relation': { relationId: string; item: CanvasItem };
   'intent:duplicate-items': { ids: string[]; offset?: Point2D };
-  'intent:fit-view': { padding?: number };
+  'intent:fit-view': { padding?: number; nodeIds?: string[] };
+  'intent:browse-navigate': { path: string; title?: string };
+  'intent:open-subfolder': { parentFolderId: string; subFolder: CanvasItem };
+  'intent:collapse-subfolder': { subFolderId: string };
   'intent:toggle-folder-collapse': { itemId: string };
   'intent:set-folder-collapse': { itemId: string; collapsed: boolean };
   'lineage:changed': {

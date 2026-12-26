@@ -92,8 +92,6 @@ export interface UISnapshot {
   sidebarPanels: SidebarPanelSlot[];
   contextMenuItems: ContextMenuItemSlot[];
   contextMenu: OpenContextMenuState | null;
-  renameTargetId: string | null;
-  edgeLabelTargetId: string | null;
   canvasOverlays: CanvasOverlaySlot[];
   omniModals: OmniModalSlot[];
   toasts: ToastItem[];
@@ -113,8 +111,6 @@ export class UIService extends Service {
   private readonly omniModals: Map<string, OmniModalSlot> = new Map();
   private readonly listeners: Set<UIChangeListener> = new Set();
   private contextMenu: OpenContextMenuState | null = null;
-  private renameTargetId: string | null = null;
-  private edgeLabelTargetId: string | null = null;
   private toasts: ToastItem[] = [];
   private toastSeq = 0;
   private cachedSnapshot: UISnapshot = {
@@ -122,8 +118,6 @@ export class UIService extends Service {
     sidebarPanels: [],
     contextMenuItems: [],
     contextMenu: null,
-    renameTargetId: null,
-    edgeLabelTargetId: null,
     canvasOverlays: [],
     omniModals: [],
     toasts: [],
@@ -210,31 +204,19 @@ export class UIService extends Service {
   }
 
   openRenameDialog(itemId: string): void {
-    this.renameTargetId = itemId;
-    this.edgeLabelTargetId = null;
-    this.invalidate();
+    this.ctx.emit('ui:open-rename-dialog', { itemId });
   }
 
   closeRenameDialog(): void {
-    if (!this.renameTargetId) {
-      return;
-    }
-    this.renameTargetId = null;
-    this.invalidate();
+    this.ctx.emit('ui:close-rename-dialog');
   }
 
   openEdgeLabelDialog(relationId: string): void {
-    this.edgeLabelTargetId = relationId;
-    this.renameTargetId = null;
-    this.invalidate();
+    this.ctx.emit('ui:open-edge-label-dialog', { relationId });
   }
 
   closeEdgeLabelDialog(): void {
-    if (!this.edgeLabelTargetId) {
-      return;
-    }
-    this.edgeLabelTargetId = null;
-    this.invalidate();
+    this.ctx.emit('ui:close-edge-label-dialog');
   }
 
   pushToast(message: string, kind: ToastKind = 'info', durationMs = 2600): string {
@@ -277,8 +259,6 @@ export class UIService extends Service {
       sidebarPanels: sortByOrder(this.sidebarPanels.values()),
       contextMenuItems: sortByOrder(this.contextMenuItems.values()),
       contextMenu: this.contextMenu,
-      renameTargetId: this.renameTargetId,
-      edgeLabelTargetId: this.edgeLabelTargetId,
       canvasOverlays: sortByOrder(this.canvasOverlays.values()),
       omniModals: sortByOrder(this.omniModals.values()),
       toasts: this.toasts,

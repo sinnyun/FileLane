@@ -1,5 +1,10 @@
 import type { FrontendPluginDefinition } from '@core/kernel/types';
+import { BottomLineageOverlay } from './components/BottomLineageOverlay';
 import { LineageOverlay } from './components/LineageOverlay';
+import {
+  createLineagePanelApi,
+  disposeLineagePanelApi,
+} from './logic/panelStore';
 import {
   disposeLineageRecord,
   recomputeLineage,
@@ -11,6 +16,10 @@ export const featureLineageTrackerPlugin: FrontendPluginDefinition = {
   manifest: featureLineageTrackerManifest,
   apply(ctx) {
     ctx.effect(() => {
+      const panelApi = createLineagePanelApi(ctx);
+      ctx.provide('lineagePanel', null);
+      ctx.set('lineagePanel', panelApi);
+
       setLineageRecord(ctx, {
         state: {
           active: false,
@@ -32,12 +41,19 @@ export const featureLineageTrackerPlugin: FrontendPluginDefinition = {
         component: LineageOverlay,
       });
 
+      const disposeBottomPanel = ctx.ui.registerCanvasOverlay({
+        id: `${featureLineageTrackerManifest.id}-bottom-panel`,
+        order: 38,
+        component: BottomLineageOverlay,
+      });
+
       const rebuild = (): void => {
         recomputeLineage(ctx);
       };
 
       const disposers: Array<() => void> = [
         disposeOverlay,
+        disposeBottomPanel,
         ctx.on('canvas:selection-changed', rebuild),
         ctx.on('canvas:relations-changed', rebuild),
         ctx.on('canvas:items-removed', rebuild),
@@ -52,6 +68,7 @@ export const featureLineageTrackerPlugin: FrontendPluginDefinition = {
         for (const dispose of disposers) {
           dispose();
         }
+        disposeLineagePanelApi(ctx);
         disposeLineageRecord(ctx);
         ctx.emit('lineage:changed', {
           selectedIds: [],
@@ -83,5 +100,28 @@ export {
   recomputeLineage,
   setLineageRecord,
 } from './logic/store';
+export {
+  LINEAGE_LAYER_META,
+  buildBottomLineageSnapshot,
+  classifyRelationLayer,
+  deriveDirectoryPairs,
+  extractParentDirLabel,
+} from './logic/bottomLineage';
+export type {
+  BottomLineageEdge,
+  BottomLineageNode,
+  BottomLineageSnapshot,
+  DirectoryFilePair,
+  DirectoryPairGroup,
+  LineageSemanticLayer,
+} from './logic/bottomLineage';
+export {
+  createLineagePanelApi,
+  disposeLineagePanelApi,
+  getLineagePanelApi,
+} from './logic/panelStore';
+export type { LineagePanelApi, LineagePanelState } from './logic/panelStore';
+export { BottomLineageOverlay } from './components/BottomLineageOverlay';
+export { BottomLineagePanel } from './components/BottomLineagePanel';
 export { LineageOverlay } from './components/LineageOverlay';
 export type { LineageStats, LineageNodeRole, LineageState } from './types';

@@ -6,20 +6,26 @@ import type { CanvasItem, CanvasRelation } from '@shared/domain';
 import {
   EMPTY_WORKSPACE_ACTIONS,
   WorkspaceActionsContext,
+} from '@plugins/workspace-reactflow';
+import {
   buildBottomLineageSnapshot,
+  deriveDirectoryPairs,
+} from '@plugins/feature-lineage-tracker';
+import {
   buildWireDroppedItem,
+  getInteractionProfile,
+  getWireDropCandidates,
+} from '@plugins/feature-canvas-profile';
+import {
   clampDirectorySize,
   computeCollisionAvoidancePatches,
   computeDirectoryScrollInfo,
-  deriveDirectoryPairs,
   getDirectorySizeForCount,
   getDirectoryTier,
-  getInteractionProfile,
-  getWireDropCandidates,
   isDirectoryAutoSized,
   planAutoSizeAction,
   readDirectorySizePolicy,
-} from '@plugins/workspace-reactflow';
+} from '@plugins/feature-folder-container';
 import { NODE_TYPES } from '@plugins/workspace-reactflow/components/workspaceHelpers';
 
 function makeItem(partial: Partial<CanvasItem> & { id: string; kind: CanvasItem['kind'] }): CanvasItem {

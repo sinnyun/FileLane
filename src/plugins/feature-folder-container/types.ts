@@ -1,4 +1,4 @@
-import type { CanvasItem, CanvasRelation, Point2D } from '@shared/domain';
+import type { CanvasItem, CanvasRelation, Point2D, Size2D } from '@shared/domain';
 
 export interface RectBounds {
   x: number;
@@ -49,6 +49,20 @@ export interface FolderContainerApi {
   setCollapsed(itemId: string, collapsed: boolean): boolean;
   /** The collapsed ancestor a point falls inside, if any. */
   findCollapsedAt(point: Point2D): string | null;
+  /** Compute smart tier dimensions for a directory item count. */
+  getDirectorySizeForCount(count: number): Size2D;
+  /** Clamp directory card size within min/max bounds. */
+  clampDirectorySize(size: Size2D): Size2D;
+  /** Read sizePolicy metadata ('preserve' | 'auto' | 'manual'). */
+  readDirectorySizePolicy(metadata: Record<string, unknown> | undefined): 'preserve' | 'auto' | 'manual';
+  /** Compute non-overlapping position patches when a container resizes. */
+  computeCollisionAvoidancePatches(
+    items: ReadonlyMap<string, CanvasItem>,
+    resizedId: string,
+    resizedPos: Point2D,
+    resizedSize: Size2D,
+    gap?: number,
+  ): Array<{ id: string } & Partial<CanvasItem>>;
 }
 
 export interface FolderContainerChangePayload {

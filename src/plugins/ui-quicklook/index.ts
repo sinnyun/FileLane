@@ -4,6 +4,7 @@ import type { FrontendPluginDefinition } from '@core/kernel/types';
 import type { CanvasItem } from '@shared/domain';
 import { getFirstSelectedItem, shouldOpenQuickLook } from './logic/hotkey';
 import { QuickLookToolbarAction } from './components/QuickLookHint';
+import { LightboxOverlay } from './components/LightboxOverlay';
 import { uiQuicklookManifest } from './manifest';
 import type { QuickLookState } from './types';
 
@@ -29,6 +30,12 @@ export const uiQuicklookPlugin: FrontendPluginDefinition = {
         render: () => createElement(QuickLookToolbarAction, { ctx, onOpen: openItem }),
       });
 
+      const unregisterLightbox = ctx.ui.registerOmniModal({
+        id: `${uiQuicklookManifest.id}-lightbox`,
+        order: 20,
+        component: LightboxOverlay,
+      });
+
       const disposeTargetListener = ctx.on('quicklook:target-changed', ({ item }) => {
         quickLookState.isOpen = item !== null;
         quickLookState.activeItemId = item?.id ?? null;
@@ -51,6 +58,7 @@ export const uiQuicklookPlugin: FrontendPluginDefinition = {
       return () => {
         window.removeEventListener('keydown', handleKeyDown);
         disposeTargetListener();
+        unregisterLightbox();
         unregisterToolbar();
         quickLookState.isOpen = false;
         quickLookState.activeItemId = null;

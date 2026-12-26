@@ -8,6 +8,7 @@ import {
 } from './logic/clipboard';
 import { registerAlignmentGuides } from './logic/guides';
 import { registerKeyboardShortcuts } from './logic/keyboard';
+import { registerGraphContextMenus } from './logic/menus';
 import { registerConnectionValidation } from './logic/validation';
 import { featureFlowAssistManifest } from './manifest';
 
@@ -19,6 +20,7 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
         registerKeyboardShortcuts(ctx),
         registerConnectionValidation(ctx),
         registerAlignmentGuides(ctx),
+        registerGraphContextMenus(ctx),
         ctx.ui.registerContextMenuItem({
           id: 'flow-assist-duplicate',
           label: '创建副本',

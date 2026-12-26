@@ -491,6 +491,15 @@ export function useWorkspaceActions({
       getChildItems: (folderId) => listDirectChildItems(ctx.canvasState.getState().items, folderId),
       openSubFolderNode: (parentFolderId, subFolder) => {
         const stateSnap = ctx.canvasState.getState();
+        const parent = stateSnap.items.get(parentFolderId);
+        // In Browse Mode, entering a subfolder replaces the single 1:1 folder node in-place.
+        if (parent?.metadata.browseModeView === true && subFolder.sourcePath) {
+          ctx.emit('intent:browse-navigate', {
+            path: subFolder.sourcePath,
+            title: subFolder.title,
+          });
+          return;
+        }
         const plan = buildOpenSubFolderPlan(
           stateSnap.items,
           stateSnap.relations,

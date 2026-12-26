@@ -10,8 +10,8 @@ use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
 
 use crate::core::{BoxFuture, BridgeRegistry, EventBus, IndexUpdateService};
 use crate::shared::protocol::{
-    CancelScanRequest, CancelScanResponse, ListChildrenRequest, ListChildrenResponse,
-    QueryIndexRequest, ScanDirectoryRequest, commands,
+    CancelScanRequest, CancelScanResponse, DriveEntry, ListChildrenRequest, ListChildrenResponse,
+    ListDrivesResponse, QueryIndexRequest, ScanDirectoryRequest, commands,
 };
 
 use self::arena::{
@@ -156,6 +156,19 @@ impl Plugin for FsIndexerPlugin {
             },
         );
 
+        let dispose_list_drives = bridge.register_typed(
+            commands::FS_LIST_DRIVES,
+            move |_req: serde_json::Value| async move {
+                tokio::task::spawn_blocking(|| {
+                    Ok::<ListDrivesResponse, String>(ListDrivesResponse {
+                        drives: list_system_drives(),
+                    })
+                })
+                .await
+                .map_err(|err| format!("List drives worker join error: {err}"))?
+            },
+        );
+
         let cleanup_registry = scan_registry;
         let _ = ctx
             .effect_sync(move || {
@@ -166,6 +179,7 @@ impl Plugin for FsIndexerPlugin {
                 #[cfg(windows)]
                 dispose_windows_search();
                 dispose_list_children();
+                dispose_list_drives();
             })
             .map_err(|err| {
                 std::io::Error::other(format!("Failed to register fs_indexer cleanup: {err}"))
@@ -173,6 +187,44 @@ impl Plugin for FsIndexerPlugin {
 
         Ok(())
     }
+}
+
+/// Enumerate available system drives (Windows drive letters or Unix root).
+pub fn list_system_drives() -> Vec<DriveEntry> {
+    let mut drives = Vec::new();
+    #[cfg(windows)]
+    {
+        for letter in b'A'..=b'Z' {
+            let ch = letter as char;
+            let root = format!("{ch}:\\");
+            if std::fs::metadata(&root).is_ok() {
+                drives.push(DriveEntry {
+                    name: format!("{ch}:"),
+                    label: format!("本地磁盘 ({ch}:)"),
+                    path: root,
+                });
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        drives.push(DriveEntry {
+            name: "/".to_string(),
+            label: "根目录 (/)".to_string(),
+            path: "/".to_string(),
+        });
+        if let Ok(home) = std::env::var("HOME") {
+            let trimmed = home.trim();
+            if !trimmed.is_empty() && trimmed != "/" && std::path::Path::new(trimmed).exists() {
+                drives.push(DriveEntry {
+                    name: "主目录".to_string(),
+                    label: format!("主目录 ({trimmed})"),
+                    path: trimmed.to_string(),
+                });
+            }
+        }
+    }
+    drives
 }
 
 /// Spawn the `fs_indexer` plugin fiber onto the given `cordis-rs` context.

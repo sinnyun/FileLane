@@ -200,6 +200,8 @@ body,
   flex: 1;
   min-width: 0;
   min-height: 0;
+  padding-bottom: var(--fl-bottom-panel-inset, 0px);
+  box-sizing: border-box;
   overflow: hidden;
   background: var(--fl-bg);
 }

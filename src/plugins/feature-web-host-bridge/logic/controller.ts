@@ -715,6 +715,21 @@ export function createWebHostBridgeController(ctx: Context): WebHostBridgeContro
       ctx.bridge.setMockHandler(IPC_COMMANDS.FS_LIST_CHILDREN, (req) =>
         controller.listChildren(req.parentPath, req.offset, req.limit, req.includeHidden),
       ),
+      ctx.bridge.setMockHandler(IPC_COMMANDS.FS_LIST_DRIVES, () => {
+        if (!state.rootPath) {
+          return { drives: [] };
+        }
+        const name = state.rootPath.split(/[\\/]/).filter(Boolean).pop() || state.rootPath;
+        return {
+          drives: [
+            {
+              name,
+              path: state.rootPath,
+              label: state.isRealDirectory ? `本地目录 (${name})` : `模拟目录 (${name})`,
+            },
+          ],
+        };
+      }),
       ctx.bridge.setMockHandler(IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT, (req) => {
         scheduleLazyThumbnails(req.generation, req.items);
         return { accepted: req.items.length, generation: req.generation };

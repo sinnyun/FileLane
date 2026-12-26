@@ -1,12 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CanvasItemKind, Point2D } from '@shared/domain';
+import type { CanvasItemKind, CanvasRelationKind, Point2D } from '@shared/domain';
 import {
   getWireDropCandidates,
   type InteractionProfile,
   type WireDropCandidate,
 } from '../logic/profile';
-import { RELATION_KIND_COLORS } from '../logic/edgeMeta';
-import { NodeKindIcon } from './nodes/BaseCanvasNode';
+import './CanvasProfile.css';
+
+const RELATION_KIND_COLORS: Record<CanvasRelationKind, string> = {
+  link: '#60a5fa',
+  reference: '#fbbf24',
+  contains: '#34d399',
+  derived: '#c084fc',
+};
+
+const KIND_BADGE_MAP: Record<CanvasItemKind, string> = {
+  image: 'IMG',
+  file: 'DOC',
+  folder: 'DIR',
+  group: 'GRP',
+  note: 'TXT',
+  archive: 'ZIP',
+};
+
+function NodeKindIcon({ kind }: { kind: CanvasItemKind; size?: number }) {
+  return (
+    <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.8 }} aria-hidden="true">
+      {KIND_BADGE_MAP[kind] ?? 'ITEM'}
+    </span>
+  );
+}
 
 export interface PendingWireDrop {
   sourceNodeId: string;

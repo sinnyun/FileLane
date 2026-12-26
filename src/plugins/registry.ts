@@ -1,5 +1,6 @@
 import type { FrontendPluginDefinition } from '@core/kernel';
 import { featureAutoLayoutPlugin } from '@plugins/feature-auto-layout';
+import { featureCanvasProfilePlugin } from '@plugins/feature-canvas-profile';
 import { featureFileRelationCardPlugin } from '@plugins/feature-file-relation-card';
 import { featureFlowAssistPlugin } from '@plugins/feature-flow-assist';
 import { featureFolderContainerPlugin } from '@plugins/feature-folder-container';
@@ -7,7 +8,9 @@ import { featureLayerGizmoPlugin } from '@plugins/feature-layer-gizmo';
 import { featureLineageTrackerPlugin } from '@plugins/feature-lineage-tracker';
 import { featureLodSchedulerPlugin } from '@plugins/feature-lod-scheduler';
 import { featurePhotowallPlugin } from '@plugins/feature-photowall';
+import { featureStageWorkflowPlugin } from '@plugins/feature-stage-workflow';
 import { featureWebHostBridgePlugin } from '@plugins/feature-web-host-bridge';
+import { uiDialogsPlugin } from '@plugins/ui-dialogs';
 import { uiInspectorPlugin } from '@plugins/ui-inspector';
 import { uiQuicklookPlugin } from '@plugins/ui-quicklook';
 import { uiThemePlugin } from '@plugins/ui-theme';
@@ -19,11 +22,14 @@ export const BUILTIN_FRONTEND_PLUGINS: readonly FrontendPluginDefinition[] = [
   featurePhotowallPlugin,
   featureWebHostBridgePlugin,
   featureFlowAssistPlugin,
+  featureCanvasProfilePlugin,
+  featureStageWorkflowPlugin,
   featureAutoLayoutPlugin,
   featureLayerGizmoPlugin,
   featureLineageTrackerPlugin,
   featureFolderContainerPlugin,
   featureFileRelationCardPlugin,
+  uiDialogsPlugin,
   uiInspectorPlugin,
   uiQuicklookPlugin,
   uiThemePlugin,

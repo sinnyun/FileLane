@@ -31,7 +31,7 @@ import PlusIcon from 'kubai-icons-react/line/icons/plus';
 import SparklesIcon from 'kubai-icons-react/line/icons/sparkles';
 import type { Context } from 'cordis';
 import type { AssistGuide } from '@core/services/assist.service';
-import type { CanvasItem, CanvasRelation, CanvasRelationKind, LODLevel } from '@shared/domain';
+import type { CanvasItem, LODLevel } from '@shared/domain';
 import type { WorkspaceComponentProps } from '@core/services/workspace.service';
 import {
   toFlowEdges,
@@ -42,8 +42,10 @@ import {
 import { RELATION_KIND_COLORS } from '../logic/edgeMeta';
 import { buildLineageView, type LineagePayloadLike } from '../logic/lineage';
 import {
+  getCanvasProfileService,
   getFileRelationCardService,
   getFolderContainerService,
+  getLineagePanelService,
 } from '../logic/services';
 import {
   computeCanvasSwimlaneFrame,
@@ -55,12 +57,10 @@ import {
 import { visibleGraphsEqual } from '../logic/visibility';
 import {
   INTERACTION_PROFILES,
-  buildWireDroppedItem,
   getInteractionProfile,
   loadSavedProfileId,
   saveProfileId,
   type InteractionProfileId,
-  type WireDropCandidate,
 } from '../logic/profile';
 import type { CanvasFlowEdge, CanvasFlowNode } from '../types';
 import {
@@ -70,11 +70,8 @@ import {
 } from '../types/workspaceActions';
 import { NodeKindIcon } from './CanvasNodes';
 import { CanvasSwimlaneLayer } from './CanvasSwimlaneLayer';
-import { BottomLineagePanel } from './BottomLineagePanel';
-import { LightboxModal } from './LightboxModal';
 import { QuickPeekPopover } from './QuickPeekPopover';
 import { SideExpandFrame } from './SideExpandFrame';
-import { WireDropPopup, type PendingWireDrop } from './WireDropPopup';
 import './ReactFlowNodes.css';
 import './ReactFlowWorkspace.css';
 import './ReactFlowOverlays.css';
@@ -100,6 +97,13 @@ import {
   type OverlayUpdater,
   type RenderOverlays,
 } from './workspaceHelpers';
+
+const EMPTY_LINEAGE_PANEL_SNAP = {
+  open: false,
+  height: 250,
+  pinnedCenterId: null as string | null,
+  compareIds: [] as string[],
+};
 
 function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -253,16 +257,25 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const [smartRouting, setSmartRouting] = useState(() => getInteractionProfile(loadSavedProfileId()).smartRoutingDefault);
   const [showEdges, setShowEdges] = useState(() => getInteractionProfile(loadSavedProfileId()).showEdgesDefault);
   const [trackConstraint, setTrackConstraint] = useState(false);
-  const [pendingWireDrop, setPendingWireDrop] = useState<PendingWireDrop | null>(null);
   const connectingStartRef = useRef<{
     nodeId: string;
     handleId: string | null;
     handleType: 'source' | 'target';
   } | null>(null);
-  const [showBottomLineage, setShowBottomLineage] = useState(false);
-  const [bottomLineageHeight, setBottomLineageHeight] = useState(250);
-  const [pinnedLineageCenterId, setPinnedLineageCenterId] = useState<string | null>(null);
-  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const lineagePanelApi = getLineagePanelService(ctx);
+  const subscribeLineagePanel = useCallback(
+    (onChange: () => void) => (lineagePanelApi ? lineagePanelApi.subscribe(onChange) : () => {}),
+    [lineagePanelApi],
+  );
+  const getLineagePanelSnap = useCallback(
+    () => (lineagePanelApi ? lineagePanelApi.getState() : EMPTY_LINEAGE_PANEL_SNAP),
+    [lineagePanelApi],
+  );
+  const lineagePanelSnap = useSyncExternalStore(
+    subscribeLineagePanel,
+    getLineagePanelSnap,
+    getLineagePanelSnap,
+  );
   const [showSwimlanes, setShowSwimlanes] = useState(false);
   const [swimlaneColumns, setSwimlaneColumns] = useState<Record<string, 1 | 2>>({});
   const [focusedSwimlaneStage, setFocusedSwimlaneStage] = useState<string | null>(null);
@@ -271,7 +284,17 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
   const [quickPeek, setQuickPeek] = useState<QuickPeekRequest | null>(null);
   const [sideExpandFolderId, setSideExpandFolderId] = useState<string | null>(null);
-  const [lightboxItem, setLightboxItem] = useState<CanvasItem | null>(null);
+  const setLightboxItem = useCallback(
+    (next: CanvasItem | null | ((prev: CanvasItem | null) => CanvasItem | null)) => {
+      const resolved = typeof next === 'function' ? next(null) : next;
+      if (resolved) {
+        ctx.emit('ui:open-lightbox', { itemId: resolved.id });
+      } else {
+        ctx.emit('ui:close-lightbox');
+      }
+    },
+    [ctx],
+  );
   const [childDragGhost, setChildDragGhost] = useState<ChildDragGhostState | null>(null);
   const childDragCleanupRef = useRef<(() => void) | null>(null);
   const [rejection, setRejection] = useState<string | null>(null);
@@ -305,6 +328,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       const next = getInteractionProfile(nextId);
       setProfileId(nextId);
       saveProfileId(nextId);
+      getCanvasProfileService(ctx)?.setProfileId(nextId);
       setSmartRouting(next.smartRoutingDefault);
       setShowEdges(next.showEdgesDefault);
       ctx.canvasState.setDefaultRelationKind(next.defaultRelationKind);
@@ -312,18 +336,6 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     },
     [ctx],
   );
-
-  // Sync bottom panel inset CSS var so shell overlays (e.g. LOD badge) clear the bottom lineage panel.
-  useEffect(() => {
-    if (typeof document === 'undefined') {
-      return;
-    }
-    const inset = showBottomLineage ? `${bottomLineageHeight}px` : '0px';
-    document.documentElement.style.setProperty('--fl-bottom-panel-inset', inset);
-    return () => {
-      document.documentElement.style.setProperty('--fl-bottom-panel-inset', '0px');
-    };
-  }, [bottomLineageHeight, showBottomLineage]);
 
   // Escape exits Focus Mode cleanly.
   useEffect(() => {
@@ -466,8 +478,12 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   // fit-view intent + connection rejection feedback.
   useEffect(() => {
-    const disposeFitView = ctx.on('intent:fit-view', ({ padding }) => {
-      void fitView({ padding: padding ?? 0.2, duration: 250 });
+    const disposeFitView = ctx.on('intent:fit-view', ({ padding, nodeIds }) => {
+      void fitView({
+        ...(nodeIds && nodeIds.length > 0 ? { nodes: nodeIds.map((id) => ({ id })) } : {}),
+        padding: padding ?? 0.2,
+        duration: 250,
+      });
     });
     const disposeRejected = ctx.on('canvas:connection-rejected', ({ reason }) => {
       setRejection(reason);
@@ -565,7 +581,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       }
       const flowPos = screenToFlowPosition({ x: clientX, y: clientY });
       const rawRect = containerRef.current?.getBoundingClientRect();
-      setPendingWireDrop({
+      getCanvasProfileService(ctx)?.openWireDrop({
         sourceNodeId: origin.nodeId,
         sourceHandle: origin.handleId,
         handleType: origin.handleType,
@@ -581,93 +597,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           : null,
       });
     },
-    [activeProfile.wireDropMenuEnabled, screenToFlowPosition],
+    [activeProfile.wireDropMenuEnabled, ctx, screenToFlowPosition],
   );
-
-  const handleSelectWireCandidate = useCallback(
-    (candidate: WireDropCandidate) => {
-      if (!pendingWireDrop) {
-        return;
-      }
-      const stateSnap = ctx.canvasState.getState();
-      const anchorItem = stateSnap.items.get(pendingWireDrop.sourceNodeId);
-      if (!anchorItem) {
-        setPendingWireDrop(null);
-        return;
-      }
-      const newItem = buildWireDroppedItem(
-        candidate,
-        pendingWireDrop.flowPos,
-        Math.max(1, stateSnap.items.size + 1),
-      );
-      const isFromSource = pendingWireDrop.handleType === 'source';
-      const relation: CanvasRelation = {
-        id: `rel-wire-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        sourceId: isFromSource ? pendingWireDrop.sourceNodeId : newItem.id,
-        targetId: isFromSource ? newItem.id : pendingWireDrop.sourceNodeId,
-        kind: activeProfile.defaultRelationKind,
-        label: null,
-        sourceHandle: isFromSource ? pendingWireDrop.sourceHandle : null,
-        targetHandle: isFromSource ? null : pendingWireDrop.sourceHandle,
-      };
-      const nextRelations = new Map(stateSnap.relations);
-      nextRelations.set(relation.id, relation);
-      // Commit node + edge in a single undoable transaction.
-      ctx.canvasState.commitGraph({ upserts: [newItem], relations: nextRelations });
-      ctx.canvasState.setSelection([newItem.id], false);
-      setPendingWireDrop(null);
-      ctx.ui.pushToast(`已创建「${candidate.label}」并建立 ${relation.kind} 连线`, 'success', 1800);
-    },
-    [activeProfile.defaultRelationKind, ctx, pendingWireDrop],
-  );
-
-  const handleLocateItem = useCallback(
-    (id: string) => {
-      ctx.canvasState.setSelection([id], false);
-      void fitView({ nodes: [{ id }], padding: 0.4, duration: 240 });
-    },
-    [ctx, fitView],
-  );
-
-  const handleUpdateRelationMeta = useCallback(
-    (relationId: string, patch: { kind?: CanvasRelationKind; label?: string | null }) => {
-      const current = Array.from(ctx.canvasState.getState().relations.values());
-      const next = current.map((rel) =>
-        rel.id === relationId
-          ? {
-              ...rel,
-              ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
-              ...(patch.label !== undefined ? { label: patch.label } : {}),
-            }
-          : rel,
-      );
-      ctx.emit('intent:set-relations', { relations: next });
-    },
-    [ctx],
-  );
-
-  const handleCreateTypedRelation = useCallback(
-    (sourceId: string, targetId: string, kind: CanvasRelationKind) => {
-      const stateSnap = ctx.canvasState.getState();
-      if (!stateSnap.items.has(sourceId) || !stateSnap.items.has(targetId) || sourceId === targetId) {
-        return;
-      }
-      const nextRelations = new Map(stateSnap.relations);
-      const id = `rel-cmp-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-      nextRelations.set(id, { id, sourceId, targetId, kind, label: null });
-      ctx.canvasState.commitGraph({ relations: nextRelations });
-      ctx.ui.pushToast(`已建立 ${kind} 正式关系`, 'success', 1800);
-    },
-    [ctx],
-  );
-
-  const handleAddCompare = useCallback((id: string) => {
-    setCompareIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
-  }, []);
-
-  const handleRemoveCompare = useCallback((id: string) => {
-    setCompareIds((prev) => prev.filter((item) => item !== id));
-  }, []);
 
   const handleSelectionChange = useCallback(
     ({ nodes: selectedNodes }: OnSelectionChangeParams<CanvasFlowNode>) => {
@@ -862,6 +793,20 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     focusedContainerIdRef.current = focusedContainerId;
     actionsRef.current = actions;
   }, [actions, focusedContainerId]);
+
+  // Subfolder expand/collapse intents emitted by the left canvas directory tree.
+  useEffect(() => {
+    const disposeOpen = ctx.on('intent:open-subfolder', ({ parentFolderId, subFolder }) => {
+      actionsRef.current.openSubFolderNode(parentFolderId, subFolder);
+    });
+    const disposeCollapse = ctx.on('intent:collapse-subfolder', ({ subFolderId }) => {
+      actionsRef.current.collapseSubFolderNode(subFolderId);
+    });
+    return () => {
+      disposeOpen();
+      disposeCollapse();
+    };
+  }, [ctx]);
 
   // Register workspace-bound context menu actions (lightbox, focus, peek, locate, fit).
   useEffect(() => {
@@ -1175,11 +1120,11 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             <button
               type="button"
               data-testid="toggle-bottom-lineage"
-              className={showBottomLineage ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+              className={lineagePanelSnap.open ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
               title="打开/关闭底部关联画布（关联链、目录配对与临时对照）"
-              onClick={() => setShowBottomLineage((v) => !v)}
+              onClick={() => lineagePanelApi?.toggle()}
             >
-              关联画布{compareIds.length > 0 ? ` · ${compareIds.length}` : ''}
+              关联画布{lineagePanelSnap.compareIds.length > 0 ? ` · ${lineagePanelSnap.compareIds.length}` : ''}
             </button>
           </Panel>
           {focusedContainerId || focusedSwimlaneStage ? (
@@ -1325,10 +1270,6 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         />
       ) : null}
 
-      {lightboxItem ? (
-        <LightboxModal item={lightboxItem} onClose={() => setLightboxItem(null)} />
-      ) : null}
-
       {childDragGhost ? (
         <div
           className={
@@ -1363,38 +1304,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           连接被拒绝：{rejection}
         </div>
       ) : null}
-
-      {pendingWireDrop ? (
-        <WireDropPopup
-          pending={pendingWireDrop}
-          profile={activeProfile}
-          sourceTitle={state.items.get(pendingWireDrop.sourceNodeId)?.title ?? '节点'}
-          stageRect={pendingWireDrop.stageRect ?? null}
-          onSelect={handleSelectWireCandidate}
-          onCancel={() => setPendingWireDrop(null)}
-        />
-      ) : null}
       </div>
-
-      {showBottomLineage ? (
-        <BottomLineagePanel
-          items={state.items}
-          relations={state.relations}
-          selectedIds={Array.from(state.selection)}
-          pinnedCenterId={pinnedLineageCenterId}
-          compareIds={compareIds}
-          height={bottomLineageHeight}
-          onHeightChange={setBottomLineageHeight}
-          onClose={() => setShowBottomLineage(false)}
-          onPinCenter={setPinnedLineageCenterId}
-          onLocateItem={handleLocateItem}
-          onAddCompare={handleAddCompare}
-          onRemoveCompare={handleRemoveCompare}
-          onUpdateRelation={handleUpdateRelationMeta}
-          onRemoveRelation={(id) => actions.removeRelation(id)}
-          onCreateRelation={handleCreateTypedRelation}
-        />
-      ) : null}
     </div>
   );
 }

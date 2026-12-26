@@ -1,11 +1,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FrontendKernel } from '@core/kernel';
-import { ContextMenu, EdgeLabelModal, RenameModal } from '@core/shell';
+import { ContextMenu } from '@core/shell';
+import { EdgeLabelModal, RenameModal } from '@plugins/ui-dialogs';
 import { featureAutoLayoutPlugin } from '@plugins/feature-auto-layout';
 import { featureFileRelationCardPlugin } from '@plugins/feature-file-relation-card';
 import { copySelection, featureFlowAssistPlugin } from '@plugins/feature-flow-assist';
 import { featureFolderContainerPlugin } from '@plugins/feature-folder-container';
+import { featureStageWorkflowPlugin } from '@plugins/feature-stage-workflow';
 import { workspaceReactFlowPlugin } from '@plugins/workspace-reactflow';
 import type { CanvasItem, CanvasRelation } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -35,6 +37,7 @@ async function bootKernel() {
   kernel.registerPlugin(workspaceReactFlowPlugin);
   kernel.registerPlugin(featureFlowAssistPlugin);
   kernel.registerPlugin(featureFolderContainerPlugin);
+  kernel.registerPlugin(featureStageWorkflowPlugin);
   kernel.registerPlugin(featureFileRelationCardPlugin);
   kernel.registerPlugin(featureAutoLayoutPlugin);
   await kernel.boot({ loadConfig: false });
@@ -293,10 +296,15 @@ describe('ContextMenu context-awareness and node actions', () => {
 
       expect(revealedPaths).toEqual(['C:/assets/hero.png', 'C:/assets/refs']);
 
-      // F2 opens rename dialog for single selected unlocked node
+      // F2 opens rename dialog for single selected unlocked node via kernel event
+      const openedRenameIds: string[] = [];
+      const offRename = kernel.ctx.on('ui:open-rename-dialog', ({ itemId }) => {
+        openedRenameIds.push(itemId);
+      });
       kernel.state.setSelection([folder.id], false);
       fireEvent.keyDown(window, { key: 'F2' });
-      expect(kernel.ui.getSnapshot().renameTargetId).toBe(folder.id);
+      offRename();
+      expect(openedRenameIds).toEqual([folder.id]);
     } finally {
       disposeMock();
     }
@@ -371,12 +379,17 @@ describe('ContextMenu context-awareness and node actions', () => {
     expect(kernel.state.getState().relations.get(rel.id)?.sourceId).toBe(b.id);
     expect(kernel.state.getState().relations.get(rel.id)?.targetId).toBe(a.id);
 
-    // Trigger label edit dialog from menu
+    // Trigger label edit dialog from menu via kernel event
+    const openedEdgeLabelIds: string[] = [];
+    const offEdgeLabel = kernel.ctx.on('ui:open-edge-label-dialog', ({ relationId }) => {
+      openedEdgeLabelIds.push(relationId);
+    });
     act(() => {
       kernel.ui.openContextMenu({ x: 80, y: 80, targetIds: [], targetKind: 'edge', edgeId: rel.id });
     });
     fireEvent.click(screen.getByRole('menuitem', { name: /编辑连线标签/ }));
-    expect(kernel.ui.getSnapshot().edgeLabelTargetId).toBe(rel.id);
+    offEdgeLabel();
+    expect(openedEdgeLabelIds).toEqual([rel.id]);
 
     // Delete relation
     act(() => {

@@ -252,6 +252,8 @@ export class BridgeService extends Service {
           totalRecursiveCount: 0,
         } as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.FS_LIST_DRIVES:
+        return { drives: [] } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.FS_WATCH_DIRECTORY: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_WATCH_DIRECTORY]['request'];
         return { watching: true, rootPath: payload.rootPath } as IpcCommandMap[K]['response'];
