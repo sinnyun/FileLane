@@ -30,7 +30,9 @@ export type {
 export { UIService } from './ui.service';
 export type {
   CanvasOverlaySlot,
+  ContextMenuContext,
   ContextMenuItemSlot,
+  ContextMenuScope,
   OmniModalSlot,
   SidebarPanelSlot,
   ToolbarActionSlot,

@@ -127,6 +127,16 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
           label: '折叠 / 展开分组',
           order: 25,
           hint: '子流程',
+          group: 'container',
+          when: ({ items }) => items.some((item) => item.kind === 'group'),
+          resolveLabel: ({ items }) => {
+            const groups = items.filter((item) => item.kind === 'group');
+            const allCollapsed = groups.length > 0 && groups.every((g) => api.isCollapsed(g.id));
+            if (groups.length === 1) {
+              return allCollapsed ? '展开分组' : '折叠分组';
+            }
+            return allCollapsed ? '展开所选分组' : '折叠所选分组';
+          },
           onSelect: (targetIds) => {
             const items = ctx.canvasState.getState().items;
             for (const id of targetIds) {
@@ -141,6 +151,8 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
           label: '按轨道排列',
           order: 26,
           hint: '阶段',
+          group: 'container',
+          when: ({ targetIds }) => targetIds.length === 0,
           onSelect: () => {
             applySwimlanes({
               orientation: 'vertical',

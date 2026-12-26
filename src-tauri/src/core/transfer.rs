@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 use super::{BackendKernel, IndexUpdateService};
 use crate::shared::domain::{FsChangeEvent, FsChangeKind};
-use crate::shared::protocol::{DeleteEntryRequest, MoveEntryRequest, RenameEntryRequest};
+use crate::shared::protocol::{
+    DeleteEntryRequest, MoveEntryRequest, RenameEntryRequest, RevealEntryRequest,
+};
 
 /// Blocking filesystem work. Canvas labels never determine a disk filename.
 pub(super) fn run(
@@ -266,6 +268,70 @@ fn delete_os(paths: &[PathBuf], _permanent: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Open a folder or reveal/select a file in the system file manager.
+pub(super) fn reveal(req: &RevealEntryRequest) -> Result<(), String> {
+    let raw = req.path.trim();
+    if raw.is_empty() {
+        return Err("路径不能为空".into());
+    }
+    let path = Path::new(raw);
+    if !path.is_absolute() {
+        return Err("需要绝对路径".into());
+    }
+    let meta = path
+        .symlink_metadata()
+        .map_err(|e| format!("路径不存在或无法访问：{e}"))?;
+    reveal_os(path, meta.is_dir())
+}
+
+#[cfg(windows)]
+fn reveal_os(path: &Path, is_dir: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    let normalized = path.to_string_lossy().replace('/', "\\");
+    if is_dir {
+        Command::new("explorer.exe")
+            .arg(&normalized)
+            .spawn()
+            .map_err(|e| format!("无法打开资源管理器：{e}"))?;
+    } else {
+        Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{normalized}\""))
+            .spawn()
+            .map_err(|e| format!("无法在资源管理器中定位：{e}"))?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn reveal_os(path: &Path, is_dir: bool) -> Result<(), String> {
+    use std::process::Command;
+    let mut cmd = Command::new("open");
+    if !is_dir {
+        cmd.arg("-R");
+    }
+    cmd.arg(path)
+        .spawn()
+        .map_err(|e| format!("无法打开访达：{e}"))?;
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn reveal_os(path: &Path, is_dir: bool) -> Result<(), String> {
+    use std::process::Command;
+    let target = if is_dir {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    };
+    Command::new("xdg-open")
+        .arg(target)
+        .spawn()
+        .map_err(|e| format!("无法打开文件管理器：{e}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +399,19 @@ mod tests {
         .unwrap();
         assert_eq!(deleted.len(), 1);
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn reveal_rejects_empty_relative_and_missing_paths() {
+        assert!(reveal(&RevealEntryRequest { path: "   ".into() }).is_err());
+        assert!(reveal(&RevealEntryRequest { path: "relative/file.txt".into() }).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("does-not-exist.png");
+        assert!(
+            reveal(&RevealEntryRequest {
+                path: missing.to_string_lossy().into_owned(),
+            })
+            .is_err()
+        );
     }
 }

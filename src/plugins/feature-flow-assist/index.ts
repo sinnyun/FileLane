@@ -1,5 +1,11 @@
 import type { FrontendPluginDefinition } from '@core/kernel/types';
-import { DEFAULT_CLIPBOARD_OFFSET, disposeClipboardState, duplicateItems } from './logic/clipboard';
+import {
+  DEFAULT_CLIPBOARD_OFFSET,
+  disposeClipboardState,
+  duplicateItems,
+  getClipboard,
+  pasteClipboard,
+} from './logic/clipboard';
 import { registerAlignmentGuides } from './logic/guides';
 import { registerKeyboardShortcuts } from './logic/keyboard';
 import { registerConnectionValidation } from './logic/validation';
@@ -18,6 +24,10 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
           label: '创建副本',
           hint: 'Ctrl+D',
           order: 10,
+          group: 'edit',
+          when: ({ targetIds }) => targetIds.length > 0,
+          resolveLabel: ({ targetIds }) =>
+            targetIds.length > 1 ? `创建副本 (${targetIds.length})` : '创建副本',
           onSelect: (targetIds) => {
             if (targetIds.length === 0) {
               return;
@@ -27,11 +37,44 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
           },
         }),
         ctx.ui.registerContextMenuItem({
+          id: 'flow-assist-paste',
+          label: '粘贴',
+          hint: 'Ctrl+V',
+          order: 11,
+          group: 'edit',
+          when: ({ targetIds }) => targetIds.length === 0 && getClipboard(ctx) !== null,
+          onSelect: () => {
+            pasteClipboard(ctx);
+            ctx.ui.closeContextMenu();
+          },
+        }),
+        ctx.ui.registerContextMenuItem({
+          id: 'flow-assist-select-all',
+          label: '全选节点',
+          hint: 'Ctrl+A',
+          order: 12,
+          group: 'edit',
+          when: ({ targetIds, allItemCount }) => targetIds.length === 0 && allItemCount > 0,
+          onSelect: () => {
+            const ids = Array.from(ctx.canvasState.getState().items.keys());
+            if (ids.length > 0) {
+              ctx.canvasState.setSelection(ids, false);
+            }
+            ctx.ui.closeContextMenu();
+          },
+        }),
+        ctx.ui.registerContextMenuItem({
           id: 'flow-assist-delete',
           label: '删除',
           hint: 'Del',
           order: 90,
+          group: 'danger',
           danger: true,
+          when: ({ targetIds }) => targetIds.length > 0,
+          resolveLabel: ({ targetIds }) =>
+            targetIds.length > 1 ? `删除所选 (${targetIds.length})` : '删除',
+          isDisabled: ({ items }) =>
+            items.length > 0 && items.every((item) => item.metadata.locked === true),
           onSelect: (targetIds) => {
             if (targetIds.length === 0) {
               return;

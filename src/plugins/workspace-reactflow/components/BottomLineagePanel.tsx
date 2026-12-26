@@ -1,0 +1,636 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import type { CanvasItem, CanvasRelation, CanvasRelationKind } from '@shared/domain';
+import {
+  LINEAGE_LAYER_META,
+  buildBottomLineageSnapshot,
+  deriveDirectoryPairs,
+  type BottomLineageNode,
+} from '../logic/bottomLineage';
+import { RELATION_KINDS, RELATION_KIND_COLORS } from '../logic/edgeMeta';
+import { NodeKindIcon } from './nodes/BaseCanvasNode';
+
+export type BottomLineageMode = 'chain' | 'pairs';
+
+export interface BottomLineagePanelProps {
+  items: ReadonlyMap<string, CanvasItem>;
+  relations: ReadonlyMap<string, CanvasRelation>;
+  selectedIds: readonly string[];
+  pinnedCenterId: string | null;
+  compareIds: readonly string[];
+  height: number;
+  onHeightChange: (nextHeight: number) => void;
+  onClose: () => void;
+  onPinCenter: (id: string | null) => void;
+  onLocateItem: (id: string) => void;
+  onAddCompare: (id: string) => void;
+  onRemoveCompare: (id: string) => void;
+  onUpdateRelation: (relationId: string, patch: { kind?: CanvasRelationKind; label?: string | null }) => void;
+  onRemoveRelation: (relationId: string) => void;
+  onCreateRelation: (sourceId: string, targetId: string, kind: CanvasRelationKind) => void;
+}
+
+const MIN_PANEL_HEIGHT = 170;
+const MAX_PANEL_HEIGHT = 520;
+
+export function BottomLineagePanel({
+  items,
+  relations,
+  selectedIds,
+  pinnedCenterId,
+  compareIds,
+  height,
+  onHeightChange,
+  onClose,
+  onPinCenter,
+  onLocateItem,
+  onAddCompare,
+  onRemoveCompare,
+  onUpdateRelation,
+  onRemoveRelation,
+  onCreateRelation,
+}: BottomLineagePanelProps) {
+  const [mode, setMode] = useState<BottomLineageMode>('chain');
+  const [showStructural, setShowStructural] = useState(true);
+  const [expandAll, setExpandAll] = useState(false);
+  const [expandedBranches, setExpandedBranches] = useState<Set<string>>(() => new Set());
+  const [selectedPairKey, setSelectedPairKey] = useState<string | null>(null);
+  const [editingRelId, setEditingRelId] = useState<string | null>(null);
+  const [editingNote, setEditingNote] = useState('');
+  const [quickLinkKind, setQuickLinkKind] = useState<CanvasRelationKind>('reference');
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => dragCleanupRef.current?.(), []);
+
+  const followedId = selectedIds[0] ?? null;
+  const activeCenterId =
+    pinnedCenterId && items.has(pinnedCenterId) ? pinnedCenterId : followedId;
+  const centerItem = activeCenterId ? items.get(activeCenterId) ?? null : null;
+
+  const snapshot = useMemo(
+    () =>
+      buildBottomLineageSnapshot(items, relations, activeCenterId, {
+        expandedBranches,
+        showStructural,
+        expandAll,
+      }),
+    [activeCenterId, expandAll, expandedBranches, items, relations, showStructural],
+  );
+
+  const pairGroups = useMemo(
+    () => deriveDirectoryPairs(items, relations),
+    [items, relations],
+  );
+
+  const activePairGroup = useMemo(() => {
+    if (pairGroups.length === 0) {
+      return null;
+    }
+    return pairGroups.find((g) => g.key === selectedPairKey) ?? pairGroups[0]!;
+  }, [pairGroups, selectedPairKey]);
+
+  const compareItems = useMemo(
+    () =>
+      compareIds
+        .map((id) => items.get(id))
+        .filter((it): it is CanvasItem => Boolean(it)),
+    [compareIds, items],
+  );
+
+  const handleToggleBranch = useCallback((nodeId: string) => {
+    setExpandedBranches((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) {
+        next.delete(nodeId);
+      } else {
+        next.add(nodeId);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleResizeStart = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      dragCleanupRef.current?.();
+      const startY = event.clientY;
+      const startHeight = height;
+      let rafId: number | null = null;
+      let pendingHeight: number | null = null;
+
+      const flushHeight = () => {
+        rafId = null;
+        if (pendingHeight !== null) {
+          const next = pendingHeight;
+          pendingHeight = null;
+          onHeightChange(next);
+        }
+      };
+
+      const onMove = (moveEvent: PointerEvent) => {
+        const maxH =
+          typeof window !== 'undefined'
+            ? Math.min(MAX_PANEL_HEIGHT, Math.round(window.innerHeight * 0.56))
+            : MAX_PANEL_HEIGHT;
+        pendingHeight = Math.max(
+          MIN_PANEL_HEIGHT,
+          Math.min(maxH, Math.round(startHeight + (startY - moveEvent.clientY))),
+        );
+        if (rafId === null) {
+          rafId = window.requestAnimationFrame(flushHeight);
+        }
+      };
+      const cleanup = () => {
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', cleanup);
+        dragCleanupRef.current = null;
+      };
+      dragCleanupRef.current = cleanup;
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', cleanup);
+    },
+    [height, onHeightChange],
+  );
+
+  const beginEditRelation = (relId: string, currentLabel: string | null) => {
+    setEditingRelId(relId);
+    setEditingNote(currentLabel ?? '');
+  };
+
+  const commitEditRelation = (relId: string) => {
+    const trimmed = editingNote.trim();
+    onUpdateRelation(relId, { label: trimmed.length > 0 ? trimmed : null });
+    setEditingRelId(null);
+  };
+
+  const renderChainCard = (node: BottomLineageNode) => {
+    const isCenter = node.hop === 0;
+    const isCompared = compareIds.includes(node.id);
+    const hopLabel =
+      node.hop === 0
+        ? '中心'
+        : node.hop < 0
+          ? `上游 ${Math.abs(node.hop)}`
+          : `下游 ${node.hop}`;
+
+    return (
+      <div
+        key={node.id}
+        className={isCenter ? 'fl-rf-lineage-card is-center' : 'fl-rf-lineage-card'}
+        data-lineage-hop={node.hop}
+      >
+        <div className="fl-rf-lineage-card-head">
+          <span className={`fl-rf-folder-tile-icon fl-rf-folder-tile-icon--${node.item.kind}`}>
+            <NodeKindIcon kind={node.item.kind} size={12} />
+          </span>
+          <span className="fl-rf-lineage-card-title" title={node.item.title}>
+            {node.item.title}
+          </span>
+          <span className="fl-rf-lineage-hop">{hopLabel}</span>
+        </div>
+        {node.parentDirLabel ? (
+          <div className="fl-rf-lineage-card-sub" title={node.item.sourcePath ?? undefined}>
+            {node.parentDirLabel}
+          </div>
+        ) : null}
+        <div className="fl-rf-lineage-card-actions">
+          <button
+            type="button"
+            className="fl-rf-lineage-mini-btn"
+            onClick={() => onLocateItem(node.id)}
+            title="在主画布定位并居中"
+          >
+            定位
+          </button>
+          {!isCenter ? (
+            <button
+              type="button"
+              className="fl-rf-lineage-mini-btn"
+              onClick={() => onPinCenter(node.id)}
+              title="将此节点设为关联中心并固定"
+            >
+              设中心
+            </button>
+          ) : null}
+          {!isCenter && (node.hasMoreNeighbors || node.isExpanded) ? (
+            <button
+              type="button"
+              className={
+                node.isExpanded
+                  ? 'fl-rf-lineage-mini-btn is-active'
+                  : 'fl-rf-lineage-mini-btn'
+              }
+              onClick={() => handleToggleBranch(node.id)}
+              title={node.isExpanded ? '收起下一跳分支' : '继续展开下一跳关联'}
+            >
+              {node.isExpanded ? '收起分支' : '+ 展开'}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="fl-rf-lineage-mini-btn"
+            disabled={isCompared}
+            onClick={() => onAddCompare(node.id)}
+            title="加入临时对照区（不会创建正式关系）"
+          >
+            {isCompared ? '已对照' : '对照'}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <section
+      className="fl-rf-bottom-lineage nodrag nopan"
+      data-testid="bottom-lineage-panel"
+      aria-label="底部关联画布面板"
+      style={{ height: `${height}px` }}
+    >
+      <div
+        className="fl-rf-bottom-lineage-resizer"
+        onPointerDown={handleResizeStart}
+        title="拖动调整关联画布高度"
+      />
+      <header className="fl-rf-bottom-lineage-bar">
+        <div className="fl-rf-bottom-lineage-left">
+          <div className="fl-rf-bottom-lineage-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'chain'}
+              className={mode === 'chain' ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+              onClick={() => setMode('chain')}
+            >
+              关联链
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'pairs'}
+              className={mode === 'pairs' ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+              onClick={() => setMode('pairs')}
+            >
+              目录配对 ({pairGroups.length})
+            </button>
+          </div>
+          <span className="fl-rf-bottom-lineage-center" title={centerItem?.title ?? '未选择对象'}>
+            {centerItem ? `中心：${centerItem.title}` : '未选择对象'}
+          </span>
+          <button
+            type="button"
+            className={pinnedCenterId ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+            disabled={!pinnedCenterId && !followedId}
+            onClick={() => {
+              if (pinnedCenterId) {
+                onPinCenter(null);
+              } else if (followedId) {
+                onPinCenter(followedId);
+              }
+            }}
+            title={pinnedCenterId ? '取消固定，恢复跟随当前选区' : '固定当前对象为中心'}
+          >
+            {pinnedCenterId ? '已固定' : '跟随选区'}
+          </button>
+          <button
+            type="button"
+            className={showStructural ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+            onClick={() => setShowStructural((v) => !v)}
+            title="切换是否显示目录包含等结构线"
+          >
+            结构线{!showStructural && snapshot.hiddenStructuralCount > 0 ? ` (隐藏 ${snapshot.hiddenStructuralCount})` : ''}
+          </button>
+          <button
+            type="button"
+            className={expandAll ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+            onClick={() => setExpandAll((v) => !v)}
+            title="在展开全部上下游关联链与仅看一跳之间切换"
+          >
+            {expandAll ? '全链展开' : '仅看一跳'}
+          </button>
+        </div>
+
+        <div className="fl-rf-bottom-lineage-right">
+          <span className="fl-rf-bottom-lineage-stat">
+            语义关系 {snapshot.totalSemanticEdgeCount}
+            {compareItems.length > 0 ? ` · 对照 ${compareItems.length}` : ''}
+          </span>
+          {followedId ? (
+            <button
+              type="button"
+              className="fl-rf-quick-pill"
+              disabled={compareIds.includes(followedId)}
+              onClick={() => onAddCompare(followedId)}
+              title="将当前选中节点加入下方临时对照区（不写回主图关系）"
+            >
+              + 临时对照
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="fl-rf-quick-pill"
+            onClick={onClose}
+            aria-label="关闭关联画布"
+          >
+            关闭
+          </button>
+        </div>
+      </header>
+
+      <div className="fl-rf-bottom-lineage-body">
+        {mode === 'chain' ? (
+          <div className="fl-rf-lineage-chain-scroll">
+            <div className="fl-rf-lineage-chain-main">
+              {!activeCenterId ? (
+                <div className="fl-rf-lineage-empty">
+                  在主画布中点击任意节点，即可查看其上下游关联、展开多跳链路或加入临时对照。
+                </div>
+              ) : (
+                <>
+                  <div className="fl-rf-lineage-columns">
+                    {!snapshot.columns.some((col) => col.hop < 0) ? (
+                      <div className="fl-rf-lineage-col-wrap">
+                        <div className="fl-rf-lineage-col">
+                          <div className="fl-rf-lineage-col-title">上游</div>
+                          <div className="fl-rf-lineage-col-empty">暂无上游</div>
+                        </div>
+                        <div className="fl-rf-lineage-connector" aria-hidden="true">
+                          <span>→</span>
+                        </div>
+                      </div>
+                    ) : null}
+                    {snapshot.columns.map((col, colIdx) => (
+                      <div key={col.hop} className="fl-rf-lineage-col-wrap">
+                        {colIdx > 0 ? (
+                          <div className="fl-rf-lineage-connector" aria-hidden="true">
+                            <span>→</span>
+                          </div>
+                        ) : null}
+                        <div className="fl-rf-lineage-col">
+                          <div className="fl-rf-lineage-col-title">
+                            {col.hop === 0
+                              ? '当前中心'
+                              : col.hop < 0
+                                ? `上游跳 ${Math.abs(col.hop)}`
+                                : `下游跳 ${col.hop}`}
+                          </div>
+                          {col.nodes.map(renderChainCard)}
+                        </div>
+                      </div>
+                    ))}
+                    {!snapshot.columns.some((col) => col.hop > 0) ? (
+                      <div className="fl-rf-lineage-col-wrap">
+                        <div className="fl-rf-lineage-connector" aria-hidden="true">
+                          <span>→</span>
+                        </div>
+                        <div className="fl-rf-lineage-col">
+                          <div className="fl-rf-lineage-col-title">下游</div>
+                          <div className="fl-rf-lineage-col-empty">暂无下游</div>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {snapshot.edges.length > 0 ? (
+                    <div className="fl-rf-lineage-edges-strip">
+                      <div className="fl-rf-lineage-strip-title">
+                        当前视图连线 ({snapshot.edges.length})
+                      </div>
+                      <div className="fl-rf-lineage-edge-chips">
+                        {snapshot.edges.map((edge) => {
+                          const src = items.get(edge.sourceId);
+                          const dst = items.get(edge.targetId);
+                          const layerMeta = LINEAGE_LAYER_META[edge.layer];
+                          const isEditing = editingRelId === edge.id;
+                          return (
+                            <div
+                              key={edge.id}
+                              className="fl-rf-lineage-edge-chip"
+                              style={{ borderColor: `${layerMeta.color}66` }}
+                            >
+                              <span
+                                className="fl-rf-lineage-edge-dot"
+                                style={{ background: layerMeta.color }}
+                              />
+                              <span className="fl-rf-lineage-edge-names">
+                                {src?.title ?? edge.sourceId} → {dst?.title ?? edge.targetId}
+                              </span>
+                              <select
+                                className="fl-rf-lineage-kind-select"
+                                value={edge.kind}
+                                aria-label="关系类型"
+                                onChange={(e) =>
+                                  onUpdateRelation(edge.id, {
+                                    kind: e.target.value as CanvasRelationKind,
+                                  })
+                                }
+                              >
+                                {RELATION_KINDS.map((k) => (
+                                  <option key={k} value={k}>
+                                    {k}
+                                  </option>
+                                ))}
+                              </select>
+                              {isEditing ? (
+                                <input
+                                  type="text"
+                                  className="fl-rf-lineage-note-input"
+                                  value={editingNote}
+                                  autoFocus
+                                  placeholder="备注…"
+                                  onChange={(e) => setEditingNote(e.target.value)}
+                                  onBlur={() => commitEditRelation(edge.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      commitEditRelation(edge.id);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingRelId(null);
+                                    }
+                                  }}
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="fl-rf-lineage-mini-btn"
+                                  onClick={() => beginEditRelation(edge.id, edge.label)}
+                                  title="编辑连线备注"
+                                >
+                                  {edge.label || '备注'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="fl-rf-lineage-mini-btn is-danger"
+                                onClick={() => onRemoveRelation(edge.id)}
+                                title="删除此关系"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              )}
+
+              {compareItems.length > 0 ? (
+                <div className="fl-rf-lineage-compare" data-testid="lineage-compare-section">
+                  <div className="fl-rf-lineage-compare-head">
+                    <span>临时对照区 · 无业务边 ({compareItems.length})</span>
+                    {activeCenterId ? (
+                      <label className="fl-rf-lineage-promote-kind">
+                        <span>转正类型</span>
+                        <select
+                          className="fl-rf-lineage-kind-select"
+                          value={quickLinkKind}
+                          onChange={(e) => setQuickLinkKind(e.target.value as CanvasRelationKind)}
+                        >
+                          {RELATION_KINDS.map((k) => (
+                            <option key={k} value={k}>
+                              {k}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
+                  </div>
+                  <div className="fl-rf-lineage-compare-row">
+                    {compareItems.map((cmp) => (
+                      <div key={cmp.id} className="fl-rf-lineage-compare-card">
+                        <div className="fl-rf-lineage-card-head">
+                          <span className={`fl-rf-folder-tile-icon fl-rf-folder-tile-icon--${cmp.kind}`}>
+                            <NodeKindIcon kind={cmp.kind} size={12} />
+                          </span>
+                          <span className="fl-rf-lineage-card-title" title={cmp.title}>
+                            {cmp.title}
+                          </span>
+                          <span className="fl-rf-lineage-cmp-badge">对照</span>
+                        </div>
+                        <div className="fl-rf-lineage-card-actions">
+                          <button
+                            type="button"
+                            className="fl-rf-lineage-mini-btn"
+                            onClick={() => onLocateItem(cmp.id)}
+                          >
+                            定位
+                          </button>
+                          {activeCenterId && activeCenterId !== cmp.id ? (
+                            <button
+                              type="button"
+                              className="fl-rf-lineage-mini-btn"
+                              onClick={() => {
+                                onCreateRelation(activeCenterId, cmp.id, quickLinkKind);
+                                onRemoveCompare(cmp.id);
+                              }}
+                              title={`从「${centerItem?.title ?? ''}」建立 ${quickLinkKind} 正式关系`}
+                            >
+                              建关系
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="fl-rf-lineage-mini-btn is-danger"
+                            onClick={() => onRemoveCompare(cmp.id)}
+                          >
+                            移除
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="fl-rf-dirpair-layout" data-testid="lineage-pairs-view">
+            <aside className="fl-rf-dirpair-left">
+              <div className="fl-rf-lineage-strip-title">跨目录配对</div>
+              {pairGroups.length === 0 ? (
+                <div className="fl-rf-lineage-empty">暂无跨目录文件配对关系</div>
+              ) : (
+                pairGroups.map((grp) => (
+                  <button
+                    key={grp.key}
+                    type="button"
+                    className={
+                      activePairGroup?.key === grp.key
+                        ? 'fl-rf-dirpair-group is-active'
+                        : 'fl-rf-dirpair-group'
+                    }
+                    onClick={() => setSelectedPairKey(grp.key)}
+                  >
+                    <span className="truncate">
+                      {grp.sourceDirLabel} → {grp.targetDirLabel}
+                    </span>
+                    <span className="fl-rf-dirpair-count">{grp.pairs.length}</span>
+                  </button>
+                ))
+              )}
+            </aside>
+            <div className="fl-rf-dirpair-right">
+              {!activePairGroup ? (
+                <div className="fl-rf-lineage-empty">
+                  当不同目录中的文件卡片之间建立连线（引用 / 链接 / 衍生）后，这里会自动聚合目录对。
+                </div>
+              ) : (
+                activePairGroup.pairs.map((pair) => {
+                  const color = RELATION_KIND_COLORS[pair.kind];
+                  return (
+                    <div key={pair.relationId} className="fl-rf-dirpair-row">
+                      <button
+                        type="button"
+                        className="fl-rf-dirpair-file"
+                        onClick={() => onLocateItem(pair.sourceId)}
+                        title="点击定位源文件"
+                      >
+                        {pair.sourceTitle}
+                      </button>
+                      <span
+                        className="fl-rf-dirpair-badge"
+                        style={{ borderColor: color, color }}
+                      >
+                        {pair.label ? `${pair.kind} · ${pair.label}` : pair.kind}
+                      </span>
+                      <button
+                        type="button"
+                        className="fl-rf-dirpair-file"
+                        onClick={() => onLocateItem(pair.targetId)}
+                        title="点击定位目标文件"
+                      >
+                        {pair.targetTitle}
+                      </button>
+                      <button
+                        type="button"
+                        className="fl-rf-lineage-mini-btn is-danger"
+                        onClick={() => onRemoveRelation(pair.relationId)}
+                        title="删除配对关系"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -9,6 +9,13 @@ import {
 import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, IndexedEntrySummary, Point2D } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
+import {
+  DEFAULT_COLLISION_GAP,
+  computeCollisionAvoidancePatches,
+  getDirectorySizeForCount,
+  isDirectoryAutoSized,
+  planAutoSizeAction,
+} from '../logic/directorySize';
 import { createInsertedNoteItem } from '../logic/edgeMeta';
 import {
   buildCloseSubFolderPlan,
@@ -142,16 +149,16 @@ export function useWorkspaceActions({
           return;
         }
         const shouldUnlock = targets.every((item) => item.metadata.locked === true);
-        const patches = targets.map((item) => {
+        const upserts = targets.map((item) => {
           const nextMeta = { ...item.metadata };
           if (shouldUnlock) {
             delete nextMeta.locked;
           } else {
             nextMeta.locked = true;
           }
-          return { id: item.id, metadata: nextMeta };
+          return { ...item, metadata: nextMeta };
         });
-        ctx.canvasState.commitGraph({ patches });
+        ctx.canvasState.commitGraph({ upserts });
         if (targets.length === 1) {
           ctx.ui.pushToast(
             shouldUnlock
@@ -534,7 +541,7 @@ export function useWorkspaceActions({
         }
         const isFolder = existing.kind === 'folder' || existing.kind === 'group';
         const minW = isFolder ? 160 : 36;
-        const minH = isFolder ? 170 : 36;
+        const minH = isFolder ? 100 : 36;
         const nextPosition = {
           x: Math.round(position.x),
           y: Math.round(position.y),
@@ -543,13 +550,27 @@ export function useWorkspaceActions({
           width: Math.max(minW, Math.round(size.width)),
           height: Math.max(minH, Math.round(size.height)),
         };
+        const nextMeta = isFolder
+          ? { ...existing.metadata, sizePolicy: 'manual' as const }
+          : existing.metadata;
         const patches: Array<{ id: string } & Partial<CanvasItem>> = [
-          { id: itemId, position: nextPosition, size: nextSize },
+          {
+            id: itemId,
+            position: nextPosition,
+            size: nextSize,
+            ...(isFolder ? { metadata: nextMeta } : {}),
+          },
         ];
         if (isFolder) {
           const nextItems = new Map(stateSnap.items);
-          nextItems.set(itemId, { ...existing, position: nextPosition, size: nextSize });
+          nextItems.set(itemId, {
+            ...existing,
+            position: nextPosition,
+            size: nextSize,
+            metadata: nextMeta,
+          });
           const reflow = computeSubfolderTreeLayout(nextItems, stateSnap.relations, itemId);
+          const patchedIds = new Set<string>([itemId]);
           if (reflow.size > 1) {
             for (const [id, pos] of reflow) {
               if (id === itemId) {
@@ -561,11 +582,97 @@ export function useWorkspaceActions({
                 (Math.round(cur.position.x) !== pos.x || Math.round(cur.position.y) !== pos.y)
               ) {
                 patches.push({ id, position: pos });
+                patchedIds.add(id);
+                nextItems.set(id, { ...cur, position: pos });
               }
+            }
+          }
+          // Minimum-displacement collision avoidance merged into the same undo step.
+          const avoidance = computeCollisionAvoidancePatches(
+            nextItems,
+            itemId,
+            nextPosition,
+            nextSize,
+            DEFAULT_COLLISION_GAP,
+          );
+          for (const patch of avoidance) {
+            if (!patchedIds.has(patch.id)) {
+              patches.push(patch);
             }
           }
         }
         ctx.canvasState.commitGraph({ patches });
+      },
+      fitFolderToContent: (itemId, itemCount) => {
+        const stateSnap = ctx.canvasState.getState();
+        const existing = stateSnap.items.get(itemId);
+        if (!existing || (existing.kind !== 'folder' && existing.kind !== 'group')) {
+          return;
+        }
+        const targetSize = getDirectorySizeForCount(itemCount);
+        const nextMeta = { ...existing.metadata, sizePolicy: 'auto' as const };
+        const nextItems = new Map(stateSnap.items);
+        nextItems.set(itemId, { ...existing, size: targetSize, metadata: nextMeta });
+        const patches: Array<{ id: string } & Partial<CanvasItem>> = [
+          { id: itemId, size: targetSize, metadata: nextMeta },
+        ];
+        const patchedIds = new Set<string>([itemId]);
+        const reflow = computeSubfolderTreeLayout(nextItems, stateSnap.relations, itemId);
+        if (reflow.size > 1) {
+          for (const [id, pos] of reflow) {
+            if (id === itemId) {
+              continue;
+            }
+            const cur = nextItems.get(id);
+            if (cur && (Math.round(cur.position.x) !== pos.x || Math.round(cur.position.y) !== pos.y)) {
+              patches.push({ id, position: pos });
+              patchedIds.add(id);
+              nextItems.set(id, { ...cur, position: pos });
+            }
+          }
+        }
+        const avoidance = computeCollisionAvoidancePatches(
+          nextItems,
+          itemId,
+          existing.position,
+          targetSize,
+          DEFAULT_COLLISION_GAP,
+        );
+        for (const patch of avoidance) {
+          if (!patchedIds.has(patch.id)) {
+            patches.push(patch);
+          }
+        }
+        ctx.canvasState.commitGraph({ patches });
+        ctx.ui.pushToast(
+          `已适应内容大小：${targetSize.width}×${targetSize.height}（${itemCount} 项，自动档）`,
+          'info',
+          1800,
+        );
+      },
+      applyFolderAutoSize: (itemId, itemCount) => {
+        const stateSnap = ctx.canvasState.getState();
+        const existing = stateSnap.items.get(itemId);
+        if (!existing || !isDirectoryAutoSized(existing.metadata)) {
+          return;
+        }
+        const targetSize = getDirectorySizeForCount(itemCount);
+        const action = planAutoSizeAction(existing.size, targetSize);
+        if (action === 'noop') {
+          return;
+        }
+        const avoidance = computeCollisionAvoidancePatches(
+          stateSnap.items,
+          itemId,
+          existing.position,
+          targetSize,
+          DEFAULT_COLLISION_GAP,
+        );
+        ctx.canvasState.enqueueTransientPatches([
+          { id: itemId, size: targetSize },
+          ...avoidance,
+        ]);
+        ctx.canvasState.flush();
       },
       fitItemSize: (itemId, size) => {
         const existing = ctx.canvasState.getState().items.get(itemId);

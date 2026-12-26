@@ -81,6 +81,10 @@ export interface WorkspaceActions {
   collapseSubFolderNode: (subFolderId: string) => void;
   /** Persists a resized node's bounds and reflows any connected subfolder tree. */
   resizeItem: (itemId: string, position: Point2D, size: { width: number; height: number }) => void;
+  /** Restores `sizePolicy: 'auto'` on a folder node and resizes it to fit its current direct item count. */
+  fitFolderToContent: (itemId: string, itemCount: number) => void;
+  /** Applies auto-tier sizing to a folder node only if its current `sizePolicy` is `'auto'`. */
+  applyFolderAutoSize: (itemId: string, itemCount: number) => void;
   /** Transiently adjusts a node's box size (e.g. matching a loaded thumbnail's natural aspect ratio) without adding an undo entry. */
   fitItemSize: (itemId: string, size: { width: number; height: number }) => void;
   /** Lists direct children of a folder item. */
@@ -125,6 +129,8 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   openSubFolderNode: () => {},
   collapseSubFolderNode: () => {},
   resizeItem: () => {},
+  fitFolderToContent: () => {},
+  applyFolderAutoSize: () => {},
   fitItemSize: () => {},
   getChildItems: () => [],
   listFolderChildren: async (parentPath) => ({

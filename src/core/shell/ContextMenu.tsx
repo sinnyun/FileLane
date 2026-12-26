@@ -1,27 +1,112 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import type { CanvasItem, CanvasItemKind, CanvasRelation } from '@shared/domain';
 import type { FrontendKernel } from '../kernel/kernel';
+import type {
+  ContextMenuContext,
+  ContextMenuItemSlot,
+  ContextMenuScope,
+} from '../services/ui.service';
 
 export interface ContextMenuProps {
   kernel: FrontendKernel;
 }
 
-const MENU_WIDTH = 220;
+const MENU_WIDTH = 248;
 const MENU_ITEM_HEIGHT = 30;
+const MENU_SEPARATOR_HEIGHT = 9;
+const MENU_HEADER_HEIGHT = 30;
 const MENU_VERTICAL_PADDING = 16;
+
+const KIND_LABELS: Record<CanvasItemKind, string> = {
+  image: '图片',
+  file: '文件',
+  folder: '文件夹',
+  archive: '压缩包',
+  group: '分组',
+  note: '笔记',
+};
+
+const RELATION_KIND_LABELS: Record<CanvasRelation['kind'], string> = {
+  link: '关联',
+  reference: '引用',
+  contains: '包含',
+  derived: '衍生',
+};
+
+const DEFAULT_SCOPES: readonly ContextMenuScope[] = ['canvas', 'node'];
+
+interface ResolvedMenuItem {
+  slot: ContextMenuItemSlot;
+  label: string;
+  hint: string | undefined;
+  disabled: boolean;
+  checked: boolean;
+  group: string;
+  showSeparator: boolean;
+}
+
+function matchesScope(slot: ContextMenuItemSlot, targetKind: ContextMenuScope): boolean {
+  const scope = slot.scope ?? DEFAULT_SCOPES;
+  return Array.isArray(scope) ? scope.includes(targetKind) : scope === targetKind;
+}
+
+function resolveMenuHeader(
+  menuCtx: ContextMenuContext,
+  allItems: ReadonlyMap<string, CanvasItem>,
+): {
+  badge: string;
+  title: string;
+  locked: boolean;
+} | null {
+  if (menuCtx.targetKind === 'edge' && menuCtx.relation) {
+    const sourceTitle = allItems.get(menuCtx.relation.sourceId)?.title ?? menuCtx.relation.sourceId;
+    const targetTitle = allItems.get(menuCtx.relation.targetId)?.title ?? menuCtx.relation.targetId;
+    return {
+      badge: `连线·${RELATION_KIND_LABELS[menuCtx.relation.kind]}`,
+      title: `${sourceTitle} → ${targetTitle}`,
+      locked: false,
+    };
+  }
+  if (menuCtx.targetIds.length === 0) {
+    return null;
+  }
+  if (menuCtx.items.length === 1) {
+    const item = menuCtx.items[0]!;
+    return {
+      badge: KIND_LABELS[item.kind],
+      title: item.title,
+      locked: item.metadata.locked === true,
+    };
+  }
+  if (menuCtx.targetIds.length > 1) {
+    const allLocked =
+      menuCtx.items.length > 0 && menuCtx.items.every((item) => item.metadata.locked === true);
+    return {
+      badge: '多选',
+      title: `已选中 ${menuCtx.targetIds.length} 个节点`,
+      locked: allLocked,
+    };
+  }
+  return null;
+}
 
 function clampPosition(
   x: number,
   y: number,
-  itemCount: number,
+  resolvedItems: readonly ResolvedMenuItem[],
+  hasHeader: boolean,
 ): { left: number; top: number } {
   if (typeof window === 'undefined' || window.innerWidth <= 0 || window.innerHeight <= 0) {
     return { left: x, top: y };
   }
+  const separatorCount = resolvedItems.filter((item) => item.showSeparator).length;
+  const estimatedHeight =
+    MENU_VERTICAL_PADDING +
+    (hasHeader ? MENU_HEADER_HEIGHT : 0) +
+    resolvedItems.length * MENU_ITEM_HEIGHT +
+    separatorCount * MENU_SEPARATOR_HEIGHT;
   const maxLeft = Math.max(0, window.innerWidth - MENU_WIDTH);
-  const maxTop = Math.max(
-    0,
-    window.innerHeight - itemCount * MENU_ITEM_HEIGHT - MENU_VERTICAL_PADDING,
-  );
+  const maxTop = Math.max(0, window.innerHeight - estimatedHeight);
   return {
     left: Math.max(0, Math.min(x, maxLeft)),
     top: Math.max(0, Math.min(y, maxTop)),
@@ -33,21 +118,77 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
     (listener) => kernel.ui.subscribe(listener),
     () => kernel.ui.getSnapshot(),
   );
+  const canvasState = useSyncExternalStore(
+    (listener) => kernel.state.subscribeNonViewport(listener),
+    () => kernel.state.getNonViewportState(),
+  );
   const contextMenu = uiSnapshot.contextMenu;
   const items = uiSnapshot.contextMenuItems;
-  const isOpen = contextMenu !== null && items.length > 0;
-  const visibleItems = contextMenu
-    ? contextMenu.targetIds.length === 0
-      ? items.filter(
-          (item) =>
-            item.id !== 'flow-assist-duplicate' &&
-            item.id !== 'flow-assist-delete' &&
-            item.id !== 'folder-container-toggle-collapse' &&
-            item.id !== 'lattice-toggle-lock',
-        )
-      : items
-    : [];
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const menuCtx = useMemo<ContextMenuContext>(() => {
+    if (!contextMenu) {
+      return {
+        targetKind: 'canvas',
+        targetIds: [],
+        items: [],
+        edgeId: null,
+        relation: null,
+        allItemCount: canvasState.items.size,
+      };
+    }
+    const targetKind: ContextMenuScope =
+      contextMenu.targetKind ??
+      (contextMenu.edgeId ? 'edge' : contextMenu.targetIds.length > 0 ? 'node' : 'canvas');
+    const resolved: CanvasItem[] = [];
+    for (const id of contextMenu.targetIds) {
+      const found = canvasState.items.get(id);
+      if (found) {
+        resolved.push(found);
+      }
+    }
+    const edgeId = targetKind === 'edge' ? (contextMenu.edgeId ?? null) : null;
+    const relation = edgeId ? (canvasState.relations.get(edgeId) ?? null) : null;
+    return {
+      targetKind,
+      targetIds: contextMenu.targetIds,
+      items: resolved,
+      edgeId,
+      relation,
+      allItemCount: canvasState.items.size,
+    };
+  }, [canvasState.items, canvasState.relations, contextMenu]);
+
+  const resolvedItems = useMemo<ResolvedMenuItem[]>(() => {
+    if (!contextMenu) {
+      return [];
+    }
+    const visible = items.filter(
+      (slot) =>
+        matchesScope(slot, menuCtx.targetKind) && (slot.when ? slot.when(menuCtx) : true),
+    );
+    let prevGroup: string | null = null;
+    return visible.map((slot) => {
+      const group = slot.group ?? 'default';
+      const showSeparator = prevGroup !== null && group !== prevGroup;
+      prevGroup = group;
+      return {
+        slot,
+        label: slot.resolveLabel ? slot.resolveLabel(menuCtx) : slot.label,
+        hint: slot.resolveHint ? slot.resolveHint(menuCtx) : slot.hint,
+        disabled: slot.isDisabled ? slot.isDisabled(menuCtx) : false,
+        checked: slot.isChecked ? slot.isChecked(menuCtx) : false,
+        group,
+        showSeparator,
+      };
+    });
+  }, [contextMenu, items, menuCtx]);
+
+  const header = useMemo(
+    () => resolveMenuHeader(menuCtx, canvasState.items),
+    [canvasState.items, menuCtx],
+  );
+  const isOpen = contextMenu !== null && resolvedItems.length > 0;
 
   useEffect(() => {
     if (!isOpen) {
@@ -56,9 +197,50 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
     const close = () => {
       kernel.ui.closeContextMenu();
     };
+    const moveFocus = (delta: 1 | -1 | 'first' | 'last') => {
+      const container = menuRef.current;
+      if (!container) {
+        return;
+      }
+      const buttons = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'),
+      );
+      if (buttons.length === 0) {
+        return;
+      }
+      if (delta === 'first') {
+        buttons[0]?.focus();
+        return;
+      }
+      if (delta === 'last') {
+        buttons[buttons.length - 1]?.focus();
+        return;
+      }
+      const currentIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const nextIdx =
+        currentIdx === -1
+          ? delta === 1
+            ? 0
+            : buttons.length - 1
+          : (currentIdx + delta + buttons.length) % buttons.length;
+      buttons[nextIdx]?.focus();
+    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         close();
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        moveFocus(1);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        moveFocus(-1);
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        moveFocus('first');
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        moveFocus('last');
       }
     };
     const handleOutsidePointer = (event: Event) => {
@@ -79,44 +261,82 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
     };
   }, [isOpen, kernel]);
 
-  if (!contextMenu || visibleItems.length === 0) {
+  if (!contextMenu || resolvedItems.length === 0) {
     return null;
   }
 
-  const { left, top } = clampPosition(contextMenu.x, contextMenu.y, visibleItems.length);
+  const { left, top } = clampPosition(
+    contextMenu.x,
+    contextMenu.y,
+    resolvedItems,
+    header !== null,
+  );
+  const hasAnyChecked = resolvedItems.some((item) => item.slot.isChecked !== undefined);
 
   return (
     <div
       ref={menuRef}
       className="fl-context-menu"
       role="menu"
-      aria-label="画布右键菜单"
+      aria-label={header ? `${header.badge}右键菜单` : '画布右键菜单'}
       style={{ left: `${left}px`, top: `${top}px` }}
       onContextMenu={(event) => {
         event.preventDefault();
       }}
     >
-      {visibleItems.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          role="menuitem"
-          className={
-            item.danger
-              ? 'fl-context-menu-item fl-context-menu-item--danger'
-              : 'fl-context-menu-item'
-          }
-          onMouseDown={(event) => {
-            event.preventDefault();
-          }}
-          onClick={() => {
-            item.onSelect(contextMenu.targetIds);
-            kernel.ui.closeContextMenu();
-          }}
-        >
-          <span>{item.label}</span>
-          {item.hint && <span className="fl-context-menu-hint">{item.hint}</span>}
-        </button>
+      {header ? (
+        <div className="fl-context-menu-header" role="presentation">
+          <span className="fl-context-menu-badge">{header.badge}</span>
+          <span className="fl-context-menu-title" title={header.title}>
+            {header.title}
+          </span>
+          {header.locked ? (
+            <span className="fl-context-menu-lock-tag" title="已锁定">
+              已锁定
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {resolvedItems.map(({ slot, label, hint, disabled, checked, showSeparator }) => (
+        <div key={slot.id} className="fl-context-menu-entry">
+          {showSeparator ? (
+            <div className="fl-context-menu-separator" role="separator" />
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={disabled}
+            aria-disabled={disabled || undefined}
+            aria-checked={slot.isChecked ? checked : undefined}
+            className={[
+              'fl-context-menu-item',
+              slot.danger ? 'fl-context-menu-item--danger' : '',
+              disabled ? 'fl-context-menu-item--disabled' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
+            onClick={() => {
+              if (disabled) {
+                return;
+              }
+              slot.onSelect(contextMenu.targetIds, menuCtx);
+              kernel.ui.closeContextMenu();
+            }}
+          >
+            <span className="fl-context-menu-item-main">
+              {hasAnyChecked ? (
+                <span className="fl-context-menu-check" aria-hidden="true">
+                  {checked ? '✓' : ''}
+                </span>
+              ) : null}
+              <span>{label}</span>
+            </span>
+            {hint ? <span className="fl-context-menu-hint">{hint}</span> : null}
+          </button>
+        </div>
       ))}
     </div>
   );

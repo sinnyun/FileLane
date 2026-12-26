@@ -1,8 +1,18 @@
 .fl-rf-workspace {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
+  overflow: hidden;
   background: var(--fl-canvas-bg, #121316);
+}
+
+.fl-rf-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
 }
 
 .fl-rf-node {
@@ -269,9 +279,10 @@
 }
 
 .fl-rf-folder-grid .fl-rf-folder-tile-thumb {
-  width: var(--fl-folder-tile-size);
-  height: var(--fl-folder-tile-size);
-  flex: 0 0 auto;
+  width: 100%;
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 36px;
   aspect-ratio: 1 / 1;
 }
 
@@ -711,6 +722,24 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--popover, #f2f3fe) 85%, transparent);
   flex-shrink: 0;
+}
+
+.fl-rf-folder-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.fl-rf-folder-header-actions .fl-rf-folder-mode-btn {
+  width: auto;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 500;
+  border: 1px solid color-mix(in srgb, var(--border, #2b2f3a) 80%, transparent);
+  background: var(--secondary, #1f232c);
 }
 
 .fl-rf-folder-mode-btn {

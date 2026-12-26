@@ -452,6 +452,7 @@ export function buildOpenSubFolderPlan(
       metadata: {
         ...subFolder.metadata,
         manual: true,
+        sizePolicy: 'auto',
         ...(subFolder.sourcePath ? { lazyDirectory: true } : {}),
         collapsed: true,
         expandedSubfolder: true,

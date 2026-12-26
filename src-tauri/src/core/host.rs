@@ -12,7 +12,8 @@ use crate::shared::protocol::{
     CloseQuickLookResponse, DeleteEntryRequest, DeleteEntryResponse, MoveEntryRequest,
     MoveEntryResponse, OpenQuickLookRequest, OpenQuickLookResponse, OpenWorkspaceRequest,
     PickDirectoryRequest, PickDirectoryResponse, QuickLookTargetChangedPayload,
-    RenameEntryRequest, RenameEntryResponse, SaveWorkspaceRequest, SaveWorkspaceResponse,
+    RenameEntryRequest, RenameEntryResponse, RevealEntryRequest, RevealEntryResponse,
+    SaveWorkspaceRequest, SaveWorkspaceResponse,
     SetBackendPluginRequest, SetBackendPluginResponse, WritePluginsConfigRequest,
     WritePluginsConfigResponse, commands, events,
 };
@@ -378,6 +379,22 @@ pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn Qui
                     deleted: true,
                     paths: deleted_paths,
                     permanent,
+                })
+            }
+        });
+    }
+
+    // fs:reveal-entry (open folder or select file in OS file manager)
+    {
+        let _ = bridge.register_typed(commands::FS_REVEAL_ENTRY, move |req: RevealEntryRequest| {
+            async move {
+                let path = req.path.clone();
+                tokio::task::spawn_blocking(move || super::transfer::reveal(&req))
+                    .await
+                    .map_err(|err| err.to_string())??;
+                Ok(RevealEntryResponse {
+                    revealed: true,
+                    path,
                 })
             }
         });

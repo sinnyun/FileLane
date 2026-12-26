@@ -4,6 +4,8 @@ export interface VirtualViewportStats {
   columns: number;
   visibleCount: number;
   loadedCount: number;
+  remaining: number;
+  atEnd: boolean;
 }
 
 export interface VirtualScrollGridProps<T> {
@@ -106,9 +108,9 @@ export function VirtualScrollGrid<T>({
     }
   }, [items.length, onEndReached, rowStride]);
 
-  const { startIndex, endIndex, offsetY, visibleCount } = useMemo(() => {
+  const { startIndex, endIndex, offsetY, visibleCount, remaining, atEnd } = useMemo(() => {
     if (items.length === 0) {
-      return { startIndex: 0, endIndex: 0, offsetY: 0, visibleCount: 0 };
+      return { startIndex: 0, endIndex: 0, offsetY: 0, visibleCount: 0, remaining: 0, atEnd: true };
     }
     // Fallback window for jsdom / unmeasured initial render so tests and
     // initial paint never mount unbounded DOM nodes.
@@ -125,14 +127,18 @@ export function VirtualScrollGrid<T>({
     );
     const visStart = exactFirstRow * safeCols;
     const visEnd = Math.min(items.length, (exactLastRow + 1) * safeCols);
+    const maxScroll = Math.max(0, totalHeight - effectiveHeight);
+    const computedRemaining = Math.max(0, items.length - visEnd);
 
     return {
       startIndex: startRow * safeCols,
       endIndex: Math.min(items.length, endRow * safeCols),
       offsetY: startRow * rowStride,
       visibleCount: Math.max(0, visEnd - visStart),
+      remaining: computedRemaining,
+      atEnd: computedRemaining === 0 || scrollTop >= maxScroll - 2,
     };
-  }, [items.length, overscanRows, rowStride, safeCols, scrollTop, totalRows, viewportHeight]);
+  }, [items.length, overscanRows, rowStride, safeCols, scrollTop, totalHeight, totalRows, viewportHeight]);
 
   const visibleSlice = useMemo(
     () => items.slice(startIndex, endIndex),
@@ -166,9 +172,11 @@ export function VirtualScrollGrid<T>({
         columns: safeCols,
         visibleCount,
         loadedCount: items.length,
+        remaining,
+        atEnd,
       });
     }
-  }, [items.length, onViewportStatsChange, safeCols, visibleCount]);
+  }, [atEnd, items.length, onViewportStatsChange, remaining, safeCols, visibleCount]);
 
   return (
     <div

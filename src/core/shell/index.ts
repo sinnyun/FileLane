@@ -1,5 +1,7 @@
 export { AppShell } from './AppShell';
 export type { AppShellProps } from './AppShell';
+export { EdgeLabelModal, RenameModal } from './RenameModal';
+export type { EdgeLabelModalProps, RenameModalProps } from './RenameModal';
 export { ContextMenu } from './ContextMenu';
 export type { ContextMenuProps } from './ContextMenu';
 export { FallbackWorkspace } from './FallbackWorkspace';

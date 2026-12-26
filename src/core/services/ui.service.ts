@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Service, type Context } from 'cordis';
+import type { CanvasItem, CanvasRelation } from '@shared/domain';
 
 export interface ToolbarActionSlot {
   id: string;
@@ -15,13 +16,46 @@ export interface SidebarPanelSlot {
   component: ComponentType<{ ctx: Context }>;
 }
 
+/** Which right-click target kind a menu belongs to. */
+export type ContextMenuScope = 'canvas' | 'node' | 'edge';
+
+/** Resolved snapshot passed to context menu predicates and label resolvers. */
+export interface ContextMenuContext {
+  /** Whether the menu was opened on the blank canvas, node(s), or an edge. */
+  targetKind: ContextMenuScope;
+  /** Target node IDs (empty array when right-clicking the blank canvas pane or an edge). */
+  targetIds: string[];
+  /** Resolved domain items corresponding to `targetIds`, preserving order. */
+  items: CanvasItem[];
+  /** Target edge/relation ID when `targetKind === 'edge'`. */
+  edgeId: string | null;
+  /** Resolved domain relation when `targetKind === 'edge'`. */
+  relation: CanvasRelation | null;
+  /** Total number of items currently on the canvas. */
+  allItemCount: number;
+}
+
 export interface ContextMenuItemSlot {
   id: string;
   label: string;
   order?: number;
   danger?: boolean;
   hint?: string;
-  onSelect: (targetIds: string[]) => void;
+  /** Target scope(s) where this item applies; defaults to `['canvas', 'node']`. */
+  scope?: ContextMenuScope | readonly ContextMenuScope[];
+  /** Logical section key; separators render automatically between distinct groups. */
+  group?: string;
+  /** Visibility predicate evaluated against the current right-click target. */
+  when?: (menuCtx: ContextMenuContext) => boolean;
+  /** Optional dynamic label resolver (falls back to `label`). */
+  resolveLabel?: (menuCtx: ContextMenuContext) => string;
+  /** Optional dynamic hint resolver (falls back to `hint`). */
+  resolveHint?: (menuCtx: ContextMenuContext) => string | undefined;
+  /** Optional predicate to disable an item without hiding it. */
+  isDisabled?: (menuCtx: ContextMenuContext) => boolean;
+  /** Optional toggle state indicator (renders a leading checkmark when true). */
+  isChecked?: (menuCtx: ContextMenuContext) => boolean;
+  onSelect: (targetIds: string[], menuCtx?: ContextMenuContext) => void;
 }
 
 export interface CanvasOverlaySlot {
@@ -40,6 +74,8 @@ export interface OpenContextMenuState {
   x: number;
   y: number;
   targetIds: string[];
+  targetKind?: ContextMenuScope;
+  edgeId?: string | null;
 }
 
 export type ToastKind = 'info' | 'success' | 'warning' | 'error';
@@ -56,6 +92,8 @@ export interface UISnapshot {
   sidebarPanels: SidebarPanelSlot[];
   contextMenuItems: ContextMenuItemSlot[];
   contextMenu: OpenContextMenuState | null;
+  renameTargetId: string | null;
+  edgeLabelTargetId: string | null;
   canvasOverlays: CanvasOverlaySlot[];
   omniModals: OmniModalSlot[];
   toasts: ToastItem[];
@@ -75,6 +113,8 @@ export class UIService extends Service {
   private readonly omniModals: Map<string, OmniModalSlot> = new Map();
   private readonly listeners: Set<UIChangeListener> = new Set();
   private contextMenu: OpenContextMenuState | null = null;
+  private renameTargetId: string | null = null;
+  private edgeLabelTargetId: string | null = null;
   private toasts: ToastItem[] = [];
   private toastSeq = 0;
   private cachedSnapshot: UISnapshot = {
@@ -82,6 +122,8 @@ export class UIService extends Service {
     sidebarPanels: [],
     contextMenuItems: [],
     contextMenu: null,
+    renameTargetId: null,
+    edgeLabelTargetId: null,
     canvasOverlays: [],
     omniModals: [],
     toasts: [],
@@ -147,10 +189,14 @@ export class UIService extends Service {
   }
 
   openContextMenu(state: OpenContextMenuState): void {
+    const inferredKind: ContextMenuScope =
+      state.targetKind ?? (state.edgeId ? 'edge' : state.targetIds.length > 0 ? 'node' : 'canvas');
     this.contextMenu = {
       x: state.x,
       y: state.y,
       targetIds: [...state.targetIds],
+      targetKind: inferredKind,
+      edgeId: state.edgeId ?? null,
     };
     this.invalidate();
   }
@@ -160,6 +206,34 @@ export class UIService extends Service {
       return;
     }
     this.contextMenu = null;
+    this.invalidate();
+  }
+
+  openRenameDialog(itemId: string): void {
+    this.renameTargetId = itemId;
+    this.edgeLabelTargetId = null;
+    this.invalidate();
+  }
+
+  closeRenameDialog(): void {
+    if (!this.renameTargetId) {
+      return;
+    }
+    this.renameTargetId = null;
+    this.invalidate();
+  }
+
+  openEdgeLabelDialog(relationId: string): void {
+    this.edgeLabelTargetId = relationId;
+    this.renameTargetId = null;
+    this.invalidate();
+  }
+
+  closeEdgeLabelDialog(): void {
+    if (!this.edgeLabelTargetId) {
+      return;
+    }
+    this.edgeLabelTargetId = null;
     this.invalidate();
   }
 
@@ -203,6 +277,8 @@ export class UIService extends Service {
       sidebarPanels: sortByOrder(this.sidebarPanels.values()),
       contextMenuItems: sortByOrder(this.contextMenuItems.values()),
       contextMenu: this.contextMenu,
+      renameTargetId: this.renameTargetId,
+      edgeLabelTargetId: this.edgeLabelTargetId,
       canvasOverlays: sortByOrder(this.canvasOverlays.values()),
       omniModals: sortByOrder(this.omniModals.values()),
       toasts: this.toasts,

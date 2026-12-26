@@ -18,6 +18,8 @@ import {
   useUpdateNodeInternals,
   type EdgeMouseHandler,
   type NodeMouseHandler,
+  type OnConnectEnd,
+  type OnConnectStart,
   type OnEdgesDelete,
   type OnNodesDelete,
   type OnSelectionChangeParams,
@@ -29,7 +31,7 @@ import PlusIcon from 'kubai-icons-react/line/icons/plus';
 import SparklesIcon from 'kubai-icons-react/line/icons/sparkles';
 import type { Context } from 'cordis';
 import type { AssistGuide } from '@core/services/assist.service';
-import type { CanvasItem, LODLevel } from '@shared/domain';
+import type { CanvasItem, CanvasRelation, CanvasRelationKind, LODLevel } from '@shared/domain';
 import type { WorkspaceComponentProps } from '@core/services/workspace.service';
 import {
   toFlowEdges,
@@ -51,6 +53,15 @@ import {
   type SwimlaneFrameLayout,
 } from '../logic/swimlanes';
 import { visibleGraphsEqual } from '../logic/visibility';
+import {
+  INTERACTION_PROFILES,
+  buildWireDroppedItem,
+  getInteractionProfile,
+  loadSavedProfileId,
+  saveProfileId,
+  type InteractionProfileId,
+  type WireDropCandidate,
+} from '../logic/profile';
 import type { CanvasFlowEdge, CanvasFlowNode } from '../types';
 import {
   WorkspaceActionsContext,
@@ -59,12 +70,15 @@ import {
 } from '../types/workspaceActions';
 import { NodeKindIcon } from './CanvasNodes';
 import { CanvasSwimlaneLayer } from './CanvasSwimlaneLayer';
+import { BottomLineagePanel } from './BottomLineagePanel';
 import { LightboxModal } from './LightboxModal';
 import { QuickPeekPopover } from './QuickPeekPopover';
 import { SideExpandFrame } from './SideExpandFrame';
+import { WireDropPopup, type PendingWireDrop } from './WireDropPopup';
 import './ReactFlowNodes.css';
 import './ReactFlowWorkspace.css';
 import './ReactFlowOverlays.css';
+import './ReactFlowFeatures.css';
 import { useCanvasDragSync, type DragSnapCache } from './useCanvasDragSync';
 import { useWorkspaceActions } from './useWorkspaceActions';
 import { HelperLines } from './HelperLines';
@@ -234,9 +248,21 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   const [guides, setGuides] = useState<AssistGuide[]>([]);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [smartRouting, setSmartRouting] = useState(true);
-  const [showEdges, setShowEdges] = useState(true);
+  const [profileId, setProfileId] = useState<InteractionProfileId>(() => loadSavedProfileId());
+  const activeProfile = useMemo(() => getInteractionProfile(profileId), [profileId]);
+  const [smartRouting, setSmartRouting] = useState(() => getInteractionProfile(loadSavedProfileId()).smartRoutingDefault);
+  const [showEdges, setShowEdges] = useState(() => getInteractionProfile(loadSavedProfileId()).showEdgesDefault);
   const [trackConstraint, setTrackConstraint] = useState(false);
+  const [pendingWireDrop, setPendingWireDrop] = useState<PendingWireDrop | null>(null);
+  const connectingStartRef = useRef<{
+    nodeId: string;
+    handleId: string | null;
+    handleType: 'source' | 'target';
+  } | null>(null);
+  const [showBottomLineage, setShowBottomLineage] = useState(false);
+  const [bottomLineageHeight, setBottomLineageHeight] = useState(250);
+  const [pinnedLineageCenterId, setPinnedLineageCenterId] = useState<string | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showSwimlanes, setShowSwimlanes] = useState(false);
   const [swimlaneColumns, setSwimlaneColumns] = useState<Record<string, 1 | 2>>({});
   const [focusedSwimlaneStage, setFocusedSwimlaneStage] = useState<string | null>(null);
@@ -266,6 +292,38 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   useEffect(() => {
     swimlaneFrameRef.current = swimlaneFrame;
   }, [swimlaneFrame]);
+
+  // Sync initial profile's defaultRelationKind into core state once mounted (only when changed).
+  useEffect(() => {
+    if (ctx.canvasState.getState().defaultRelationKind !== activeProfile.defaultRelationKind) {
+      ctx.canvasState.setDefaultRelationKind(activeProfile.defaultRelationKind);
+    }
+  }, [activeProfile.defaultRelationKind, ctx]);
+
+  const handleSelectProfile = useCallback(
+    (nextId: InteractionProfileId) => {
+      const next = getInteractionProfile(nextId);
+      setProfileId(nextId);
+      saveProfileId(nextId);
+      setSmartRouting(next.smartRoutingDefault);
+      setShowEdges(next.showEdgesDefault);
+      ctx.canvasState.setDefaultRelationKind(next.defaultRelationKind);
+      ctx.ui.pushToast(`已切换交互预设：${next.label}（默认连线 ${next.defaultRelationKind}）`, 'info', 1800);
+    },
+    [ctx],
+  );
+
+  // Sync bottom panel inset CSS var so shell overlays (e.g. LOD badge) clear the bottom lineage panel.
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return;
+    }
+    const inset = showBottomLineage ? `${bottomLineageHeight}px` : '0px';
+    document.documentElement.style.setProperty('--fl-bottom-panel-inset', inset);
+    return () => {
+      document.documentElement.style.setProperty('--fl-bottom-panel-inset', '0px');
+    };
+  }, [bottomLineageHeight, showBottomLineage]);
 
   // Escape exits Focus Mode cleanly.
   useEffect(() => {
@@ -445,16 +503,19 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     const relations = overlays.visible.active
       ? new Map(overlays.visible.relations.map((relation) => [relation.id, relation]))
       : state.relations;
+    const forceEdgeType = smartRouting
+      ? (activeProfile.edgeRoutingOverride ?? undefined)
+      : 'smoothstep';
     const base = toFlowEdges(
       relations,
-      smartRouting ? undefined : 'smoothstep',
+      forceEdgeType,
       buildEdgeOverlays(overlays),
     );
     if (!selectedEdgeId) {
       return base;
     }
     return base.map((edge) => (edge.id === selectedEdgeId ? { ...edge, selected: true } : edge));
-  }, [state.relations, smartRouting, showEdges, selectedEdgeId, overlays]);
+  }, [activeProfile.edgeRoutingOverride, state.relations, smartRouting, showEdges, selectedEdgeId, overlays]);
 
   const { handleNodesChange, handleNodeDragStart, handleNodeDragStop, handleConnect } =
     useCanvasDragSync({
@@ -470,6 +531,143 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       setDropTargetFolderId,
       setHoveredSwimlaneStage,
     });
+
+  const handleConnectStart: OnConnectStart = useCallback((_event, params) => {
+    if (!params.nodeId) {
+      connectingStartRef.current = null;
+      return;
+    }
+    connectingStartRef.current = {
+      nodeId: params.nodeId,
+      handleId: params.handleId ?? null,
+      handleType: params.handleType === 'target' ? 'target' : 'source',
+    };
+  }, []);
+
+  const handleConnectEnd: OnConnectEnd = useCallback(
+    (event, connectionState) => {
+      const origin = connectingStartRef.current;
+      connectingStartRef.current = null;
+      if (!origin || !activeProfile.wireDropMenuEnabled || connectionState.isValid) {
+        return;
+      }
+      let clientX: number;
+      let clientY: number;
+      if ('changedTouches' in event && event.changedTouches.length > 0) {
+        const touch = event.changedTouches[0]!;
+        clientX = touch.clientX;
+        clientY = touch.clientY;
+      } else if ('clientX' in event && 'clientY' in event) {
+        clientX = event.clientX;
+        clientY = event.clientY;
+      } else {
+        return;
+      }
+      const flowPos = screenToFlowPosition({ x: clientX, y: clientY });
+      const rawRect = containerRef.current?.getBoundingClientRect();
+      setPendingWireDrop({
+        sourceNodeId: origin.nodeId,
+        sourceHandle: origin.handleId,
+        handleType: origin.handleType,
+        screenPos: { x: clientX, y: clientY },
+        flowPos,
+        stageRect: rawRect
+          ? {
+              left: rawRect.left,
+              top: rawRect.top,
+              right: rawRect.right,
+              bottom: rawRect.bottom,
+            }
+          : null,
+      });
+    },
+    [activeProfile.wireDropMenuEnabled, screenToFlowPosition],
+  );
+
+  const handleSelectWireCandidate = useCallback(
+    (candidate: WireDropCandidate) => {
+      if (!pendingWireDrop) {
+        return;
+      }
+      const stateSnap = ctx.canvasState.getState();
+      const anchorItem = stateSnap.items.get(pendingWireDrop.sourceNodeId);
+      if (!anchorItem) {
+        setPendingWireDrop(null);
+        return;
+      }
+      const newItem = buildWireDroppedItem(
+        candidate,
+        pendingWireDrop.flowPos,
+        Math.max(1, stateSnap.items.size + 1),
+      );
+      const isFromSource = pendingWireDrop.handleType === 'source';
+      const relation: CanvasRelation = {
+        id: `rel-wire-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        sourceId: isFromSource ? pendingWireDrop.sourceNodeId : newItem.id,
+        targetId: isFromSource ? newItem.id : pendingWireDrop.sourceNodeId,
+        kind: activeProfile.defaultRelationKind,
+        label: null,
+        sourceHandle: isFromSource ? pendingWireDrop.sourceHandle : null,
+        targetHandle: isFromSource ? null : pendingWireDrop.sourceHandle,
+      };
+      const nextRelations = new Map(stateSnap.relations);
+      nextRelations.set(relation.id, relation);
+      // Commit node + edge in a single undoable transaction.
+      ctx.canvasState.commitGraph({ upserts: [newItem], relations: nextRelations });
+      ctx.canvasState.setSelection([newItem.id], false);
+      setPendingWireDrop(null);
+      ctx.ui.pushToast(`已创建「${candidate.label}」并建立 ${relation.kind} 连线`, 'success', 1800);
+    },
+    [activeProfile.defaultRelationKind, ctx, pendingWireDrop],
+  );
+
+  const handleLocateItem = useCallback(
+    (id: string) => {
+      ctx.canvasState.setSelection([id], false);
+      void fitView({ nodes: [{ id }], padding: 0.4, duration: 240 });
+    },
+    [ctx, fitView],
+  );
+
+  const handleUpdateRelationMeta = useCallback(
+    (relationId: string, patch: { kind?: CanvasRelationKind; label?: string | null }) => {
+      const current = Array.from(ctx.canvasState.getState().relations.values());
+      const next = current.map((rel) =>
+        rel.id === relationId
+          ? {
+              ...rel,
+              ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+              ...(patch.label !== undefined ? { label: patch.label } : {}),
+            }
+          : rel,
+      );
+      ctx.emit('intent:set-relations', { relations: next });
+    },
+    [ctx],
+  );
+
+  const handleCreateTypedRelation = useCallback(
+    (sourceId: string, targetId: string, kind: CanvasRelationKind) => {
+      const stateSnap = ctx.canvasState.getState();
+      if (!stateSnap.items.has(sourceId) || !stateSnap.items.has(targetId) || sourceId === targetId) {
+        return;
+      }
+      const nextRelations = new Map(stateSnap.relations);
+      const id = `rel-cmp-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      nextRelations.set(id, { id, sourceId, targetId, kind, label: null });
+      ctx.canvasState.commitGraph({ relations: nextRelations });
+      ctx.ui.pushToast(`已建立 ${kind} 正式关系`, 'success', 1800);
+    },
+    [ctx],
+  );
+
+  const handleAddCompare = useCallback((id: string) => {
+    setCompareIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
+  const handleRemoveCompare = useCallback((id: string) => {
+    setCompareIds((prev) => prev.filter((item) => item !== id));
+  }, []);
 
   const handleSelectionChange = useCallback(
     ({ nodes: selectedNodes }: OnSelectionChangeParams<CanvasFlowNode>) => {
@@ -526,6 +724,22 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         x: event.clientX,
         y: event.clientY,
         targetIds,
+        targetKind: 'node',
+      });
+    },
+    [ctx],
+  );
+
+  const handleEdgeContextMenu: EdgeMouseHandler<CanvasFlowEdge> = useCallback(
+    (event, edge) => {
+      event.preventDefault();
+      setSelectedEdgeId(edge.id);
+      ctx.ui.openContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        targetIds: [],
+        targetKind: 'edge',
+        edgeId: edge.id,
       });
     },
     [ctx],
@@ -534,7 +748,12 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const handlePaneContextMenu = useCallback(
     (event: MouseEvent | React.MouseEvent) => {
       event.preventDefault();
-      ctx.ui.openContextMenu({ x: event.clientX, y: event.clientY, targetIds: [] });
+      ctx.ui.openContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        targetIds: [],
+        targetKind: 'canvas',
+      });
     },
     [ctx],
   );
@@ -637,6 +856,115 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     setChildDragGhost,
   });
 
+  const focusedContainerIdRef = useRef<string | null>(focusedContainerId);
+  const actionsRef = useRef(actions);
+  useEffect(() => {
+    focusedContainerIdRef.current = focusedContainerId;
+    actionsRef.current = actions;
+  }, [actions, focusedContainerId]);
+
+  // Register workspace-bound context menu actions (lightbox, focus, peek, locate, fit).
+  useEffect(() => {
+    const disposers: Array<() => void> = [
+      ctx.ui.registerContextMenuItem({
+        id: 'rf-node-lightbox',
+        label: '查看大图',
+        order: 2,
+        group: 'inspect',
+        when: ({ items }) => items.length === 1 && items[0]!.kind === 'image',
+        onSelect: (targetIds) => {
+          const itemId = targetIds[0];
+          const item = itemId ? ctx.canvasState.getState().items.get(itemId) : undefined;
+          if (item) {
+            setLightboxItem(item);
+          }
+        },
+      }),
+      ctx.ui.registerContextMenuItem({
+        id: 'rf-folder-focus',
+        label: '聚焦此文件夹',
+        order: 5,
+        group: 'inspect',
+        when: ({ items }) =>
+          items.length === 1 && (items[0]!.kind === 'folder' || items[0]!.kind === 'group'),
+        resolveLabel: ({ items }) =>
+          items[0] && focusedContainerIdRef.current === items[0].id ? '退出聚焦' : '聚焦此文件夹',
+        onSelect: (targetIds) => {
+          const itemId = targetIds[0];
+          if (!itemId) {
+            return;
+          }
+          if (focusedContainerIdRef.current === itemId) {
+            actionsRef.current.exitFocus();
+          } else {
+            actionsRef.current.focusContainer(itemId);
+          }
+        },
+      }),
+      ctx.ui.registerContextMenuItem({
+        id: 'rf-folder-quick-peek',
+        label: '悬浮速览',
+        order: 6,
+        group: 'inspect',
+        when: ({ items }) => items.length === 1 && items[0]!.kind === 'folder',
+        onSelect: (targetIds) => {
+          const itemId = targetIds[0];
+          if (!itemId) {
+            return;
+          }
+          const menuState = ctx.ui.getSnapshot().contextMenu;
+          actionsRef.current.openQuickPeek({
+            itemId,
+            mode: 'folder',
+            anchorX: menuState?.x ?? 240,
+            anchorY: menuState?.y ?? 160,
+          });
+        },
+      }),
+      ctx.ui.registerContextMenuItem({
+        id: 'rf-folder-side-expand',
+        label: '在右侧旁展',
+        order: 7,
+        group: 'inspect',
+        when: ({ items }) => items.length === 1 && items[0]!.kind === 'folder',
+        onSelect: (targetIds) => {
+          const itemId = targetIds[0];
+          if (itemId) {
+            actionsRef.current.toggleSideExpand(itemId);
+          }
+        },
+      }),
+      ctx.ui.registerContextMenuItem({
+        id: 'rf-node-locate',
+        label: '定位到视图',
+        order: 8,
+        group: 'inspect',
+        when: ({ items }) => items.length === 1,
+        onSelect: (targetIds) => {
+          const itemId = targetIds[0];
+          if (itemId) {
+            void fitView({ nodes: [{ id: itemId }], padding: 0.45, duration: 240 });
+          }
+        },
+      }),
+      ctx.ui.registerContextMenuItem({
+        id: 'rf-canvas-fit-view',
+        label: '适应画布视图',
+        order: 8,
+        group: 'inspect',
+        when: ({ targetIds, allItemCount }) => targetIds.length === 0 && allItemCount > 0,
+        onSelect: () => {
+          void fitView({ padding: 0.2, duration: 240 });
+        },
+      }),
+    ];
+    return () => {
+      for (const dispose of disposers) {
+        dispose();
+      }
+    };
+  }, [ctx, fitView]);
+
   const handleToggleCanvasTracks = useCallback(() => {
     if (showSwimlanes) {
       setShowSwimlanes(false);
@@ -652,11 +980,18 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       ctx.canvasState.commitGraph({ patches });
     }
     setShowSwimlanes(true);
-    window.requestAnimationFrame(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
       const latestFrame = computeCanvasSwimlaneFrame(
         ctx.canvasState.getState().items,
         swimlaneColumns,
       );
+      if (latestFrame.width <= 0 || latestFrame.height <= 0) {
+        return;
+      }
       void fitBounds(
         {
           x: latestFrame.x,
@@ -667,6 +1002,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         { padding: 0.08, duration: 260 },
       );
     });
+    void rafId;
     ctx.ui.pushToast('已在画布中显示 6 阶段泳道框架', 'success', 1800);
   }, [ctx, fitBounds, showSwimlanes, swimlaneColumns]);
 
@@ -744,33 +1080,39 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   return (
     <div
       className="fl-rf-workspace"
-      ref={containerRef}
       data-testid="rf-workspace"
-      onDragOver={handleWorkspaceDragOver}
-      onDrop={handleWorkspaceDrop}
     >
-      <WorkspaceActionsContext.Provider value={actions}>
-        <ReactFlow<CanvasFlowNode, CanvasFlowEdge>
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          edgeTypes={EDGE_TYPES}
-          onlyRenderVisibleElements
-          onNodesChange={handleNodesChange}
-          onNodeDragStart={handleNodeDragStart}
-          onNodeDragStop={handleNodeDragStop}
-          onNodesDelete={handleNodesDelete}
-          onEdgesDelete={handleEdgesDelete}
-          onEdgeClick={handleEdgeClick}
-          onNodeClick={handleNodeClick}
-          onNodeContextMenu={handleNodeContextMenu}
-          onPaneContextMenu={handlePaneContextMenu}
-          onPaneClick={handlePaneClick}
-          onMoveStart={handleMoveStart}
-          onConnect={handleConnect}
-          onSelectionChange={handleSelectionChange}
-          onMove={handleMove}
-          onMoveEnd={handleMoveEnd}
+      <div
+        className="fl-rf-stage"
+        ref={containerRef}
+        onDragOver={handleWorkspaceDragOver}
+        onDrop={handleWorkspaceDrop}
+      >
+        <WorkspaceActionsContext.Provider value={actions}>
+          <ReactFlow<CanvasFlowNode, CanvasFlowEdge>
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
+            onlyRenderVisibleElements
+            onNodesChange={handleNodesChange}
+            onNodeDragStart={handleNodeDragStart}
+            onNodeDragStop={handleNodeDragStop}
+            onNodesDelete={handleNodesDelete}
+            onEdgesDelete={handleEdgesDelete}
+            onEdgeClick={handleEdgeClick}
+            onEdgeContextMenu={handleEdgeContextMenu}
+            onNodeClick={handleNodeClick}
+            onNodeContextMenu={handleNodeContextMenu}
+            onPaneContextMenu={handlePaneContextMenu}
+            onPaneClick={handlePaneClick}
+            onMoveStart={handleMoveStart}
+            onConnect={handleConnect}
+            onConnectStart={handleConnectStart}
+            onConnectEnd={handleConnectEnd}
+            onSelectionChange={handleSelectionChange}
+            onMove={handleMove}
+            onMoveEnd={handleMoveEnd}
           minZoom={0.05}
           maxZoom={8}
           deleteKeyCode={['Backspace', 'Delete']}
@@ -830,6 +1172,15 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             >
               6 阶段轨道
             </button>
+            <button
+              type="button"
+              data-testid="toggle-bottom-lineage"
+              className={showBottomLineage ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+              title="打开/关闭底部关联画布（关联链、目录配对与临时对照）"
+              onClick={() => setShowBottomLineage((v) => !v)}
+            >
+              关联画布{compareIds.length > 0 ? ` · ${compareIds.length}` : ''}
+            </button>
           </Panel>
           {focusedContainerId || focusedSwimlaneStage ? (
             <Panel position="top-center" className="fl-rf-focus-banner nodrag nopan">
@@ -876,6 +1227,27 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             >
               {smartRouting ? '智能路由：开启' : '智能路由：关闭'}
             </button>
+            <div className="fl-rf-profile-bar" data-testid="profile-switcher">
+              <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
+              <div className="fl-rf-profile-pills" role="group" aria-label="画布交互预设">
+                {INTERACTION_PROFILES.map((profile) => (
+                  <button
+                    key={profile.id}
+                    type="button"
+                    data-profile-id={profile.id}
+                    className={
+                      profile.id === activeProfile.id
+                        ? 'fl-rf-profile-pill is-active'
+                        : 'fl-rf-profile-pill'
+                    }
+                    title={profile.description}
+                    onClick={() => handleSelectProfile(profile.id)}
+                  >
+                    {profile.shortLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
           </Panel>
         </ReactFlow>
       </WorkspaceActionsContext.Provider>
@@ -990,6 +1362,38 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         <div className="fl-rf-rejection" role="status" data-testid="connection-rejected">
           连接被拒绝：{rejection}
         </div>
+      ) : null}
+
+      {pendingWireDrop ? (
+        <WireDropPopup
+          pending={pendingWireDrop}
+          profile={activeProfile}
+          sourceTitle={state.items.get(pendingWireDrop.sourceNodeId)?.title ?? '节点'}
+          stageRect={pendingWireDrop.stageRect ?? null}
+          onSelect={handleSelectWireCandidate}
+          onCancel={() => setPendingWireDrop(null)}
+        />
+      ) : null}
+      </div>
+
+      {showBottomLineage ? (
+        <BottomLineagePanel
+          items={state.items}
+          relations={state.relations}
+          selectedIds={Array.from(state.selection)}
+          pinnedCenterId={pinnedLineageCenterId}
+          compareIds={compareIds}
+          height={bottomLineageHeight}
+          onHeightChange={setBottomLineageHeight}
+          onClose={() => setShowBottomLineage(false)}
+          onPinCenter={setPinnedLineageCenterId}
+          onLocateItem={handleLocateItem}
+          onAddCompare={handleAddCompare}
+          onRemoveCompare={handleRemoveCompare}
+          onUpdateRelation={handleUpdateRelationMeta}
+          onRemoveRelation={(id) => actions.removeRelation(id)}
+          onCreateRelation={handleCreateTypedRelation}
+        />
       ) : null}
     </div>
   );

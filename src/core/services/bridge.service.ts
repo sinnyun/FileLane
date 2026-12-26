@@ -264,6 +264,8 @@ export class BridgeService extends Service {
         throw new Error('磁盘重命名仅在桌面端可用');
       case IPC_COMMANDS.FS_DELETE_ENTRY:
         throw new Error('磁盘删除仅在桌面端可用');
+      case IPC_COMMANDS.FS_REVEAL_ENTRY:
+        throw new Error('在系统文件管理器中定位仅在桌面端可用');
       case IPC_COMMANDS.FS_MOVE_ENTRY: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_MOVE_ENTRY]['request'];
         const sep = payload.targetDir.includes('\\') ? '\\' : '/';

@@ -28,6 +28,7 @@ pub mod commands {
     pub const FS_MOVE_ENTRY: &str = "fs:move-entry";
     pub const FS_RENAME_ENTRY: &str = "fs:rename-entry";
     pub const FS_DELETE_ENTRY: &str = "fs:delete-entry";
+    pub const FS_REVEAL_ENTRY: &str = "fs:reveal-entry";
 
     pub const THUMB_SET_PRIORITY_VIEWPORT: &str = "thumb:set-priority-viewport";
     pub const THUMB_REQUEST_BATCH: &str = "thumb:request-batch";
@@ -278,6 +279,19 @@ pub struct DeleteEntryResponse {
     pub deleted: bool,
     pub paths: Vec<String>,
     pub permanent: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevealEntryRequest {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevealEntryResponse {
+    pub revealed: bool,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

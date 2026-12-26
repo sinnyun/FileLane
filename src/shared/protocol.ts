@@ -36,6 +36,7 @@ export const IPC_COMMANDS = {
   FS_MOVE_ENTRY: 'fs:move-entry',
   FS_RENAME_ENTRY: 'fs:rename-entry',
   FS_DELETE_ENTRY: 'fs:delete-entry',
+  FS_REVEAL_ENTRY: 'fs:reveal-entry',
   THUMB_SET_PRIORITY_VIEWPORT: 'thumb:set-priority-viewport',
   THUMB_REQUEST_BATCH: 'thumb:request-batch',
   ARCHIVE_LIST_ENTRIES: 'archive:list-entries',
@@ -160,6 +161,10 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.FS_DELETE_ENTRY]: {
     request: { paths: string[]; permanent?: boolean };
     response: { deleted: boolean; paths: string[]; permanent: boolean };
+  };
+  [IPC_COMMANDS.FS_REVEAL_ENTRY]: {
+    request: { path: string };
+    response: { revealed: boolean; path: string };
   };
   [IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT]: {
     request: { generation: number; items: ThumbTaskDescriptor[] };

@@ -14,6 +14,10 @@ import GridIcon from 'kubai-icons-react/line/icons/grid';
 import LayersIcon from 'kubai-icons-react/line/icons/layers';
 import ListIcon from 'kubai-icons-react/line/icons/list';
 import type { CanvasItem, IndexedEntrySummary } from '@shared/domain';
+import {
+  getDirectoryTier,
+  readDirectorySizePolicy,
+} from '../../logic/directorySize';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
 import { VirtualScrollGrid, type VirtualViewportStats } from '../VirtualScrollGrid';
@@ -28,7 +32,7 @@ import {
 export type FolderViewMode = 'grid' | 'free' | 'stack' | 'list' | 'equal' | 'masonry';
 
 const FOLDER_TILE_SIZE = 84;
-const FOLDER_TILE_ROW_HEIGHT = 101;
+const FOLDER_TILE_ROW_HEIGHT = 92;
 const FOLDER_TILE_GAP = 8;
 const FOLDER_LIST_ROW_HEIGHT = 26;
 const FOLDER_LIST_GAP = 3;
@@ -325,12 +329,16 @@ export const FolderNode = memo(function FolderNode({
     columns: 3,
     visibleCount: 0,
     loadedCount: 0,
+    remaining: 0,
+    atEnd: true,
   });
   const handleViewportStatsChange = useCallback((stats: VirtualViewportStats) => {
     setViewportStats((prev) =>
       prev.columns === stats.columns &&
       prev.visibleCount === stats.visibleCount &&
-      prev.loadedCount === stats.loadedCount
+      prev.loadedCount === stats.loadedCount &&
+      prev.remaining === stats.remaining &&
+      prev.atEnd === stats.atEnd
         ? prev
         : stats,
     );
@@ -340,6 +348,17 @@ export const FolderNode = memo(function FolderNode({
     ? Math.max(lazyTotalCount, previewList.length)
     : Math.max(childCount ?? 0, previewList.length);
   const recursiveTotal = isLazyDirectory ? Math.max(lazyRecursiveCount, indexedTotalHint) : 0;
+  const sizePolicy = readDirectorySizePolicy(item.metadata);
+  const activeTier = useMemo(() => getDirectoryTier(totalCount), [totalCount]);
+  const countsReady = !isLazyDirectory || lazyMatched;
+
+  // Automatically fit folder card to tier size whenever sizePolicy === 'auto'.
+  useEffect(() => {
+    if (!countsReady || sizePolicy !== 'auto') {
+      return;
+    }
+    actions.applyFolderAutoSize(item.id, totalCount);
+  }, [actions, countsReady, item.id, sizePolicy, totalCount]);
 
   // Keep subfolders and files unified in the exact same card list.
   const { heroChild, displayItems } = useMemo(() => {
@@ -400,6 +419,11 @@ export const FolderNode = memo(function FolderNode({
   const handleCollapseBranch = (event: MouseEvent<HTMLButtonElement>): void => {
     stopNodeEvent(event);
     actions.collapseSubFolderNode(item.id);
+  };
+
+  const handleFitToContent = (event: MouseEvent<HTMLButtonElement>): void => {
+    stopNodeEvent(event);
+    actions.fitFolderToContent(item.id, totalCount);
   };
 
   const handleSwitchView = (mode: FolderViewMode, event: MouseEvent<HTMLButtonElement>): void => {
@@ -535,7 +559,7 @@ export const FolderNode = memo(function FolderNode({
         nodeId={item.id}
         isVisible={Boolean(selected) && !isItemLocked(item)}
         minWidth={160}
-        minHeight={170}
+        minHeight={100}
         lineClassName="fl-rf-folder-resizer-line"
         handleClassName="fl-rf-folder-resizer-handle"
         onResizeEnd={(_event, params) => {
@@ -571,6 +595,16 @@ export const FolderNode = memo(function FolderNode({
               onClick={handleQuickPeek}
             >
               速览
+            </button>
+            <button
+              type="button"
+              className="fl-rf-toolbar-btn"
+              title={`按直接条目数 (${totalCount} 项) 恢复自动分档尺寸 (${activeTier.width}×${activeTier.height})`}
+              aria-label={`适应内容大小 ${item.title}`}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={handleFitToContent}
+            >
+              适应内容大小
             </button>
             <button
               type="button"
@@ -614,6 +648,22 @@ export const FolderNode = memo(function FolderNode({
                 }
               >
                 {recursiveTotal > totalCount ? `${totalCount}/${recursiveTotal}` : totalCount}
+              </span>
+            ) : null}
+            {sizePolicy !== 'preserve' ? (
+              <span
+                className={
+                  sizePolicy === 'auto'
+                    ? 'fl-rf-folder-policy-pill is-auto'
+                    : 'fl-rf-folder-policy-pill'
+                }
+                title={
+                  sizePolicy === 'auto'
+                    ? `自动尺寸：${activeTier.columns}×${activeTier.rows} 档 (${activeTier.width}×${activeTier.height})`
+                    : '手动尺寸：右键或浮动条可点「适应内容大小」恢复自动'
+                }
+              >
+                {sizePolicy === 'auto' ? '自动' : '手动'}
               </span>
             ) : null}
 
@@ -803,6 +853,12 @@ export const FolderNode = memo(function FolderNode({
                 ? '正在加载更多…'
                 : `当前视野外还有 ${notVisibleCount} 项 · 滚动或旁展浏览`}
             </button>
+          ) : (viewMode === 'grid' || viewMode === 'list') &&
+            (activeTier.scrolls || viewportStats.atEnd) &&
+            totalCount > 20 ? (
+            <div className="fl-rf-folder-more is-at-end">
+              已到底 · 共 {totalCount} 项
+            </div>
           ) : null}
         </div>
       </BaseCanvasNode>

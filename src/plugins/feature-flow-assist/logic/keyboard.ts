@@ -41,6 +41,20 @@ export function handleAssistKeyDown(ctx: Context, event: KeyboardEvent): boolean
   if (isEditableTarget(event.target)) {
     return false;
   }
+  if (event.key === 'F2' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    const selection = ctx.canvasState.getState().selection;
+    if (selection.size !== 1) {
+      return false;
+    }
+    const onlyId = Array.from(selection)[0]!;
+    const item = ctx.canvasState.getState().items.get(onlyId);
+    if (!item || item.metadata.locked === true) {
+      return false;
+    }
+    event.preventDefault();
+    ctx.ui.openRenameDialog(onlyId);
+    return true;
+  }
   const mod = event.ctrlKey || event.metaKey;
   if (!mod || event.altKey) {
     return false;

@@ -13,6 +13,7 @@ import type { FrontendKernel } from '../kernel/kernel';
 import { FALLBACK_WORKSPACE_ID } from '../services/workspace.service';
 import { AddItemModal, type AddItemMode } from './AddItemModal';
 import { ContextMenu } from './ContextMenu';
+import { EdgeLabelModal, RenameModal } from './RenameModal';
 import { FallbackWorkspace } from './FallbackWorkspace';
 import { FolderTreeSidebar } from './FolderTreeSidebar';
 import { PluginManagerModal } from './PluginManagerModal';
@@ -57,6 +58,8 @@ export function AppShell({ kernel }: AppShellProps) {
   const [activeTabId, setActiveTabId] = useState<string>('ws-main');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const closeAddItemModal = useCallback(() => setAddItemMode(null), []);
+  const closeRenameModal = useCallback(() => kernel.ui.closeRenameDialog(), [kernel]);
+  const closeEdgeLabelModal = useCallback(() => kernel.ui.closeEdgeLabelDialog(), [kernel]);
 
   const plugins = useSyncExternalStore(
     (listener) => kernel.subscribe(listener),
@@ -464,6 +467,24 @@ export function AppShell({ kernel }: AppShellProps) {
       />
 
       <ContextMenu kernel={kernel} />
+
+      {uiSnapshot.renameTargetId && canvasState.items.get(uiSnapshot.renameTargetId) ? (
+        <RenameModal
+          key={uiSnapshot.renameTargetId}
+          kernel={kernel}
+          item={canvasState.items.get(uiSnapshot.renameTargetId)!}
+          onClose={closeRenameModal}
+        />
+      ) : null}
+
+      {uiSnapshot.edgeLabelTargetId && canvasState.relations.get(uiSnapshot.edgeLabelTargetId) ? (
+        <EdgeLabelModal
+          key={uiSnapshot.edgeLabelTargetId}
+          kernel={kernel}
+          relation={canvasState.relations.get(uiSnapshot.edgeLabelTargetId)!}
+          onClose={closeEdgeLabelModal}
+        />
+      ) : null}
 
       <ToastHost kernel={kernel} />
     </div>

@@ -25,6 +25,11 @@ export const featureAutoLayoutPlugin: FrontendPluginDefinition = {
           label: '排列所选项目',
           order: 40,
           hint: '自动布局',
+          group: 'layout',
+          when: ({ targetIds, allItemCount }) =>
+            targetIds.length >= 2 || (targetIds.length === 0 && allItemCount >= 2),
+          resolveLabel: ({ targetIds }) =>
+            targetIds.length >= 2 ? '排列所选项目' : '排列全部节点',
           onSelect: (ids) => {
             void controller.runLayout(ids).catch((err: unknown) => {
               console.warn('[feature-auto-layout] Layout selection failed:', err);

@@ -50,6 +50,9 @@ export const featureFileRelationCardPlugin: FrontendPluginDefinition = {
           label: '切换 Schema 卡片',
           order: 30,
           hint: '端口',
+          group: 'container',
+          when: ({ targetIds }) => targetIds.length === 0,
+          isChecked: () => api.isSchemaMode(),
           onSelect: () => {
             api.setSchemaMode(!api.isSchemaMode());
           },

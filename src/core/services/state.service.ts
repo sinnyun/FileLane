@@ -37,6 +37,8 @@ export interface ConnectionCandidate {
   kind: CanvasRelationKind;
   sourceHandle?: string | null;
   targetHandle?: string | null;
+  /** Optional relation ID to exclude when validating an in-place update/reversal. */
+  excludeRelationId?: string;
 }
 
 export interface ConnectionValidationSnapshot {
@@ -600,9 +602,17 @@ export class StateService extends Service {
     if (candidate.sourceId === candidate.targetId) {
       return '不能连接到自身';
     }
+    const relations =
+      candidate.excludeRelationId && state.relations.has(candidate.excludeRelationId)
+        ? (() => {
+            const copy = new Map(state.relations);
+            copy.delete(candidate.excludeRelationId);
+            return copy;
+          })()
+        : state.relations;
     const snapshot: ConnectionValidationSnapshot = {
       items: state.items,
-      relations: state.relations,
+      relations,
     };
     for (const validator of this.connectionValidators.values()) {
       const verdict = validator(candidate, snapshot);
@@ -891,9 +901,16 @@ export class StateService extends Service {
             return;
           }
           this.enqueuePatches(
-            unlocked.map((r) =>
-              r.position ? { id: r.id, size: r.size, position: r.position } : { id: r.id, size: r.size },
-            ),
+            unlocked.map((r) => {
+              const existing = items.get(r.id);
+              const isFolder = existing && (existing.kind === 'folder' || existing.kind === 'group');
+              const metadataPatch = isFolder
+                ? { metadata: { ...existing.metadata, sizePolicy: 'manual' as const } }
+                : {};
+              return r.position
+                ? { id: r.id, size: r.size, position: r.position, ...metadataPatch }
+                : { id: r.id, size: r.size, ...metadataPatch };
+            }),
           );
           this.flush();
         }),
