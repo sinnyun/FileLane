@@ -21,7 +21,8 @@ use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
 
 use crate::core::{BoxFuture, BridgeRegistry, EventBus, HostPaths, IndexSnapshotService};
 use crate::shared::domain::{
-    FolderRule, IndexedEntrySummary, IntelligenceSnapshot, ProjectIntelligenceConfig,
+    CanvasItemKind, FolderRule, IndexedEntrySummary, IntelligenceSnapshot,
+    ProjectIntelligenceConfig,
 };
 use crate::shared::protocol::{
     AnalyzeProjectRequest, GetSnapshotRequest, IntelSnapshotReadyPayload,
@@ -54,6 +55,112 @@ fn normalize_key(root_path: &str) -> String {
         .replace('\\', "/")
         .trim_end_matches('/')
         .to_ascii_lowercase()
+}
+
+fn is_skipped_dir_name(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        ".filelane" | ".lane" | ".git" | "node_modules" | "target"
+    )
+}
+
+fn is_skipped_file_name(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "thumbs.db" | ".ds_store" | "desktop.ini"
+    )
+}
+
+fn classify_entry_kind(name: &str) -> CanvasItemKind {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if matches!(
+        ext.as_str(),
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "webp"
+            | "gif"
+            | "bmp"
+            | "ico"
+            | "avif"
+            | "heic"
+            | "heif"
+            | "tif"
+            | "tiff"
+            | "svg"
+    ) {
+        CanvasItemKind::Image
+    } else if matches!(
+        ext.as_str(),
+        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz"
+    ) {
+        CanvasItemKind::Archive
+    } else {
+        CanvasItemKind::File
+    }
+}
+
+/// Fallback direct disk walk when `IndexSnapshotService` has not yet indexed `root_path`
+/// (e.g. Browse Mode or first switch to the Material Track Board before scan finishes).
+pub(crate) fn collect_entries_from_disk(root_path: &str) -> Vec<IndexedEntrySummary> {
+    let root = std::path::Path::new(root_path);
+    if !root.is_dir() {
+        return Vec::new();
+    }
+    let root_norm = root_path.replace('\\', "/");
+    let root_trimmed = root_norm.trim_end_matches('/');
+
+    let mut walker = ignore::WalkBuilder::new(root);
+    walker
+        .hidden(false)
+        .git_ignore(false)
+        .git_global(false)
+        .git_exclude(false)
+        .filter_entry(|entry| {
+            if entry.depth() == 0 {
+                return true;
+            }
+            if entry.file_type().is_some_and(|ft| ft.is_dir()) {
+                let name = entry.file_name().to_string_lossy();
+                return !is_skipped_dir_name(&name);
+            }
+            true
+        });
+
+    let mut out = Vec::new();
+    for result in walker.build().flatten() {
+        if result.depth() == 0 || result.file_type().is_none_or(|ft| ft.is_dir()) {
+            continue;
+        }
+        let name = result.file_name().to_string_lossy().into_owned();
+        if is_skipped_file_name(&name) {
+            continue;
+        }
+        let full_path = result.path().to_string_lossy().into_owned();
+        let full_norm = full_path.replace('\\', "/");
+        let rel_norm = rules::normalize_rel_path(root_trimmed, &full_norm);
+        let meta = result.metadata().ok();
+        let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let mtime_ms = meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+            .unwrap_or(0);
+        let kind = classify_entry_kind(&name);
+        out.push(IndexedEntrySummary {
+            id: format!("disk:{rel_norm}"),
+            name,
+            path: full_path,
+            kind,
+            size,
+            mtime_ms,
+            mime_type: None,
+        });
+    }
+    out
 }
 
 /// Pure function running the full L1 analysis pipeline over a list of indexed entries.
@@ -217,8 +324,15 @@ impl Plugin for ProjectIntelligencePlugin {
                         .unwrap_or_default();
                     let root_path = req.root_path.clone();
                     let snapshot = tokio::task::spawn_blocking(move || {
+                        let resolved_entries = if entries.is_empty()
+                            && std::path::Path::new(&root_path).is_dir()
+                        {
+                            collect_entries_from_disk(&root_path)
+                        } else {
+                            entries
+                        };
                         let defaults = load_default_folder_rules(&config_dir);
-                        analyze_entries(&root_path, &entries, &defaults, &config)
+                        analyze_entries(&root_path, &resolved_entries, &defaults, &config)
                     })
                     .await
                     .map_err(|err| format!("intel:analyze-project join error: {err}"))?;
@@ -262,8 +376,15 @@ impl Plugin for ProjectIntelligencePlugin {
                     let root_path = req.root_path.clone();
                     let config = req.config;
                     let snapshot = tokio::task::spawn_blocking(move || {
+                        let resolved_entries = if entries.is_empty()
+                            && std::path::Path::new(&root_path).is_dir()
+                        {
+                            collect_entries_from_disk(&root_path)
+                        } else {
+                            entries
+                        };
                         let defaults = load_default_folder_rules(&config_dir);
-                        analyze_entries(&root_path, &entries, &defaults, &config)
+                        analyze_entries(&root_path, &resolved_entries, &defaults, &config)
                     })
                     .await
                     .map_err(|err| format!("intel:set-config join error: {err}"))?;
@@ -606,5 +727,34 @@ mod tests {
         assert!(!v_snap.edges.iter().any(|e| {
             e.target_rel_path == "导出/06.png"
         }));
+    }
+
+    #[test]
+    fn collect_entries_from_disk_skips_noise_and_feeds_analyze_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let design_dir = dir.path().join("平面设计文件");
+        let meta_dir = dir.path().join(".filelane");
+        std::fs::create_dir_all(&design_dir).unwrap();
+        std::fs::create_dir_all(&meta_dir).unwrap();
+        std::fs::write(design_dir.join("101-拱门.cdr"), b"cdr").unwrap();
+        std::fs::write(design_dir.join("102-海报.psd"), b"psd").unwrap();
+        std::fs::write(design_dir.join("Thumbs.db"), b"noise").unwrap();
+        std::fs::write(meta_dir.join("project.json"), b"{}").unwrap();
+
+        let root_str = dir.path().to_string_lossy().into_owned();
+        let entries = collect_entries_from_disk(&root_str);
+        assert_eq!(entries.len(), 2);
+
+        let defaults = rules::builtin_default_folder_rules();
+        let snap = analyze_entries(
+            &root_str,
+            &entries,
+            &defaults,
+            &ProjectIntelligenceConfig::default(),
+        );
+        assert_eq!(snap.files.len(), 2);
+        assert!(!snap.materials.is_empty());
+        assert!(snap.materials.iter().any(|m| m.name == "拱门"));
+        assert!(snap.materials.iter().any(|m| m.name == "海报"));
     }
 }

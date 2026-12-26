@@ -46,6 +46,7 @@ import {
   getFileRelationCardService,
   getFolderContainerService,
   getLineagePanelService,
+  getProjectIntelligenceService,
 } from '../logic/services';
 import {
   computeCanvasSwimlaneFrame,
@@ -276,6 +277,17 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     getLineagePanelSnap,
     getLineagePanelSnap,
   );
+  const intelApi = getProjectIntelligenceService(ctx);
+  const subscribeIntel = useCallback(
+    (onChange: () => void) => (intelApi ? intelApi.subscribe(onChange) : () => {}),
+    [intelApi],
+  );
+  const getIntelRevision = useCallback(
+    () => (intelApi ? intelApi.getRevision() : 0),
+    [intelApi],
+  );
+  useSyncExternalStore(subscribeIntel, getIntelRevision, getIntelRevision);
+  const intelDisplayMode = intelApi?.getCanvasDisplayMode() ?? 'spatial';
   const [showSwimlanes, setShowSwimlanes] = useState(false);
   const [swimlaneColumns, setSwimlaneColumns] = useState<Record<string, 1 | 2>>({});
   const [focusedSwimlaneStage, setFocusedSwimlaneStage] = useState<string | null>(null);
@@ -1101,22 +1113,38 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             >
               关联线
             </button>
-            <button
-              type="button"
-              className={trackConstraint ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-              title="开启后拖拽卡片会磁吸对齐到泳道列"
-              onClick={() => setTrackConstraint((v) => !v)}
-            >
-              轨道约束
-            </button>
-            <button
-              type="button"
-              className={showSwimlanes ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-              title={showSwimlanes ? '隐藏画布泳道框架' : '在画布中显示 6 阶段泳道框架'}
-              onClick={handleToggleCanvasTracks}
-            >
-              6 阶段轨道
-            </button>
+            {intelApi ? (
+              <button
+                type="button"
+                data-testid="quickbar-material-tracks"
+                className={
+                  intelDisplayMode === 'tracks' ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'
+                }
+                title="切换到「物料 × 阶段」轨道视图，在画布内平铺全部物料与版本卡片"
+                onClick={() => intelApi.toggleCanvasDisplayMode()}
+              >
+                物料轨道
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={trackConstraint ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+                  title="开启后拖拽卡片会磁吸对齐到泳道列"
+                  onClick={() => setTrackConstraint((v) => !v)}
+                >
+                  轨道约束
+                </button>
+                <button
+                  type="button"
+                  className={showSwimlanes ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+                  title={showSwimlanes ? '隐藏画布泳道框架' : '在画布中显示 6 阶段泳道框架'}
+                  onClick={handleToggleCanvasTracks}
+                >
+                  6 阶段轨道
+                </button>
+              </>
+            )}
             <button
               type="button"
               data-testid="toggle-bottom-lineage"

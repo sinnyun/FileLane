@@ -233,6 +233,8 @@ export interface FolderFoldViewLike {
 
 export interface ProjectIntelligenceServiceLike {
   getSnapshot(): { rootPath: string } | null;
+  getCanvasDisplayMode(): 'spatial' | 'tracks';
+  toggleCanvasDisplayMode(): void;
   getRevision(): number;
   subscribe(listener: () => void): () => void;
   getFolderView(folderAbsPath: string | null): FolderFoldViewLike | null;
@@ -240,6 +242,13 @@ export interface ProjectIntelligenceServiceLike {
   toggleFoldGroup(key: string): void;
   inspectFile(absOrRelPath: string | null): void;
   openRuleModal(folderAbsPath: string, title: string): void;
+  openVersionPeek(target: {
+    primaryRelPath: string;
+    memberRelPaths: string[];
+    title: string;
+    anchorX: number;
+    anchorY: number;
+  }): void;
 }
 
 export function getProjectIntelligenceService(

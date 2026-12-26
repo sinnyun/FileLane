@@ -765,6 +765,15 @@ export function useWorkspaceActions({
       openFolderRuleModal: (folderAbsPath, title) => {
         getProjectIntelligenceService(ctx)?.openRuleModal(folderAbsPath, title);
       },
+      openVersionPeek: (primaryRelPath, memberRelPaths, title, anchorX, anchorY) => {
+        getProjectIntelligenceService(ctx)?.openVersionPeek({
+          primaryRelPath,
+          memberRelPaths,
+          title,
+          anchorX,
+          anchorY,
+        });
+      },
       inspectFileInLineage: (absPath, openPanel = false) => {
         getProjectIntelligenceService(ctx)?.inspectFile(absPath);
         if (openPanel) {

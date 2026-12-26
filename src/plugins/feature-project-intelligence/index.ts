@@ -5,7 +5,8 @@ import { IPC_COMMANDS } from '@shared/protocol';
 import { DeliveryModal } from './components/DeliveryModal';
 import { FoldModeToolbarButton } from './components/FoldModeToolbarButton';
 import { FolderRuleModal } from './components/FolderRuleModal';
-import { MaterialProgressList } from './components/MaterialProgressList';
+import { MaterialTrackBoard } from './components/MaterialTrackBoard';
+import { VersionStackPeekPopover } from './components/VersionStackPeekPopover';
 import {
   computeFolderView,
   createIntelligenceStore,
@@ -30,6 +31,8 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
       }
       let debounceTimer: ReturnType<typeof setTimeout> | null = null;
       let disposed = false;
+      let lastAnalyzedRootKey: string | null = null;
+      let analyzeSeq = 0;
 
       const syncConfigToDocument = () => {
         ctx.canvasState.setIntelligenceConfig(store.config);
@@ -48,23 +51,32 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         if (!rootPath) {
           return null;
         }
+        const seq = ++analyzeSeq;
+        lastAnalyzedRootKey = normalizePath(rootPath).toLowerCase();
+        store.analyzing = true;
+        store.notify();
         try {
           const snapshot = await ctx.bridge.invoke(IPC_COMMANDS.INTEL_ANALYZE_PROJECT, {
             rootPath,
             config: store.config,
           });
-          if (!disposed) {
+          if (!disposed && seq === analyzeSeq) {
             store.snapshot = snapshot;
-            store.notify();
           }
           return snapshot;
         } catch {
           return null;
+        } finally {
+          if (!disposed && seq === analyzeSeq) {
+            store.analyzing = false;
+            store.notify();
+          }
         }
       };
 
       const api: ProjectIntelligenceApi = {
         getSnapshot: () => store.snapshot,
+        isAnalyzing: () => store.analyzing,
         getConfig: () => store.config,
         getDefaultRules: () => store.defaultRules,
         getFoldMode: () => store.foldMode,
@@ -77,6 +89,30 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         toggleFoldMode: () => {
           store.foldMode = !store.foldMode;
           store.notify();
+        },
+        getCanvasDisplayMode: () => store.canvasDisplayMode,
+        setCanvasDisplayMode: (mode) => {
+          if (store.canvasDisplayMode !== mode) {
+            store.canvasDisplayMode = mode;
+            store.notify();
+          }
+          if (mode === 'tracks') {
+            const activeRoot = ctx.canvasState.getState().rootPath;
+            if (!activeRoot && !store.snapshot) {
+              ctx.ui.pushToast('请先打开一个项目或本地文件夹，再查看「物料轨道」', 'info', 2400);
+            } else if (
+              activeRoot &&
+              (!store.snapshot ||
+                normalizePath(store.snapshot.rootPath).toLowerCase() !==
+                  normalizePath(activeRoot).toLowerCase() ||
+                store.snapshot.totalFiles === 0)
+            ) {
+              void analyzeNow(activeRoot);
+            }
+          }
+        },
+        toggleCanvasDisplayMode: () => {
+          api.setCanvasDisplayMode(store.canvasDisplayMode === 'tracks' ? 'spatial' : 'tracks');
         },
         getRevision: () => store.revision,
         subscribe: (listener) => {
@@ -307,6 +343,17 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
             store.notify();
           }
         },
+        getVersionPeekTarget: () => store.versionPeekTarget,
+        openVersionPeek: (target) => {
+          store.versionPeekTarget = target;
+          store.notify();
+        },
+        closeVersionPeek: () => {
+          if (store.versionPeekTarget !== null) {
+            store.versionPeekTarget = null;
+            store.notify();
+          }
+        },
         getRecentRecipients: () => {
           const seen = new Set<string>();
           const out: string[] = [];
@@ -486,11 +533,10 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
             }
           }, CHANGE_DEBOUNCE_MS);
         }),
-        ctx.ui.registerLeftTreeTab({
-          id: `${featureProjectIntelligenceManifest.id}-materials`,
-          label: '物料进度',
-          order: 10,
-          component: MaterialProgressList,
+        ctx.ui.registerCanvasOverlay({
+          id: `${featureProjectIntelligenceManifest.id}-track-board`,
+          order: 30,
+          component: MaterialTrackBoard,
         }),
         ctx.ui.registerToolbarAction({
           id: `${featureProjectIntelligenceManifest.id}-fold-mode`,
@@ -509,10 +555,38 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         ctx.on('canvas:items-added', () => {
           pullPersistedConfigIfChanged();
         }),
+        ctx.canvasState.subscribeNonViewport(() => {
+          pullPersistedConfigIfChanged();
+          const activeRoot = ctx.canvasState.getState().rootPath;
+          const nextKey = activeRoot ? normalizePath(activeRoot).toLowerCase() : null;
+          if (nextKey !== lastAnalyzedRootKey) {
+            lastAnalyzedRootKey = nextKey;
+            if (nextKey === null) {
+              if (store.snapshot !== null) {
+                store.snapshot = null;
+                store.notify();
+              }
+            } else {
+              if (
+                store.snapshot &&
+                normalizePath(store.snapshot.rootPath).toLowerCase() !== nextKey
+              ) {
+                store.snapshot = null;
+                store.notify();
+              }
+              void analyzeNow(activeRoot!);
+            }
+          }
+        }),
         ctx.ui.registerOmniModal({
           id: `${featureProjectIntelligenceManifest.id}-delivery-modal`,
           order: 41,
           component: DeliveryModal,
+        }),
+        ctx.ui.registerOmniModal({
+          id: `${featureProjectIntelligenceManifest.id}-version-peek-popover`,
+          order: 42,
+          component: VersionStackPeekPopover,
         }),
         ctx.ui.registerContextMenuItem({
           id: 'intel-record-delivery',
@@ -573,13 +647,24 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
       ];
 
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape' && store.activeMaterialLens !== null) {
-          store.activeMaterialLens = null;
-          store.notify();
+        if (event.key === 'Escape') {
+          if (store.versionPeekTarget !== null) {
+            store.versionPeekTarget = null;
+            store.notify();
+            return;
+          }
+          if (store.activeMaterialLens !== null) {
+            store.activeMaterialLens = null;
+            store.notify();
+          }
         }
       };
       if (typeof window !== 'undefined') {
         window.addEventListener('keydown', handleKeyDown);
+      }
+
+      if (ctx.canvasState.getState().rootPath) {
+        void analyzeNow();
       }
 
       return () => {
@@ -607,9 +692,11 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
 
 export { featureProjectIntelligenceManifest } from './manifest';
 export {
+  buildStageTrackColumns,
   computeFolderView,
   createEmptyIntelligenceConfig,
   createIntelligenceStore,
+  groupMaterialStageFiles,
   removeFolderRule,
   toProjectRelPath,
   upsertFolderRule,
@@ -618,12 +705,19 @@ export { DeliveryModal } from './components/DeliveryModal';
 export { FoldModeToolbarButton } from './components/FoldModeToolbarButton';
 export { FolderRuleModal } from './components/FolderRuleModal';
 export { MaterialProgressList } from './components/MaterialProgressList';
+export { MaterialTrackBoard } from './components/MaterialTrackBoard';
+export { VersionStackPeekPopover } from './components/VersionStackPeekPopover';
 export { POLICY_LABELS, WORK_STAGE_LABELS } from './types';
 export type {
+  CanvasDisplayMode,
   DeliveryModalTarget,
   FileStatusInfo,
   FolderFoldView,
+  MaterialTrackRowData,
   ProjectIntelligenceApi,
   RecordDeliveryInput,
   RuleModalTarget,
+  StageColumnData,
+  TrackStageFile,
+  VersionPeekTarget,
 } from './types';

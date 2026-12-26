@@ -119,6 +119,14 @@ export interface WorkspaceActions {
   toggleFoldGroup: (key: string) => void;
   /** Opens the folder rule modal (stage role / inference policy). */
   openFolderRuleModal: (folderAbsPath: string, title: string) => void;
+  /** Opens the stacked version peek popover beside a folded card. */
+  openVersionPeek: (
+    primaryRelPath: string,
+    memberRelPaths: string[],
+    title: string,
+    anchorX: number,
+    anchorY: number,
+  ) => void;
   /** Focuses a file inside the bottom lineage panel without dragging it onto the canvas. */
   inspectFileInLineage: (absPath: string | null, openPanel?: boolean) => void;
   /** Opens the bottom lineage panel to inspect cross-directory pairs. */
@@ -172,6 +180,7 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   isFoldGroupExpanded: () => false,
   toggleFoldGroup: () => {},
   openFolderRuleModal: () => {},
+  openVersionPeek: () => {},
   inspectFileInLineage: () => {},
   openLineagePanel: () => {},
 };

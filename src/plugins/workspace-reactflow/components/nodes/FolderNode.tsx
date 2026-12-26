@@ -464,10 +464,15 @@ export const FolderNode = memo(function FolderNode({
     const atlasGroup = childRel ? intelView?.atlasByCover.get(childRel) : undefined;
     const childStatus = childRel ? intelView?.fileStatusByRelPath.get(childRel) : undefined;
     const foldExpanded = childRel ? actions.isFoldGroupExpanded(childRel) : false;
+    const isStacked =
+      Boolean(childRel) &&
+      !foldExpanded &&
+      ((foldedMembers !== undefined && foldedMembers.length > 0) || atlasGroup !== undefined);
     const tileClass = [
       'fl-rf-folder-tile',
       isSubFolder ? 'fl-rf-folder-tile--folder' : '',
       expanded ? 'is-expanded' : '',
+      isStacked ? 'is-stacked' : '',
       extraClass,
     ]
       .filter(Boolean)
@@ -484,6 +489,7 @@ export const FolderNode = memo(function FolderNode({
         className={tileClass}
         data-child-kind={child.kind}
         data-expanded={expanded ? 'true' : undefined}
+        data-stacked={isStacked ? 'true' : undefined}
         title={title}
         onPointerDown={(event) => actions.startChildDrag(item.id, child, event)}
         onClick={(event) => {
@@ -494,7 +500,14 @@ export const FolderNode = memo(function FolderNode({
         }}
         onDoubleClick={(event) => handleChildDoubleClick(child, event)}
       >
-        <div className="fl-rf-folder-tile-thumb">
+        <div className="fl-rf-folder-tile-thumb-wrap">
+          {isStacked ? (
+            <>
+              <span className="fl-rf-tile-stack-layer fl-rf-tile-stack-layer--2" aria-hidden="true" />
+              <span className="fl-rf-tile-stack-layer fl-rf-tile-stack-layer--1" aria-hidden="true" />
+            </>
+          ) : null}
+          <div className="fl-rf-folder-tile-thumb">
           {child.kind === 'image' && child.displayUrl ? (
             <img
               src={child.displayUrl}
@@ -527,11 +540,22 @@ export const FolderNode = memo(function FolderNode({
             <button
               type="button"
               className="fl-rf-folder-tile-atlas-btn nodrag nopan"
-              title={foldExpanded ? '收起图集' : `展开连号图集（共 ${atlasGroup.count} 张）`}
+              title={foldExpanded ? '收起图集' : `速览连号图集（共 ${atlasGroup.count} 张）`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                actions.toggleFoldGroup(childRel);
+                if (foldExpanded) {
+                  actions.toggleFoldGroup(childRel);
+                } else {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  actions.openVersionPeek(
+                    childRel,
+                    atlasGroup.memberRelPaths,
+                    `${atlasGroup.prefix} 图集`,
+                    rect.right,
+                    rect.top,
+                  );
+                }
               }}
             >
               {foldExpanded ? '收起' : `图集 ${atlasGroup.count}`}
@@ -540,11 +564,22 @@ export const FolderNode = memo(function FolderNode({
             <button
               type="button"
               className="fl-rf-folder-tile-fold-btn nodrag nopan"
-              title={foldExpanded ? '收起旧版本/备份' : `展开已折叠的 ${foldedMembers.length} 个关联文件`}
+              title={foldExpanded ? '收起旧版本/备份' : `速览已折叠的 ${foldedMembers.length} 个关联文件`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                actions.toggleFoldGroup(childRel);
+                if (foldExpanded) {
+                  actions.toggleFoldGroup(childRel);
+                } else {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  actions.openVersionPeek(
+                    childRel,
+                    foldedMembers,
+                    child.title,
+                    rect.right,
+                    rect.top,
+                  );
+                }
               }}
             >
               {foldExpanded ? '收起' : `×${foldedMembers.length + 1}`}
@@ -562,6 +597,7 @@ export const FolderNode = memo(function FolderNode({
               已展开
             </span>
           ) : null}
+          </div>
         </div>
         <span className="fl-rf-folder-tile-name">{child.title}</span>
       </div>

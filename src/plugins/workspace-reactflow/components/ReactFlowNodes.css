@@ -1082,3 +1082,54 @@
   background: rgba(251, 191, 36, 0.95);
 }
 
+/* Stacked card deck visual for folded multi-version / atlas tiles */
+.fl-rf-folder-tile-thumb-wrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 36px;
+  isolation: isolate;
+}
+
+.fl-rf-folder-tile-thumb-wrap > .fl-rf-folder-tile-thumb {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+}
+
+.fl-rf-folder-tile.is-stacked {
+  overflow: visible;
+}
+
+.fl-rf-tile-stack-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--popover, #1f242e) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border, #334155) 85%, transparent);
+  pointer-events: none;
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+
+.fl-rf-tile-stack-layer--1 {
+  z-index: 1;
+  transform: translate(3px, 3px);
+  opacity: 0.9;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.fl-rf-tile-stack-layer--2 {
+  z-index: 0;
+  transform: translate(6px, 5px);
+  opacity: 0.62;
+  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.28);
+}
+
+.fl-rf-folder-tile.is-stacked:hover .fl-rf-tile-stack-layer--1 {
+  transform: translate(5px, 4px) rotate(1.5deg);
+}
+
+.fl-rf-folder-tile.is-stacked:hover .fl-rf-tile-stack-layer--2 {
+  transform: translate(8px, 7px) rotate(3deg);
+}
+

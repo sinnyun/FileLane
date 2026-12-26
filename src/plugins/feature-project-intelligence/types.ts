@@ -61,6 +61,51 @@ export interface FolderFoldView {
   crossDirPairCount: number;
 }
 
+export type CanvasDisplayMode = 'spatial' | 'tracks';
+
+export interface TrackStageFile {
+  id: string;
+  relPath: string;
+  folderRelPath: string;
+  name: string;
+  ext: string;
+  size: number;
+  mtimeMs: number;
+  stage: WorkStage;
+  delivered: boolean;
+  needsReview: boolean;
+  isPackage: boolean;
+  /** How many hidden files (backups/old versions/exports) are folded under this file. */
+  foldedCount: number;
+  /** Relative paths of hidden files folded under this primary file. */
+  foldedRelPaths: string[];
+  /** Materials this file belongs to (for highlight filtering). */
+  materials: string[];
+}
+
+export interface StageColumnData {
+  stage: WorkStage;
+  num: string;
+  label: string;
+  accent: string;
+  files: TrackStageFile[];
+}
+
+export interface VersionPeekTarget {
+  primaryRelPath: string;
+  memberRelPaths: string[];
+  title: string;
+  anchorX: number;
+  anchorY: number;
+}
+
+export interface MaterialTrackRowData {
+  key: string;
+  label: string;
+  isBranch: boolean;
+  filesByStage: Record<WorkStage, TrackStageFile[]>;
+}
+
 export interface RuleModalTarget {
   folderAbsPath: string;
   folderRelPath: string;
@@ -81,11 +126,15 @@ export interface RecordDeliveryInput {
 
 export interface ProjectIntelligenceApi {
   getSnapshot(): IntelligenceSnapshot | null;
+  isAnalyzing(): boolean;
   getConfig(): ProjectIntelligenceConfig;
   getDefaultRules(): FolderRule[];
   getFoldMode(): boolean;
   setFoldMode(enabled: boolean): void;
   toggleFoldMode(): void;
+  getCanvasDisplayMode(): CanvasDisplayMode;
+  setCanvasDisplayMode(mode: CanvasDisplayMode): void;
+  toggleCanvasDisplayMode(): void;
   getRevision(): number;
   subscribe(listener: () => void): () => void;
   getFolderView(folderAbsPath: string | null): FolderFoldView | null;
@@ -107,6 +156,9 @@ export interface ProjectIntelligenceApi {
   getDeliveryModalTarget(): DeliveryModalTarget | null;
   openDeliveryModal(relPaths: string[], title: string): void;
   closeDeliveryModal(): void;
+  getVersionPeekTarget(): VersionPeekTarget | null;
+  openVersionPeek(target: VersionPeekTarget): void;
+  closeVersionPeek(): void;
   getRecentRecipients(): string[];
   recordDelivery(input: RecordDeliveryInput): Promise<DeliveryRecord | null>;
   setSnapshot(snapshot: IntelligenceSnapshot | null): void;
