@@ -35,6 +35,9 @@
 }
 
 .fl-rf-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 3px 8px;
   border-radius: var(--fl-radius-sm, 5px);
   border: 1px solid var(--border, #343a48);
@@ -67,6 +70,18 @@
 .fl-rf-toolbar-btn--expand {
   border-color: rgba(168, 85, 247, 0.55);
   color: #c084fc;
+}
+
+.fl-rf-toolbar-btn--locked {
+  border-color: color-mix(in srgb, #d97706 62%, transparent);
+  background: color-mix(in srgb, #f59e0b 16%, var(--secondary, #1f232c));
+  color: #d97706;
+}
+
+.fl-rf-toolbar-btn--locked:hover {
+  border-color: #d97706;
+  background: color-mix(in srgb, #f59e0b 26%, var(--secondary, #1f232c));
+  color: #b45309;
 }
 
 /* ------------------------------------------------------------------ */

@@ -4,12 +4,12 @@
 
 ---
 
-## 一、核心概念区分：文件夹（FolderNode）vs 轨道（TrackNode）
+## 一、核心概念区分：文件夹（FolderNode）vs 画布泳道框架层（CanvasSwimlaneLayer）
 
 | 概念 | 渲染组件 | 用途与特征 |
 | :--- | :--- | :--- |
 | **文件夹容器 (`FolderNode`)** | `src/plugins/workspace-reactflow/components/nodes/FolderNode.tsx` | 承载真实目录与嵌套子目录。支持 **6 种视图**（`网格 / 自由 / 堆叠 / 列表 / 等高 / 瀑布`）、文件与子文件夹分区及原地递归展开、比例化主资产大画幅、悬浮速览、堆叠旁展、折叠/展开与拖出创建独立引用卡。 |
-| **阶段轨道 (`TrackNode`)** | `src/plugins/workspace-reactflow/components/nodes/TrackNode.tsx` | 仅用于 `metadata.swimlane === true` 的画布分阶段竖列容器。无文件夹图标与文件夹视图切换条，采用极简 `TrackHeader`（阶段编号徽章 `00`~`05` + 标题 + 计数 + 单/双列切换 + 轨道聚焦按钮），位于成员卡片背后且不拦截内部点击/拖拽。 |
+| **画布泳道框架层 (`CanvasSwimlaneLayer`)** | `src/plugins/workspace-reactflow/components/CanvasSwimlaneLayer.tsx` | 独立于节点系统之外的画布背景泳道框架层（通过 `<ViewportPortal>` 渲染在节点与连线背后，不作为 `CanvasItem` 节点存在）。采用连续顶栏 + 细虚线泳道分隔 + 低饱和交替列带设计，支持单/双列切换、泳道聚焦、泳道内新建文件、拖拽跨泳道自动更新 `metadata.stage` 与磁吸约束。 |
 
 > **统一术语**：右键菜单「**按轨道排列**」以 **垂直列（`orientation: 'vertical'`）** 自左向右排布固定 6 条轨道，与检查器「**所属轨道 (`stage`)**」及画布「**6 阶段轨道**」视图共享同一套 `metadata.stage` 字段：
 > `00 默认空白` → `01 设计主题` → `02 延展设计` → `03 制作文件` → `04 下单文件` → `05 归档打包`。

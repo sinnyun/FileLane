@@ -42,7 +42,8 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
           (item) =>
             item.id !== 'flow-assist-duplicate' &&
             item.id !== 'flow-assist-delete' &&
-            item.id !== 'folder-container-toggle-collapse',
+            item.id !== 'folder-container-toggle-collapse' &&
+            item.id !== 'lattice-toggle-lock',
         )
       : items
     : [];

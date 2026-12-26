@@ -107,23 +107,20 @@ export function toFlowNodes(
   const schemaCards = options?.schemaCards;
   const relations = options?.relations;
 
-  const swimlanes: CanvasItem[] = [];
   const groups: CanvasItem[] = [];
   const rest: CanvasItem[] = [];
   for (const item of items.values()) {
-    if (hiddenIds?.has(item.id)) {
+    if (hiddenIds?.has(item.id) || item.metadata.swimlane === true) {
       continue;
     }
-    if (item.metadata.swimlane === true) {
-      swimlanes.push(item);
-    } else if (item.kind === 'group' || item.kind === 'folder') {
+    if (item.kind === 'group' || item.kind === 'folder') {
       groups.push(item);
     } else {
       rest.push(item);
     }
   }
 
-  const ordered = [...swimlanes, ...groups, ...rest];
+  const ordered = [...groups, ...rest];
   const childCounts = countChildrenByGroup(items);
   const expandedSubKeysByGroup = relations ? getExpandedSubFolderKeys(items, relations) : null;
   const childPreviewsByGroup = new Map<string, CanvasItem[]>();
@@ -237,7 +234,7 @@ export function toFlowNodes(
       ...(schema ? { schema } : {}),
     };
 
-    const isSwimlane = item.metadata.swimlane === true;
+    const isLocked = item.metadata.locked === true;
     nodes.push({
       id: item.id,
       type: 'canvasItem',
@@ -245,13 +242,9 @@ export function toFlowNodes(
       width,
       height,
       selected: selection.has(item.id),
+      draggable: !isLocked,
+      deletable: !isLocked,
       zIndex: item.zIndex,
-      ...(isSwimlane
-        ? {
-            className: 'fl-rf-node-wrapper--track',
-            dragHandle: '.fl-rf-track-node-header',
-          }
-        : {}),
       style: {
         width,
         height,

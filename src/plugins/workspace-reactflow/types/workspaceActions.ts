@@ -47,14 +47,12 @@ export interface WorkspaceActions {
   toggleCollapse: (itemId: string) => void;
   /** Patches arbitrary metadata keys on an item (e.g. inline note edit, folder viewMode). */
   updateItemMetadata: (itemId: string, patch: Record<string, string | number | boolean | null | undefined>) => void;
+  /** Toggles `metadata.locked` on one or more items (unlocks all if all are locked, otherwise locks all). */
+  toggleLock: (ids: string[]) => void;
   /** Advances a node to the next canonical Lattice stage track with a linked orthogonal edge. */
   advanceStage: (itemId: string) => void;
   /** Duplicates a node as a parallel branch connected by a `derived` edge. */
   branchItem: (itemId: string) => void;
-  /** Adds a new file/note card directly inside a canvas TrackNode. */
-  addItemToTrack: (trackId: string, stage: string) => void;
-  /** Toggles a canvas TrackNode between 1-column and 2-column layout and reflows lanes. */
-  toggleTrackColumns: (trackId: string) => void;
   /** Enters Focus Mode on a folder / container (recedes siblings). */
   focusContainer: (itemId: string) => void;
   /** Exits Focus Mode and restores the global canvas view. */
@@ -112,10 +110,9 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   expandArchive: () => {},
   toggleCollapse: () => {},
   updateItemMetadata: () => {},
+  toggleLock: () => {},
   advanceStage: () => {},
   branchItem: () => {},
-  addItemToTrack: () => {},
-  toggleTrackColumns: () => {},
   focusContainer: () => {},
   exitFocus: () => {},
   focusedContainerId: null,

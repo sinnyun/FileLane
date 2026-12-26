@@ -396,100 +396,125 @@
   font-size: 12px;
 }
 
-/* ── Dedicated TrackNode (Lattice TrackContainer lane — NOT a FolderNode) ── */
-.react-flow__node.fl-rf-node-wrapper--track {
+/* ── Canvas Swimlane Framework Layer (ViewportPortal background layer) ── */
+.fl-rf-swimlane-frame {
+  position: absolute;
+  z-index: -1;
+  display: flex;
+  flex-direction: row;
+  box-sizing: border-box;
+  background: transparent;
   pointer-events: none;
+  user-select: none;
 }
 
-.fl-rf-track-node {
+.fl-rf-swimlane-col {
   position: relative;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
-  padding: 8px;
-  background: color-mix(in srgb, var(--popover, #f2f3fe) 76%, transparent);
-  border: none;
-  box-shadow: var(--fl-shadow-soft);
-  color: var(--foreground);
-  user-select: none;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--border, #2b2f3a) 72%, transparent);
+  background: transparent;
+  overflow: hidden;
   pointer-events: none;
-  transition: opacity var(--fl-dur-enter) var(--fl-ease-enter),
-    transform var(--fl-dur-enter) var(--fl-ease-enter),
-    box-shadow var(--fl-dur-state) ease-out;
+  transition: background var(--fl-dur-state) ease-out,
+    border-color var(--fl-dur-state) ease-out,
+    opacity var(--fl-dur-enter) var(--fl-ease-enter);
 }
 
-.fl-rf-track-node.is-selected {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #004369) 55%, transparent),
-    var(--fl-shadow-elevated);
+.fl-rf-swimlane-col.is-alt {
+  background: color-mix(in srgb, var(--muted, #1a1d24) 22%, transparent);
 }
 
-.fl-rf-track-node.is-focused {
-  box-shadow: 0 0 0 2px var(--primary, #004369), 0 14px 36px rgba(0, 67, 105, 0.2);
+.fl-rf-swimlane-col.is-drop-hover {
+  border-color: color-mix(in srgb, var(--primary, #004369) 55%, transparent);
+  background: color-mix(in srgb, var(--primary, #004369) 9%, transparent);
 }
 
-.fl-rf-track-node.is-receded {
-  opacity: 0.42;
-  transform: scale(0.97);
+.fl-rf-swimlane-col.is-focused {
+  border-color: color-mix(in srgb, var(--primary, #004369) 65%, transparent);
+  background: color-mix(in srgb, var(--primary, #004369) 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary, #004369) 45%, transparent);
 }
 
-.fl-rf-track-node-header {
+.fl-rf-swimlane-col.is-receded {
+  opacity: 0.34;
+}
+
+.fl-rf-swimlane-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 4px 8px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-top: 2.5px solid var(--primary, #004369);
+  border-bottom: 1px solid color-mix(in srgb, var(--border, #2b2f3a) 78%, transparent);
+  background: color-mix(in srgb, var(--popover, #14161b) 84%, transparent);
+  color: var(--foreground);
   pointer-events: auto;
-  cursor: grab;
 }
 
-.fl-rf-track-node-title-group {
+.fl-rf-swimlane-col.is-drop-hover .fl-rf-swimlane-header {
+  background: color-mix(in srgb, var(--primary, #004369) 14%, var(--popover, #14161b));
+}
+
+.fl-rf-swimlane-title-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 
-.fl-rf-track-node-num {
+.fl-rf-swimlane-num {
   font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--primary, #004369) 14%, transparent);
-  color: var(--primary, #004369);
+  letter-spacing: 0.04em;
   flex-shrink: 0;
 }
 
-.fl-rf-track-node-label {
+.fl-rf-swimlane-num--blank {
+  color: var(--muted-foreground);
+}
+
+.fl-rf-swimlane-label {
   font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.fl-rf-track-node-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.fl-rf-swimlane-label--blank {
+  color: var(--muted-foreground);
+}
+
+.fl-rf-swimlane-count {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted-foreground) 14%, transparent);
+  color: var(--muted-foreground);
   flex-shrink: 0;
 }
 
-.fl-rf-track-node-count {
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 10px;
-  color: var(--muted-foreground);
-  padding: 0 4px;
+.fl-rf-swimlane-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
-.fl-rf-track-node-btn {
+.fl-rf-swimlane-btn {
   width: 22px;
   height: 22px;
-  border-radius: 6px;
+  border-radius: 5px;
   border: none;
   background: transparent;
   color: var(--muted-foreground);
@@ -502,59 +527,18 @@
   transition: background var(--fl-dur-state) ease-out, color var(--fl-dur-state) ease-out;
 }
 
-.fl-rf-track-node-btn:hover {
+.fl-rf-swimlane-btn:hover {
   background: color-mix(in srgb, var(--primary, #004369) 14%, transparent);
   color: var(--primary, #004369);
 }
 
-.fl-rf-track-node-btn.is-active {
+.fl-rf-swimlane-btn.is-active {
   background: var(--primary, #004369);
   color: var(--primary-foreground, #ffffff);
 }
 
-.fl-rf-track-node-body {
+.fl-rf-swimlane-body {
   flex: 1 1 auto;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding-top: 6px;
-}
-
-.fl-rf-track-node-empty {
-  pointer-events: auto;
-  width: 100%;
-  border: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
-  border-radius: 10px;
-  padding: 18px 10px;
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: 11px;
-  cursor: pointer;
-  transition: background var(--fl-dur-state) ease-out, border-color var(--fl-dur-state) ease-out,
-    color var(--fl-dur-state) ease-out;
-}
-
-.fl-rf-track-node-empty:hover {
-  border-color: var(--primary, #004369);
-  background: color-mix(in srgb, var(--primary, #004369) 8%, transparent);
-  color: var(--primary, #004369);
-}
-
-.fl-rf-track-node-num--blank {
-  background: color-mix(in srgb, var(--muted-foreground) 16%, transparent);
-  color: var(--muted-foreground);
-}
-
-.fl-rf-track-node-label--blank {
-  color: var(--muted-foreground);
-}
-
-.fl-rf-track-node-btn--focus {
-  background: color-mix(in srgb, var(--primary, #004369) 10%, transparent);
-  color: var(--primary, #004369);
-}
-
-.fl-rf-track-node-btn--focus:hover {
-  background: var(--primary, #004369);
-  color: var(--primary-foreground, #ffffff);
+  pointer-events: none;
 }

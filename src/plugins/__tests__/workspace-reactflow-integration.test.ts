@@ -33,10 +33,11 @@ import type {
   RelationCardModelLike,
 } from '@plugins/workspace-reactflow';
 import { ReactFlowWorkspace } from '@plugins/workspace-reactflow/components/ReactFlowWorkspace';
+import { featureFolderContainerPlugin } from '@plugins/feature-folder-container';
 import {
-  computeSwimlaneLayout,
-  featureFolderContainerPlugin,
-} from '@plugins/feature-folder-container';
+  computeCanvasSwimlaneFrame,
+  computeSwimlaneArrangePatches,
+} from '@plugins/workspace-reactflow/logic/swimlanes';
 import { featureFileRelationCardPlugin } from '@plugins/feature-file-relation-card';
 import { featureLineageTrackerPlugin } from '@plugins/feature-lineage-tracker';
 
@@ -655,7 +656,7 @@ describe('workspace-reactflow schema cards', () => {
     expect(elapsed).toBeLessThan(100);
   });
 
-  it('toggles 6-stage tracks directly inside the ReactFlow canvas instead of a separate overlay', async () => {
+  it('renders 6-stage tracks as a dedicated canvas swimlane framework layer outside the node system', async () => {
     const kernel = new FrontendKernel();
     kernel.registerPlugin(featureFolderContainerPlugin);
     await kernel.boot({ loadConfig: false });
@@ -682,39 +683,35 @@ describe('workspace-reactflow schema cards', () => {
 
     const { container } = render(createElement(ReactFlowWorkspace, { ctx: kernel.ctx }));
     expect(container.querySelector('[data-testid="track-board-overlay"]')).toBeNull();
+    expect(container.querySelector('[data-testid="canvas-swimlane-layer"]')).toBeNull();
 
     const toggleBtn = within(container).getByRole('button', { name: '6 阶段轨道' });
     act(() => {
       fireEvent.click(toggleBtn);
     });
 
-    // No separate overlay panel — all 6 tracks live directly in canvas state.
-    expect(container.querySelector('[data-testid="track-board-overlay"]')).toBeNull();
+    // Rendered as a dedicated canvas swimlane framework layer (NOT as canvas nodes!).
+    const swimlaneLayer = container.querySelector('[data-testid="canvas-swimlane-layer"]');
+    expect(swimlaneLayer).not.toBeNull();
+    const laneCols = container.querySelectorAll('[data-swimlane-stage]');
+    expect(laneCols).toHaveLength(6);
+
     const afterShow = kernel.state.getState();
-    const tracks = Array.from(afterShow.items.values()).filter(
-      (item) => item.metadata.swimlane === true,
-    );
-    expect(tracks).toHaveLength(6);
-    expect(afterShow.items.get('brief')?.parentGroupId).toBe('swimlane:01 设计主题');
-    expect(afterShow.items.get('refs')?.parentGroupId).toBe('swimlane:02 延展设计');
-    expect(afterShow.items.get('loose')?.parentGroupId).toBe('swimlane:00 默认空白');
+    // Zero fake swimlane group nodes added to CanvasState.items.
+    expect(afterShow.items.size).toBe(3);
+    expect(
+      Array.from(afterShow.items.values()).filter((item) => item.metadata.swimlane === true),
+    ).toHaveLength(0);
+    // Items were arranged into their stage swimlane columns.
+    const brief = afterShow.items.get('brief')!;
+    const refs = afterShow.items.get('refs')!;
+    const loose = afterShow.items.get('loose')!;
+    expect(brief.position.x).toBeGreaterThan(loose.position.x);
+    expect(refs.position.x).toBeGreaterThan(brief.position.x);
 
-    // Track flow nodes paint first with header-only drag handle and pass-through body wrapper.
-    const flowNodes = toFlowNodes(afterShow.items, new Set(), () => {});
-    const trackFlowNodes = flowNodes.filter((n) => n.data.item.metadata.swimlane === true);
-    expect(trackFlowNodes).toHaveLength(6);
-    expect(flowNodes.slice(0, 6).every((n) => n.data.item.metadata.swimlane === true)).toBe(true);
-    expect(trackFlowNodes.every((n) => n.className === 'fl-rf-node-wrapper--track')).toBe(true);
-    expect(trackFlowNodes.every((n) => n.dragHandle === '.fl-rf-track-node-header')).toBe(true);
-
-    // Double-column track layout places two items side-by-side inside the vertical lane.
-    const doubleColItems = new Map(afterShow.items);
-    const lane01 = doubleColItems.get('swimlane:01 设计主题')!;
-    doubleColItems.set(lane01.id, {
-      ...lane01,
-      metadata: { ...lane01.metadata, trackColumns: 2 },
-    });
-    doubleColItems.set(
+    // Double-column swimlane layout arranges two items side-by-side inside the lane.
+    const doubleItems = new Map(afterShow.items);
+    doubleItems.set(
       'brief-2',
       makeItem('brief-2', {
         kind: 'note',
@@ -722,36 +719,20 @@ describe('workspace-reactflow schema cards', () => {
         metadata: { stage: '01 设计主题' },
       }),
     );
-    const reflowed = computeSwimlaneLayout(doubleColItems, {
-      orientation: 'vertical',
-      includeEmptyLanes: true,
-      includeFolders: true,
-      laneOrder: [
-        '00 默认空白',
-        '01 设计主题',
-        '02 延展设计',
-        '03 制作文件',
-        '04 下单文件',
-        '05 归档打包',
-      ],
-    });
-    const m1 = reflowed.members.find((m) => m.id === 'brief');
-    const m2 = reflowed.members.find((m) => m.id === 'brief-2');
-    expect(m1 && m2 ? m2.position.x : 0).toBeGreaterThan(m1?.position.x ?? 0);
-    expect(m2?.position.y).toBe(m1?.position.y);
+    const frame2 = computeCanvasSwimlaneFrame(doubleItems, { '01 设计主题': 2 });
+    const patches2 = computeSwimlaneArrangePatches(doubleItems, frame2);
+    const p1 = patches2.find((p) => p.id === 'brief');
+    const p2 = patches2.find((p) => p.id === 'brief-2');
+    expect(p1 && p2 ? p2.position.x : 0).toBeGreaterThan(p1?.position.x ?? 0);
+    expect(p2?.position.y).toBe(p1?.position.y);
 
-    // Clicking again hides the canvas tracks while keeping user cards intact.
+    // Clicking again hides the swimlane framework layer while leaving user items untouched.
     act(() => {
       fireEvent.click(toggleBtn);
     });
-    const afterHide = kernel.state.getState();
-    const remainingTracks = Array.from(afterHide.items.values()).filter(
-      (item) => item.metadata.swimlane === true,
-    );
-    expect(remainingTracks).toHaveLength(0);
-    expect(afterHide.items.get('brief')?.parentGroupId).toBeNull();
-    expect(afterHide.items.get('brief')?.metadata.stage).toBe('01 设计主题');
-    expect(afterHide.items.get('refs')?.parentGroupId).toBeNull();
+    expect(container.querySelector('[data-testid="canvas-swimlane-layer"]')).toBeNull();
+    expect(kernel.state.getState().items.size).toBe(3);
+    expect(kernel.state.getState().items.get('brief')?.metadata.stage).toBe('01 设计主题');
 
     kernel.dispose();
   });

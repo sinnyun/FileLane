@@ -3,7 +3,7 @@ import type { CanvasItem } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
 import { BaseCanvasNode } from './BaseCanvasNode';
-import { stopNodeEvent } from './helpers';
+import { isItemLocked, stopNodeEvent } from './helpers';
 
 function getNoteContent(item: CanvasItem): string {
   const candidates = [item.metadata.content, item.metadata.summary, item.metadata.excerpt];
@@ -30,10 +30,14 @@ export interface NoteNodeProps {
 export function NoteNode({ item, selected, lineageRole }: NoteNodeProps) {
   const actions = useWorkspaceActions();
   const content = getNoteContent(item);
+  const isLocked = isItemLocked(item);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(content);
 
   const startEditing = (): void => {
+    if (isLocked) {
+      return;
+    }
     setDraft(content);
     setEditing(true);
   };
@@ -81,7 +85,8 @@ export function NoteNode({ item, selected, lineageRole }: NoteNodeProps) {
         <button
           type="button"
           className="fl-rf-toolbar-btn"
-          title={editing ? '保存笔记 (Ctrl+Enter)' : '编辑笔记正文'}
+          title={isLocked ? '节点已锁定，请先解锁' : editing ? '保存笔记 (Ctrl+Enter)' : '编辑笔记正文'}
+          disabled={isLocked && !editing}
           onMouseDown={(event) => event.stopPropagation()}
           onClick={handleToolbarEdit}
         >
@@ -106,7 +111,8 @@ export function NoteNode({ item, selected, lineageRole }: NoteNodeProps) {
           <button
             type="button"
             className="fl-rf-note-toggle nodrag nopan"
-            title={editing ? '收起为摘要卡' : '展开实时编辑'}
+            title={isLocked ? '节点已锁定，请先解锁' : editing ? '收起为摘要卡' : '展开实时编辑'}
+            disabled={isLocked && !editing}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();

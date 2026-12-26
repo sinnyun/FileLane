@@ -20,6 +20,11 @@ export function getNodeKindLabel(kind: CanvasItem['kind']): string {
 
 export const FILELANE_CHILD_DRAG_MIME = 'application/x-filelane-child';
 
+/** Returns true when a canvas item is explicitly locked against drag, resize, edit, and delete. */
+export function isItemLocked(item: Pick<CanvasItem, 'metadata'>): boolean {
+  return item.metadata.locked === true;
+}
+
 /** Stops pointer/click bubbling so node toolbar buttons do not drag or reselect. */
 export function stopNodeEvent(event: MouseEvent<HTMLButtonElement>): void {
   event.stopPropagation();

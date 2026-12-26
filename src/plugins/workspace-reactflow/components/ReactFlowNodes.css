@@ -42,6 +42,18 @@
     0 12px 30px -12px rgba(0, 0, 0, 0.36);
 }
 
+.fl-rf-node--locked {
+  border-style: dashed;
+  border-color: color-mix(in srgb, #d97706 60%, var(--border, #2b2f3a));
+  cursor: default;
+}
+
+.fl-rf-node--locked.fl-rf-node--selected {
+  border-color: #d97706;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #f59e0b 28%, transparent),
+    0 12px 30px -12px rgba(0, 0, 0, 0.3);
+}
+
 /* Floating filename caption above cards (editorial canvas aesthetic) */
 .fl-rf-floating-label {
   position: absolute;
@@ -589,6 +601,37 @@
    Lattice Spatial Explorer extensions (badges, dog-ear,
    inline editor, folder list & stack views)
    ========================================================= */
+
+.fl-rf-lock-badge {
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  z-index: 6;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #d97706 65%, var(--border, #2b2f3a));
+  background: color-mix(in srgb, var(--popover, #1a1d24) 94%, #f59e0b 6%);
+  color: #d97706;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  transition:
+    transform 120ms ease,
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.fl-rf-lock-badge:hover {
+  transform: scale(1.1);
+  background: #f59e0b;
+  border-color: #d97706;
+  color: #11131b;
+}
 
 .fl-rf-format-badge {
   position: absolute;

@@ -21,6 +21,7 @@ import { BaseCanvasNode, NodeKindIcon } from './BaseCanvasNode';
 import {
   getFormatBadge,
   indexedEntryToPreviewItem,
+  isItemLocked,
   stopNodeEvent,
 } from './helpers';
 
@@ -532,7 +533,7 @@ export const FolderNode = memo(function FolderNode({
     <>
       <NodeResizer
         nodeId={item.id}
-        isVisible={Boolean(selected)}
+        isVisible={Boolean(selected) && !isItemLocked(item)}
         minWidth={160}
         minHeight={170}
         lineClassName="fl-rf-folder-resizer-line"

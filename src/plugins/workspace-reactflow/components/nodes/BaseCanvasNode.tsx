@@ -5,6 +5,8 @@ import FileIcon from 'kubai-icons-react/line/icons/file';
 import FileTextIcon from 'kubai-icons-react/line/icons/file-text';
 import FolderIcon from 'kubai-icons-react/line/icons/folder';
 import ImageIcon from 'kubai-icons-react/line/icons/image';
+import LockIcon from 'kubai-icons-react/line/icons/lock';
+import LockOpenIcon from 'kubai-icons-react/line/icons/lock-open';
 import type { CanvasItem } from '@shared/domain';
 import {
   DEFAULT_PORT_COLOR,
@@ -14,7 +16,7 @@ import {
 } from '../../logic/edgeMeta';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
-import { getFormatBadge, stopNodeEvent } from './helpers';
+import { getFormatBadge, isItemLocked, stopNodeEvent } from './helpers';
 
 export interface BaseCanvasNodePortOverride {
   color?: string;
@@ -120,7 +122,15 @@ export function BaseCanvasNode({
 
   const handleDelete = (event: MouseEvent<HTMLButtonElement>): void => {
     stopNodeEvent(event);
+    if (isLocked) {
+      return;
+    }
     actions.removeItems([item.id]);
+  };
+
+  const handleToggleLock = (event: MouseEvent<HTMLButtonElement>): void => {
+    stopNodeEvent(event);
+    actions.toggleLock([item.id]);
   };
 
   const handleAdvanceStage = (event: MouseEvent<HTMLButtonElement>): void => {
@@ -140,6 +150,7 @@ export function BaseCanvasNode({
     item.parentGroupId !== actions.focusedContainerId;
   const isDropTarget = actions.dropTargetFolderId === item.id;
   const isRefCard = item.metadata.isRef === true;
+  const isLocked = isItemLocked(item);
 
   const rootClassName = [
     'fl-rf-node',
@@ -149,6 +160,7 @@ export function BaseCanvasNode({
     isReceded ? 'fl-rf-node--receded' : '',
     isDropTarget ? 'fl-rf-node--drop-target' : '',
     isRefCard ? 'fl-rf-node--ref' : '',
+    isLocked ? 'fl-rf-node--locked' : '',
     lineageRole ? `fl-rf-node--lineage-${lineageRole}` : '',
     className ?? '',
   ]
@@ -198,9 +210,33 @@ export function BaseCanvasNode({
           </button>
           <button
             type="button"
+            className={
+              isLocked ? 'fl-rf-toolbar-btn fl-rf-toolbar-btn--locked' : 'fl-rf-toolbar-btn'
+            }
+            title={isLocked ? '解锁节点（恢复拖动、缩放与删除）' : '锁定节点（防止误拖动与误删除）'}
+            aria-label={isLocked ? `解锁 ${item.title}` : `锁定 ${item.title}`}
+            aria-pressed={isLocked}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={handleToggleLock}
+          >
+            {isLocked ? (
+              <>
+                <LockOpenIcon size={11} />
+                <span>解锁</span>
+              </>
+            ) : (
+              <>
+                <LockIcon size={11} />
+                <span>锁定</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
             className="fl-rf-toolbar-btn fl-rf-toolbar-btn--danger"
-            title="删除"
+            title={isLocked ? '节点已锁定，请先解锁' : '删除'}
             aria-label={`删除 ${item.title}`}
+            disabled={isLocked}
             onMouseDown={(event) => event.stopPropagation()}
             onClick={handleDelete}
           >
@@ -215,6 +251,20 @@ export function BaseCanvasNode({
             {isRefCard ? <span className="fl-rf-ref-pill">引用</span> : null}
             {floatingLabel}
           </div>
+        ) : null}
+
+        {isLocked ? (
+          <button
+            type="button"
+            className="fl-rf-lock-badge nodrag nopan"
+            data-testid="node-lock-badge"
+            title="已锁定，点击解锁"
+            aria-label={`解锁 ${item.title}`}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={handleToggleLock}
+          >
+            <LockIcon size={11} />
+          </button>
         ) : null}
 
         {formatBadge ? (

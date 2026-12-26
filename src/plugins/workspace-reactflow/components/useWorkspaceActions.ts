@@ -15,8 +15,12 @@ import {
   buildOpenSubFolderPlan,
   computeSubfolderTreeLayout,
 } from '../logic/subfolderFlow';
+import {
+  computeNextLaneSlot,
+  type SwimlaneFrameLayout,
+} from '../logic/swimlanes';
 import type { QuickPeekRequest, WorkspaceActions } from '../types/workspaceActions';
-import { getNextLatticeStage, LATTICE_STAGE_TRACKS } from './nodes/helpers';
+import { getNextLatticeStage } from './nodes/helpers';
 import {
   listDirectChildItems,
   type ChildDragGhostState,
@@ -27,6 +31,7 @@ export interface UseWorkspaceActionsParams {
   ctx: Context;
   containerRef: RefObject<HTMLDivElement | null>;
   childDragCleanupRef: MutableRefObject<(() => void) | null>;
+  swimlaneFrameRef: MutableRefObject<SwimlaneFrameLayout | null>;
   lazyThumbStore: LazyThumbStore;
   dropTargetFolderId: string | null;
   focusedContainerId: string | null;
@@ -49,6 +54,7 @@ export function useWorkspaceActions({
   ctx,
   containerRef,
   childDragCleanupRef,
+  swimlaneFrameRef,
   lazyThumbStore,
   dropTargetFolderId,
   focusedContainerId,
@@ -124,6 +130,44 @@ export function useWorkspaceActions({
         ctx.canvasState.enqueuePatches([{ id: itemId, metadata: nextMeta }]);
         ctx.canvasState.flush();
       },
+      toggleLock: (ids) => {
+        if (ids.length === 0) {
+          return;
+        }
+        const items = ctx.canvasState.getState().items;
+        const targets = ids
+          .map((id) => items.get(id))
+          .filter((item): item is CanvasItem => Boolean(item));
+        if (targets.length === 0) {
+          return;
+        }
+        const shouldUnlock = targets.every((item) => item.metadata.locked === true);
+        const patches = targets.map((item) => {
+          const nextMeta = { ...item.metadata };
+          if (shouldUnlock) {
+            delete nextMeta.locked;
+          } else {
+            nextMeta.locked = true;
+          }
+          return { id: item.id, metadata: nextMeta };
+        });
+        ctx.canvasState.commitGraph({ patches });
+        if (targets.length === 1) {
+          ctx.ui.pushToast(
+            shouldUnlock
+              ? `已解锁「${targets[0]!.title}」`
+              : `已锁定「${targets[0]!.title}」`,
+            'info',
+            1800,
+          );
+        } else {
+          ctx.ui.pushToast(
+            shouldUnlock ? `已解锁 ${targets.length} 个节点` : `已锁定 ${targets.length} 个节点`,
+            'info',
+            1800,
+          );
+        }
+      },
       advanceStage: (itemId) => {
         const stateSnap = ctx.canvasState.getState();
         const source = stateSnap.items.get(itemId);
@@ -139,50 +183,27 @@ export function useWorkspaceActions({
         }
         const now = Date.now();
         const nextId = `stage-${now}-${Math.floor(Math.random() * 1000)}`;
-        let targetTrack: CanvasItem | undefined;
-        for (const candidate of stateSnap.items.values()) {
-          if (
-            candidate.metadata.swimlane === true &&
-            (candidate.metadata.swimlaneKey === nextStage || candidate.title === nextStage)
-          ) {
-            targetTrack = candidate;
-            break;
-          }
-        }
-        let nextPos = {
-          x: source.position.x + source.size.width + 90,
-          y: source.position.y,
+        const activeFrame = swimlaneFrameRef.current;
+        const targetLane = activeFrame?.lanes.find((lane) => lane.stage === nextStage);
+        const nextPos = targetLane
+          ? computeNextLaneSlot(targetLane, stateSnap.items, activeFrame?.headerHeight)
+          : {
+              x: source.position.x + source.size.width + 90,
+              y: source.position.y,
+            };
+        const nextMeta: CanvasItem['metadata'] = {
+          ...source.metadata,
+          stage: nextStage,
+          promotedFrom: source.id,
         };
-        let nextParentGroupId: string | null = null;
-        const extraUpserts: CanvasItem[] = [];
-        if (targetTrack) {
-          let maxBottom = targetTrack.position.y + 52;
-          for (const member of stateSnap.items.values()) {
-            if (member.parentGroupId === targetTrack.id) {
-              maxBottom = Math.max(maxBottom, member.position.y + member.size.height + 24);
-            }
-          }
-          nextPos = { x: targetTrack.position.x + 16, y: maxBottom };
-          nextParentGroupId = targetTrack.id;
-          const neededHeight = nextPos.y + source.size.height + 20 - targetTrack.position.y;
-          if (neededHeight > targetTrack.size.height) {
-            extraUpserts.push({
-              ...targetTrack,
-              size: { width: targetTrack.size.width, height: neededHeight },
-            });
-          }
-        }
+        delete nextMeta.locked;
         const nextItem: CanvasItem = {
           ...source,
           id: nextId,
-          parentGroupId: nextParentGroupId,
+          parentGroupId: null,
           position: nextPos,
           zIndex: Math.max(1, source.zIndex + 1),
-          metadata: {
-            ...source.metadata,
-            stage: nextStage,
-            promotedFrom: source.id,
-          },
+          metadata: nextMeta,
         };
         const nextRel: CanvasRelation = {
           id: `rel-stage-${now}`,
@@ -194,77 +215,11 @@ export function useWorkspaceActions({
         const nextRelations = new Map(stateSnap.relations);
         nextRelations.set(nextRel.id, nextRel);
         ctx.canvasState.commitGraph({
-          upserts: [...extraUpserts, nextItem],
+          upserts: [nextItem],
           relations: nextRelations,
         });
         ctx.canvasState.setSelection([nextId], false);
         ctx.ui.pushToast(`已推进至「${nextStage}」并建立连线`, 'success', 2200);
-      },
-      addItemToTrack: (trackId, stage) => {
-        const stateSnap = ctx.canvasState.getState();
-        const track = stateSnap.items.get(trackId);
-        const now = Date.now();
-        const itemId = `track-item-${now}-${Math.floor(Math.random() * 1000)}`;
-        const size = { width: 220, height: 112 };
-        let pos = {
-          x: 40 + Math.max(0, LATTICE_STAGE_TRACKS.indexOf(stage)) * 280,
-          y: 68,
-        };
-        const upserts: CanvasItem[] = [];
-        if (track) {
-          let maxBottom = track.position.y + 52;
-          for (const member of stateSnap.items.values()) {
-            if (member.parentGroupId === track.id) {
-              maxBottom = Math.max(maxBottom, member.position.y + member.size.height + 24);
-            }
-          }
-          pos = { x: track.position.x + 16, y: maxBottom };
-          const neededHeight = pos.y + size.height + 20 - track.position.y;
-          if (neededHeight > track.size.height) {
-            upserts.push({
-              ...track,
-              size: { width: track.size.width, height: neededHeight },
-            });
-          }
-        }
-        const item: CanvasItem = {
-          id: itemId,
-          kind: 'note',
-          title: `新文件_${stage.slice(0, 2)}.md`,
-          sourcePath: null,
-          archiveSource: null,
-          mimeType: 'text/markdown',
-          position: pos,
-          size,
-          rotation: 0,
-          zIndex: Math.max(1, stateSnap.items.size + 1),
-          parentGroupId: track ? track.id : null,
-          displayUrl: null,
-          loadedLod: 'lod0',
-          metadata: { manual: true, stage, content: '双击编辑内容…' },
-        };
-        upserts.push(item);
-        ctx.canvasState.commitGraph({ upserts });
-        ctx.canvasState.setSelection([itemId], false);
-        ctx.ui.pushToast(`已新建到「${stage}」`, 'success', 1800);
-      },
-      toggleTrackColumns: (trackId) => {
-        const stateSnap = ctx.canvasState.getState();
-        const track = stateSnap.items.get(trackId);
-        if (!track) {
-          return;
-        }
-        const nextCols = track.metadata.trackColumns === 2 ? 1 : 2;
-        ctx.canvasState.enqueuePatches([
-          { id: trackId, metadata: { ...track.metadata, trackColumns: nextCols } },
-        ]);
-        ctx.canvasState.flush();
-        ctx.emit('intent:apply-swimlanes', {
-          orientation: 'vertical',
-          laneOrder: [...LATTICE_STAGE_TRACKS],
-          includeEmptyLanes: true,
-          includeFolders: true,
-        });
       },
       branchItem: (itemId) => {
         const stateSnap = ctx.canvasState.getState();
@@ -274,6 +229,8 @@ export function useWorkspaceActions({
         }
         const now = Date.now();
         const branchId = `branch-${now}-${Math.floor(Math.random() * 1000)}`;
+        const branchMeta: CanvasItem['metadata'] = { ...source.metadata, branchedFrom: source.id };
+        delete branchMeta.locked;
         const branchItem: CanvasItem = {
           ...source,
           id: branchId,
@@ -283,7 +240,7 @@ export function useWorkspaceActions({
             y: source.position.y + source.size.height + 40,
           },
           zIndex: source.zIndex + 1,
-          metadata: { ...source.metadata, branchedFrom: source.id },
+          metadata: branchMeta,
         };
         const branchRel: CanvasRelation = {
           id: `rel-branch-${now}`,
@@ -693,6 +650,7 @@ export function useWorkspaceActions({
       setQuickPeek,
       setSelectedEdgeId,
       setSideExpandFolderId,
+      swimlaneFrameRef,
     ],
   );
 

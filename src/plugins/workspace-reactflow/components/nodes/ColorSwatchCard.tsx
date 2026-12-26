@@ -39,7 +39,7 @@ export function ColorSwatchCard({ item, selected, lineageRole }: ColorSwatchCard
       showFormatBadge={false}
       className="fl-rf-node--swatch"
     >
-      <div className="fl-rf-swatch-body nodrag nopan">
+      <div className="fl-rf-swatch-body">
         <div className="fl-rf-swatch-grid">
           {swatches.map((swatch, index) => (
             <button
@@ -48,7 +48,6 @@ export function ColorSwatchCard({ item, selected, lineageRole }: ColorSwatchCard
               className="fl-rf-swatch-cell"
               style={{ background: swatch.hex }}
               title={`点击复制 ${swatch.hex}${swatch.name ? ` · ${swatch.name}` : ''}`}
-              onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => handleCopy(swatch.hex, event)}
             >
               <span className="fl-rf-swatch-hex">

@@ -10,7 +10,6 @@ import {
   ImageNode,
   NoteNode,
   SchemaNode,
-  TrackNode,
   VersionStackCard,
 } from './nodes';
 import { isAudioItem, isColorSwatchItem, isVersionStackItem } from './nodes/helpers';
@@ -61,17 +60,6 @@ export const CanvasItemNode = memo(function CanvasItemNode({
     return <AudioPlayerCard item={item} selected={Boolean(selected)} lineageRole={lineageRole} />;
   }
 
-  if (item.metadata.swimlane === true) {
-    return (
-      <TrackNode
-        item={item}
-        selected={Boolean(selected)}
-        lineageRole={lineageRole}
-        childCount={childCount}
-      />
-    );
-  }
-
   switch (item.kind) {
     case 'image':
       return <ImageNode item={item} selected={Boolean(selected)} lineageRole={lineageRole} />;
@@ -114,7 +102,6 @@ export {
   NodeKindIcon,
   NoteNode,
   SchemaNode,
-  TrackNode,
   VersionStackCard,
 } from './nodes';
 export type {
@@ -129,6 +116,5 @@ export type {
   ImageNodeProps,
   NoteNodeProps,
   SchemaNodeProps,
-  TrackNodeProps,
   VersionStackCardProps,
 } from './nodes';

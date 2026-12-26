@@ -876,12 +876,22 @@ export class StateService extends Service {
     this.ctx.effect(() => {
       const disposers = [
         this.ctx.on('intent:move-items', ({ moves }) => {
-          this.enqueuePatches(moves.map((m) => ({ id: m.id, position: m.position })));
+          const items = this.store.getState().items;
+          const unlocked = moves.filter((m) => items.get(m.id)?.metadata.locked !== true);
+          if (unlocked.length === 0) {
+            return;
+          }
+          this.enqueuePatches(unlocked.map((m) => ({ id: m.id, position: m.position })));
           this.flush();
         }),
         this.ctx.on('intent:resize-items', ({ resizes }) => {
+          const items = this.store.getState().items;
+          const unlocked = resizes.filter((r) => items.get(r.id)?.metadata.locked !== true);
+          if (unlocked.length === 0) {
+            return;
+          }
           this.enqueuePatches(
-            resizes.map((r) =>
+            unlocked.map((r) =>
               r.position ? { id: r.id, size: r.size, position: r.position } : { id: r.id, size: r.size },
             ),
           );
@@ -1026,7 +1036,12 @@ export class StateService extends Service {
           this.setSelection(ids, additive ?? false);
         }),
         this.ctx.on('intent:remove-items', ({ ids }) => {
-          this.enqueueDeletes(ids);
+          const items = this.store.getState().items;
+          const unlockedIds = ids.filter((id) => items.get(id)?.metadata.locked !== true);
+          if (unlockedIds.length === 0) {
+            return;
+          }
+          this.enqueueDeletes(unlockedIds);
           this.flush();
         }),
         this.ctx.on('fs:items-changed', ({ changes }) => {
@@ -1069,12 +1084,14 @@ export class StateService extends Service {
         item.parentGroupId !== null && idMap.has(item.parentGroupId)
           ? idMap.get(item.parentGroupId)!
           : item.parentGroupId;
+      const copiedMetadata = { ...item.metadata };
+      delete copiedMetadata.locked;
       newItems.push({
         ...item,
         id: nextId,
         parentGroupId: mappedParent,
         position: { x: item.position.x + offset.x, y: item.position.y + offset.y },
-        metadata: { ...item.metadata },
+        metadata: copiedMetadata,
       });
     }
 

@@ -75,7 +75,7 @@ export function AudioPlayerCard({ item, selected, lineageRole }: AudioPlayerCard
       floatingLabel={item.title}
       className="fl-rf-node--audio"
     >
-      <div className="fl-rf-audio-body nodrag nopan">
+      <div className="fl-rf-audio-body">
         {item.displayUrl ? (
           <audio
             ref={audioRef}
@@ -90,7 +90,11 @@ export function AudioPlayerCard({ item, selected, lineageRole }: AudioPlayerCard
         ) : null}
         <button
           type="button"
-          className={playing ? 'fl-rf-audio-play is-playing' : 'fl-rf-audio-play'}
+          className={
+            playing
+              ? 'fl-rf-audio-play is-playing nodrag nopan'
+              : 'fl-rf-audio-play nodrag nopan'
+          }
           aria-label={playing ? `暂停 ${item.title}` : `播放 ${item.title}`}
           onMouseDown={(event) => event.stopPropagation()}
           onClick={handleToggle}

@@ -43,6 +43,13 @@ import {
   getFileRelationCardService,
   getFolderContainerService,
 } from '../logic/services';
+import {
+  computeCanvasSwimlaneFrame,
+  computeNextLaneSlot,
+  computeSwimlaneArrangePatches,
+  type SwimlaneColumnRect,
+  type SwimlaneFrameLayout,
+} from '../logic/swimlanes';
 import { visibleGraphsEqual } from '../logic/visibility';
 import type { CanvasFlowEdge, CanvasFlowNode } from '../types';
 import {
@@ -51,8 +58,8 @@ import {
   type QuickPeekRequest,
 } from '../types/workspaceActions';
 import { NodeKindIcon } from './CanvasNodes';
+import { CanvasSwimlaneLayer } from './CanvasSwimlaneLayer';
 import { LightboxModal } from './LightboxModal';
-import { LATTICE_STAGE_TRACKS } from './nodes/helpers';
 import { QuickPeekPopover } from './QuickPeekPopover';
 import { SideExpandFrame } from './SideExpandFrame';
 import './ReactFlowNodes.css';
@@ -82,7 +89,7 @@ import {
 
 function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const { fitView, screenToFlowPosition } = useReactFlow<CanvasFlowNode, CanvasFlowEdge>();
+  const { fitView, fitBounds, screenToFlowPosition } = useReactFlow<CanvasFlowNode, CanvasFlowEdge>();
   const updateNodeInternals = useUpdateNodeInternals();
 
   const subscribe = useCallback(
@@ -230,6 +237,10 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const [smartRouting, setSmartRouting] = useState(true);
   const [showEdges, setShowEdges] = useState(true);
   const [trackConstraint, setTrackConstraint] = useState(false);
+  const [showSwimlanes, setShowSwimlanes] = useState(false);
+  const [swimlaneColumns, setSwimlaneColumns] = useState<Record<string, 1 | 2>>({});
+  const [focusedSwimlaneStage, setFocusedSwimlaneStage] = useState<string | null>(null);
+  const [hoveredSwimlaneStage, setHoveredSwimlaneStage] = useState<string | null>(null);
   const [focusedContainerId, setFocusedContainerId] = useState<string | null>(null);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
   const [quickPeek, setQuickPeek] = useState<QuickPeekRequest | null>(null);
@@ -247,20 +258,30 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     };
   }, []);
 
+  const swimlaneFrame = useMemo<SwimlaneFrameLayout | null>(
+    () => (showSwimlanes ? computeCanvasSwimlaneFrame(state.items, swimlaneColumns) : null),
+    [showSwimlanes, state.items, swimlaneColumns],
+  );
+  const swimlaneFrameRef = useRef<SwimlaneFrameLayout | null>(swimlaneFrame);
+  useEffect(() => {
+    swimlaneFrameRef.current = swimlaneFrame;
+  }, [swimlaneFrame]);
+
   // Escape exits Focus Mode cleanly.
   useEffect(() => {
-    if (!focusedContainerId) {
+    if (!focusedContainerId && !focusedSwimlaneStage) {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setFocusedContainerId(null);
+        setFocusedSwimlaneStage(null);
         void fitView({ padding: 0.2, duration: 220 });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focusedContainerId, fitView]);
+  }, [focusedContainerId, focusedSwimlaneStage, fitView]);
 
   // Sync from core state. During a drag core doesn't commit, so local snapped
   // positions persist until drag stop.
@@ -441,11 +462,13 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       nodesRef,
       activeDragIdsRef,
       dragSnapCacheRef,
+      swimlaneFrameRef,
       trackConstraint,
       commitNodes,
       setGuides,
       setSelectedEdgeId,
       setDropTargetFolderId,
+      setHoveredSwimlaneStage,
     });
 
   const handleSelectionChange = useCallback(
@@ -599,6 +622,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     ctx,
     containerRef,
     childDragCleanupRef,
+    swimlaneFrameRef,
     lazyThumbStore,
     dropTargetFolderId,
     focusedContainerId,
@@ -613,32 +637,109 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     setChildDragGhost,
   });
 
-  const hasCanvasTracks = useMemo(() => {
-    for (const item of state.items.values()) {
-      if (item.metadata.swimlane === true) {
-        return true;
-      }
-    }
-    return false;
-  }, [state.items]);
-
   const handleToggleCanvasTracks = useCallback(() => {
-    if (hasCanvasTracks) {
-      ctx.emit('intent:apply-swimlanes', { clear: true });
-      ctx.ui.pushToast('已隐藏画布阶段轨道', 'info', 1600);
+    if (showSwimlanes) {
+      setShowSwimlanes(false);
+      setFocusedSwimlaneStage(null);
+      setHoveredSwimlaneStage(null);
+      ctx.ui.pushToast('已隐藏画布泳道框架', 'info', 1600);
       return;
     }
-    ctx.emit('intent:apply-swimlanes', {
-      orientation: 'vertical',
-      laneOrder: [...LATTICE_STAGE_TRACKS],
-      includeEmptyLanes: true,
-      includeFolders: true,
-    });
+    const currentItems = ctx.canvasState.getState().items;
+    const frame = computeCanvasSwimlaneFrame(currentItems, swimlaneColumns);
+    const patches = computeSwimlaneArrangePatches(currentItems, frame);
+    if (patches.length > 0) {
+      ctx.canvasState.commitGraph({ patches });
+    }
+    setShowSwimlanes(true);
     window.requestAnimationFrame(() => {
-      void fitView({ padding: 0.12, duration: 240 });
+      const latestFrame = computeCanvasSwimlaneFrame(
+        ctx.canvasState.getState().items,
+        swimlaneColumns,
+      );
+      void fitBounds(
+        {
+          x: latestFrame.x,
+          y: latestFrame.y,
+          width: latestFrame.width,
+          height: latestFrame.height,
+        },
+        { padding: 0.08, duration: 260 },
+      );
     });
-    ctx.ui.pushToast('已在画布中显示 6 阶段轨道', 'success', 1800);
-  }, [ctx, fitView, hasCanvasTracks]);
+    ctx.ui.pushToast('已在画布中显示 6 阶段泳道框架', 'success', 1800);
+  }, [ctx, fitBounds, showSwimlanes, swimlaneColumns]);
+
+  const handleAddToSwimlane = useCallback(
+    (lane: SwimlaneColumnRect) => {
+      const currentItems = ctx.canvasState.getState().items;
+      const now = Date.now();
+      const itemId = `lane-item-${now}-${Math.floor(Math.random() * 1000)}`;
+      const pos = computeNextLaneSlot(lane, currentItems);
+      const item: CanvasItem = {
+        id: itemId,
+        kind: 'note',
+        title: `新文件_${lane.num}.md`,
+        sourcePath: null,
+        archiveSource: null,
+        mimeType: 'text/markdown',
+        position: pos,
+        size: { width: 220, height: 112 },
+        rotation: 0,
+        zIndex: Math.max(1, currentItems.size + 1),
+        parentGroupId: null,
+        displayUrl: null,
+        loadedLod: 'lod0',
+        metadata: { manual: true, stage: lane.stage, content: '双击编辑内容…' },
+      };
+      ctx.canvasState.commitGraph({ upserts: [item] });
+      ctx.canvasState.setSelection([itemId], false);
+      ctx.ui.pushToast(`已新建到「${lane.label}」`, 'success', 1800);
+    },
+    [ctx],
+  );
+
+  const handleToggleSwimlaneColumns = useCallback(
+    (stage: string) => {
+      setSwimlaneColumns((prev) => {
+        const nextCols: Record<string, 1 | 2> = {
+          ...prev,
+          [stage]: prev[stage] === 2 ? 1 : 2,
+        };
+        const currentItems = ctx.canvasState.getState().items;
+        const nextFrame = computeCanvasSwimlaneFrame(currentItems, nextCols);
+        const patches = computeSwimlaneArrangePatches(currentItems, nextFrame);
+        if (patches.length > 0) {
+          ctx.canvasState.commitGraph({ patches });
+        }
+        return nextCols;
+      });
+    },
+    [ctx],
+  );
+
+  const handleToggleFocusSwimlane = useCallback(
+    (lane: SwimlaneColumnRect) => {
+      if (focusedSwimlaneStage === lane.stage) {
+        setFocusedSwimlaneStage(null);
+        if (swimlaneFrameRef.current) {
+          const f = swimlaneFrameRef.current;
+          void fitBounds(
+            { x: f.x, y: f.y, width: f.width, height: f.height },
+            { padding: 0.08, duration: 220 },
+          );
+        }
+        return;
+      }
+      setFocusedContainerId(null);
+      setFocusedSwimlaneStage(lane.stage);
+      void fitBounds(
+        { x: lane.x, y: lane.y, width: lane.width, height: lane.height },
+        { padding: 0.16, duration: 240 },
+      );
+    },
+    [fitBounds, focusedSwimlaneStage],
+  );
 
   return (
     <div
@@ -694,6 +795,16 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             maskColor="color-mix(in srgb, var(--background, #0c0d10) 72%, transparent)"
           />
           <HelperLines guides={guides} />
+          {swimlaneFrame ? (
+            <CanvasSwimlaneLayer
+              frame={swimlaneFrame}
+              focusedStage={focusedSwimlaneStage}
+              hoveredStage={hoveredSwimlaneStage}
+              onAddToLane={handleAddToSwimlane}
+              onToggleLaneColumns={handleToggleSwimlaneColumns}
+              onToggleFocusLane={handleToggleFocusSwimlane}
+            />
+          ) : null}
           <Panel position="bottom-left" className="fl-rf-quick-bar nodrag nopan">
             <button
               type="button"
@@ -706,29 +817,37 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             <button
               type="button"
               className={trackConstraint ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-              title="开启后拖拽卡片会磁吸对齐到轨道列"
+              title="开启后拖拽卡片会磁吸对齐到泳道列"
               onClick={() => setTrackConstraint((v) => !v)}
             >
               轨道约束
             </button>
             <button
               type="button"
-              className={hasCanvasTracks ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-              title={hasCanvasTracks ? '隐藏画布中的 6 阶段轨道' : '在画布中直接显示 6 阶段轨道'}
+              className={showSwimlanes ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+              title={showSwimlanes ? '隐藏画布泳道框架' : '在画布中显示 6 阶段泳道框架'}
               onClick={handleToggleCanvasTracks}
             >
               6 阶段轨道
             </button>
           </Panel>
-          {focusedContainerId ? (
+          {focusedContainerId || focusedSwimlaneStage ? (
             <Panel position="top-center" className="fl-rf-focus-banner nodrag nopan">
               <span>
-                正在聚焦：<strong>{state.items.get(focusedContainerId)?.title ?? focusedContainerId}</strong>
+                正在聚焦：
+                <strong>
+                  {focusedSwimlaneStage ??
+                    state.items.get(focusedContainerId!)?.title ??
+                    focusedContainerId}
+                </strong>
               </span>
               <button
                 type="button"
                 className="fl-rf-focus-exit"
-                onClick={() => actions.exitFocus()}
+                onClick={() => {
+                  setFocusedSwimlaneStage(null);
+                  actions.exitFocus();
+                }}
               >
                 退出聚焦 (Esc)
               </button>
@@ -760,7 +879,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           </Panel>
         </ReactFlow>
       </WorkspaceActionsContext.Provider>
-      {state.items.size === 0 ? (
+      {state.items.size === 0 && !showSwimlanes ? (
         <div
           className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6"
           data-testid="canvas-empty-guide"

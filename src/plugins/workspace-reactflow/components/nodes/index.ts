@@ -17,7 +17,5 @@ export { NoteNode } from './NoteNode';
 export type { NoteNodeProps } from './NoteNode';
 export { SchemaNode } from './SchemaNode';
 export type { SchemaNodeProps } from './SchemaNode';
-export { TrackNode } from './TrackNode';
-export type { TrackNodeProps } from './TrackNode';
 export { VersionStackCard } from './VersionStackCard';
 export type { VersionStackCardProps } from './VersionStackCard';

@@ -5,7 +5,7 @@ import type { CanvasItem, LODLevel } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
 import { BaseCanvasNode } from './BaseCanvasNode';
-import { computeAspectFitSize } from './helpers';
+import { computeAspectFitSize, isItemLocked } from './helpers';
 
 const MIN_IMAGE_EDGE = 48;
 const DEFAULT_MIN_IMAGE_SIZE = 64;
@@ -107,7 +107,7 @@ export function ImageNode({ item, selected, lineageRole }: ImageNodeProps) {
     <>
       <NodeResizer
         nodeId={item.id}
-        isVisible={Boolean(selected)}
+        isVisible={Boolean(selected) && !isItemLocked(item)}
         keepAspectRatio
         minWidth={minWidth}
         minHeight={minHeight}

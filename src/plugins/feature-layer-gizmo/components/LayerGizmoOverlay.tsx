@@ -179,10 +179,15 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
     () => effectiveItems.some((item) => item.kind === 'image'),
     [effectiveItems],
   );
+  const isAllLocked = useMemo(
+    () => effectiveItems.length > 0 && effectiveItems.every((item) => item.metadata.locked === true),
+    [effectiveItems],
+  );
 
   const startResize = useCallback(
     (handle: GizmoHandle, event: ReactPointerEvent<HTMLButtonElement>) => {
-      if (!worldBounds || effectiveItems.length === 0) {
+      const unlockedItems = effectiveItems.filter((item) => item.metadata.locked !== true);
+      if (!worldBounds || unlockedItems.length === 0) {
         return;
       }
       event.preventDefault();
@@ -193,12 +198,12 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
         startClientY: event.clientY,
         startZoom: viewport.zoom || 1,
         startBounds: worldBounds,
-        startItems: effectiveItems.map((item) => ({
+        startItems: unlockedItems.map((item) => ({
           ...item,
           position: { ...item.position },
           size: { ...item.size },
         })),
-        keepAspectRatio: effectiveItems.some((item) => item.kind === 'image'),
+        keepAspectRatio: unlockedItems.some((item) => item.kind === 'image'),
       };
     },
     [effectiveItems, viewport.zoom, worldBounds],
@@ -206,9 +211,12 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
 
   const applyAlignment = useCallback(
     (mode: AlignMode) => {
-      const moves = computeAlignmentMoves(effectiveItems, mode);
-      if (moves.length > 0) {
-        ctx.emit('intent:move-items', { moves });
+      const unlockedMoves = computeAlignmentMoves(effectiveItems, mode).filter((move) => {
+        const target = effectiveItems.find((item) => item.id === move.id);
+        return target !== undefined && target.metadata.locked !== true;
+      });
+      if (unlockedMoves.length > 0) {
+        ctx.emit('intent:move-items', { moves: unlockedMoves });
       }
     },
     [ctx, effectiveItems],
@@ -261,7 +269,8 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
           </div>
         )}
 
-        {HANDLES.map(({ handle, cursor, left, top }) => (
+        {!isAllLocked &&
+          HANDLES.map(({ handle, cursor, left, top }) => (
           <button
             key={handle}
             type="button"

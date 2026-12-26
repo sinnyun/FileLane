@@ -38,12 +38,18 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
           }
           const now = Date.now();
           const nextId = `stage-${now}-${Math.floor(Math.random() * 1000)}`;
+          const nextMeta: CanvasItem['metadata'] = {
+            ...source.metadata,
+            stage: nextStage,
+            promotedFrom: source.id,
+          };
+          delete nextMeta.locked;
           const nextItem: CanvasItem = {
             ...source,
             id: nextId,
             position: { x: source.position.x + source.size.width + 90, y: source.position.y },
             zIndex: source.zIndex + 1,
-            metadata: { ...source.metadata, stage: nextStage, promotedFrom: source.id },
+            metadata: nextMeta,
           };
           const nextRel: CanvasRelation = {
             id: `rel-stage-${now}`,
@@ -77,6 +83,11 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
           }
           const now = Date.now();
           const branchId = `branch-${now}-${Math.floor(Math.random() * 1000)}`;
+          const branchMeta: CanvasItem['metadata'] = {
+            ...source.metadata,
+            branchedFrom: source.id,
+          };
+          delete branchMeta.locked;
           const branchItem: CanvasItem = {
             ...source,
             id: branchId,
@@ -86,7 +97,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
               y: source.position.y + source.size.height + 40,
             },
             zIndex: source.zIndex + 1,
-            metadata: { ...source.metadata, branchedFrom: source.id },
+            metadata: branchMeta,
           };
           const branchRel: CanvasRelation = {
             id: `rel-branch-${now}`,
@@ -103,7 +114,49 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
         },
       });
 
+      const disposeToggleLock = ctx.ui.registerContextMenuItem({
+        id: 'lattice-toggle-lock',
+        label: '锁定 / 解锁',
+        hint: 'Lock',
+        order: 18,
+        onSelect: (targetIds) => {
+          if (targetIds.length === 0) {
+            return;
+          }
+          const items = ctx.canvasState.getState().items;
+          const targets = targetIds
+            .map((id) => items.get(id))
+            .filter((item): item is CanvasItem => Boolean(item));
+          if (targets.length === 0) {
+            return;
+          }
+          const shouldUnlock = targets.every((item) => item.metadata.locked === true);
+          const patches = targets.map((item) => {
+            const nextMeta = { ...item.metadata };
+            if (shouldUnlock) {
+              delete nextMeta.locked;
+            } else {
+              nextMeta.locked = true;
+            }
+            return { id: item.id, metadata: nextMeta };
+          });
+          ctx.canvasState.commitGraph({ patches });
+          ctx.ui.pushToast(
+            targets.length === 1
+              ? shouldUnlock
+                ? `已解锁「${targets[0]!.title}」`
+                : `已锁定「${targets[0]!.title}」`
+              : shouldUnlock
+                ? `已解锁 ${targets.length} 个节点`
+                : `已锁定 ${targets.length} 个节点`,
+            'info',
+            1800,
+          );
+        },
+      });
+
       return () => {
+        disposeToggleLock();
         disposeAdvance();
         disposeBranch();
         disposeWorkspace();
