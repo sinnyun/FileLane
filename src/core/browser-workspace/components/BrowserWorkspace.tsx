@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileTools } from '../../file-tools/FileTools';
+import { syncDisk } from '../../file-tools/sync';
+import { useTransfer } from '../../file-tools/useTransfer';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
 import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
 import PanelRightCloseIcon from 'kubai-icons-react/line/icons/panel-right-close';
@@ -11,26 +14,42 @@ import {
   type FileBrowserItem,
 } from '../../file-browser';
 import type { FrontendKernel } from '../../kernel/kernel';
-import { loadProjects, type ProjectRecord } from '../../shell/projectStore';
+import { getParentPath, loadProjects, type ProjectRecord } from '../../shell/projectStore';
 import {
+  addFavorite,
   addTabToPane,
   closeTabInPane,
+  createFavoriteGroup,
+  deleteFavoriteGroup,
   getActiveTab,
   goBackPaneTab,
   goForwardPaneTab,
   goHistoryIndexPaneTab,
   loadBrowserWorkspaceState,
+  moveFavorite,
+  moveFavoriteGroup,
+  moveFavoriteToGroup,
   navigatePaneTab,
+  renameFavorite,
+  renameFavoriteGroup,
   saveBrowserWorkspaceState,
   swapPanes,
   switchTabInPane,
   syncOppositePane,
   toggleFavorite,
+  toggleFavoriteGroupCollapsed,
   updateActiveTab,
 } from '../logic/store';
+import {
+  BrowserContextMenu,
+  openClassicNativeMenu,
+  toPhysicalScreenPos,
+  type BrowserContextMenuRequest,
+} from './BrowserContextMenu';
 import { BrowserPane } from './BrowserPane';
 import { BrowserPreviewPanel } from './BrowserPreviewPanel';
 import { BrowserSidebar } from './BrowserSidebar';
+import { FavoriteManagerModal } from './FavoriteManagerModal';
 import { MillerColumnsView } from './MillerColumnsView';
 import type { BrowserLayoutMode, BrowserWorkspaceState, PaneId } from '../types';
 import '../browser-workspace.css';
@@ -50,6 +69,7 @@ export function BrowserWorkspace({
 }: BrowserWorkspaceProps) {
   const [ws, setWs] = useState<BrowserWorkspaceState>(() => loadBrowserWorkspaceState());
   const [clipboard, setClipboard] = useState<FileBrowserClipboardState | null>(null);
+  const [systemClipboardHasFiles, setSystemClipboardHasFiles] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [projects, setProjects] = useState<ProjectRecord[]>(() => loadProjects());
 
@@ -62,9 +82,15 @@ export function BrowserWorkspace({
     right: { ids: new Set(), items: [], summary: EMPTY_SUMMARY },
   });
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [pendingSelectPath, setPendingSelectPath] = useState<{
+    path: string;
+    rename?: boolean;
+  } | null>(null);
+  const [sidebarMenu, setSidebarMenu] = useState<BrowserContextMenuRequest | null>(null);
   const [newFolderModal, setNewFolderModal] = useState<{ parentPath: string; name: string } | null>(
     null,
   );
+  const [favoriteManagerOpen, setFavoriteManagerOpen] = useState(false);
 
   const centerRef = useRef<HTMLDivElement | null>(null);
   const draggingSplitRef = useRef(false);
@@ -74,6 +100,27 @@ export function BrowserWorkspace({
   useEffect(() => {
     saveBrowserWorkspaceState(ws);
   }, [ws]);
+
+  // Sync Windows system clipboard availability on mount and window focus (for Explorer -> FileLane paste)
+  useEffect(() => {
+    let alive = true;
+    const syncClipboard = () => {
+      void kernel.bridge
+        .invoke(IPC_COMMANDS.FS_CLIPBOARD_HAS_FILES, {})
+        .then((res) => {
+          if (alive) setSystemClipboardHasFiles(Boolean(res.supported && res.hasFiles));
+        })
+        .catch(() => {
+          if (alive) setSystemClipboardHasFiles(false);
+        });
+    };
+    syncClipboard();
+    window.addEventListener('focus', syncClipboard);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', syncClipboard);
+    };
+  }, [kernel.bridge]);
 
   // Bootstrap first drive if panes are empty
   useEffect(() => {
@@ -143,15 +190,22 @@ export function BrowserWorkspace({
   const activeSelection = selections[activePaneId];
   const activePath = activeTab.path;
 
-  const isFavorite = useCallback(
-    (path: string) => {
-      const key = defaultNormalizePath(path);
-      return ws.favorites.some((f) => defaultNormalizePath(f.path) === key);
-    },
-    [ws.favorites],
-  );
-
   const bumpRefresh = useCallback(() => setRefreshTick((t) => t + 1), []);
+
+  const handleAddFavoriteToGroup = useCallback((path: string, groupId: string | null) => {
+    const trimmed = path.trim();
+    if (!trimmed) return;
+    const key = defaultNormalizePath(trimmed);
+    setWs((prev) => {
+      const exists = prev.favorites.some((f) => defaultNormalizePath(f.path) === key);
+      return {
+        ...prev,
+        favorites: exists
+          ? moveFavoriteToGroup(prev.favorites, trimmed, groupId)
+          : addFavorite(prev.favorites, trimmed, undefined, groupId),
+      };
+    });
+  }, []);
 
   const handleQuickLook = useCallback(
     (item: FileBrowserItem) => {
@@ -204,10 +258,11 @@ export function BrowserWorkspace({
   const handleRenameItem = useCallback(
     async (item: FileBrowserItem, newName: string) => {
       try {
-        await kernel.bridge.invoke(IPC_COMMANDS.FS_RENAME_ENTRY, {
+        const renamed=await kernel.bridge.invoke(IPC_COMMANDS.FS_RENAME_ENTRY, {
           sourcePath: item.path,
           newName,
         });
+        if(renamed?.newPath)syncDisk(kernel.state,[{from:item.path,to:renamed.newPath}]);
         kernel.ui.pushToast(`已重命名为「${newName}」`, 'success', 1400);
         bumpRefresh();
       } catch (err) {
@@ -229,6 +284,7 @@ export function BrowserWorkspace({
           permanent,
         })
         .then(() => {
+          syncDisk(kernel.state,items.map(it=>({from:it.path,to:''})));
           kernel.ui.pushToast(
             permanent ? `已永久删除 ${items.length} 项` : `已将 ${items.length} 项移至回收站`,
             'success',
@@ -247,9 +303,172 @@ export function BrowserWorkspace({
     [kernel.bridge, kernel.ui, activePaneId, bumpRefresh],
   );
 
+  const handleCopyItems = useCallback(
+    (items: readonly FileBrowserItem[]) => {
+      if (items.length === 0) return;
+      const paths = items.map((it) => it.path);
+      setClipboard({ mode: 'copy', paths });
+      void kernel.bridge
+        .invoke(IPC_COMMANDS.FS_CLIPBOARD_SET, { paths, mode: 'copy' })
+        .then((res) => {
+          if (res.supported && res.ok) setSystemClipboardHasFiles(true);
+        })
+        .catch(() => {});
+      kernel.ui.pushToast(`已复制 ${items.length} 项`, 'info', 1200);
+    },
+    [kernel.bridge, kernel.ui],
+  );
+
+  const handleCutItems = useCallback(
+    (items: readonly FileBrowserItem[]) => {
+      if (items.length === 0) return;
+      const paths = items.map((it) => it.path);
+      setClipboard({ mode: 'cut', paths });
+      void kernel.bridge
+        .invoke(IPC_COMMANDS.FS_CLIPBOARD_SET, { paths, mode: 'cut' })
+        .then((res) => {
+          if (res.supported && res.ok) setSystemClipboardHasFiles(true);
+        })
+        .catch(() => {});
+      kernel.ui.pushToast(`已剪切 ${items.length} 项`, 'info', 1200);
+    },
+    [kernel.bridge, kernel.ui],
+  );
+
+  const handleCopyPaths = useCallback(
+    (items: readonly FileBrowserItem[], quoted: boolean, fallbackPath?: string) => {
+      const paths =
+        items.length > 0
+          ? items.map((it) => it.path)
+          : fallbackPath
+            ? [fallbackPath]
+            : [];
+      if (paths.length === 0) return;
+      const text = paths.map((p) => (quoted ? `"${p}"` : p)).join('\n');
+      if (!navigator.clipboard?.writeText) {
+        kernel.ui.pushToast(`路径：${text}`, 'info', 2200);
+        return;
+      }
+      void navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          kernel.ui.pushToast(quoted ? '已带引号复制路径' : '已复制路径', 'info', 1200);
+        })
+        .catch(() => {
+          kernel.ui.pushToast('剪贴板不可用，无法复制路径', 'warning', 2000);
+        });
+    },
+    [kernel.ui],
+  );
+
+  const handleShowProperties = useCallback(
+    (items: readonly FileBrowserItem[], currentDir: string) => {
+      const targetKind = items.length > 0 ? 'items' : 'background';
+      const paths = items.map((it) => it.path);
+      if (targetKind === 'background' && !currentDir) return;
+      void kernel.bridge
+        .invoke(IPC_COMMANDS.SHELL_INVOKE_VERB, {
+          targetKind,
+          paths,
+          dir: currentDir || null,
+          verb: 'properties',
+        })
+        .catch((err) => {
+          kernel.ui.pushToast(err instanceof Error ? err.message : '打开属性失败', 'error');
+        });
+    },
+    [kernel.bridge, kernel.ui],
+  );
+
+  const handleOpenLocation = useCallback(
+    (targetPath: string) => {
+      const parent = getParentPath(targetPath);
+      if (parent) {
+        setPendingSelectPath({ path: targetPath, rename: false });
+        setWs((prev) => navigatePaneTab(prev, prev.activePane, parent));
+        return;
+      }
+      handleRevealPath(targetPath);
+    },
+    [handleRevealPath],
+  );
+
+  const handleNewFileCreated = useCallback(
+    (filePath: string) => {
+      setPendingSelectPath({ path: filePath, rename: true });
+      bumpRefresh();
+    },
+    [bumpRefresh],
+  );
+
+  const handleSidebarContextMenu = useCallback(
+    (path: string, label: string, event: MouseEvent<HTMLElement>) => {
+      const item: FileBrowserItem = {
+        id: path,
+        name: label,
+        path,
+        isDir: true,
+        size: 0,
+        mtimeMs: 0,
+        ext: '',
+        category: 'folder',
+        hidden: false,
+      };
+      const { screenX, screenY } = toPhysicalScreenPos(event);
+      const nextRequest: BrowserContextMenuRequest = {
+        x: event.clientX,
+        y: event.clientY,
+        screenX,
+        screenY,
+        targetKind: 'one',
+        items: [item],
+        currentPath: path,
+      };
+
+      if (event.shiftKey) {
+        setSidebarMenu(null);
+        void openClassicNativeMenu(
+          kernel,
+          {
+            targetKind: 'one',
+            paths: [path],
+            dir: path,
+            screenX,
+            screenY,
+            extended: true,
+          },
+          {
+            onOpenLocation: handleOpenLocation,
+            onRefresh: bumpRefresh,
+            onCreateFolder: () => setNewFolderModal({ parentPath: path, name: '新建文件夹' }),
+            onNewFileCreated: handleNewFileCreated,
+          },
+        ).then((opened) => {
+          if (!opened) {
+            setSidebarMenu(nextRequest);
+          }
+        });
+        return;
+      }
+
+      setSidebarMenu(nextRequest);
+    },
+    [kernel, handleOpenLocation, bumpRefresh, handleNewFileCreated],
+  );
+
+  const { startTransfer, transferPanel }=useTransfer(kernel,bumpRefresh,setClipboard,setSystemClipboardHasFiles);
   const handleTransferPaths = useCallback(
-    async (sourcePaths: readonly string[], targetDir: string, mode: 'copy' | 'move') => {
+    async (
+      sourcePaths: readonly string[],
+      targetDir: string,
+      mode: 'copy' | 'move',
+      clearSystemClipboard = false,
+    ) => {
       if (sourcePaths.length === 0 || !targetDir) return;
+      if(kernel.bridge.isTauri?.() && /Win/i.test(navigator.platform)){
+        await startTransfer(sourcePaths,targetDir,mode,clearSystemClipboard);
+        return;
+      }
       const command = mode === 'copy' ? IPC_COMMANDS.FS_COPY_ENTRY : IPC_COMMANDS.FS_MOVE_ENTRY;
       let ok = 0;
       let failMsg: string | null = null;
@@ -269,6 +488,12 @@ export function BrowserWorkspace({
         );
         if (mode === 'move') {
           setClipboard(null);
+          if (clearSystemClipboard) {
+            setSystemClipboardHasFiles(false);
+            void kernel.bridge
+              .invoke(IPC_COMMANDS.FS_CLIPBOARD_SET, { paths: [], mode: 'copy' })
+              .catch(() => {});
+          }
         }
         bumpRefresh();
       }
@@ -276,15 +501,36 @@ export function BrowserWorkspace({
         kernel.ui.pushToast(failMsg, 'error');
       }
     },
-    [kernel.bridge, kernel.ui, bumpRefresh],
+    [kernel.bridge, kernel.ui, bumpRefresh,startTransfer],
   );
 
   const handlePaste = useCallback(
     (targetDir: string) => {
-      if (!clipboard || clipboard.paths.length === 0) return;
-      void handleTransferPaths(clipboard.paths, targetDir, clipboard.mode === 'cut' ? 'move' : 'copy');
+      if (!targetDir) return;
+      void (async () => {
+        try {
+          const sys = await kernel.bridge.invoke(IPC_COMMANDS.FS_CLIPBOARD_GET, {});
+          if (sys.supported && sys.paths.length > 0 && sys.mode) {
+            await handleTransferPaths(
+              sys.paths,
+              targetDir,
+              sys.mode === 'cut' ? 'move' : 'copy',
+              sys.mode === 'cut',
+            );
+            return;
+          }
+        } catch {
+          // Fall back to in-app clipboard state below.
+        }
+        if (!clipboard || clipboard.paths.length === 0) return;
+        await handleTransferPaths(
+          clipboard.paths,
+          targetDir,
+          clipboard.mode === 'cut' ? 'move' : 'copy',
+        );
+      })();
     },
-    [clipboard, handleTransferPaths],
+    [kernel.bridge, clipboard, handleTransferPaths],
   );
 
   const handleTransferToOpposite = useCallback(
@@ -352,7 +598,6 @@ export function BrowserWorkspace({
         isActive={ws.activePane === paneId}
         isDualMode={isDual}
         showHidden={ws.showHidden}
-        isFavorite={isFavorite}
         clipboard={clipboard}
         refreshTick={refreshTick}
         selectedIds={selections[paneId].ids}
@@ -373,20 +618,11 @@ export function BrowserWorkspace({
             [paneId]: { ids, items, summary },
           }))
         }
-        onToggleFavorite={(path) =>
-          setWs((prev) => ({ ...prev, favorites: toggleFavorite(prev.favorites, path) }))
-        }
         onRenamingChange={setRenamingId}
         onRenameItem={handleRenameItem}
         onDeleteItems={handleDeleteItems}
-        onCopyItems={(items) => {
-          setClipboard({ mode: 'copy', paths: items.map((it) => it.path) });
-          kernel.ui.pushToast(`已复制 ${items.length} 项`, 'info', 1200);
-        }}
-        onCutItems={(items) => {
-          setClipboard({ mode: 'cut', paths: items.map((it) => it.path) });
-          kernel.ui.pushToast(`已剪切 ${items.length} 项`, 'info', 1200);
-        }}
+        onCopyItems={handleCopyItems}
+        onCutItems={handleCutItems}
         onPaste={handlePaste}
         onDropPaths={(sourcePaths, targetDir, mode) => {
           void handleTransferPaths(sourcePaths, targetDir, mode);
@@ -398,6 +634,12 @@ export function BrowserWorkspace({
         onTransferToOpposite={handleTransferToOpposite}
         onPromoteToProject={onPromoteToProject}
         onRevealPath={handleRevealPath}
+        onCopyPaths={handleCopyPaths}
+        onShowProperties={handleShowProperties}
+        onOpenLocation={handleOpenLocation}
+        onNewFileCreated={handleNewFileCreated}
+        pendingSelectPath={pendingSelectPath}
+        onPendingSelectConsumed={() => setPendingSelectPath(null)}
       />
     );
   };
@@ -460,14 +702,13 @@ export function BrowserWorkspace({
             <FolderPlusIcon size={13} />
             新建文件夹
           </button>
+          {transferPanel}
+          <FileTools className="fl-bw-btn" bridge={kernel.bridge} state={kernel.state} refresh={bumpRefresh} paths={activeSelection.items.length?activeSelection.items.map(it=>it.path):activePath?[activePath]:[]} pair={isDual&&activePath&&oppositeTab.path?[activePath,oppositeTab.path]:undefined}/>
           <button
             type="button"
             className="fl-bw-btn"
             disabled={activeSelection.items.length === 0}
-            onClick={() => {
-              setClipboard({ mode: 'copy', paths: activeSelection.items.map((it) => it.path) });
-              kernel.ui.pushToast(`已复制 ${activeSelection.items.length} 项`, 'info', 1200);
-            }}
+            onClick={() => handleCopyItems(activeSelection.items)}
           >
             复制
           </button>
@@ -475,17 +716,14 @@ export function BrowserWorkspace({
             type="button"
             className="fl-bw-btn"
             disabled={activeSelection.items.length === 0}
-            onClick={() => {
-              setClipboard({ mode: 'cut', paths: activeSelection.items.map((it) => it.path) });
-              kernel.ui.pushToast(`已剪切 ${activeSelection.items.length} 项`, 'info', 1200);
-            }}
+            onClick={() => handleCutItems(activeSelection.items)}
           >
             剪切
           </button>
           <button
             type="button"
             className="fl-bw-btn"
-            disabled={!clipboard || clipboard.paths.length === 0 || !activePath}
+            disabled={(!clipboard || clipboard.paths.length === 0) && !systemClipboardHasFiles || !activePath}
             onClick={() => handlePaste(activePath)}
           >
             粘贴
@@ -591,6 +829,7 @@ export function BrowserWorkspace({
             bridge={kernel.bridge}
             activePath={activePath}
             favorites={ws.favorites}
+            favoriteGroups={ws.favoriteGroups}
             recents={ws.recents}
             projects={projects}
             onNavigate={(path) => setWs((prev) => navigatePaneTab(prev, prev.activePane, path))}
@@ -598,7 +837,28 @@ export function BrowserWorkspace({
             onRemoveFavorite={(path) =>
               setWs((prev) => ({ ...prev, favorites: toggleFavorite(prev.favorites, path) }))
             }
+            onAddFavoriteToGroup={handleAddFavoriteToGroup}
+            onCreateFavoriteGroup={(name) =>
+              setWs((prev) => ({
+                ...prev,
+                favoriteGroups: createFavoriteGroup(prev.favoriteGroups, name).groups,
+              }))
+            }
+            onToggleFavoriteGroupCollapsed={(groupId) =>
+              setWs((prev) => ({
+                ...prev,
+                favoriteGroups: toggleFavoriteGroupCollapsed(prev.favoriteGroups, groupId),
+              }))
+            }
+            onMoveFavoriteToGroup={(path, groupId) =>
+              setWs((prev) => ({
+                ...prev,
+                favorites: moveFavoriteToGroup(prev.favorites, path, groupId),
+              }))
+            }
+            onOpenFavoriteManager={() => setFavoriteManagerOpen(true)}
             onPickDirectory={handlePickDirectory}
+            onPathContextMenu={handleSidebarContextMenu}
           />
         ) : null}
 
@@ -609,9 +869,12 @@ export function BrowserWorkspace({
               currentPath={activePath}
               history={activeTab.history}
               showHidden={ws.showHidden}
-              isFavorite={isFavorite}
               refreshTick={refreshTick}
               selectedPath={activeSelection.items[0]?.path ?? null}
+              clipboard={clipboard}
+              renamingItemId={renamingId}
+              onRenamingChange={setRenamingId}
+              onRenameItem={handleRenameItem}
               onNavigate={(path) => setWs((prev) => navigatePaneTab(prev, activePaneId, path))}
               onGoBack={() => setWs((prev) => goBackPaneTab(prev, activePaneId))}
               onGoForward={() => setWs((prev) => goForwardPaneTab(prev, activePaneId))}
@@ -619,9 +882,6 @@ export function BrowserWorkspace({
                 setWs((prev) => goHistoryIndexPaneTab(prev, activePaneId, idx))
               }
               onRefresh={bumpRefresh}
-              onToggleFavorite={(path) =>
-                setWs((prev) => ({ ...prev, favorites: toggleFavorite(prev.favorites, path) }))
-              }
               onSelectItem={(item) =>
                 setSelections((prev) => ({
                   ...prev,
@@ -635,6 +895,19 @@ export function BrowserWorkspace({
               onOpenItem={handleOpenItem}
               onQuickLook={handleQuickLook}
               onCreateFolder={(parentPath) => setNewFolderModal({ parentPath, name: '新建文件夹' })}
+              onRenameRequest={(item) => setRenamingId(item.id)}
+              onCopyItems={handleCopyItems}
+              onCutItems={handleCutItems}
+              onPaste={handlePaste}
+              onDeleteItems={handleDeleteItems}
+              onRevealPath={handleRevealPath}
+              onOpenLocation={handleOpenLocation}
+              onNewFileCreated={handleNewFileCreated}
+              onCopyPaths={handleCopyPaths}
+              onShowProperties={handleShowProperties}
+              onPromoteToProject={onPromoteToProject}
+              pendingSelectPath={pendingSelectPath}
+              onPendingSelectConsumed={() => setPendingSelectPath(null)}
             />
           ) : ws.layoutMode === 'dual' ? (
             <div
@@ -673,19 +946,112 @@ export function BrowserWorkspace({
             onRevealPath={handleRevealPath}
             onRenameItem={(item) => setRenamingId(item.id)}
             onDeleteItems={(items) => handleDeleteItems(items, false)}
-            onCopyItems={(items) => {
-              setClipboard({ mode: 'copy', paths: items.map((it) => it.path) });
-              kernel.ui.pushToast(`已复制 ${items.length} 项`, 'info', 1200);
-            }}
-            onCutItems={(items) => {
-              setClipboard({ mode: 'cut', paths: items.map((it) => it.path) });
-              kernel.ui.pushToast(`已剪切 ${items.length} 项`, 'info', 1200);
-            }}
+            onCopyItems={handleCopyItems}
+            onCutItems={handleCutItems}
             onTransferToOpposite={handleTransferToOpposite}
             onPromoteToProject={onPromoteToProject}
           />
         ) : null}
       </div>
+
+      {favoriteManagerOpen ? (
+        <FavoriteManagerModal
+          favorites={ws.favorites}
+          favoriteGroups={ws.favoriteGroups}
+          activePath={activePath}
+          onClose={() => setFavoriteManagerOpen(false)}
+          onAddFavorite={(path, label, groupId) =>
+            setWs((prev) => ({
+              ...prev,
+              favorites: addFavorite(prev.favorites, path, label, groupId),
+            }))
+          }
+          onRemoveFavorite={(path) =>
+            setWs((prev) => ({
+              ...prev,
+              favorites: toggleFavorite(prev.favorites, path),
+            }))
+          }
+          onRenameFavorite={(path, label) =>
+            setWs((prev) => ({
+              ...prev,
+              favorites: renameFavorite(prev.favorites, path, label),
+            }))
+          }
+          onMoveFavoriteToGroup={(path, groupId) =>
+            setWs((prev) => ({
+              ...prev,
+              favorites: moveFavoriteToGroup(prev.favorites, path, groupId),
+            }))
+          }
+          onMoveFavorite={(path, direction) =>
+            setWs((prev) => ({
+              ...prev,
+              favorites: moveFavorite(prev.favorites, path, direction),
+            }))
+          }
+          onCreateGroup={(name) =>
+            setWs((prev) => ({
+              ...prev,
+              favoriteGroups: createFavoriteGroup(prev.favoriteGroups, name).groups,
+            }))
+          }
+          onRenameGroup={(groupId, name) =>
+            setWs((prev) => ({
+              ...prev,
+              favoriteGroups: renameFavoriteGroup(prev.favoriteGroups, groupId, name),
+            }))
+          }
+          onDeleteGroup={(groupId) =>
+            setWs((prev) => {
+              const next = deleteFavoriteGroup(prev.favoriteGroups, prev.favorites, groupId);
+              return { ...prev, favoriteGroups: next.groups, favorites: next.favorites };
+            })
+          }
+          onMoveGroup={(groupId, direction) =>
+            setWs((prev) => ({
+              ...prev,
+              favoriteGroups: moveFavoriteGroup(prev.favoriteGroups, groupId, direction),
+            }))
+          }
+        />
+      ) : null}
+
+      <BrowserContextMenu
+        kernel={kernel}
+        request={sidebarMenu}
+        isDualMode={isDual}
+        clipboard={clipboard}
+        onClose={() => setSidebarMenu(null)}
+        onRefresh={bumpRefresh}
+        onNavigate={(path) => setWs((prev) => navigatePaneTab(prev, prev.activePane, path))}
+        onAddTab={(path) => setWs((prev) => addTabToPane(prev, prev.activePane, path))}
+        onOpenItem={handleOpenItem}
+        onQuickLook={handleQuickLook}
+        onRenameStart={(item) => setRenamingId(item.id)}
+        onCopyItems={handleCopyItems}
+        onCutItems={handleCutItems}
+        onPaste={handlePaste}
+        onCreateFolder={(parentPath) => setNewFolderModal({ parentPath, name: '新建文件夹' })}
+        onDeleteItems={handleDeleteItems}
+        onRevealPath={handleRevealPath}
+        onOpenLocation={handleOpenLocation}
+        onNewFileCreated={handleNewFileCreated}
+        onOpenInOpposite={
+          isDual ? (path) => setWs((prev) => navigatePaneTab(prev, oppositePaneId, path)) : undefined
+        }
+        onPromoteToProject={onPromoteToProject}
+        onToggleFavorite={(path) =>
+          setWs((prev) => ({ ...prev, favorites: toggleFavorite(prev.favorites, path) }))
+        }
+        isFavoritePath={Boolean(
+          sidebarMenu?.currentPath &&
+            ws.favorites.some(
+              (f) =>
+                defaultNormalizePath(f.path) === defaultNormalizePath(sidebarMenu.currentPath),
+            ),
+        )}
+      />
 
       {newFolderModal ? (
         <div

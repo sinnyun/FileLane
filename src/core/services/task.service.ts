@@ -177,6 +177,18 @@ export class TaskService extends Service {
     };
   }
 
+  private readonly cancelHandlers = new Map<string, () => void>();
+
+  setCancelHandler(id: string, handler?: () => void): void {
+    if (handler) this.cancelHandlers.set(id, handler);
+    else this.cancelHandlers.delete(id);
+    this.emit();
+  }
+
+  getCancelHandler(id: string): (() => void) | undefined {
+    return this.cancelHandlers.get(id);
+  }
+
   startTask(input: StartTaskInput): string {
     this.seq += 1;
     const id = input.id ?? `task-${Date.now()}-${this.seq}`;

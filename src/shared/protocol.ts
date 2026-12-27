@@ -11,6 +11,7 @@ import type {
   PluginsConfigFile,
   Point2D,
   ProjectIntelligenceConfig,
+  QuickAccessEntry,
   Size2D,
   ThumbReadyItem,
   ThumbTaskDescriptor,
@@ -29,6 +30,7 @@ export const IPC_COMMANDS = {
   HOST_GET_QUICKLOOK: 'host:get-quicklook',
   HOST_CLOSE_QUICKLOOK: 'host:close-quicklook',
   HOST_PICK_DIRECTORY: 'host:pick-directory',
+  HOST_LIST_QUICK_ACCESS: 'host:list-quick-access',
   FS_SCAN_DIRECTORY: 'fs:scan-directory',
   FS_CANCEL_SCAN: 'fs:cancel-scan',
   FS_WINDOWS_SEARCH: 'fs:windows-search',
@@ -37,6 +39,7 @@ export const IPC_COMMANDS = {
   FS_LIST_DRIVES: 'fs:list-drives',
   FS_WATCH_DIRECTORY: 'fs:watch-directory',
   FS_UNWATCH_DIRECTORY: 'fs:unwatch-directory',
+  FS_TOOLS: 'fs:tools',
   FS_COPY_ENTRY: 'fs:copy-entry',
   FS_MOVE_ENTRY: 'fs:move-entry',
   FS_RENAME_ENTRY: 'fs:rename-entry',
@@ -44,6 +47,17 @@ export const IPC_COMMANDS = {
   FS_DELETE_ENTRY: 'fs:delete-entry',
   FS_REVEAL_ENTRY: 'fs:reveal-entry',
   FS_OPEN_ENTRY: 'fs:open-entry',
+  FS_CLIPBOARD_SET: 'fs:clipboard-set',
+  FS_CLIPBOARD_GET: 'fs:clipboard-get',
+  FS_CLIPBOARD_HAS_FILES: 'fs:clipboard-has-files',
+  SHELL_BUILD_MENU: 'shell:build-menu',
+  SHELL_FILL_DEFERRED: 'shell:fill-deferred',
+  SHELL_INVOKE_MENU: 'shell:invoke-menu',
+  SHELL_RELEASE_MENU: 'shell:release-menu',
+  SHELL_SHOW_NATIVE_MENU: 'shell:show-native-menu',
+  SHELL_LIST_OPEN_WITH: 'shell:list-open-with',
+  SHELL_INVOKE_OPEN_WITH: 'shell:invoke-open-with',
+  SHELL_INVOKE_VERB: 'shell:invoke-verb',
   THUMB_SET_PRIORITY_VIEWPORT: 'thumb:set-priority-viewport',
   THUMB_REQUEST_BATCH: 'thumb:request-batch',
   THUMB_SET_PROJECT_ROOT: 'thumb:set-project-root',
@@ -119,6 +133,12 @@ export interface IpcCommandMap {
     request: { title?: string };
     response: { path: string | null };
   };
+  [IPC_COMMANDS.HOST_LIST_QUICK_ACCESS]: {
+    request: EmptyRequest | void;
+    response: {
+      entries: QuickAccessEntry[];
+    };
+  };
   [IPC_COMMANDS.FS_SCAN_DIRECTORY]: {
     request: { rootPath: string; initialWindowLimit?: number; maxChunkSize?: number };
     response: { taskId: string; rootPath: string };
@@ -175,6 +195,10 @@ export interface IpcCommandMap {
     request: { rootPath?: string };
     response: { watching: boolean };
   };
+  [IPC_COMMANDS.FS_TOOLS]: {
+    request: FileToolRequest;
+    response: FileToolResult;
+  };
   [IPC_COMMANDS.FS_COPY_ENTRY]: {
     request: { sourcePath: string; targetDir: string };
     response: { newPath: string };
@@ -218,6 +242,50 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.FS_OPEN_ENTRY]: {
     request: { path: string };
     response: { opened: boolean; path: string };
+  };
+  [IPC_COMMANDS.FS_CLIPBOARD_SET]: {
+    request: { paths: string[]; mode: 'copy' | 'cut' };
+    response: { supported: boolean; ok: boolean };
+  };
+  [IPC_COMMANDS.FS_CLIPBOARD_GET]: {
+    request: EmptyRequest | void;
+    response: { supported: boolean; mode: 'copy' | 'cut' | null; paths: string[] };
+  };
+  [IPC_COMMANDS.FS_CLIPBOARD_HAS_FILES]: {
+    request: EmptyRequest | void;
+    response: { supported: boolean; hasFiles: boolean; sequence: number };
+  };
+  [IPC_COMMANDS.SHELL_BUILD_MENU]: {
+    request: ShellMenuTargetRequest;
+    response: ShellBuildMenuResponse;
+  };
+  [IPC_COMMANDS.SHELL_FILL_DEFERRED]: {
+    request: { sessionId: number };
+    response: { submenus: ShellDeferredSubmenu[] };
+  };
+  [IPC_COMMANDS.SHELL_INVOKE_MENU]: {
+    request: { sessionId: number; itemId: number; screenX?: number; screenY?: number };
+    response: ShellMenuInvokeResponse;
+  };
+  [IPC_COMMANDS.SHELL_RELEASE_MENU]: {
+    request: { sessionId: number };
+    response: { released: boolean };
+  };
+  [IPC_COMMANDS.SHELL_SHOW_NATIVE_MENU]: {
+    request: ShellMenuTargetRequest & { screenX: number; screenY: number };
+    response: ShellShowNativeMenuResponse;
+  };
+  [IPC_COMMANDS.SHELL_LIST_OPEN_WITH]: {
+    request: { paths: string[] };
+    response: ShellListOpenWithResponse;
+  };
+  [IPC_COMMANDS.SHELL_INVOKE_OPEN_WITH]: {
+    request: { ext: string; handlerId: string; paths: string[] };
+    response: { invoked: boolean };
+  };
+  [IPC_COMMANDS.SHELL_INVOKE_VERB]: {
+    request: ShellMenuTargetRequest & { verb: string; screenX?: number; screenY?: number };
+    response: { invoked: boolean };
   };
   [IPC_COMMANDS.INTEL_ANALYZE_PROJECT]: {
     request: { rootPath: string; config?: ProjectIntelligenceConfig };
@@ -383,4 +451,83 @@ export interface FrontendEventMap {
   'canvas:connection-rejected': { sourceId: string; targetId: string; reason: string };
 }
 
+export type ShellMenuTargetKind = 'items' | 'one' | 'background';
+
+export type ShellMenuOutcome =
+  | 'dismissed'
+  | 'rename'
+  | 'invoked'
+  | 'openLocation'
+  | 'newFolder'
+  | 'newFile';
+
+export interface ShellMenuTargetRequest {
+  targetKind: ShellMenuTargetKind;
+  paths: string[];
+  dir?: string | null;
+  extended?: boolean;
+}
+
+export interface ShellMenuItem {
+  id: number;
+  label: string;
+  hint: string | null;
+  mnemonic: string | null;
+  verb: string;
+  iconDataUrl: string | null;
+  iconMonochrome: boolean;
+  enabled: boolean;
+  checked: boolean;
+  separator: boolean;
+  children: ShellMenuItem[];
+  deferred: number | null;
+}
+
+export interface ShellBuildMenuResponse {
+  supported: boolean;
+  sessionId: number | null;
+  items: ShellMenuItem[];
+  reason?: string | null;
+}
+
+export interface ShellDeferredSubmenu {
+  deferredId: number;
+  items: ShellMenuItem[];
+}
+
+export interface ShellMenuInvokeResponse {
+  outcome: ShellMenuOutcome;
+  verb?: string | null;
+  path?: string | null;
+}
+
+export interface ShellShowNativeMenuResponse extends ShellMenuInvokeResponse {
+  supported: boolean;
+}
+
+export interface ShellOpenWithApp {
+  name: string;
+  id: string;
+  iconDataUrl: string | null;
+  iconMonochrome: boolean;
+}
+
+export interface ShellListOpenWithResponse {
+  supported: boolean;
+  ext: string | null;
+  apps: ShellOpenWithApp[];
+}
+
 export type FrontendEventName = keyof FrontendEventMap;
+
+export interface FileToolRequest {
+  op: 'status'|'cancel'|'sequence'|'complete'|'details'|'size'|'locks'|'hash'|'preview'|'ocr'|'compare'|'duplicates'|'usage'|'everything'|'bin'|'restore'|'interrupted'|'resume'|'discard'|'rename'|'applyRename'|'organize'|'applyOrganize'|'transfer';
+  job?: string; paths?: readonly string[]; target?: string; mode?: string; query?: string;
+  hidden?: boolean; replace?: string; key?: string; expected?: string[];
+}
+export interface DiskChange { from: string; to: string }
+export interface FileToolResult {
+  text?: string; newPath?: string; paths?: string[]; changes?: DiskChange[]; changed?: boolean;
+  rows?: {label:string; value:string; key?:string; time?:number; path?:string; rect?:number[]}[];
+  done?:number; total?:number; sequence?:number; conflict?:boolean; canReplace?:boolean;
+}

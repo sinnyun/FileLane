@@ -9,7 +9,7 @@ use crate::core::{IndexSnapshotProvider, IndexUpdateProvider};
 use crate::shared::domain::{CanvasItemKind, FsChangeEvent, FsChangeKind, IndexedEntrySummary};
 
 /// Raw filesystem entry produced by the parallel scanner before interning.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct RawScannedEntry {
     pub path: PathBuf,
     pub is_dir: bool,
@@ -300,6 +300,12 @@ impl IndexArena {
                         .as_ref()
                         .map(|e| e.id.clone())
                         .unwrap_or_else(|| stable_entry_id(path));
+                    // A removed directory invalidates every cached listing below it.
+                    if self.has_scan(&change.path) || self.id_to_index.get(&id)
+                        .is_some_and(|&index| self.entries[index].kind == CanvasItemKind::Folder)
+                    {
+                        self.clear_root(path);
+                    }
                     self.remove_by_id(&id);
                 }
                 FsChangeKind::Created | FsChangeKind::Modified | FsChangeKind::Renamed => {

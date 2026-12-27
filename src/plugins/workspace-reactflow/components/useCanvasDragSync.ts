@@ -1,3 +1,5 @@
+import { canvasTransfer } from '@core/file-tools/transfer';
+import { syncDisk } from '../../../core/file-tools/sync';
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { OnConnect, OnNodeDrag, OnNodesChange } from '@xyflow/react';
 import type { Context } from 'cordis';
@@ -565,7 +567,9 @@ export function useCanvasDragSync({
             total: 1,
           });
           const request = { sourcePath: op.sourcePath, targetDir: op.targetDir };
-          const operation = copy
+          const operation = ctx.bridge.isTauri() && /Win/i.test(navigator.platform)
+            ? canvasTransfer(ctx.bridge, ctx.tasks, moveTaskId, op.sourcePath, op.targetDir, copy)
+            : copy
             ? ctx.bridge
                 .invoke('fs:copy-entry', request)
                 .then(({ newPath }) => ({ newPath, moved: true, simulated: false }))
@@ -652,6 +656,7 @@ export function useCanvasDragSync({
                   patches: refreshPatches,
                   ...(!copy ? { relations } : {}),
                 });
+                if (!copy) syncDisk(ctx.canvasState, [{ from: op.sourcePath, to: res.newPath }], [], true);
                 const detail = `已${verb}「${op.title}」至「${op.targetTitle}」${res.simulated ? '（网页模拟）' : ''}`;
                 ctx.tasks.completeTask(moveTaskId, detail);
                 ctx.ui.pushToast(detail, 'success', 2600);
@@ -661,6 +666,7 @@ export function useCanvasDragSync({
             })
             .catch((err: unknown) => {
               const msg = err instanceof Error ? err.message : String(err);
+              if (err instanceof DOMException && err.name === 'AbortError') return;
               ctx.tasks.failTask(moveTaskId, msg);
               ctx.ui.pushToast(`${verb}本地文件失败：${msg}`, 'error', 3400);
             });

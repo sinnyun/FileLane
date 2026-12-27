@@ -52,6 +52,7 @@ export interface FileBrowserNavigationProps {
   onRefresh?: () => void;
   onNavigate: (path: string) => void;
   onSelectHistoryIndex?: (index: number) => void;
+  completePath?: (path:string) => Promise<string[]>;
   onListSubfolders?: (path: string) => Promise<BreadcrumbSegment[]>;
   onCopyPath?: (path: string) => void;
   trailingSlot?: ReactNode;
@@ -130,6 +131,8 @@ export interface FileBrowserViewProps {
   onCutItems?: (items: FileBrowserItem[]) => void;
   onPaste?: () => void;
   onCreateFolder?: () => void;
+  onCopyPaths?: (items: FileBrowserItem[], quoted: boolean) => void;
+  onShowProperties?: (items: FileBrowserItem[]) => void;
 
   // Drag & Drop
   onItemDragStart?: (

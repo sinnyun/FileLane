@@ -85,10 +85,23 @@ export interface IndexedEntrySummary {
   mimeType: string | null;
 }
 
+export type QuickAccessKind = 'desktop' | 'pictures' | 'downloads';
+
+export interface QuickAccessEntry {
+  id: QuickAccessKind;
+  label: string;
+  path: string;
+}
+
+export type DriveCategory = 'local' | 'network' | 'virtual';
+
 export interface DriveEntry {
   name: string;
   path: string;
   label: string;
+  kind?: DriveCategory;
+  fs?: string | null;
+  removable?: boolean;
 }
 
 export type FsChangeKind = 'created' | 'modified' | 'removed' | 'renamed';

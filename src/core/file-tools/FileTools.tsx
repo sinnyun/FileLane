@@ -1,0 +1,412 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { IPC_COMMANDS, type FileToolRequest, type FileToolResult } from '@shared/protocol';
+import type { StateService } from '../services/state.service';
+import type { BridgeService } from '../services/bridge.service';
+import { syncDisk } from './sync';
+import './tools.css';
+
+const tools = [
+  ['details', '详细属性'],
+  ['size', '目录大小'],
+  ['locks', '文件占用'],
+  ['hash', '文件校验'],
+  ['preview', '文档预览'],
+  ['ocr', '图片识字'],
+  ['compare', '对比'],
+  ['duplicates', '查重'],
+  ['usage', '空间分布'],
+  ['rename', '批量改名'],
+  ['organize', '自动整理'],
+  ['bin', '回收站'],
+  ['interrupted', '中断传输'],
+  ['everything', 'Everything'],
+] as const;
+type Tool = (typeof tools)[number][0];
+type Props = {
+  bridge: BridgeService;
+  state: StateService;
+  paths: string[];
+  pair?: string[];
+  addNote?: (text: string) => void;
+  refresh?: () => void;
+  className: string;
+};
+export function FileTools(props: Props) {
+  const [selection, setSelection] = useState<{ paths: string[]; pair?: string[] } | null>(null);
+  if (!props.bridge.isTauri?.() || !/Win/i.test(navigator.platform)) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className={props.className}
+        onClick={() => setSelection({ paths: props.paths, pair: props.pair })}
+      >
+        文件工具
+      </button>
+      {selection &&
+        createPortal(
+          <ToolDialog {...props} {...selection} close={() => setSelection(null)} />,
+          document.body,
+        )}
+    </>
+  );
+}
+function ToolDialog({
+  bridge,
+  state,
+  paths,
+  pair,
+  refresh,
+  close,
+  addNote,
+}: Props & { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [op, setOp] = useState<Tool>('details');
+  const [query, setQuery] = useState('');
+  const [mode, setMode] = useState('pattern');
+  const [replace, setReplace] = useState('');
+  const [result, setResult] = useState<FileToolResult>({});
+  const [progress, setProgress] = useState<FileToolResult>({});
+  const [job, setJob] = useState('');
+  const [message, setMessage] = useState('');
+  const [plan, setPlan] = useState<FileToolRequest>();
+  const [tab, setTab] = useState(0);
+  const [livePaths, setLivePaths] = useState(paths);
+  const selected =
+    op === 'compare' && livePaths.length !== 2 && pair?.length === 2 ? pair : livePaths;
+  const single = ['size', 'usage', 'preview', 'duplicates', 'ocr'].includes(op);
+  const global = ['everything', 'bin', 'interrupted'].includes(op);
+  const planning = op === 'rename' || op === 'organize';
+  const valid =
+    global ||
+    (single
+      ? selected.length === 1
+      : op === 'compare'
+        ? selected.length === 2
+        : selected.length > 0);
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  useEffect(() => {
+    if (!job) return;
+    let live = true;
+    const timer = setInterval(() => {
+      void bridge
+        .invoke(IPC_COMMANDS.FS_TOOLS, { op: 'status', job })
+        .then((s) => {
+          if (live) setProgress(s);
+        })
+        .catch(() => {});
+    }, 250);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [bridge, job]);
+  function reset() {
+    setPlan(undefined);
+    setResult({});
+    setMessage('');
+    setTab(0);
+  }
+  async function run(request: FileToolRequest) {
+    if (job) return;
+    const id = crypto.randomUUID();
+    reset();
+    setJob(id);
+    setProgress({});
+    try {
+      const res = await bridge.invoke(IPC_COMMANDS.FS_TOOLS, { ...request, job: id });
+      setResult(res);
+      if (res.changed) {
+        const changes = new Map(res.changes?.map(({ from, to }) => [from, to]));
+        setLivePaths((previous) => previous.map((path) => changes.get(path) ?? path));
+        syncDisk(
+          state,
+          res.changes ?? [],
+          res.changes?.length
+            ? []
+            : Array.from(state.getState().items.values()).flatMap((i) =>
+                i.kind === 'folder' && i.sourcePath ? [i.sourcePath] : [],
+              ),
+        );
+        refresh?.();
+      }
+      if ((request.op === 'rename' || request.op === 'organize') && res.paths) {
+        setPlan({
+          ...request,
+          op: request.op === 'rename' ? 'applyRename' : 'applyOrganize',
+          expected: res.paths,
+        });
+      }
+      if (!res.rows?.length && !res.text) setMessage('没有可显示的结果');
+    } catch (e) {
+      setMessage(String(e));
+    } finally {
+      setJob('');
+    }
+  }
+  const output = result.rows ?? [];
+  const page = output.slice(tab * 100, tab * 100 + 100);
+  const submit = () => void run({ op, paths: global ? [] : selected, query, replace, mode });
+  return (
+    <dialog
+      className="fl-tools nodrag nopan nowheel"
+      ref={dialog}
+      aria-label="文件工具"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!job) close();
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <header>
+        <strong>文件工具</strong>
+        <span>{global ? 'Windows' : selected.length + ' 项'}</span>
+        <button disabled={!!job} onClick={close}>
+          关闭
+        </button>
+      </header>
+      <div className="fl-tools-body">
+        <nav>
+          {tools.map(([key, title]) => (
+            <button
+              key={key}
+              aria-pressed={op === key}
+              disabled={!!job}
+              onClick={() => {
+                reset();
+                setOp(key);
+                setMode(key === 'organize' ? 'category' : 'pattern');
+                setQuery(key === 'rename' ? '{name}_{n:03}' : '');
+                setReplace('');
+              }}
+            >
+              {title}
+            </button>
+          ))}
+        </nav>
+        <main>
+          {!global && (
+            <div className="fl-tools-selection">
+              {selected.slice(0, 3).join('\n')}
+              {selected.length > 3 && ' …'}
+              {!valid && (
+                <div>
+                  {op === 'compare'
+                    ? '请选择两个目录或两个文本文件，也可打开双栏目录。'
+                    : single
+                      ? '请选择单个条目。'
+                      : '请先选择文件。'}
+                </div>
+              )}
+            </div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit();
+            }}
+          >
+            <fieldset disabled={!!job}>
+              {op === 'rename' && (
+                <select
+                  aria-label="改名方式"
+                  value={mode}
+                  onChange={(e) => {
+                    reset();
+                    setMode(e.target.value);
+                    setQuery(e.target.value === 'pattern' ? '{name}_{n:03}' : '');
+                  }}
+                >
+                  <option value="pattern">模板编号</option>
+                  <option value="replace">查找替换</option>
+                  <option value="regex">正则替换</option>
+                </select>
+              )}
+              {op === 'organize' && (
+                <select
+                  aria-label="整理规则"
+                  value={mode}
+                  onChange={(e) => {
+                    reset();
+                    setMode(e.target.value);
+                  }}
+                >
+                  <option value="category">按素材类型分组</option>
+                  <option value="extension">按扩展名分组</option>
+                </select>
+              )}
+              {['everything', 'bin', 'rename'].includes(op) && (
+                <input
+                  aria-label="查询或模板"
+                  placeholder={
+                    op === 'rename'
+                      ? mode === 'pattern'
+                        ? '{name}、{n:03}、{date}'
+                        : '查找内容'
+                      : op === 'bin'
+                        ? '筛选名称，最多 500 项'
+                        : '搜索本机索引'
+                  }
+                  value={query}
+                  onChange={(e) => {
+                    reset();
+                    setQuery(e.target.value);
+                  }}
+                />
+              )}
+              {op === 'rename' && mode !== 'pattern' && (
+                <input
+                  placeholder="替换为"
+                  value={replace}
+                  onChange={(e) => {
+                    reset();
+                    setReplace(e.target.value);
+                  }}
+                />
+              )}
+              <button
+                className="primary"
+                disabled={!valid || (op === 'everything' && !query.trim())}
+              >
+                {planning ? '预览变更' : tools.find((t) => t[0] === op)?.[1] + ' · 运行'}
+              </button>
+              {plan && (
+                <button type="button" onClick={() => void run(plan)}>
+                  确认执行 {plan.paths?.length} 项
+                </button>
+              )}
+            </fieldset>
+          </form>
+          {job && (
+            <div className="fl-tools-status">
+              <progress
+                max={progress.total || 1}
+                value={progress.total ? progress.done : undefined}
+              />
+              {progress.done} {progress.text}
+              <button
+                onClick={() => void bridge.invoke(IPC_COMMANDS.FS_TOOLS, { op: 'cancel', job })}
+              >
+                取消任务
+              </button>
+            </div>
+          )}
+          <div role="status">{message}</div>
+          {result.text && (
+            <>
+              <button
+                onClick={() =>
+                  void navigator.clipboard.writeText(result.text!).then(
+                    () => setMessage('已复制'),
+                    () => setMessage('请选中文字手动复制'),
+                  )
+                }
+              >
+                复制结果
+              </button>
+              {op === 'ocr' && addNote && (
+                <button
+                  onClick={() => {
+                    addNote(result.text!);
+                    close();
+                  }}
+                >
+                  生成便签
+                </button>
+              )}
+              <pre>{result.text}</pre>
+            </>
+          )}
+          {output.some((row) => row.rect) && (
+            <div className="fl-tools-map">
+              {output.map(
+                ({ label, value, rect }, i) =>
+                  rect && (
+                    <div
+                      key={i}
+                      title={label + ' ' + value}
+                      style={{
+                        left: rect[0] + '%',
+                        top: rect[1] + '%',
+                        width: rect[2] + '%',
+                        height: rect[3] + '%',
+                        background: 'hsl(' + (184 + ((i * 29) % 88)) + ' 42% 38%)',
+                      }}
+                    >
+                      {label}
+                    </div>
+                  ),
+              )}
+            </div>
+          )}
+          {page.map(({ label, value, key, time, path }, i) => (
+            <div className="fl-tools-row" key={i}>
+              <strong>{label}</strong>
+              <span>
+                {value}
+                {!!time && <small> · {new Date(time).toLocaleString()}</small>}
+              </span>
+              {path && (
+                <button
+                  onClick={() =>
+                    void bridge
+                      .invoke(IPC_COMMANDS.FS_REVEAL_ENTRY, { path })
+                      .catch((e) => setMessage(String(e)))
+                  }
+                >
+                  定位
+                </button>
+              )}
+              {key && op === 'bin' && (
+                <button
+                  onClick={() => {
+                    if (confirm('恢复到原目录？\n' + label + '\n' + value))
+                      void run({ op: 'restore', key });
+                  }}
+                >
+                  恢复
+                </button>
+              )}
+              {key && op === 'interrupted' && (
+                <>
+                  <button
+                    onClick={() => {
+                      if (confirm('按原计划恢复传输？\n' + value)) void run({ op: 'resume', key });
+                    }}
+                  >
+                    恢复
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (confirm('仅丢弃此恢复记录？')) void run({ op: 'discard', key });
+                    }}
+                  >
+                    丢弃
+                  </button>
+                </>
+              )}
+            </div>
+          ))}
+          {output.length > 100 && (
+            <footer>
+              <button disabled={!tab} onClick={() => setTab(tab - 1)}>
+                上一页
+              </button>{' '}
+              {tab + 1} / {Math.ceil(output.length / 100)}{' '}
+              <button disabled={(tab + 1) * 100 >= output.length} onClick={() => setTab(tab + 1)}>
+                下一页
+              </button>
+            </footer>
+          )}
+        </main>
+      </div>
+    </dialog>
+  );
+}

@@ -75,6 +75,7 @@ pub fn start_scan(
     arena: SharedIndexArena,
     events: Arc<EventBus>,
     registry: ScanRegistry,
+    cache:Option<PathBuf>,
 ) -> ScanDirectoryResponse {
     let (task_id, cancel_flag) = registry.allocate();
     let root_path = req.root_path;
@@ -100,7 +101,7 @@ pub fn start_scan(
             arena,
             events,
             registry,
-            cancel_flag,
+            cancel_flag,cache,
         );
     });
 
@@ -117,6 +118,7 @@ fn run_scan_blocking(
     events: Arc<EventBus>,
     registry: ScanRegistry,
     cancel_flag: Arc<AtomicBool>,
+    cache:Option<PathBuf>,
 ) {
     let started = Instant::now();
     let root = PathBuf::from(&root_path);
@@ -146,6 +148,10 @@ fn run_scan_blocking(
     let walker_cancel = Arc::clone(&cancel_flag);
 
     let walker_handle = std::thread::spawn(move || {
+        #[cfg(windows)]
+        if let Some(dir)=cache && super::incremental::stream(&walker_root,&dir,&walker_cancel,&tx){return}
+        #[cfg(not(windows))]
+        let _=cache;
         walk_streaming(
             &walker_root,
             WalkPolicy::workspace_index(),

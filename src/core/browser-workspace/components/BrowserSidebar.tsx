@@ -1,49 +1,114 @@
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState, type MouseEvent } from 'react';
 import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
 import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
+import DesktopIcon from 'kubai-icons-react/line/icons/desktop';
+import DownloadIcon from 'kubai-icons-react/line/icons/download';
 import FolderIcon from 'kubai-icons-react/line/icons/folder';
 import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
 import HardDriveIcon from 'kubai-icons-react/line/icons/hard-drive';
+import ImageIcon from 'kubai-icons-react/line/icons/image';
+import LayersIcon from 'kubai-icons-react/line/icons/layers';
+import NetworkIcon from 'kubai-icons-react/line/icons/network';
+import PlusIcon from 'kubai-icons-react/line/icons/plus';
+import SettingsIcon from 'kubai-icons-react/line/icons/settings';
+import UsbIcon from 'kubai-icons-react/line/icons/usb';
 import XIcon from 'kubai-icons-react/line/icons/x';
-import type { DriveEntry, IndexedEntrySummary } from '@shared/domain';
+import type { DriveCategory, DriveEntry, IndexedEntrySummary, QuickAccessEntry, QuickAccessKind } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { defaultNormalizePath, getPathLeaf } from '../../file-browser';
 import type { BridgeService } from '../../services/bridge.service';
 import type { ProjectRecord } from '../../shell/projectStore';
-import type { FavoriteFolder } from '../types';
+import type { FavoriteFolder, FavoriteGroup } from '../types';
+
+const FAV_DRAG_MIME = 'application/x-filelane-fav-path';
 
 export interface BrowserSidebarProps {
   bridge: BridgeService;
   activePath: string;
   favorites: readonly FavoriteFolder[];
+  favoriteGroups?: readonly FavoriteGroup[];
   recents: readonly string[];
   projects: readonly ProjectRecord[];
   onNavigate: (path: string) => void;
   onOpenInNewTab: (path: string) => void;
   onRemoveFavorite: (path: string) => void;
+  onAddFavoriteToGroup?: (path: string, groupId: string | null) => void;
+  onCreateFavoriteGroup?: (name: string) => void;
+  onToggleFavoriteGroupCollapsed?: (groupId: string) => void;
+  onMoveFavoriteToGroup?: (path: string, groupId: string | null) => void;
+  onOpenFavoriteManager?: () => void;
   onPickDirectory?: () => void;
+  onPathContextMenu?: (path: string, label: string, event: MouseEvent<HTMLElement>) => void;
+}
+
+const DRIVE_GROUPS: readonly { kind: DriveCategory; label: string }[] = [
+  { kind: 'local', label: '本地' },
+  { kind: 'network', label: '网络' },
+  { kind: 'virtual', label: '虚拟' },
+];
+
+function renderDriveIcon(drive: DriveEntry, category: DriveCategory) {
+  switch (category) {
+    case 'network':
+      return <NetworkIcon size={13} />;
+    case 'virtual':
+      return <LayersIcon size={13} />;
+    case 'local':
+      return drive.removable ? <UsbIcon size={13} /> : <HardDriveIcon size={13} />;
+  }
+}
+
+function renderQuickAccessIcon(id: QuickAccessKind) {
+  switch (id) {
+    case 'desktop':
+      return <DesktopIcon size={14} />;
+    case 'pictures':
+      return <ImageIcon size={14} />;
+    case 'downloads':
+      return <DownloadIcon size={14} />;
+  }
 }
 
 export const BrowserSidebar = memo(function BrowserSidebar({
   bridge,
   activePath,
   favorites,
+  favoriteGroups = [],
   recents,
   projects,
   onNavigate,
   onOpenInNewTab,
   onRemoveFavorite,
+  onAddFavoriteToGroup,
+  onCreateFavoriteGroup,
+  onToggleFavoriteGroupCollapsed,
+  onMoveFavoriteToGroup,
+  onOpenFavoriteManager,
   onPickDirectory,
+  onPathContextMenu,
 }: BrowserSidebarProps) {
+  const [quickAccess, setQuickAccess] = useState<QuickAccessEntry[]>([]);
   const [drives, setDrives] = useState<DriveEntry[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [folderCache, setFolderCache] = useState<Map<string, IndexedEntrySummary[]>>(() => new Map());
   const [loadingPaths, setLoadingPaths] = useState<Set<string>>(() => new Set());
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [ungroupedCollapsed, setUngroupedCollapsed] = useState(false);
+  const [dragOverGroupKey, setDragOverGroupKey] = useState<string | null>(null);
 
   const activeKey = activePath ? defaultNormalizePath(activePath) : '';
 
   useEffect(() => {
     let alive = true;
+    void bridge
+      .invoke(IPC_COMMANDS.HOST_LIST_QUICK_ACCESS, {})
+      .then((res) => {
+        if (alive) setQuickAccess(res.entries);
+      })
+      .catch(() => {
+        if (alive) setQuickAccess([]);
+      });
     void bridge
       .invoke(IPC_COMMANDS.FS_LIST_DRIVES, {})
       .then((res) => {
@@ -151,6 +216,12 @@ export const BrowserSidebar = memo(function BrowserSidebar({
                   onOpenInNewTab(dir.path);
                 }
               }}
+              onContextMenu={(e) => {
+                if (!onPathContextMenu) return;
+                e.preventDefault();
+                e.stopPropagation();
+                onPathContextMenu(dir.path, dir.name, e);
+              }}
             >
               <FolderIcon size={13} />
               <span className="truncate">{dir.name}</span>
@@ -162,50 +233,336 @@ export const BrowserSidebar = memo(function BrowserSidebar({
     });
   };
 
+  const renderFavoriteRow = (fav: FavoriteFolder, indented = false) => {
+    const isActive = defaultNormalizePath(fav.path) === activeKey;
+    return (
+      <div
+        key={fav.path}
+        className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}
+        style={indented ? { paddingLeft: 18 } : undefined}
+        draggable={Boolean(onMoveFavoriteToGroup)}
+        onDragStart={(e) => {
+          if (!onMoveFavoriteToGroup) return;
+          e.dataTransfer.setData(FAV_DRAG_MIME, fav.path);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => setDragOverGroupKey(null)}
+      >
+        <button
+          type="button"
+          className="fl-bw-nav-item"
+          title={fav.path}
+          onClick={() => onNavigate(fav.path)}
+          onAuxClick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              onOpenInNewTab(fav.path);
+            }
+          }}
+          onContextMenu={(e) => {
+            if (!onPathContextMenu) return;
+            e.preventDefault();
+            e.stopPropagation();
+            onPathContextMenu(fav.path, fav.label, e);
+          }}
+        >
+          <span className="fl-bw-star-glyph">★</span>
+          <span className="truncate">{fav.label}</span>
+        </button>
+        <button
+          type="button"
+          className="fl-bw-nav-remove"
+          title={`取消收藏 ${fav.label}`}
+          aria-label={`取消收藏 ${fav.label}`}
+          onClick={() => onRemoveFavorite(fav.path)}
+        >
+          <XIcon size={11} />
+        </button>
+      </div>
+    );
+  };
+
+  const handleGroupDrop = (e: React.DragEvent, targetGroupId: string | null) => {
+    const favPath = e.dataTransfer.getData(FAV_DRAG_MIME);
+    setDragOverGroupKey(null);
+    if (!favPath || !onMoveFavoriteToGroup) return;
+    e.preventDefault();
+    onMoveFavoriteToGroup(favPath, targetGroupId);
+  };
+
+  const activeFavorite = activeKey
+    ? favorites.find((fav) => defaultNormalizePath(fav.path) === activeKey)
+    : undefined;
+  const activeFavoriteGroupId = activeFavorite ? (activeFavorite.groupId ?? null) : undefined;
+
+  const validGroupIds = new Set(favoriteGroups.map((g) => g.id));
+  const ungroupedFavorites = favorites.filter(
+    (fav) => !fav.groupId || !validGroupIds.has(fav.groupId),
+  );
+
+  const commitNewGroup = () => {
+    const trimmed = newGroupName.trim();
+    if (trimmed && onCreateFavoriteGroup) {
+      onCreateFavoriteGroup(trimmed);
+    }
+    setCreatingGroup(false);
+    setNewGroupName('');
+  };
+
   return (
     <aside className="fl-bw-sidebar" aria-label="浏览导航栏">
-      <section className="fl-bw-sidebar-section">
-        <div className="fl-bw-sidebar-title">
-          <span>收藏夹</span>
-        </div>
-        {favorites.length === 0 ? (
-          <div className="fl-bw-tree-hint">点击地址栏 ☆ 收藏目录</div>
-        ) : (
-          favorites.map((fav) => {
-            const isActive = defaultNormalizePath(fav.path) === activeKey;
-            return (
-              <div key={fav.path} className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}>
+      {quickAccess.length > 0 ? (
+        <section className="fl-bw-sidebar-section" aria-label="快捷入口">
+          <div className="fl-bw-sidebar-title">
+            <span>快捷入口</span>
+          </div>
+          <div className="fl-bw-quick-grid">
+            {quickAccess.map((entry) => {
+              const isActive = defaultNormalizePath(entry.path) === activeKey;
+              return (
                 <button
+                  key={entry.id}
                   type="button"
-                  className="fl-bw-nav-item"
-                  title={fav.path}
-                  onClick={() => onNavigate(fav.path)}
+                  className={isActive ? 'fl-bw-quick-btn is-active' : 'fl-bw-quick-btn'}
+                  title={entry.path}
+                  aria-label={entry.label}
+                  onClick={() => onNavigate(entry.path)}
                   onAuxClick={(e) => {
                     if (e.button === 1) {
                       e.preventDefault();
-                      onOpenInNewTab(fav.path);
+                      onOpenInNewTab(entry.path);
                     }
                   }}
+                  onContextMenu={(e) => {
+                    if (!onPathContextMenu) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onPathContextMenu(entry.path, entry.label, e);
+                  }}
                 >
-                  <span className="fl-bw-star-glyph">★</span>
-                  <span className="truncate">{fav.label}</span>
+                  {renderQuickAccessIcon(entry.id)}
+                  <span className="truncate">{entry.label}</span>
                 </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="fl-bw-sidebar-section" aria-label="收藏夹">
+        <div className="fl-bw-sidebar-title">
+          <span>收藏夹</span>
+          {(onCreateFavoriteGroup || onOpenFavoriteManager) ? (
+            <div className="fl-bw-sidebar-title-actions">
+              {onCreateFavoriteGroup ? (
                 <button
                   type="button"
-                  className="fl-bw-nav-remove"
-                  title={`取消收藏 ${fav.label}`}
-                  aria-label={`取消收藏 ${fav.label}`}
-                  onClick={() => onRemoveFavorite(fav.path)}
+                  className="fl-bw-sidebar-action-icon"
+                  title="新建收藏分组"
+                  aria-label="新建收藏分组"
+                  onClick={() => {
+                    setCreatingGroup(true);
+                    setNewGroupName('');
+                  }}
                 >
-                  <XIcon size={11} />
+                  <PlusIcon size={12} />
                 </button>
+              ) : null}
+              {onOpenFavoriteManager ? (
+                <button
+                  type="button"
+                  className="fl-bw-sidebar-action-icon"
+                  title="管理收藏夹与分组"
+                  aria-label="管理收藏夹与分组"
+                  onClick={onOpenFavoriteManager}
+                >
+                  <SettingsIcon size={12} />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        {creatingGroup ? (
+          <form
+            className="fl-bw-fav-inline-create"
+            onSubmit={(e) => {
+              e.preventDefault();
+              commitNewGroup();
+            }}
+          >
+            <input
+              autoFocus
+              type="text"
+              placeholder="输入分组名称…"
+              aria-label="新分组名称"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              onBlur={commitNewGroup}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setCreatingGroup(false);
+                  setNewGroupName('');
+                }
+              }}
+            />
+          </form>
+        ) : null}
+        {favoriteGroups.length === 0 ? (
+          favorites.length === 0 ? (
+            <div className="fl-bw-fav-empty">
+              <div className="fl-bw-tree-hint">暂无收藏，可先新建分组后点 + 添加</div>
+              {onAddFavoriteToGroup && activePath ? (
+                <button
+                  type="button"
+                  className="fl-bw-fav-empty-add"
+                  onClick={() => onAddFavoriteToGroup(activePath, null)}
+                >
+                  <PlusIcon size={11} />
+                  <span>收藏当前目录</span>
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            favorites.map((fav) => renderFavoriteRow(fav, false))
+          )
+        ) : (
+          <div className="fl-bw-fav-groups">
+            {favoriteGroups.map((group) => {
+              const items = favorites.filter((fav) => fav.groupId === group.id);
+              const isCollapsed = Boolean(group.collapsed);
+              const isDropTarget = dragOverGroupKey === group.id;
+              const alreadyInGroup = activeFavoriteGroupId === group.id;
+              const addDisabled = !activePath || alreadyInGroup;
+              const addLabel = !activePath
+                ? '当前没有可收藏的文件夹'
+                : alreadyInGroup
+                  ? `当前文件夹已在分组 ${group.name}`
+                  : `将当前文件夹加入分组 ${group.name}`;
+              return (
+                <div key={group.id} className="fl-bw-fav-group">
+                  <div
+                    className={
+                      isDropTarget
+                        ? 'fl-bw-fav-group-header is-drop-target'
+                        : 'fl-bw-fav-group-header'
+                    }
+                    onDragOver={(e) => {
+                      if (!onMoveFavoriteToGroup) return;
+                      if (!e.dataTransfer.types.includes(FAV_DRAG_MIME)) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      setDragOverGroupKey(group.id);
+                    }}
+                    onDragLeave={() => {
+                      setDragOverGroupKey((cur) => (cur === group.id ? null : cur));
+                    }}
+                    onDrop={(e) => handleGroupDrop(e, group.id)}
+                  >
+                    <button
+                      type="button"
+                      className="fl-bw-fav-group-toggle"
+                      aria-expanded={!isCollapsed}
+                      onClick={() => onToggleFavoriteGroupCollapsed?.(group.id)}
+                    >
+                      {isCollapsed ? <ChevronRightIcon size={11} /> : <ChevronDownIcon size={11} />}
+                      <span className="truncate">{group.name}</span>
+                      <span className="fl-bw-fav-group-count">{items.length}</span>
+                    </button>
+                    {onAddFavoriteToGroup ? (
+                      <button
+                        type="button"
+                        className="fl-bw-fav-group-add"
+                        title={addLabel}
+                        aria-label={addLabel}
+                        disabled={addDisabled}
+                        onClick={() => onAddFavoriteToGroup(activePath, group.id)}
+                      >
+                        <PlusIcon size={11} />
+                      </button>
+                    ) : null}
+                  </div>
+                  {!isCollapsed ? (
+                    items.length === 0 ? (
+                      <div className="fl-bw-tree-hint" style={{ paddingLeft: 20 }}>
+                        暂无收藏
+                      </div>
+                    ) : (
+                      items.map((fav) => renderFavoriteRow(fav, true))
+                    )
+                  ) : null}
+                </div>
+              );
+            })}
+            {ungroupedFavorites.length > 0 ? (
+              <div className="fl-bw-fav-group">
+                <div
+                  className={
+                    dragOverGroupKey === '__ungrouped__'
+                      ? 'fl-bw-fav-group-header is-drop-target'
+                      : 'fl-bw-fav-group-header'
+                  }
+                  onDragOver={(e) => {
+                    if (!onMoveFavoriteToGroup) return;
+                    if (!e.dataTransfer.types.includes(FAV_DRAG_MIME)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    setDragOverGroupKey('__ungrouped__');
+                  }}
+                  onDragLeave={() => {
+                    setDragOverGroupKey((cur) => (cur === '__ungrouped__' ? null : cur));
+                  }}
+                  onDrop={(e) => handleGroupDrop(e, null)}
+                >
+                  <button
+                    type="button"
+                    className="fl-bw-fav-group-toggle"
+                    aria-expanded={!ungroupedCollapsed}
+                    onClick={() => setUngroupedCollapsed((prev) => !prev)}
+                  >
+                    {ungroupedCollapsed ? (
+                      <ChevronRightIcon size={11} />
+                    ) : (
+                      <ChevronDownIcon size={11} />
+                    )}
+                    <span className="truncate">未分组</span>
+                    <span className="fl-bw-fav-group-count">{ungroupedFavorites.length}</span>
+                  </button>
+                  {onAddFavoriteToGroup ? (
+                    <button
+                      type="button"
+                      className="fl-bw-fav-group-add"
+                      title={
+                        !activePath
+                          ? '当前没有可收藏的文件夹'
+                          : activeFavoriteGroupId === null
+                            ? '当前文件夹已在未分组'
+                            : '将当前文件夹加入未分组'
+                      }
+                      aria-label={
+                        !activePath
+                          ? '当前没有可收藏的文件夹'
+                          : activeFavoriteGroupId === null
+                            ? '当前文件夹已在未分组'
+                            : '将当前文件夹加入未分组'
+                      }
+                      disabled={!activePath || activeFavoriteGroupId === null}
+                      onClick={() => onAddFavoriteToGroup(activePath, null)}
+                    >
+                      <PlusIcon size={11} />
+                    </button>
+                  ) : null}
+                </div>
+                {!ungroupedCollapsed
+                  ? ungroupedFavorites.map((fav) => renderFavoriteRow(fav, true))
+                  : null}
               </div>
-            );
-          })
+            ) : null}
+          </div>
         )}
       </section>
 
-      <section className="fl-bw-sidebar-section">
+      <section className="fl-bw-sidebar-section" aria-label="驱动器">
         <div className="fl-bw-sidebar-title">
           <span>驱动器</span>
           {onPickDirectory ? (
@@ -217,41 +574,66 @@ export const BrowserSidebar = memo(function BrowserSidebar({
         {drives.length === 0 ? (
           <div className="fl-bw-tree-hint">无可用驱动器</div>
         ) : (
-          drives.map((drive) => {
-            const driveKey = defaultNormalizePath(drive.path);
-            const isExp = expanded.has(driveKey);
-            const isActive = driveKey === activeKey;
-            return (
-              <div key={drive.path}>
-                <div className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}>
-                  <button
-                    type="button"
-                    className="fl-bw-tree-caret"
-                    aria-label={isExp ? `折叠 ${drive.name}` : `展开 ${drive.name}`}
-                    onClick={() => toggleExpand(drive.path)}
-                  >
-                    {isExp ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
-                  </button>
-                  <button
-                    type="button"
-                    className="fl-bw-nav-item"
-                    title={drive.path}
-                    onClick={() => onNavigate(drive.path)}
-                    onAuxClick={(e) => {
-                      if (e.button === 1) {
-                        e.preventDefault();
-                        onOpenInNewTab(drive.path);
-                      }
-                    }}
-                  >
-                    <HardDriveIcon size={13} />
-                    <span className="truncate">{drive.label || drive.name}</span>
-                  </button>
+          <div className="fl-bw-drive-groups">
+            {DRIVE_GROUPS.map((group) => {
+              const groupDrives = drives.filter((d) => (d.kind ?? 'local') === group.kind);
+              if (groupDrives.length === 0) {
+                return null;
+              }
+              return (
+                <div key={group.kind} className="fl-bw-drive-group" role="group" aria-label={`${group.label}驱动器`}>
+                  <div className="fl-bw-drive-group-label">{group.label}</div>
+                  {groupDrives.map((drive) => {
+                    const driveKey = defaultNormalizePath(drive.path);
+                    const isExp = expanded.has(driveKey);
+                    const isActive = driveKey === activeKey;
+                    const tooltip = [
+                      drive.label || drive.name,
+                      drive.fs ? `${drive.path} · ${group.label} · ${drive.fs}` : `${drive.path} · ${group.label}`,
+                    ].join('\n');
+                    return (
+                      <div key={drive.path}>
+                        <div className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}>
+                          <button
+                            type="button"
+                            className="fl-bw-tree-caret"
+                            aria-label={isExp ? `折叠 ${drive.name}` : `展开 ${drive.name}`}
+                            onClick={() => toggleExpand(drive.path)}
+                          >
+                            {isExp ? <ChevronDownIcon size={11} /> : <ChevronRightIcon size={11} />}
+                          </button>
+                          <button
+                            type="button"
+                            className="fl-bw-nav-item"
+                            title={tooltip}
+                            onClick={() => onNavigate(drive.path)}
+                            onAuxClick={(e) => {
+                              if (e.button === 1) {
+                                e.preventDefault();
+                                onOpenInNewTab(drive.path);
+                              }
+                            }}
+                            onContextMenu={(e) => {
+                              if (!onPathContextMenu) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onPathContextMenu(drive.path, drive.label || drive.name, e);
+                            }}
+                          >
+                            <span className={`fl-bw-drive-icon is-${group.kind}`}>
+                              {renderDriveIcon(drive, group.kind)}
+                            </span>
+                            <span className="truncate">{drive.label || drive.name}</span>
+                          </button>
+                        </div>
+                        {renderTreeNodes(drive.path, 1)}
+                      </div>
+                    );
+                  })}
                 </div>
-                {renderTreeNodes(drive.path, 1)}
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
         )}
       </section>
 
@@ -269,6 +651,12 @@ export const BrowserSidebar = memo(function BrowserSidebar({
                   className="fl-bw-nav-item"
                   title={proj.rootPath}
                   onClick={() => onNavigate(proj.rootPath)}
+                  onContextMenu={(e) => {
+                    if (!onPathContextMenu) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onPathContextMenu(proj.rootPath, proj.name, e);
+                  }}
                 >
                   <FolderKanbanIcon size={13} />
                   <span className="truncate">{proj.name}</span>
@@ -293,6 +681,12 @@ export const BrowserSidebar = memo(function BrowserSidebar({
                   className="fl-bw-nav-item"
                   title={recentPath}
                   onClick={() => onNavigate(recentPath)}
+                  onContextMenu={(e) => {
+                    if (!onPathContextMenu) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onPathContextMenu(recentPath, getPathLeaf(recentPath), e);
+                  }}
                 >
                   <FolderIcon size={13} />
                   <span className="truncate">{getPathLeaf(recentPath)}</span>

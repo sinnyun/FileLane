@@ -2,9 +2,11 @@
 
 Windows 桌面端直接依赖 [rf-win 9942fea](https://github.com/gelenmedya/rustyfiles/tree/9942fea6037a5a09a09da76aedda4dac9606a868/crates/rf-win)。Cargo.toml 固定提交，Cargo.lock 固定依赖解析结果。上游采用 MIT 许可证，安装包资源包含 RustyFiles-LICENSE.txt。
 
+详细操作和限制见 [六阶段 Windows 文件工具](RUSTYFILES-GAPS.md)。
+
 ## 使用方式
 
-- 将本地文件节点拖到具有本地路径的文件夹节点上，会移动磁盘文件。按住 Ctrl 松开鼠标则复制文件，原节点保持原路径。目标同名时拒绝操作。画布“副本”按钮和复制节点快捷键仍只创建画布副本。
+- 将本地文件节点拖到具有本地路径的文件夹节点上，会移动磁盘文件。按住 Ctrl 松开鼠标则复制文件，原节点保持原路径。同名普通文件可确认覆盖，文件夹冲突和同一文件默认跳过。画布“副本”按钮和复制节点快捷键仍只创建画布副本。
 - Ctrl+K 在已索引文件中搜索。输入 `*.png`、`图?.jpg` 或 `海报 ext:psd` 筛选文件名。普通查询优先显示 RustyFiles 文件名匹配，再由 nucleo 补充模糊结果。路径查询保留原有行为。
 - 在 Windows 桌面端打开 Ctrl+K，点击「Windows Search · 选择目录」。输入关键词即可查询该目录及子目录中的系统索引，最多显示 100 项。可尝试 `kind:picture` 或 `size:>10MB`。内容索引和筛选语法取决于系统配置及语言。点击「FileLane 索引」可切回原搜索。
 - 系统服务不可用或目录不在索引范围内时，界面会提示已回退到该目录的 FileLane 文件名索引。若尚未扫描目录，可先导入并扫描。系统成功返回零条记录时保留空结果。

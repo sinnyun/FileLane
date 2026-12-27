@@ -12,6 +12,8 @@ import type {
   BrowserPaneState,
   BrowserTabState,
   BrowserWorkspaceState,
+  FavoriteFolder,
+  FavoriteGroup,
   PaneId,
 } from '../types';
 
@@ -22,6 +24,12 @@ let tabSeq = 1;
 function makeTabId(): string {
   tabSeq += 1;
   return `btab-${Date.now()}-${tabSeq}`;
+}
+
+let favGroupSeq = 1;
+function makeFavoriteGroupId(): string {
+  favGroupSeq += 1;
+  return `fgrp-${Date.now()}-${favGroupSeq}`;
 }
 
 export function createDefaultTab(path = ''): BrowserTabState {
@@ -50,6 +58,7 @@ export function createInitialWorkspaceState(initialPath = ''): BrowserWorkspaceS
       right: { tabs: [rightTab], activeTabId: rightTab.id },
     },
     favorites: [],
+    favoriteGroups: [],
     recents: initialPath ? [initialPath] : [],
     showHidden: false,
     sidebarOpen: true,
@@ -85,6 +94,41 @@ export function loadBrowserWorkspaceState(): BrowserWorkspaceState {
         : tabs[0]!.id;
       return { tabs, activeTabId };
     };
+    const seenGroupIds = new Set<string>();
+    const favoriteGroups: FavoriteGroup[] = Array.isArray(parsed.favoriteGroups)
+      ? parsed.favoriteGroups
+          .filter(
+            (g): g is FavoriteGroup =>
+              Boolean(g) &&
+              typeof g.id === 'string' &&
+              g.id.trim().length > 0 &&
+              typeof g.name === 'string' &&
+              g.name.trim().length > 0,
+          )
+          .filter((g) => {
+            if (seenGroupIds.has(g.id)) return false;
+            seenGroupIds.add(g.id);
+            return true;
+          })
+          .map((g) => ({
+            id: g.id,
+            name: g.name.trim(),
+            collapsed: Boolean(g.collapsed),
+          }))
+      : [];
+    const favorites: FavoriteFolder[] = Array.isArray(parsed.favorites)
+      ? parsed.favorites
+          .filter(
+            (f): f is FavoriteFolder =>
+              Boolean(f) && typeof f.path === 'string' && typeof f.label === 'string',
+          )
+          .map((f) => ({
+            path: f.path,
+            label: f.label,
+            groupId:
+              typeof f.groupId === 'string' && seenGroupIds.has(f.groupId) ? f.groupId : null,
+          }))
+      : [];
     return {
       layoutMode:
         parsed.layoutMode === 'single' || parsed.layoutMode === 'dual' || parsed.layoutMode === 'columns'
@@ -99,9 +143,8 @@ export function loadBrowserWorkspaceState(): BrowserWorkspaceState {
         left: hydratePane(parsed.panes?.left, fallback.panes.left),
         right: hydratePane(parsed.panes?.right, fallback.panes.right),
       },
-      favorites: Array.isArray(parsed.favorites)
-        ? parsed.favorites.filter((f) => f && typeof f.path === 'string' && typeof f.label === 'string')
-        : [],
+      favorites,
+      favoriteGroups,
       recents: Array.isArray(parsed.recents)
         ? parsed.recents.filter((p) => typeof p === 'string').slice(0, MAX_RECENTS)
         : [],
@@ -140,9 +183,10 @@ export function recordRecentPath(recents: readonly string[], path: string): stri
 }
 
 export function toggleFavorite(
-  favorites: readonly { path: string; label: string }[],
+  favorites: readonly FavoriteFolder[],
   path: string,
-): { path: string; label: string }[] {
+  groupId: string | null = null,
+): FavoriteFolder[] {
   const trimmed = path.trim();
   if (!trimmed) {
     return [...favorites];
@@ -151,7 +195,154 @@ export function toggleFavorite(
   if (favorites.some((f) => defaultNormalizePath(f.path) === key)) {
     return favorites.filter((f) => defaultNormalizePath(f.path) !== key);
   }
-  return [...favorites, { path: trimmed, label: getPathLeaf(trimmed) }];
+  return [...favorites, { path: trimmed, label: getPathLeaf(trimmed), groupId }];
+}
+
+export function addFavorite(
+  favorites: readonly FavoriteFolder[],
+  path: string,
+  label?: string,
+  groupId: string | null = null,
+): FavoriteFolder[] {
+  const trimmed = path.trim();
+  if (!trimmed) {
+    return [...favorites];
+  }
+  const key = defaultNormalizePath(trimmed);
+  if (favorites.some((f) => defaultNormalizePath(f.path) === key)) {
+    return [...favorites];
+  }
+  const resolvedLabel = label?.trim() || getPathLeaf(trimmed);
+  return [...favorites, { path: trimmed, label: resolvedLabel, groupId }];
+}
+
+export function renameFavorite(
+  favorites: readonly FavoriteFolder[],
+  path: string,
+  label: string,
+): FavoriteFolder[] {
+  const trimmedLabel = label.trim();
+  if (!trimmedLabel) {
+    return [...favorites];
+  }
+  const key = defaultNormalizePath(path);
+  return favorites.map((f) =>
+    defaultNormalizePath(f.path) === key ? { ...f, label: trimmedLabel } : f,
+  );
+}
+
+export function moveFavoriteToGroup(
+  favorites: readonly FavoriteFolder[],
+  path: string,
+  groupId: string | null,
+): FavoriteFolder[] {
+  const key = defaultNormalizePath(path);
+  const nextGroupId = groupId && groupId.trim().length > 0 ? groupId : null;
+  let changed = false;
+  const next = favorites.map((f) => {
+    if (defaultNormalizePath(f.path) !== key) {
+      return f;
+    }
+    const curGroupId = f.groupId ?? null;
+    if (curGroupId === nextGroupId) {
+      return f;
+    }
+    changed = true;
+    return { ...f, groupId: nextGroupId };
+  });
+  return changed ? next : [...favorites];
+}
+
+export function moveFavorite(
+  favorites: readonly FavoriteFolder[],
+  path: string,
+  direction: 'up' | 'down',
+): FavoriteFolder[] {
+  const key = defaultNormalizePath(path);
+  const idx = favorites.findIndex((f) => defaultNormalizePath(f.path) === key);
+  if (idx < 0) {
+    return [...favorites];
+  }
+  const targetGroupId = favorites[idx]!.groupId ?? null;
+  const step = direction === 'up' ? -1 : 1;
+  let swapIdx = idx + step;
+  while (swapIdx >= 0 && swapIdx < favorites.length) {
+    if ((favorites[swapIdx]!.groupId ?? null) === targetGroupId) {
+      const next = [...favorites];
+      const temp = next[idx]!;
+      next[idx] = next[swapIdx]!;
+      next[swapIdx] = temp;
+      return next;
+    }
+    swapIdx += step;
+  }
+  return [...favorites];
+}
+
+export function createFavoriteGroup(
+  groups: readonly FavoriteGroup[],
+  name: string,
+): { groups: FavoriteGroup[]; created: FavoriteGroup | null } {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return { groups: [...groups], created: null };
+  }
+  const created: FavoriteGroup = {
+    id: makeFavoriteGroupId(),
+    name: trimmed,
+    collapsed: false,
+  };
+  return { groups: [...groups, created], created };
+}
+
+export function renameFavoriteGroup(
+  groups: readonly FavoriteGroup[],
+  groupId: string,
+  name: string,
+): FavoriteGroup[] {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return [...groups];
+  }
+  return groups.map((g) => (g.id === groupId ? { ...g, name: trimmed } : g));
+}
+
+export function deleteFavoriteGroup(
+  groups: readonly FavoriteGroup[],
+  favorites: readonly FavoriteFolder[],
+  groupId: string,
+): { groups: FavoriteGroup[]; favorites: FavoriteFolder[] } {
+  return {
+    groups: groups.filter((g) => g.id !== groupId),
+    favorites: favorites.map((f) => ((f.groupId ?? null) === groupId ? { ...f, groupId: null } : f)),
+  };
+}
+
+export function toggleFavoriteGroupCollapsed(
+  groups: readonly FavoriteGroup[],
+  groupId: string,
+): FavoriteGroup[] {
+  return groups.map((g) => (g.id === groupId ? { ...g, collapsed: !g.collapsed } : g));
+}
+
+export function moveFavoriteGroup(
+  groups: readonly FavoriteGroup[],
+  groupId: string,
+  direction: 'up' | 'down',
+): FavoriteGroup[] {
+  const idx = groups.findIndex((g) => g.id === groupId);
+  if (idx < 0) {
+    return [...groups];
+  }
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 0 || swapIdx >= groups.length) {
+    return [...groups];
+  }
+  const next = [...groups];
+  const temp = next[idx]!;
+  next[idx] = next[swapIdx]!;
+  next[swapIdx] = temp;
+  return next;
 }
 
 export function updatePane(

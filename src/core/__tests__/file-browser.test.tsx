@@ -2,6 +2,21 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
+import { BrowserSidebar } from '../browser-workspace/components/BrowserSidebar';
+import { FavoriteManagerModal } from '../browser-workspace/components/FavoriteManagerModal';
+import {
+  addFavorite,
+  createFavoriteGroup,
+  deleteFavoriteGroup,
+  loadBrowserWorkspaceState,
+  moveFavorite,
+  moveFavoriteGroup,
+  moveFavoriteToGroup,
+  renameFavorite,
+  renameFavoriteGroup,
+  toggleFavoriteGroupCollapsed,
+} from '../browser-workspace/logic/store';
+import type { BridgeService } from '../services/bridge.service';
 import {
   AddressBreadcrumbBar,
   BrowserWorkspace,
@@ -295,9 +310,24 @@ describe('BrowserWorkspace (OneCommander layout)', () => {
       fireEvent.click(within(leftPane).getByLabelText('新建标签页'));
       expect(within(leftPane).getAllByRole('tab')).toHaveLength(2);
 
-      // Favorite current folder in left pane
-      fireEvent.click(within(leftPane).getByLabelText('收藏当前文件夹'));
-      expect(screen.getByLabelText('取消收藏 D:')).toBeInTheDocument();
+      // Center address bar no longer has an add-favorite button
+      expect(within(leftPane).queryByLabelText('收藏当前文件夹')).not.toBeInTheDocument();
+
+      // Create a favorite group in the left sidebar and add current folder directly into it
+      const favSection = screen.getByRole('region', { name: '收藏夹' });
+      fireEvent.click(within(favSection).getByRole('button', { name: '新建收藏分组' }));
+      const groupInput = within(favSection).getByLabelText('新分组名称');
+      fireEvent.change(groupInput, { target: { value: '常用' } });
+      fireEvent.submit(groupInput.closest('form')!);
+
+      const addToGroupBtn = within(favSection).getByRole('button', {
+        name: '将当前文件夹加入分组 常用',
+      });
+      fireEvent.click(addToGroupBtn);
+      expect(within(favSection).getByLabelText('取消收藏 D:')).toBeInTheDocument();
+      expect(
+        within(favSection).getByRole('button', { name: '当前文件夹已在分组 常用' }),
+      ).toBeDisabled();
 
       // Create folder via dialog
       fireEvent.click(screen.getByRole('button', { name: '新建文件夹' }));
@@ -323,5 +353,349 @@ describe('BrowserWorkspace (OneCommander layout)', () => {
       cleanup();
       await kernel.dispose();
     }
+  });
+});
+
+describe('BrowserSidebar quick access', () => {
+  it('renders desktop, pictures, and downloads shortcuts with active highlight and navigation', async () => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command === IPC_COMMANDS.HOST_LIST_QUICK_ACCESS) {
+        return {
+          entries: [
+            { id: 'desktop', label: '桌面', path: 'C:\\Users\\Demo\\Desktop' },
+            { id: 'pictures', label: '图片', path: 'C:\\Users\\Demo\\Pictures' },
+            { id: 'downloads', label: '下载', path: 'D:\\Downloads' },
+          ],
+        };
+      }
+      if (command === IPC_COMMANDS.FS_LIST_DRIVES) {
+        return { drives: [] };
+      }
+      return {};
+    });
+    const onNavigate = vi.fn();
+    const onOpenInNewTab = vi.fn();
+
+    render(
+      <BrowserSidebar
+        bridge={{ invoke } as unknown as BridgeService}
+        activePath="d:/downloads/"
+        favorites={[]}
+        recents={[]}
+        projects={[]}
+        onNavigate={onNavigate}
+        onOpenInNewTab={onOpenInNewTab}
+        onRemoveFavorite={vi.fn()}
+      />,
+    );
+
+    const section = await screen.findByRole('region', { name: '快捷入口' });
+    const desktopBtn = within(section).getByRole('button', { name: '桌面' });
+    const picturesBtn = within(section).getByRole('button', { name: '图片' });
+    const downloadsBtn = within(section).getByRole('button', { name: '下载' });
+
+    expect(downloadsBtn).toHaveClass('is-active');
+    expect(desktopBtn).not.toHaveClass('is-active');
+
+    fireEvent.click(desktopBtn);
+    expect(onNavigate).toHaveBeenCalledWith('C:\\Users\\Demo\\Desktop');
+
+    fireEvent.click(picturesBtn);
+    expect(onNavigate).toHaveBeenCalledWith('C:\\Users\\Demo\\Pictures');
+
+    fireEvent(downloadsBtn, new MouseEvent('auxclick', { button: 1, bubbles: true }));
+    expect(onOpenInNewTab).toHaveBeenCalledWith('D:\\Downloads');
+  });
+
+  it('hides the quick access section when no entries are returned', async () => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command === IPC_COMMANDS.HOST_LIST_QUICK_ACCESS) {
+        return { entries: [] };
+      }
+      if (command === IPC_COMMANDS.FS_LIST_DRIVES) {
+        return { drives: [] };
+      }
+      return {};
+    });
+
+    render(
+      <BrowserSidebar
+        bridge={{ invoke } as unknown as BridgeService}
+        activePath=""
+        favorites={[]}
+        recents={[]}
+        projects={[]}
+        onNavigate={vi.fn()}
+        onOpenInNewTab={vi.fn()}
+        onRemoveFavorite={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.HOST_LIST_QUICK_ACCESS, {});
+    });
+    expect(screen.queryByRole('region', { name: '快捷入口' })).not.toBeInTheDocument();
+  });
+});
+
+describe('favorites grouping and management', () => {
+  it('migrates legacy favorites state and manages groups and item ordering cleanly', () => {
+    localStorage.setItem(
+      BROWSER_WORKSPACE_STORAGE_KEY,
+      JSON.stringify({
+        favorites: [
+          { path: 'D:\\Design', label: '设计' },
+          { path: 'D:\\Orphan', label: '孤立', groupId: 'missing-group' },
+        ],
+      }),
+    );
+
+    const hydrated = loadBrowserWorkspaceState();
+    expect(hydrated.favoriteGroups).toEqual([]);
+    expect(hydrated.favorites).toEqual([
+      { path: 'D:\\Design', label: '设计', groupId: null },
+      { path: 'D:\\Orphan', label: '孤立', groupId: null },
+    ]);
+
+    const g1Res = createFavoriteGroup([], '工作');
+    const g2Res = createFavoriteGroup(g1Res.groups, '素材');
+    const g1 = g1Res.created!;
+    const g2 = g2Res.created!;
+
+    let groups = renameFavoriteGroup(g2Res.groups, g1.id, '项目');
+    expect(groups.map((g) => g.name)).toEqual(['项目', '素材']);
+
+    groups = moveFavoriteGroup(groups, g2.id, 'up');
+    expect(groups.map((g) => g.id)).toEqual([g2.id, g1.id]);
+
+    groups = toggleFavoriteGroupCollapsed(groups, g2.id);
+    expect(groups[0]!.collapsed).toBe(true);
+
+    let favs = addFavorite([], 'D:\\A', 'A', g1.id);
+    favs = addFavorite(favs, 'D:\\B', 'B', g2.id);
+    favs = addFavorite(favs, 'D:\\C', 'C', g1.id);
+    // Reorder C up within g1 -> swaps with A without affecting B in g2
+    favs = moveFavorite(favs, 'D:\\C', 'up');
+    expect(favs.map((f) => f.label)).toEqual(['C', 'B', 'A']);
+
+    favs = renameFavorite(favs, 'D:\\C', 'C-重命名');
+    expect(favs[0]!.label).toBe('C-重命名');
+
+    favs = moveFavoriteToGroup(favs, 'D:\\B', g1.id);
+    expect(favs.find((f) => f.path === 'D:\\B')?.groupId).toBe(g1.id);
+
+    // Deleting a group preserves its favorites as ungrouped
+    const deleted = deleteFavoriteGroup(groups, favs, g1.id);
+    expect(deleted.groups.map((g) => g.id)).toEqual([g2.id]);
+    expect(deleted.favorites.every((f) => f.groupId === null)).toBe(true);
+  });
+
+  it('renders grouped favorites, inline group creation, and drag-and-drop in BrowserSidebar', async () => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command === IPC_COMMANDS.HOST_LIST_QUICK_ACCESS) return { entries: [] };
+      if (command === IPC_COMMANDS.FS_LIST_DRIVES) return { drives: [] };
+      return {};
+    });
+    const onCreateGroup = vi.fn();
+    const onToggleCollapsed = vi.fn();
+    const onMoveToGroup = vi.fn();
+    const onAddFavoriteToGroup = vi.fn();
+    const onOpenManager = vi.fn();
+
+    render(
+      <BrowserSidebar
+        bridge={{ invoke } as unknown as BridgeService}
+        activePath={'D:\\Work'}
+        favorites={[
+          { path: 'D:\\Work', label: '工作区', groupId: 'g-work' },
+          { path: 'D:\\Inbox', label: '收件箱', groupId: null },
+        ]}
+        favoriteGroups={[
+          { id: 'g-work', name: '常用项目', collapsed: false },
+          { id: 'g-empty', name: '归档', collapsed: false },
+        ]}
+        recents={[]}
+        projects={[]}
+        onNavigate={vi.fn()}
+        onOpenInNewTab={vi.fn()}
+        onRemoveFavorite={vi.fn()}
+        onAddFavoriteToGroup={onAddFavoriteToGroup}
+        onCreateFavoriteGroup={onCreateGroup}
+        onToggleFavoriteGroupCollapsed={onToggleCollapsed}
+        onMoveFavoriteToGroup={onMoveToGroup}
+        onOpenFavoriteManager={onOpenManager}
+      />,
+    );
+
+    const favSection = await screen.findByRole('region', { name: '收藏夹' });
+    expect(within(favSection).getByText('常用项目')).toBeInTheDocument();
+    expect(within(favSection).getByText('归档')).toBeInTheDocument();
+    expect(within(favSection).getByText('未分组')).toBeInTheDocument();
+    expect(within(favSection).getByText('工作区')).toBeInTheDocument();
+    expect(within(favSection).getByText('收件箱')).toBeInTheDocument();
+
+    // Active path is already in g-work so its + button is disabled
+    expect(
+      within(favSection).getByRole('button', { name: '当前文件夹已在分组 常用项目' }),
+    ).toBeDisabled();
+
+    // Adding active path to another group or ungrouped works directly from group header
+    fireEvent.click(within(favSection).getByRole('button', { name: '将当前文件夹加入分组 归档' }));
+    expect(onAddFavoriteToGroup).toHaveBeenCalledWith('D:\\Work', 'g-empty');
+    fireEvent.click(within(favSection).getByRole('button', { name: '将当前文件夹加入未分组' }));
+    expect(onAddFavoriteToGroup).toHaveBeenCalledWith('D:\\Work', null);
+
+    fireEvent.click(within(favSection).getByRole('button', { name: /^常用项目/ }));
+    expect(onToggleCollapsed).toHaveBeenCalledWith('g-work');
+
+    fireEvent.click(within(favSection).getByRole('button', { name: '新建收藏分组' }));
+    const groupInput = within(favSection).getByLabelText('新分组名称');
+    fireEvent.change(groupInput, { target: { value: '参考资料' } });
+    fireEvent.keyDown(groupInput, { key: 'Enter' });
+    fireEvent.submit(groupInput.closest('form')!);
+    expect(onCreateGroup).toHaveBeenCalledWith('参考资料');
+
+    // Drag ungrouped favorite into empty group
+    const dataMap = new Map<string, string>();
+    const dataTransfer = {
+      types: ['application/x-filelane-fav-path'],
+      dropEffect: 'move',
+      effectAllowed: 'move',
+      setData: (k: string, v: string) => dataMap.set(k, v),
+      getData: (k: string) => dataMap.get(k) ?? '',
+    };
+    const inboxRow = within(favSection).getByText('收件箱').closest('.fl-bw-nav-row')!;
+    const archiveHeader = within(favSection).getByRole('button', { name: /^归档/ });
+    fireEvent.dragStart(inboxRow, { dataTransfer });
+    fireEvent.dragOver(archiveHeader, { dataTransfer });
+    fireEvent.drop(archiveHeader, { dataTransfer });
+    expect(onMoveToGroup).toHaveBeenCalledWith('D:\\Inbox', 'g-empty');
+
+    fireEvent.click(within(favSection).getByRole('button', { name: '管理收藏夹与分组' }));
+    expect(onOpenManager).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports managing groups and favorites inside FavoriteManagerModal', () => {
+    const onCreateGroup = vi.fn();
+    const onRenameGroup = vi.fn();
+    const onDeleteGroup = vi.fn();
+    const onMoveGroup = vi.fn();
+    const onAddFavorite = vi.fn();
+    const onRenameFavorite = vi.fn();
+    const onMoveFavoriteToGroup = vi.fn();
+    const onMoveFavorite = vi.fn();
+    const onRemoveFavorite = vi.fn();
+
+    render(
+      <FavoriteManagerModal
+        favorites={[
+          { path: 'D:\\Brand', label: '品牌', groupId: 'g1' },
+          { path: 'D:\\Ref', label: '参考', groupId: null },
+        ]}
+        favoriteGroups={[
+          { id: 'g1', name: '项目', collapsed: false },
+          { id: 'g2', name: '素材', collapsed: false },
+        ]}
+        activePath={'D:\\Current'}
+        onClose={vi.fn()}
+        onAddFavorite={onAddFavorite}
+        onRemoveFavorite={onRemoveFavorite}
+        onRenameFavorite={onRenameFavorite}
+        onMoveFavoriteToGroup={onMoveFavoriteToGroup}
+        onMoveFavorite={onMoveFavorite}
+        onCreateGroup={onCreateGroup}
+        onRenameGroup={onRenameGroup}
+        onDeleteGroup={onDeleteGroup}
+        onMoveGroup={onMoveGroup}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: '管理收藏夹' });
+
+    // Create group
+    const newGroupInput = within(dialog).getByPlaceholderText('输入新分组名称…');
+    fireEvent.change(newGroupInput, { target: { value: '交付' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '新建分组' }));
+    expect(onCreateGroup).toHaveBeenCalledWith('交付');
+
+    // Rename group
+    fireEvent.click(within(dialog).getByRole('button', { name: '重命名分组 项目' }));
+    const editGroupInput = within(dialog).getByLabelText('编辑分组 项目');
+    fireEvent.change(editGroupInput, { target: { value: '重点项目' } });
+    fireEvent.keyDown(editGroupInput, { key: 'Enter' });
+    expect(onRenameGroup).toHaveBeenCalledWith('g1', '重点项目');
+
+    // Reorder and delete group
+    fireEvent.click(within(dialog).getByRole('button', { name: '下移分组 项目' }));
+    expect(onMoveGroup).toHaveBeenCalledWith('g1', 'down');
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除分组 素材' }));
+    expect(onDeleteGroup).toHaveBeenCalledWith('g2');
+
+    // Quick add current directory into selected group
+    fireEvent.change(within(dialog).getByLabelText('收藏目标分组'), { target: { value: 'g1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '收藏当前目录' }));
+    expect(onAddFavorite).toHaveBeenCalledWith('D:\\Current', 'Current', 'g1');
+
+    // Move favorite between groups
+    fireEvent.change(within(dialog).getByLabelText('参考 所属分组'), { target: { value: 'g1' } });
+    expect(onMoveFavoriteToGroup).toHaveBeenCalledWith('D:\\Ref', 'g1');
+
+    // Rename and remove favorite
+    fireEvent.click(within(dialog).getByRole('button', { name: '重命名收藏 品牌' }));
+    const editFavInput = within(dialog).getByLabelText('编辑收藏名称 品牌');
+    fireEvent.change(editFavInput, { target: { value: '主品牌' } });
+    fireEvent.keyDown(editFavInput, { key: 'Enter' });
+    expect(onRenameFavorite).toHaveBeenCalledWith('D:\\Brand', '主品牌');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '移除收藏 参考' }));
+    expect(onRemoveFavorite).toHaveBeenCalledWith('D:\\Ref');
+  });
+});
+
+describe('BrowserSidebar drive categories', () => {
+  it('groups drives into local, network, and virtual sections with real names', async () => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command === IPC_COMMANDS.HOST_LIST_QUICK_ACCESS) {
+        return { entries: [] };
+      }
+      if (command === IPC_COMMANDS.FS_LIST_DRIVES) {
+        return {
+          drives: [
+            { name: 'C:', path: 'C:\\', label: '系统 (C:)', kind: 'local', fs: 'NTFS', removable: false },
+            { name: 'E:', path: 'E:\\', label: '素材U盘 (E:)', removable: true },
+            { name: 'Z:', path: 'Z:\\', label: 'media (\\\\nas) (Z:)', kind: 'network', fs: 'NTFS' },
+            { name: 'R:', path: 'R:\\', label: '虚拟磁盘 (R:)', kind: 'virtual', fs: 'WinFsp' },
+          ],
+        };
+      }
+      return {};
+    });
+
+    const onNavigate = vi.fn();
+    render(
+      <BrowserSidebar
+        bridge={{ invoke } as unknown as BridgeService}
+        activePath={'C:\\'}
+        favorites={[]}
+        recents={[]}
+        projects={[]}
+        onNavigate={onNavigate}
+        onOpenInNewTab={vi.fn()}
+        onRemoveFavorite={vi.fn()}
+      />,
+    );
+
+    const localGroup = await screen.findByRole('group', { name: '本地驱动器' });
+    const networkGroup = screen.getByRole('group', { name: '网络驱动器' });
+    const virtualGroup = screen.getByRole('group', { name: '虚拟驱动器' });
+
+    expect(within(localGroup).getByRole('button', { name: '系统 (C:)' })).toBeInTheDocument();
+    // Legacy entry without kind falls back to local
+    expect(within(localGroup).getByRole('button', { name: '素材U盘 (E:)' })).toBeInTheDocument();
+    expect(within(networkGroup).getByRole('button', { name: 'media (\\\\nas) (Z:)' })).toBeInTheDocument();
+    expect(within(virtualGroup).getByRole('button', { name: '虚拟磁盘 (R:)' })).toBeInTheDocument();
+
+    fireEvent.click(within(networkGroup).getByRole('button', { name: 'media (\\\\nas) (Z:)' }));
+    expect(onNavigate).toHaveBeenCalledWith('Z:\\');
   });
 });

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
 import FileIcon from 'kubai-icons-react/line/icons/file';
 import FolderIcon from 'kubai-icons-react/line/icons/folder';
@@ -11,31 +11,54 @@ import {
   defaultNormalizePath,
   formatFileSize,
   getFileExtension,
+  getFileStem,
   mediaCategoryOf,
+  type FileBrowserClipboardState,
   type FileBrowserItem,
   type NavigationHistoryState,
 } from '../../file-browser';
 import type { FrontendKernel } from '../../kernel/kernel';
 import { getParentPath, splitPathBreadcrumbs } from '../../shell/projectStore';
+import {
+  BrowserContextMenu,
+  openClassicNativeMenu,
+  toPhysicalScreenPos,
+  type BrowserContextMenuRequest,
+} from './BrowserContextMenu';
 
 export interface MillerColumnsViewProps {
   kernel: FrontendKernel;
   currentPath: string;
   history: NavigationHistoryState;
   showHidden: boolean;
-  isFavorite: (path: string) => boolean;
   refreshTick: number;
   selectedPath: string | null;
+  clipboard?: FileBrowserClipboardState | null;
+  renamingItemId?: string | null;
+  onRenamingChange?: (id: string | null) => void;
+  onRenameItem?: (item: FileBrowserItem, newName: string) => Promise<void>;
   onNavigate: (path: string) => void;
   onGoBack: () => void;
   onGoForward: () => void;
   onGoHistoryIndex: (index: number) => void;
   onRefresh: () => void;
-  onToggleFavorite: (path: string) => void;
   onSelectItem: (item: FileBrowserItem | null) => void;
   onOpenItem: (item: FileBrowserItem) => void;
   onQuickLook: (item: FileBrowserItem) => void;
   onCreateFolder: (parentPath: string) => void;
+  onRenameRequest?: (item: FileBrowserItem) => void;
+  onCopyItems?: (items: FileBrowserItem[]) => void;
+  onCutItems?: (items: FileBrowserItem[]) => void;
+  onPaste?: (targetDir: string) => void;
+  onDeleteItems?: (items: FileBrowserItem[], permanent: boolean) => void;
+  onRevealPath?: (path: string) => void;
+  onOpenLocation?: (targetPath: string) => void;
+  onNewFileCreated?: (filePath: string) => void;
+  onCopyPaths?: (items: FileBrowserItem[], quoted: boolean, fallbackPath?: string) => void;
+  onShowProperties?: (items: FileBrowserItem[], currentPath: string) => void;
+  onPromoteToProject?: (path: string) => void;
+  pendingSelectPath?: { path: string; rename?: boolean } | null;
+  onPendingSelectConsumed?: () => void;
 }
 
 function toBrowserItem(entry: IndexedEntrySummary): FileBrowserItem {
@@ -63,31 +86,233 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   currentPath,
   history,
   showHidden,
-  isFavorite,
   refreshTick,
   selectedPath,
+  clipboard = null,
+  renamingItemId = null,
+  onRenamingChange,
+  onRenameItem,
   onNavigate,
   onGoBack,
   onGoForward,
   onGoHistoryIndex,
   onRefresh,
-  onToggleFavorite,
   onSelectItem,
   onOpenItem,
   onQuickLook,
   onCreateFolder,
+  onRenameRequest,
+  onCopyItems,
+  onCutItems,
+  onPaste,
+  onDeleteItems,
+  onRevealPath,
+  onOpenLocation,
+  onNewFileCreated,
+  onCopyPaths,
+  onShowProperties,
+  onPromoteToProject,
+  pendingSelectPath,
+  onPendingSelectConsumed,
 }: MillerColumnsViewProps) {
+  const completePath = useCallback(async (query:string) => {
+    if(!kernel.bridge.isTauri?.())return [];
+    return (await kernel.bridge.invoke(IPC_COMMANDS.FS_TOOLS,{op:'complete',query,hidden:showHidden})).paths ?? [];
+  },[kernel.bridge,showHidden]);
   const [columnCache, setColumnCache] = useState<Map<string, IndexedEntrySummary[]>>(() => new Map());
+  const [totals,setTotals]=useState<Map<string,number>>(()=>new Map());
   const [loadingCols, setLoadingCols] = useState<Set<string>>(() => new Set());
   const [filterText, setFilterText] = useState('');
+  const [menu, setMenu] = useState<BrowserContextMenuRequest | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+
+  const openColumnMenu = (
+    item: FileBrowserItem | null,
+    colPath: string,
+    event: MouseEvent<HTMLElement>,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (item) {
+      onSelectItem(item);
+    }
+    const targetItems = item ? [item] : [];
+    const targetKind = targetItems.length > 0 ? 'items' : 'background';
+    const { screenX, screenY } = toPhysicalScreenPos(event);
+    const nextRequest: BrowserContextMenuRequest = {
+      x: event.clientX,
+      y: event.clientY,
+      screenX,
+      screenY,
+      targetKind,
+      items: targetItems,
+      currentPath: colPath,
+    };
+
+    if (event.shiftKey) {
+      setMenu(null);
+      void openClassicNativeMenu(
+        kernel,
+        {
+          targetKind,
+          paths: targetItems.map((it) => it.path),
+          dir: colPath || null,
+          screenX: nextRequest.screenX,
+          screenY: nextRequest.screenY,
+          extended: true,
+        },
+        {
+          onRename: item && onRenameRequest ? () => onRenameRequest(item) : undefined,
+          onOpenLocation: (p) => (onOpenLocation ? onOpenLocation(p) : onRevealPath?.(p)),
+          onRefresh,
+          onCreateFolder: colPath ? () => onCreateFolder(colPath) : undefined,
+          onNewFileCreated,
+        },
+      ).then((opened) => {
+        if (!opened) {
+          setMenu(nextRequest);
+        }
+      });
+      return;
+    }
+
+    setMenu(nextRequest);
+  };
 
   const breadcrumbs = useMemo(
     () => (currentPath ? splitPathBreadcrumbs(currentPath) : []),
     [currentPath],
   );
   const canGoUp = currentPath ? getParentPath(currentPath) !== null : false;
-  const favActive = currentPath ? isFavorite(currentPath) : false;
+
+  const allLoadedItems = useMemo(() => {
+    const out: FileBrowserItem[] = [];
+    for (const seg of breadcrumbs) {
+      const key = `${defaultNormalizePath(seg.path)}#${refreshTick}#${showHidden}`;
+      const list = columnCache.get(key);
+      if (list) {
+        for (const entry of list) {
+          out.push(toBrowserItem(entry));
+        }
+      }
+    }
+    return out;
+  }, [breadcrumbs, columnCache, refreshTick, showHidden]);
+
+  const selectedItem = useMemo(() => {
+    if (!selectedPath) return null;
+    const norm = defaultNormalizePath(selectedPath);
+    return allLoadedItems.find((it) => defaultNormalizePath(it.path) === norm) ?? null;
+  }, [allLoadedItems, selectedPath]);
+
+  // Focus & select stem when inline rename starts in Miller columns
+  useEffect(() => {
+    if (!renamingItemId) return;
+    const norm = defaultNormalizePath(renamingItemId);
+    const target = allLoadedItems.find((it) => defaultNormalizePath(it.path) === norm);
+    if (!target) return;
+    setRenameDraft(target.name);
+    window.setTimeout(() => {
+      const input = renameInputRef.current;
+      if (!input) return;
+      input.focus();
+      const stem = getFileStem(target.name, target.isDir);
+      input.setSelectionRange(0, stem.length);
+    }, 0);
+  }, [renamingItemId, allLoadedItems]);
+
+  // Select / rename once a newly created or located target loads in any column
+  useEffect(() => {
+    if (!pendingSelectPath) return;
+    const norm = defaultNormalizePath(pendingSelectPath.path);
+    const match = allLoadedItems.find((it) => defaultNormalizePath(it.path) === norm);
+    if (!match) return;
+    onSelectItem(match);
+    if (pendingSelectPath.rename) {
+      onRenamingChange?.(match.id);
+    }
+    onPendingSelectConsumed?.();
+  }, [pendingSelectPath, allLoadedItems, onSelectItem, onRenamingChange, onPendingSelectConsumed]);
+
+  const commitRename = async (item: FileBrowserItem) => {
+    const trimmed = renameDraft.trim();
+    onRenamingChange?.(null);
+    if (!trimmed || trimmed === item.name || !onRenameItem) {
+      return;
+    }
+    await onRenameItem(item, trimmed);
+  };
+
+  const handleContainerKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    const isEditable =
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable);
+    if (e.key === 'F5') {
+      e.preventDefault();
+      onRefresh();
+      return;
+    }
+    if (isEditable) return;
+
+    const picked = selectedItem ? [selectedItem] : [];
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+      if (currentPath) {
+        e.preventDefault();
+        onCreateFolder(currentPath);
+      }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') {
+      if (onCopyPaths) {
+        e.preventDefault();
+        onCopyPaths(picked, false, currentPath);
+      }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.key.toLowerCase() === 'c') {
+      if (onCopyPaths) {
+        e.preventDefault();
+        onCopyPaths(picked, true, currentPath);
+      }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c' && picked.length > 0) {
+      e.preventDefault();
+      onCopyItems?.(picked);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'x' && picked.length > 0) {
+      e.preventDefault();
+      onCutItems?.(picked);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v' && currentPath) {
+      e.preventDefault();
+      onPaste?.(selectedItem?.isDir ? selectedItem.path : currentPath);
+      return;
+    }
+    if (e.key === 'F2' && selectedItem) {
+      e.preventDefault();
+      onRenameRequest?.(selectedItem);
+      return;
+    }
+    if (e.key === 'Delete' && picked.length > 0) {
+      e.preventDefault();
+      onDeleteItems?.(picked, e.shiftKey);
+      return;
+    }
+    if (e.altKey && e.key === 'Enter' && onShowProperties) {
+      e.preventDefault();
+      onShowProperties(picked, currentPath);
+      return;
+    }
+  };
 
   useEffect(() => {
     if (breadcrumbs.length === 0) return;
@@ -105,6 +330,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
         })
         .then((res) => {
           if (!alive) return;
+          setTotals(prev=>new Map(prev).set(key,res.totalCount));
           setColumnCache((prev) => {
             const next = new Map(prev);
             next.set(key, res.entries);
@@ -133,6 +359,15 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     };
   }, [breadcrumbs, kernel.bridge, refreshTick, showHidden, columnCache]);
 
+  const loadNext = async(key:string,path:string,entries:IndexedEntrySummary[])=>{
+    setLoadingCols(prev=>new Set(prev).add(key));
+    try{
+      const page=await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN,{parentPath:path,offset:entries.length,limit:500,includeHidden:showHidden});
+      setTotals(prev=>new Map(prev).set(key,page.totalCount));
+      setColumnCache(prev=>prev.get(key)===entries?new Map(prev).set(key,[...entries,...page.entries]):prev);
+    }catch(e){kernel.ui.pushToast(String(e),'error')}
+    finally{setLoadingCols(prev=>{const next=new Set(prev);next.delete(key);return next})}
+  };
   // Auto-scroll right to reveal the newest column
   useEffect(() => {
     const el = scrollerRef.current;
@@ -144,9 +379,13 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   const normalizedFilter = filterText.trim().toLowerCase();
 
   return (
-    <div className="fl-bw-columns-wrap" data-testid="bw-miller-columns">
+    <div
+      className="fl-bw-columns-wrap"
+      data-testid="bw-miller-columns"
+      onKeyDown={handleContainerKeyDown}
+    >
       <div className="fl-bw-columns-top">
-        <AddressBreadcrumbBar
+        <AddressBreadcrumbBar completePath={completePath}
           currentPath={currentPath}
           breadcrumbs={breadcrumbs}
           canGoBack={canNavigateBack(history)}
@@ -163,19 +402,6 @@ export const MillerColumnsView = memo(function MillerColumnsView({
           onRefresh={onRefresh}
           onNavigate={onNavigate}
           onSelectHistoryIndex={onGoHistoryIndex}
-          trailingSlot={
-            currentPath ? (
-              <button
-                type="button"
-                className={favActive ? 'fl-fb-icon-btn is-fav' : 'fl-fb-icon-btn'}
-                title={favActive ? '取消收藏' : '收藏当前文件夹'}
-                aria-label={favActive ? '取消收藏' : '收藏当前文件夹'}
-                onClick={() => onToggleFavorite(currentPath)}
-              >
-                {favActive ? '★' : '☆'}
-              </button>
-            ) : null
-          }
         />
         <div className="fl-bw-columns-bar">
           <input
@@ -225,9 +451,20 @@ export const MillerColumnsView = memo(function MillerColumnsView({
               >
                 <div className="fl-bw-column-header" title={seg.path}>
                   <span className="truncate">{seg.label}</span>
-                  <small>{filtered.length}</small>
+                  {rawEntries.length<(totals.get(key)??0)?<button className="fl-bw-btn" disabled={isLoading} onClick={()=>void loadNext(key,seg.path,rawEntries)}>更多 {rawEntries.length}/{totals.get(key)}</button>:<small>{filtered.length}</small>}
                 </div>
-                <div className="fl-bw-column-list">
+                <div
+                  className="fl-bw-column-list"
+                  onContextMenu={(e) => {
+                    const target = e.target;
+                    const isBlank = !(
+                      target instanceof Element && target.closest('.fl-bw-col-item, input')
+                    );
+                    if (isBlank) {
+                      openColumnMenu(null, seg.path, e);
+                    }
+                  }}
+                >
                   {isLoading && rawEntries.length === 0 ? (
                     <div className="fl-bw-tree-hint">加载中…</div>
                   ) : filtered.length === 0 ? (
@@ -240,6 +477,41 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                         (nextSegKey !== null && entryKey === nextSegKey) ||
                         (selectedPath !== null && entryKey === defaultNormalizePath(selectedPath));
                       const item = toBrowserItem(entry);
+                      const isRenaming =
+                        renamingItemId !== null &&
+                        defaultNormalizePath(renamingItemId) === entryKey;
+                      if (isRenaming) {
+                        return (
+                          <div
+                            key={entry.path}
+                            className="fl-bw-col-item is-selected"
+                            title={entry.path}
+                          >
+                            {isDir ? <FolderIcon size={13} /> : <FileIcon size={13} />}
+                            <input
+                              ref={renameInputRef}
+                              type="text"
+                              className="fl-fb-rename-input"
+                              aria-label="重命名"
+                              value={renameDraft}
+                              onClick={(e) => e.stopPropagation()}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              onBlur={() => void commitRename(item)}
+                              onKeyDown={(e) => {
+                                e.stopPropagation();
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void commitRename(item);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  onRenamingChange?.(null);
+                                }
+                              }}
+                            />
+                          </div>
+                        );
+                      }
                       return (
                         <button
                           key={entry.path}
@@ -257,6 +529,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                           onDoubleClick={() => {
                             if (!isDir) onOpenItem(item);
                           }}
+                          onContextMenu={(e) => openColumnMenu(item, seg.path, e)}
                           onKeyDown={(e) => {
                             if (e.key === ' ' && !isDir) {
                               e.preventDefault();
@@ -281,6 +554,28 @@ export const MillerColumnsView = memo(function MillerColumnsView({
           })
         )}
       </div>
+
+      <BrowserContextMenu
+        kernel={kernel}
+        request={menu}
+        isDualMode={false}
+        clipboard={clipboard}
+        onClose={() => setMenu(null)}
+        onRefresh={onRefresh}
+        onNavigate={onNavigate}
+        onOpenItem={onOpenItem}
+        onQuickLook={onQuickLook}
+        onRenameStart={(item) => onRenameRequest?.(item)}
+        onCopyItems={(list) => onCopyItems?.(list)}
+        onCutItems={(list) => onCutItems?.(list)}
+        onPaste={(dir) => onPaste?.(dir)}
+        onCreateFolder={onCreateFolder}
+        onDeleteItems={(list, permanent) => onDeleteItems?.(list, permanent)}
+        onRevealPath={(path) => onRevealPath?.(path)}
+        onOpenLocation={onOpenLocation}
+        onNewFileCreated={onNewFileCreated}
+        onPromoteToProject={onPromoteToProject}
+      />
     </div>
   );
 });

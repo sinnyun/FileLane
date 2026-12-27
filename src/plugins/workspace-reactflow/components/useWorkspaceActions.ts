@@ -6,7 +6,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
-import { markWorkingFile } from './workingFiles';
+import { getWorkingToggleSize, markWorkingFile } from './workingFiles';
 import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, IndexedEntrySummary, Point2D } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -77,6 +77,80 @@ export function useWorkspaceActions({
   setFocusedContainerId,
   setChildDragGhost,
 }: UseWorkspaceActionsParams) {
+  const applyResizeItem = useCallback(
+    (itemId: string, position: Point2D, size: { width: number; height: number }) => {
+      const stateSnap = ctx.canvasState.getState();
+      const existing = stateSnap.items.get(itemId);
+      if (!existing) {
+        return;
+      }
+      const isFolder = existing.kind === 'folder' || existing.kind === 'group';
+      const minW = isFolder ? 160 : 36;
+      const minH = isFolder ? 100 : 36;
+      const nextPosition = {
+        x: Math.round(position.x),
+        y: Math.round(position.y),
+      };
+      const nextSize = {
+        width: Math.max(minW, Math.round(size.width)),
+        height: Math.max(minH, Math.round(size.height)),
+      };
+      const nextMeta = isFolder
+        ? { ...existing.metadata, sizePolicy: 'manual' as const }
+        : existing.metadata;
+      const patches: Array<{ id: string } & Partial<CanvasItem>> = [
+        {
+          id: itemId,
+          position: nextPosition,
+          size: nextSize,
+          ...(isFolder ? { metadata: nextMeta } : {}),
+        },
+      ];
+      if (isFolder) {
+        const nextItems = new Map(stateSnap.items);
+        nextItems.set(itemId, {
+          ...existing,
+          position: nextPosition,
+          size: nextSize,
+          metadata: nextMeta,
+        });
+        const reflow = computeSubfolderTreeLayout(nextItems, stateSnap.relations, itemId);
+        const patchedIds = new Set<string>([itemId]);
+        if (reflow.size > 1) {
+          for (const [id, pos] of reflow) {
+            if (id === itemId) {
+              continue;
+            }
+            const cur = nextItems.get(id);
+            if (
+              cur &&
+              (Math.round(cur.position.x) !== pos.x || Math.round(cur.position.y) !== pos.y)
+            ) {
+              patches.push({ id, position: pos });
+              patchedIds.add(id);
+              nextItems.set(id, { ...cur, position: pos });
+            }
+          }
+        }
+        // Minimum-displacement collision avoidance merged into the same undo step.
+        const avoidance = computeCollisionAvoidancePatches(
+          nextItems,
+          itemId,
+          nextPosition,
+          nextSize,
+          DEFAULT_COLLISION_GAP,
+        );
+        for (const patch of avoidance) {
+          if (!patchedIds.has(patch.id)) {
+            patches.push(patch);
+          }
+        }
+      }
+      ctx.canvasState.commitGraph({ patches });
+    },
+    [ctx],
+  );
+
   const actions = useMemo<WorkspaceActions>(
     () => ({
       insertOnRelation: (relationId, center) => {
@@ -301,14 +375,24 @@ export function useWorkspaceActions({
         const startX = event.clientX;
         const startY = event.clientY;
         const sourceNodeEl = event.currentTarget.closest('.fl-rf-node');
+        const fromWorkingPanel = Boolean(event.currentTarget.closest('[data-working-folder]'));
         const sourceRect = sourceNodeEl?.getBoundingClientRect() ?? null;
         let dragging = false;
         let exitedFocus = false;
+        let hoveredWorkingEl: HTMLElement | null = null;
+
+        const clearWorkingHover = () => {
+          if (hoveredWorkingEl) {
+            delete hoveredWorkingEl.dataset.workingDragOver;
+            hoveredWorkingEl = null;
+          }
+        };
 
         const isInsideRect = (x: number, y: number, rect: DOMRect | null): boolean =>
           rect !== null && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 
         const cleanup = () => {
+          clearWorkingHover();
           window.removeEventListener('pointermove', onMove, true);
           window.removeEventListener('pointerup', onUp, true);
           window.removeEventListener('pointercancel', onCancel, true);
@@ -319,12 +403,23 @@ export function useWorkspaceActions({
           setChildDragGhost(null);
         };
 
-        const workingTarget = (event: PointerEvent) => {
-          const panel = document.elementFromPoint(event.clientX, event.clientY)
-            ?.closest<HTMLElement>('[data-working-folder]');
+        const getWorkingTargetEl = (moveOrUp: PointerEvent): HTMLElement | null => {
+          if (fromWorkingPanel) return null;
+          return (
+            document
+              .elementFromPoint(moveOrUp.clientX, moveOrUp.clientY)
+              ?.closest<HTMLElement>('[data-working-folder]') ?? null
+          );
+        };
+
+        const workingTarget = (moveOrUp: PointerEvent) => {
+          const panel = getWorkingTargetEl(moveOrUp);
           if (!panel) return null;
-          return panel.dataset.workingFolder === sourceFolderId &&
-            childItem.kind !== 'folder' && childItem.kind !== 'group';
+          return (
+            panel.dataset.workingFolder === sourceFolderId &&
+            childItem.kind !== 'folder' &&
+            childItem.kind !== 'group'
+          );
         };
 
         const computeCanDrop = (x: number, y: number): boolean => {
@@ -345,7 +440,17 @@ export function useWorkspaceActions({
             dragging = true;
           }
           moveEvent.preventDefault();
+          const panelEl = getWorkingTargetEl(moveEvent);
           const working = workingTarget(moveEvent);
+          if (working === true && panelEl) {
+            if (hoveredWorkingEl !== panelEl) {
+              clearWorkingHover();
+              hoveredWorkingEl = panelEl;
+              hoveredWorkingEl.dataset.workingDragOver = 'true';
+            }
+          } else {
+            clearWorkingHover();
+          }
           const canDrop = working ?? computeCanDrop(moveEvent.clientX, moveEvent.clientY);
           if (working === null && canDrop && !exitedFocus && focusedContainerId === sourceFolderId) {
             exitedFocus = true;
@@ -368,7 +473,16 @@ export function useWorkspaceActions({
             cleanup();
             const folder = ctx.canvasState.getState().items.get(sourceFolderId);
             const patch = working && folder && markWorkingFile(folder, childItem);
-            if (patch) actions.updateItemMetadata(sourceFolderId, patch);
+            if (folder && patch) {
+              if (folder.metadata.workingOpen !== true) {
+                applyResizeItem(
+                  sourceFolderId,
+                  folder.position,
+                  getWorkingToggleSize(folder.size, true, folder.metadata),
+                );
+              }
+              actions.updateItemMetadata(sourceFolderId, patch);
+            }
             return;
           }
           const wasDragging = dragging;
@@ -553,76 +667,7 @@ export function useWorkspaceActions({
           ctx.ui.pushToast(`已收起「${target.title}」分支`, 'info', 1800);
         }
       },
-      resizeItem: (itemId, position, size) => {
-        const stateSnap = ctx.canvasState.getState();
-        const existing = stateSnap.items.get(itemId);
-        if (!existing) {
-          return;
-        }
-        const isFolder = existing.kind === 'folder' || existing.kind === 'group';
-        const minW = isFolder ? 160 : 36;
-        const minH = isFolder ? 100 : 36;
-        const nextPosition = {
-          x: Math.round(position.x),
-          y: Math.round(position.y),
-        };
-        const nextSize = {
-          width: Math.max(minW, Math.round(size.width)),
-          height: Math.max(minH, Math.round(size.height)),
-        };
-        const nextMeta = isFolder
-          ? { ...existing.metadata, sizePolicy: 'manual' as const }
-          : existing.metadata;
-        const patches: Array<{ id: string } & Partial<CanvasItem>> = [
-          {
-            id: itemId,
-            position: nextPosition,
-            size: nextSize,
-            ...(isFolder ? { metadata: nextMeta } : {}),
-          },
-        ];
-        if (isFolder) {
-          const nextItems = new Map(stateSnap.items);
-          nextItems.set(itemId, {
-            ...existing,
-            position: nextPosition,
-            size: nextSize,
-            metadata: nextMeta,
-          });
-          const reflow = computeSubfolderTreeLayout(nextItems, stateSnap.relations, itemId);
-          const patchedIds = new Set<string>([itemId]);
-          if (reflow.size > 1) {
-            for (const [id, pos] of reflow) {
-              if (id === itemId) {
-                continue;
-              }
-              const cur = nextItems.get(id);
-              if (
-                cur &&
-                (Math.round(cur.position.x) !== pos.x || Math.round(cur.position.y) !== pos.y)
-              ) {
-                patches.push({ id, position: pos });
-                patchedIds.add(id);
-                nextItems.set(id, { ...cur, position: pos });
-              }
-            }
-          }
-          // Minimum-displacement collision avoidance merged into the same undo step.
-          const avoidance = computeCollisionAvoidancePatches(
-            nextItems,
-            itemId,
-            nextPosition,
-            nextSize,
-            DEFAULT_COLLISION_GAP,
-          );
-          for (const patch of avoidance) {
-            if (!patchedIds.has(patch.id)) {
-              patches.push(patch);
-            }
-          }
-        }
-        ctx.canvasState.commitGraph({ patches });
-      },
+      resizeItem: applyResizeItem,
       fitFolderToContent: (itemId, itemCount) => {
         const stateSnap = ctx.canvasState.getState();
         const existing = stateSnap.items.get(itemId);
@@ -795,6 +840,7 @@ export function useWorkspaceActions({
       },
     }),
     [
+      applyResizeItem,
       childDragCleanupRef,
       containerRef,
       ctx,

@@ -78,6 +78,8 @@ import './ReactFlowWorkspace.css';
 import './ReactFlowOverlays.css';
 import './ReactFlowFeatures.css';
 import { useCanvasDragSync, type DragSnapCache } from './useCanvasDragSync';
+import { createInsertedNoteItem } from '../logic/edgeMeta';
+import { FileTools } from '../../../core/file-tools/FileTools';
 import { useWorkspaceActions } from './useWorkspaceActions';
 import { HelperLines } from './HelperLines';
 import {
@@ -1105,6 +1107,15 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             />
           ) : null}
           <Panel position="bottom-left" className="fl-rf-quick-bar nodrag nopan">
+            <FileTools addNote={(text)=>{
+              const source=state.items.get(Array.from(state.selection)[0]!);
+              if(!source)return;
+              const note=createInsertedNoteItem({x:source.position.x+source.size.width+160,y:source.position.y+100});
+              note.metadata.content=text;
+              note.title='图片识字';
+              ctx.canvasState.commitGraph({upserts:[note]});
+              ctx.canvasState.setSelection([note.id],false);
+            }} className="fl-rf-quick-pill" bridge={ctx.bridge} state={ctx.canvasState} paths={Array.from(state.selection).flatMap(id=>{const path=state.items.get(id)?.sourcePath;return path?[path]:[]})}/>
             <button
               type="button"
               className={showEdges ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}

@@ -17,8 +17,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::{
-    BackendKernel, EventSink, NoopQuickLookController, TauriQuickLookController,
-    register_host_commands,
+    BackendKernel, EventSink, NoopQuickAccessProvider, NoopQuickLookController,
+    TauriQuickAccessProvider, TauriQuickLookController, register_host_commands,
 };
 use crate::shared::protocol::{IpcPushEnvelope, events};
 
@@ -105,7 +105,11 @@ pub async fn build_headless_kernel(
 ) -> Result<Arc<BackendKernel>, String> {
     let kernel = Arc::new(BackendKernel::new(cache_dir, config_dir)?);
     register_builtin_plugins(&kernel);
-    register_host_commands(Arc::clone(&kernel), Arc::new(NoopQuickLookController));
+    register_host_commands(
+        Arc::clone(&kernel),
+        Arc::new(NoopQuickLookController),
+        Arc::new(NoopQuickAccessProvider),
+    );
     kernel.boot_configured_plugins().await?;
     Ok(kernel)
 }
@@ -148,6 +152,13 @@ pub fn run() {
                 .app_config_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("filelane-config"));
 
+            #[cfg(windows)]
+            {
+                rf_win::fastcopy::set_journal_dir(config_dir.join("transfers"));
+                if let Some(handle) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
+                    core::file_tools::set_window(handle.0 as isize);
+                }
+            }
             let kernel = Arc::new(
                 BackendKernel::new(cache_dir, config_dir)
                     .map_err(|err| Box::new(std::io::Error::other(err)))?,
@@ -161,6 +172,7 @@ pub fn run() {
             register_host_commands(
                 Arc::clone(&kernel),
                 Arc::new(TauriQuickLookController::new(app.handle().clone())),
+                Arc::new(TauriQuickAccessProvider::new(app.handle().clone())),
             );
 
             let boot_kernel = Arc::clone(&kernel);
@@ -184,13 +196,14 @@ pub fn run() {
     };
 
     app.run(|app_handle, event| {
-        if let tauri::RunEvent::Exit = event
-            && let Some(kernel) = app_handle.try_state::<Arc<BackendKernel>>()
-        {
-            let k = Arc::clone(kernel.inner());
-            tauri::async_runtime::block_on(async move {
-                k.shutdown().await;
-            });
+        if let tauri::RunEvent::Exit = event {
+            crate::core::shell_menu::flush_clipboard_on_exit();
+            if let Some(kernel) = app_handle.try_state::<Arc<BackendKernel>>() {
+                let k = Arc::clone(kernel.inner());
+                tauri::async_runtime::block_on(async move {
+                    k.shutdown().await;
+                });
+            }
         }
     });
 }

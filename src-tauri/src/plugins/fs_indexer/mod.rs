@@ -1,5 +1,7 @@
 pub mod arena;
 pub mod scanner;
+#[cfg(windows)]
+mod incremental;
 pub mod search;
 
 use std::borrow::Cow;
@@ -10,8 +12,8 @@ use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
 
 use crate::core::{BoxFuture, BridgeRegistry, EventBus, IndexSnapshotService, IndexUpdateService};
 use crate::shared::protocol::{
-    CancelScanRequest, CancelScanResponse, DriveEntry, ListChildrenRequest, ListChildrenResponse,
-    ListDrivesResponse, QueryIndexRequest, ScanDirectoryRequest, commands,
+    CancelScanRequest, CancelScanResponse, DriveCategory, DriveEntry, ListChildrenRequest,
+    ListChildrenResponse, ListDrivesResponse, QueryIndexRequest, ScanDirectoryRequest, commands,
 };
 
 use self::arena::{
@@ -73,6 +75,7 @@ impl Plugin for FsIndexerPlugin {
             std::io::Error::other(format!("Failed to provide IndexSnapshotService: {err}"))
         })?;
 
+        let cache=ctx.try_service::<crate::core::HostPaths>().ok().map(|paths|paths.cache_dir.join("usn-v1"));
         let scan_arena = Arc::clone(&arena);
         let scan_events = Arc::clone(&events);
         let scan_reg = scan_registry.clone();
@@ -82,7 +85,8 @@ impl Plugin for FsIndexerPlugin {
                 let arena = Arc::clone(&scan_arena);
                 let events = Arc::clone(&scan_events);
                 let registry = scan_reg.clone();
-                async move { Ok(start_scan(req, arena, events, registry)) }
+                let cache=cache.clone();
+                async move { Ok(start_scan(req, arena, events, registry,cache)) }
             },
         );
 
@@ -197,21 +201,113 @@ impl Plugin for FsIndexerPlugin {
     }
 }
 
-/// Enumerate available system drives (Windows drive letters or Unix root).
+fn is_virtual_fs(fs: &str) -> bool {
+    let lower = fs.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    const VIRTUAL_FS_MARKERS: &[&str] = &[
+        "winfsp", "fuse", "dokan", "imdisk", "ramdisk", "rclone", "zpaq",
+    ];
+    VIRTUAL_FS_MARKERS.iter().any(|marker| lower.contains(marker))
+}
+
+#[cfg(any(windows, test))]
+#[allow(dead_code)]
+fn classify_drive_category(
+    is_ramdisk: bool,
+    is_network: bool,
+    is_virtual_bus: bool,
+    is_system_drive: bool,
+    fs: &str,
+) -> DriveCategory {
+    if is_ramdisk || is_virtual_fs(fs) || (is_virtual_bus && !is_system_drive) {
+        DriveCategory::Virtual
+    } else if is_network {
+        DriveCategory::Network
+    } else {
+        DriveCategory::Local
+    }
+}
+
+#[cfg(any(windows, test))]
+#[allow(dead_code)]
+fn format_drive_label(
+    letter: char,
+    raw_label: &str,
+    category: DriveCategory,
+    removable: bool,
+    optical: bool,
+    ramdisk: bool,
+) -> String {
+    let trimmed = raw_label.trim();
+    if !trimmed.is_empty() {
+        return format!("{trimmed} ({letter}:)");
+    }
+    let fallback = match category {
+        DriveCategory::Network => "网络驱动器",
+        DriveCategory::Virtual if ramdisk => "虚拟磁盘",
+        DriveCategory::Virtual => "虚拟驱动器",
+        DriveCategory::Local if optical => "光盘驱动器",
+        DriveCategory::Local if removable => "可移动磁盘",
+        DriveCategory::Local => "本地磁盘",
+    };
+    format!("{fallback} ({letter}:)")
+}
+
+/// Enumerate available system drives with real volume names and Local / Network / Virtual categories.
 pub fn list_system_drives() -> Vec<DriveEntry> {
     let mut drives = Vec::new();
     #[cfg(windows)]
     {
-        for letter in b'A'..=b'Z' {
-            let ch = letter as char;
-            let root = format!("{ch}:\\");
-            if std::fs::metadata(&root).is_ok() {
-                drives.push(DriveEntry {
-                    name: format!("{ch}:"),
-                    label: format!("本地磁盘 ({ch}:)"),
-                    path: root,
-                });
-            }
+        let system_drive = std::env::var("SystemDrive")
+            .ok()
+            .and_then(|s| s.trim().chars().next())
+            .map(|c| c.to_ascii_uppercase());
+
+        for d in rf_win::drives::visible_drives() {
+            let is_system = system_drive.is_some_and(|sys| sys == d.letter.to_ascii_uppercase());
+            let is_ramdisk = d.kind == rf_win::drives::DriveKind::RamDisk;
+            let is_network = d.kind == rf_win::drives::DriveKind::Network;
+            let is_optical = d.kind == rf_win::drives::DriveKind::Optical;
+            let is_removable = d.kind == rf_win::drives::DriveKind::Removable || d.external;
+            let is_virtual_bus = if d.kind == rf_win::drives::DriveKind::Fixed
+                && !is_system
+                && !is_virtual_fs(&d.fs)
+            {
+                rf_win::drives::disk_info(&d.root).bus == Some(rf_win::drives::Bus::Virtual)
+            } else {
+                false
+            };
+
+            let kind = classify_drive_category(
+                is_ramdisk,
+                is_network,
+                is_virtual_bus,
+                is_system,
+                &d.fs,
+            );
+            let label = format_drive_label(
+                d.letter,
+                &d.label,
+                kind,
+                is_removable,
+                is_optical,
+                is_ramdisk,
+            );
+            let fs = {
+                let t = d.fs.trim();
+                (!t.is_empty()).then(|| t.to_string())
+            };
+
+            drives.push(DriveEntry {
+                name: format!("{}:", d.letter),
+                path: d.root.to_string_lossy().into_owned(),
+                label,
+                kind,
+                fs,
+                removable: is_removable && kind == DriveCategory::Local,
+            });
         }
     }
     #[cfg(not(windows))]
@@ -220,6 +316,9 @@ pub fn list_system_drives() -> Vec<DriveEntry> {
             name: "/".to_string(),
             label: "根目录 (/)".to_string(),
             path: "/".to_string(),
+            kind: DriveCategory::Local,
+            fs: None,
+            removable: false,
         });
         if let Ok(home) = std::env::var("HOME") {
             let trimmed = home.trim();
@@ -228,11 +327,94 @@ pub fn list_system_drives() -> Vec<DriveEntry> {
                     name: "主目录".to_string(),
                     label: format!("主目录 ({trimmed})"),
                     path: trimmed.to_string(),
+                    kind: DriveCategory::Local,
+                    fs: None,
+                    removable: false,
                 });
             }
         }
     }
     drives
+}
+
+#[cfg(test)]
+mod drive_tests {
+    use super::{DriveCategory, classify_drive_category, format_drive_label};
+
+    #[test]
+    fn classifies_local_network_and_virtual_drives() {
+        assert_eq!(
+            classify_drive_category(false, false, false, true, "NTFS"),
+            DriveCategory::Local
+        );
+        // System drive in a VM should remain local even on a virtual bus
+        assert_eq!(
+            classify_drive_category(false, false, true, true, "NTFS"),
+            DriveCategory::Local
+        );
+        // Secondary virtual bus / VHD / RAM disk / WinFsp / FUSE mounts are virtual
+        assert_eq!(
+            classify_drive_category(false, false, true, false, "NTFS"),
+            DriveCategory::Virtual
+        );
+        assert_eq!(
+            classify_drive_category(true, false, false, false, "FAT32"),
+            DriveCategory::Virtual
+        );
+        assert_eq!(
+            classify_drive_category(false, false, false, false, "WinFsp.Np"),
+            DriveCategory::Virtual
+        );
+        assert_eq!(
+            classify_drive_category(false, true, false, false, "FUSE-rclone"),
+            DriveCategory::Virtual
+        );
+        // Standard SMB/NAS mapped drives are network
+        assert_eq!(
+            classify_drive_category(false, true, false, false, "NTFS"),
+            DriveCategory::Network
+        );
+        assert_eq!(
+            classify_drive_category(false, true, false, false, ""),
+            DriveCategory::Network
+        );
+    }
+
+    #[test]
+    fn formats_real_volume_labels_and_chinese_fallbacks() {
+        assert_eq!(
+            format_drive_label('D', "工作资料", DriveCategory::Local, false, false, false),
+            "工作资料 (D:)"
+        );
+        assert_eq!(
+            format_drive_label('Z', r"media (\\nas)", DriveCategory::Network, false, false, false),
+            r"media (\\nas) (Z:)"
+        );
+        assert_eq!(
+            format_drive_label('C', "", DriveCategory::Local, false, false, false),
+            "本地磁盘 (C:)"
+        );
+        assert_eq!(
+            format_drive_label('E', "", DriveCategory::Local, true, false, false),
+            "可移动磁盘 (E:)"
+        );
+        assert_eq!(
+            format_drive_label('F', "", DriveCategory::Local, false, true, false),
+            "光盘驱动器 (F:)"
+        );
+        assert_eq!(
+            format_drive_label('Y', "", DriveCategory::Network, false, false, false),
+            "网络驱动器 (Y:)"
+        );
+        assert_eq!(
+            format_drive_label('R', "", DriveCategory::Virtual, false, false, true),
+            "虚拟磁盘 (R:)"
+        );
+        assert_eq!(
+            format_drive_label('V', "", DriveCategory::Virtual, false, false, false),
+            "虚拟驱动器 (V:)"
+        );
+    }
 }
 
 /// Spawn the `fs_indexer` plugin fiber onto the given `cordis-rs` context.

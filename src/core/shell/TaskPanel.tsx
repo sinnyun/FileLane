@@ -187,6 +187,9 @@ export const TaskPanel = memo(function TaskPanel({ tasks }: TaskPanelProps) {
                       <span className="fl-task-title truncate" title={record.title}>
                         {record.title}
                       </span>
+                      {record.status === 'running' && tasks.getCancelHandler(record.id) && (
+                        <button type="button" onClick={tasks.getCancelHandler(record.id)}>取消</button>
+                      )}
                       <span className={`fl-task-status fl-task-status--${record.status}`}>
                         {STATUS_LABELS[record.status]}
                       </span>

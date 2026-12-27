@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, memo, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import ArrowLeftIcon from 'kubai-icons-react/line/icons/arrow-left';
 import ArrowRightIcon from 'kubai-icons-react/line/icons/arrow-right';
 import ArrowUpIcon from 'kubai-icons-react/line/icons/arrow-up';
@@ -38,6 +38,7 @@ export const AddressBreadcrumbBar = memo(
         onRefresh,
         onNavigate,
         onSelectHistoryIndex,
+        completePath,
         onListSubfolders,
         onCopyPath,
         trailingSlot,
@@ -52,6 +53,15 @@ export const AddressBreadcrumbBar = memo(
       const [dropdownItems, setDropdownItems] = useState<BreadcrumbSegment[]>([]);
       const [dropdownLoading, setDropdownLoading] = useState(false);
 
+      const listId = useId();
+      const [suggestions,setSuggestions] = useState<string[]>([]);
+      useEffect(()=>{
+        setSuggestions([]);
+        if(!editing || !completePath || !draft.trim())return;
+        let live=true;
+        const timer=setTimeout(()=>{void completePath(draft).then(paths=>{if(live)setSuggestions(paths)}).catch(()=>{});},180);
+        return ()=>{live=false;clearTimeout(timer)};
+      },[editing,draft,completePath]);
       const inputRef = useRef<HTMLInputElement | null>(null);
       const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -236,7 +246,9 @@ export const AddressBreadcrumbBar = memo(
             title={currentPath || placeholder}
           >
             {editing ? (
-              <input
+              <>
+              <datalist id={listId}>{suggestions.map(p=><option key={p} value={p}/>)}</datalist>
+              <input list={listId}
                 ref={inputRef}
                 type="text"
                 className="fl-fb-addr-input"
@@ -256,6 +268,7 @@ export const AddressBreadcrumbBar = memo(
                   }
                 }}
               />
+              </>
             ) : breadcrumbs.length > 0 ? (
               <nav className="fl-fb-crumbs" aria-label="地址面包屑">
                 {breadcrumbs.map((seg, index) => {

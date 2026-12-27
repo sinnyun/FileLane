@@ -7,8 +7,8 @@ use filelane_lib::shared::domain::{
     ViewportBounds, WorkspaceDocument,
 };
 use filelane_lib::shared::protocol::{
-    OpenWorkspaceRequest, SaveWorkspaceRequest, SaveWorkspaceResponse, WritePluginsConfigRequest,
-    WritePluginsConfigResponse, commands,
+    ListQuickAccessResponse, OpenWorkspaceRequest, SaveWorkspaceRequest, SaveWorkspaceResponse,
+    WritePluginsConfigRequest, WritePluginsConfigResponse, commands,
 };
 use serde_json::Value;
 use tempfile::tempdir;
@@ -227,5 +227,24 @@ async fn quicklook_snapshot_survives_late_subscription_and_clears_on_close() {
     bridge.invoke(commands::HOST_CLOSE_QUICKLOOK, serde_json::json!({})).await.unwrap();
     let empty = bridge.invoke(commands::HOST_GET_QUICKLOOK, serde_json::json!({})).await.unwrap();
     assert!(empty["item"].is_null());
+    kernel.shutdown().await;
+}
+
+#[tokio::test]
+async fn host_list_quick_access_returns_empty_in_headless_host() {
+    let root = tempdir().expect("create tempdir");
+    let kernel = build_headless_kernel(root.path().join("cache"), root.path().join("config"))
+        .await
+        .expect("build headless kernel");
+
+    let raw = kernel
+        .bridge()
+        .invoke(commands::HOST_LIST_QUICK_ACCESS, Value::Null)
+        .await
+        .expect("invoke host:list-quick-access");
+    let res: ListQuickAccessResponse =
+        serde_json::from_value(raw).expect("deserialize ListQuickAccessResponse");
+    assert!(res.entries.is_empty());
+
     kernel.shutdown().await;
 }

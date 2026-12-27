@@ -229,6 +229,8 @@ export class BridgeService extends Service {
         return { closed: true } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.HOST_PICK_DIRECTORY:
         return { path: null } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.HOST_LIST_QUICK_ACCESS:
+        return { entries: [] } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.FS_SCAN_DIRECTORY: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_SCAN_DIRECTORY]['request'];
         this.scanCounter += 1;
@@ -269,6 +271,8 @@ export class BridgeService extends Service {
       }
       case IPC_COMMANDS.FS_UNWATCH_DIRECTORY:
         return { watching: false } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.FS_TOOLS:
+        throw new Error('文件工具需要 Windows 桌面端');
       case IPC_COMMANDS.FS_COPY_ENTRY:
         throw new Error('磁盘复制仅在桌面端可用');
       case IPC_COMMANDS.FS_RENAME_ENTRY:
@@ -334,6 +338,32 @@ export class BridgeService extends Service {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_OPEN_ENTRY]['request'];
         return { opened: true, path: payload.path } as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.FS_CLIPBOARD_SET:
+        return { supported: false, ok: false } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.FS_CLIPBOARD_GET:
+        return { supported: false, mode: null, paths: [] } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.FS_CLIPBOARD_HAS_FILES:
+        return { supported: false, hasFiles: false, sequence: 0 } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.SHELL_BUILD_MENU:
+        return {
+          supported: false,
+          sessionId: null,
+          items: [],
+          reason: '系统原生右键菜单仅在 Windows 桌面端可用',
+        } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.SHELL_FILL_DEFERRED:
+        return { submenus: [] } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.SHELL_INVOKE_MENU:
+        return { outcome: 'dismissed' } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.SHELL_RELEASE_MENU:
+        return { released: false } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.SHELL_SHOW_NATIVE_MENU:
+        return { supported: false, outcome: 'dismissed' } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.SHELL_LIST_OPEN_WITH:
+        return { supported: false, ext: null, apps: [] } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.SHELL_INVOKE_OPEN_WITH:
+      case IPC_COMMANDS.SHELL_INVOKE_VERB:
+        return { invoked: false } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.INTEL_ANALYZE_PROJECT:
       case IPC_COMMANDS.INTEL_SET_CONFIG: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.INTEL_ANALYZE_PROJECT]['request'];

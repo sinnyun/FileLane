@@ -133,6 +133,14 @@ pub fn walk_streaming<F>(root: &Path, policy: WalkPolicy, cancel: Arc<AtomicBool
 where
     F: Fn(WalkedEntry) -> bool + Send + Sync + 'static,
 {
+    walk_checked(root,policy,cancel,on_entry);
+}
+
+/// False when any directory or metadata could not be read. Incomplete walks must not seed persistent snapshots.
+pub(crate) fn walk_checked<F>(root:&Path,policy:WalkPolicy,cancel:Arc<AtomicBool>,on_entry:F)->bool
+where F: Fn(WalkedEntry)->bool+Send+Sync+'static,
+{
+    let complete=AtomicBool::new(true);
     let threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4);
@@ -160,6 +168,7 @@ where
 
     let cb = Arc::new(on_entry);
     walker.run(|| {
+        let complete=&complete;
         let cb = Arc::clone(&cb);
         let cancel = Arc::clone(&cancel);
         let entry_policy = policy.clone();
@@ -168,6 +177,7 @@ where
                 return WalkState::Quit;
             }
             let Ok(entry) = result else {
+                complete.store(false, Ordering::Relaxed);
                 return WalkState::Continue;
             };
             if entry.depth() == 0 {
@@ -183,7 +193,7 @@ where
                     if is_dir { 0 } else { meta.len() },
                     meta.modified().map(system_time_to_ms).unwrap_or(0),
                 ),
-                Err(_) => (0, 0),
+                Err(_) => {complete.store(false,Ordering::Relaxed);(0,0)},
             };
             let walked = WalkedEntry {
                 path: entry.into_path(),
@@ -198,6 +208,7 @@ where
             }
         })
     });
+    complete.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed)
 }
 
 /// Collect all files (excluding directories) under `root` in parallel using `WalkBuilder`.

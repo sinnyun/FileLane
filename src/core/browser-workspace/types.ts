@@ -26,9 +26,16 @@ export interface BrowserPaneState {
   activeTabId: string;
 }
 
+export interface FavoriteGroup {
+  id: string;
+  name: string;
+  collapsed?: boolean;
+}
+
 export interface FavoriteFolder {
   path: string;
   label: string;
+  groupId?: string | null;
 }
 
 export interface BrowserWorkspaceState {
@@ -40,6 +47,7 @@ export interface BrowserWorkspaceState {
     right: BrowserPaneState;
   };
   favorites: FavoriteFolder[];
+  favoriteGroups: FavoriteGroup[];
   recents: string[];
   showHidden: boolean;
   sidebarOpen: boolean;

@@ -5,11 +5,15 @@ pub mod host;
 pub mod kernel;
 pub mod preview;
 pub mod services;
+pub mod shell_menu;
 pub mod transfer;
+#[cfg(windows)]
+pub mod file_tools;
 
 pub use bridge::{BoxFuture, BridgeRegistry, CommandHandler, EventBus, EventSink};
 pub use host::{
-    NoopQuickLookController, QuickLookController, TauriQuickLookController, register_host_commands,
+    NoopQuickAccessProvider, NoopQuickLookController, QuickAccessProvider, QuickLookController,
+    TauriQuickAccessProvider, TauriQuickLookController, register_host_commands,
 };
 pub use kernel::{BackendKernel, PLUGINS_CONFIG_FILENAME, PluginFactory};
 pub use services::{

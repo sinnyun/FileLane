@@ -150,6 +150,8 @@ export function FileBrowserView({
   onCutItems,
   onPaste,
   onCreateFolder,
+  onCopyPaths,
+  onShowProperties,
   onItemDragStart,
   onDropPaths,
   renderItemMeta,
@@ -494,17 +496,51 @@ export function FileBrowserView({
       return;
     }
 
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && onCopyItems && selectedItems.length > 0) {
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'c') {
+      if (onCopyPaths) {
+        event.preventDefault();
+        onCopyPaths(selectedItems, false);
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && event.key.toLowerCase() === 'c') {
+      if (onCopyPaths) {
+        event.preventDefault();
+        onCopyPaths(selectedItems, true);
+      }
+      return;
+    }
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === 'c' &&
+      onCopyItems &&
+      selectedItems.length > 0
+    ) {
       event.preventDefault();
       onCopyItems(selectedItems);
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'x' && onCutItems && selectedItems.length > 0) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === 'x' &&
+      onCutItems &&
+      selectedItems.length > 0
+    ) {
       event.preventDefault();
       onCutItems(selectedItems);
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v' && onPaste) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === 'v' &&
+      onPaste
+    ) {
       event.preventDefault();
       onPaste();
       return;
@@ -528,7 +564,13 @@ export function FileBrowserView({
       return;
     }
 
-    if (event.key === 'Enter' && selectedItems.length > 0) {
+    if (event.altKey && event.key === 'Enter' && onShowProperties) {
+      event.preventDefault();
+      onShowProperties(selectedItems);
+      return;
+    }
+
+    if (event.key === 'Enter' && !event.altKey && selectedItems.length > 0) {
       event.preventDefault();
       handleActivateItem(selectedItems[0]!);
       return;
@@ -797,12 +839,23 @@ export function FileBrowserView({
           }
         }}
         onClick={(e) => {
-          if (e.target === e.currentTarget && selectedIds.size > 0) {
+          const target = e.target;
+          const isBlank = !(
+            target instanceof Element &&
+            target.closest('.fl-fb-row, .fl-fb-card, thead, .fl-fb-group-heading, .fl-fb-load-more, input, button, a')
+          );
+          if (isBlank && selectedIds.size > 0) {
             updateSelection(new Set());
           }
         }}
         onContextMenu={(e) => {
-          if (e.target === e.currentTarget && onBackgroundContextMenu) {
+          if (!onBackgroundContextMenu) return;
+          const target = e.target;
+          const isBlank = !(
+            target instanceof Element &&
+            target.closest('.fl-fb-row, .fl-fb-card, thead, .fl-fb-group-heading, .fl-fb-load-more, input, button, a')
+          );
+          if (isBlank) {
             e.preventDefault();
             onBackgroundContextMenu(e);
           }

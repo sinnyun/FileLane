@@ -227,24 +227,114 @@ describe('node lock badge, conversion, and state guards', () => {
   });
 });
 
-it('keeps working files unique, newest first, and removes only the selected mark', () => {
-  const folder = makeItem('folder', { kind: 'folder' });
+it('renders working files as an integrated split-column mirroring folder viewMode and interactions', () => {
+  const folder = makeItem('folder', {
+    kind: 'folder',
+    size: { width: 340, height: 280 },
+    metadata: { viewMode: 'list' },
+  });
   const a = makeItem('a');
   const b = makeItem('b');
   expect(markWorkingFile(folder, folder)).toBeNull();
   for (const child of [a, b, a]) {
     Object.assign(folder.metadata, markWorkingFile(folder, child));
   }
-  expect(readWorkingFiles(folder.metadata.workingFiles).map(e => e.id)).toEqual(['a', 'b']);
+  expect(readWorkingFiles(folder.metadata.workingFiles).map((e) => e.id)).toEqual(['a', 'b']);
+
   const updateItemMetadata = vi.fn();
   const openLightbox = vi.fn();
+  const inspectFileInLineage = vi.fn();
+  const startChildDrag = vi.fn();
+  const resizeItem = vi.fn();
   const view = renderWithProvider(
     createElement(FolderNode, { item: folder, childPreviews: [a, b] }),
-    { updateItemMetadata, openLightbox },
+    { updateItemMetadata, openLightbox, inspectFileInLineage, startChildDrag, resizeItem },
   );
-  fireEvent.click(view.getByTitle('/projects/a.wav'));
+
+  // Integrated inside the host .fl-rf-node card instead of floating outside
+  const hostNode = view.container.querySelector('.fl-rf-node');
+  const workingPane = view.container.querySelector('.fl-working[data-working-folder="folder"]');
+  expect(hostNode).not.toBeNull();
+  expect(workingPane).not.toBeNull();
+  expect(hostNode!.contains(workingPane)).toBe(true);
+
+  // Mirrors folder viewMode ('list') inside the working pane
+  const workingRows = workingPane!.querySelectorAll('.fl-rf-folder-list-row');
+  expect(workingRows.length).toBe(2);
+  expect(hostNode!.querySelectorAll('.fl-rf-folder-list-row')).toHaveLength(2);
+  expect(hostNode!.querySelector('.fl-rf-folder-more-btn')).toBeNull();
+
+  // Matches folder item interactions: click inspects lineage, doubleClick opens lightbox, pointerDown drags
+  fireEvent.pointerDown(workingRows[0]!);
+  expect(startChildDrag).toHaveBeenCalledWith('folder', a, expect.anything());
+  fireEvent.click(workingRows[0]!);
+  expect(inspectFileInLineage).toHaveBeenCalledWith('/projects/a.wav', false);
+  fireEvent.doubleClick(workingRows[0]!);
   expect(openLightbox).toHaveBeenCalledWith(a);
+
+  // Remove button only removes the targeted working mark
   fireEvent.click(view.getByLabelText('移出修改中 a.wav'));
   expect(updateItemMetadata.mock.calls[0][0]).toBe(folder.id);
-  expect(readWorkingFiles(updateItemMetadata.mock.calls[0][1].workingFiles).map(e => e.id)).toEqual(['b']);
+  expect(readWorkingFiles(updateItemMetadata.mock.calls[0][1].workingFiles).map((e) => e.id)).toEqual(['b']);
+
+  // Collapsing the split-column shrinks node width and flips workingOpen to false
+  fireEvent.click(view.getByLabelText('收起修改中'));
+  expect(resizeItem).toHaveBeenCalledWith('folder', folder.position, { width: 180, height: 280 });
+  expect(updateItemMetadata).toHaveBeenLastCalledWith('folder', { workingOpen: false });
+  cleanup();
+
+  // Collapsed state shows integrated right-edge rail inside .fl-rf-node
+  const collapsedFolder = makeItem('folder-collapsed', {
+    kind: 'folder',
+    size: { width: 340, height: 280 },
+    metadata: { viewMode: 'list', workingOpen: false, workingFiles: updateItemMetadata.mock.calls[0][1].workingFiles },
+  });
+  const collapsedView = renderWithProvider(
+    createElement(FolderNode, { item: collapsedFolder, childPreviews: [a, b] }),
+    { updateItemMetadata, resizeItem },
+  );
+  const rail = collapsedView.container.querySelector('.fl-working-rail[data-working-folder="folder-collapsed"]');
+  const mainRows = collapsedView.container.querySelectorAll('.fl-rf-folder-list-row');
+  expect(mainRows).toHaveLength(1);
+  expect(mainRows[0]!.textContent).toContain(a.title);
+  expect(rail).not.toBeNull();
+  expect(collapsedView.container.querySelector('.fl-rf-node')!.contains(rail)).toBe(true);
+  fireEvent.click(rail!);
+  expect(resizeItem).toHaveBeenLastCalledWith('folder-collapsed', collapsedFolder.position, {
+    width: 560,
+    height: 280,
+  });
+  expect(updateItemMetadata).toHaveBeenLastCalledWith('folder-collapsed', { workingOpen: true });
+});
+
+it('renders grid and stack view modes identically in the working split-column', () => {
+  const a = makeItem('a');
+  const b = makeItem('b');
+  const workingFiles = JSON.stringify([
+    { id: 'a', path: a.sourcePath!, name: a.title, kind: 'file', size: 0, mtimeMs: 0, mimeType: a.mimeType },
+    { id: 'b', path: b.sourcePath!, name: b.title, kind: 'file', size: 0, mtimeMs: 0, mimeType: b.mimeType },
+  ]);
+
+  const gridFolder = makeItem('folder-grid', {
+    kind: 'folder',
+    size: { width: 560, height: 280 },
+    metadata: { viewMode: 'grid', workingOpen: true, workingFiles },
+  });
+  const gridView = renderWithProvider(
+    createElement(FolderNode, { item: gridFolder, childPreviews: [a, b] }),
+  );
+  expect(gridView.container.querySelectorAll('.fl-rf-folder-tile')).toHaveLength(2);
+  expect(gridView.container.querySelectorAll('.fl-working .fl-rf-folder-grid--virtual .fl-rf-folder-tile').length).toBe(2);
+  cleanup();
+
+  const stackFolder = makeItem('folder-stack', {
+    kind: 'folder',
+    size: { width: 560, height: 280 },
+    metadata: { viewMode: 'stack', workingOpen: true, workingFiles },
+  });
+  const stackView = renderWithProvider(
+    createElement(FolderNode, { item: stackFolder, childPreviews: [a, b] }),
+  );
+  expect(stackView.container.querySelectorAll('.fl-rf-folder-stack-card')).toHaveLength(2);
+  expect(stackView.container.querySelectorAll('.fl-working .fl-rf-folder-stack-card').length).toBe(2);
 });

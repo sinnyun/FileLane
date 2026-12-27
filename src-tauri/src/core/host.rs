@@ -9,15 +9,17 @@ use crate::shared::domain::{
     WorkspaceDocument,
 };
 use crate::shared::protocol::{
-    CloseQuickLookResponse, CreateDirRequest, CreateDirResponse, DeleteEntryRequest,
-    DeleteEntryResponse, MoveEntryRequest,
+    ClipboardSetFilesRequest, CloseQuickLookResponse, CreateDirRequest, CreateDirResponse,
+    DeleteEntryRequest, DeleteEntryResponse, ListQuickAccessResponse, MoveEntryRequest,
     MoveEntryResponse, OpenEntryRequest, OpenEntryResponse, OpenQuickLookRequest,
-    OpenQuickLookResponse, OpenWorkspaceRequest,
-    PickDirectoryRequest, PickDirectoryResponse, QuickLookTargetChangedPayload,
-    RenameEntryRequest, RenameEntryResponse, RevealEntryRequest, RevealEntryResponse,
-    SaveWorkspaceRequest, SaveWorkspaceResponse,
-    SetBackendPluginRequest, SetBackendPluginResponse, WritePluginsConfigRequest,
-    WritePluginsConfigResponse, commands, events,
+    OpenQuickLookResponse, OpenWorkspaceRequest, PickDirectoryRequest, PickDirectoryResponse,
+    QuickAccessEntry, QuickLookTargetChangedPayload, RenameEntryRequest, RenameEntryResponse,
+    RevealEntryRequest, RevealEntryResponse, SaveWorkspaceRequest, SaveWorkspaceResponse,
+    SetBackendPluginRequest, SetBackendPluginResponse, ShellFillDeferredRequest,
+    ShellInvokeMenuRequest, ShellInvokeOpenWithRequest, ShellInvokeVerbRequest,
+    ShellListOpenWithRequest, ShellMenuTargetRequest, ShellReleaseMenuRequest,
+    ShellShowNativeMenuRequest, WritePluginsConfigRequest, WritePluginsConfigResponse, commands,
+    events,
 };
 
 pub const QUICKLOOK_WINDOW_LABEL: &str = "quicklook";
@@ -104,10 +106,74 @@ impl QuickLookController for TauriQuickLookController {
     }
 }
 
+/// Host abstraction for resolving OS quick-access folders (Desktop, Pictures, Downloads).
+pub trait QuickAccessProvider: Send + Sync + 'static {
+    fn list_quick_access(&self) -> Vec<QuickAccessEntry>;
+}
+
+/// Headless/test no-op quick-access provider.
+#[derive(Debug, Default)]
+pub struct NoopQuickAccessProvider;
+
+impl QuickAccessProvider for NoopQuickAccessProvider {
+    fn list_quick_access(&self) -> Vec<QuickAccessEntry> {
+        Vec::new()
+    }
+}
+
+/// Filter candidate quick-access folders to existing directories while preserving order.
+pub fn collect_existing_quick_access(
+    candidates: [(&str, &str, Option<PathBuf>); 3],
+) -> Vec<QuickAccessEntry> {
+    candidates
+        .into_iter()
+        .filter_map(|(id, label, path)| {
+            let dir = path?;
+            if dir.is_dir() {
+                Some(QuickAccessEntry {
+                    id: id.to_string(),
+                    label: label.to_string(),
+                    path: dir.to_string_lossy().into_owned(),
+                })
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Tauri desktop implementation resolving known OS folders via `AppHandle::path()`.
+pub struct TauriQuickAccessProvider {
+    app: AppHandle,
+}
+
+impl TauriQuickAccessProvider {
+    pub fn new(app: AppHandle) -> Self {
+        Self { app }
+    }
+}
+
+impl QuickAccessProvider for TauriQuickAccessProvider {
+    fn list_quick_access(&self) -> Vec<QuickAccessEntry> {
+        let resolver = self.app.path();
+        collect_existing_quick_access([
+            ("desktop", "桌面", resolver.desktop_dir().ok()),
+            ("pictures", "图片", resolver.picture_dir().ok()),
+            ("downloads", "下载", resolver.download_dir().ok()),
+        ])
+    }
+}
+
 /// Register all host-level IPC commands on the kernel's [`BridgeRegistry`].
 /// These commands live for the entire lifetime of the kernel.
-pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn QuickLookController>) {
+pub fn register_host_commands(
+    kernel: Arc<BackendKernel>,
+    quicklook: Arc<dyn QuickLookController>,
+    quick_access: Arc<dyn QuickAccessProvider>,
+) {
     let bridge = Arc::clone(kernel.bridge());
+    #[cfg(windows)]
+    super::file_tools::register(&kernel);
 
     // host:get-info
     {
@@ -322,6 +388,23 @@ pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn Qui
         );
     }
 
+    // host:list-quick-access (OS known folders: Desktop, Pictures, Downloads)
+    {
+        let qa = Arc::clone(&quick_access);
+        let _ = bridge.register_typed(
+            commands::HOST_LIST_QUICK_ACCESS,
+            move |_: serde_json::Value| {
+                let qa = Arc::clone(&qa);
+                async move {
+                    let entries = tokio::task::spawn_blocking(move || qa.list_quick_access())
+                        .await
+                        .map_err(|err| format!("Failed to resolve quick-access folders: {err}"))?;
+                    Ok(ListQuickAccessResponse { entries })
+                }
+            },
+        );
+    }
+
     for (command, copy) in [(commands::FS_MOVE_ENTRY, false), (commands::FS_COPY_ENTRY, true)] {
         let host = Arc::clone(&kernel);
         let _ = bridge.register_typed(command, move |req: MoveEntryRequest| {
@@ -435,5 +518,166 @@ pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn Qui
                 })
             }
         });
+    }
+
+    // shell:build-menu (build Windows native IContextMenu session on STA thread)
+    {
+        let _ = bridge.register_typed(
+            commands::SHELL_BUILD_MENU,
+            move |req: ShellMenuTargetRequest| async move {
+                tokio::task::spawn_blocking(move || super::shell_menu::build_menu(req))
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // shell:fill-deferred (populate deferred native shell submenus)
+    {
+        let _ = bridge.register_typed(
+            commands::SHELL_FILL_DEFERRED,
+            move |req: ShellFillDeferredRequest| async move {
+                tokio::task::spawn_blocking(move || super::shell_menu::fill_deferred(req))
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // shell:invoke-menu (execute a native shell item in an open session)
+    {
+        let _ = bridge.register_typed(
+            commands::SHELL_INVOKE_MENU,
+            move |req: ShellInvokeMenuRequest| async move {
+                tokio::task::spawn_blocking(move || super::shell_menu::invoke_menu(req))
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // shell:release-menu (release a live native shell menu session)
+    {
+        let _ = bridge.register_typed(
+            commands::SHELL_RELEASE_MENU,
+            move |req: ShellReleaseMenuRequest| async move {
+                tokio::task::spawn_blocking(move || super::shell_menu::release_menu(req))
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // shell:show-native-menu (open Win32 classic TrackPopupMenuEx directly)
+    {
+        let _ = bridge.register_typed(
+            commands::SHELL_SHOW_NATIVE_MENU,
+            move |req: ShellShowNativeMenuRequest| async move {
+                tokio::task::spawn_blocking(move || super::shell_menu::show_native_menu(req))
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // shell:list-open-with (enumerate IAssocHandler apps on background thread)
+    {
+        let _ = bridge.register_typed(
+            commands::SHELL_LIST_OPEN_WITH,
+            move |req: ShellListOpenWithRequest| async move {
+                tokio::task::spawn_blocking(move || super::shell_menu::list_open_with(req))
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // shell:invoke-open-with (open files using chosen IAssocHandler)
+    {
+        let _ = bridge.register_typed(
+            commands::SHELL_INVOKE_OPEN_WITH,
+            move |req: ShellInvokeOpenWithRequest| async move {
+                tokio::task::spawn_blocking(move || super::shell_menu::invoke_open_with(req))
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // fs:clipboard-set (Explorer-compatible Windows CF_HDROP clipboard via rf-win)
+    {
+        let _ = bridge.register_typed(
+            commands::FS_CLIPBOARD_SET,
+            move |req: ClipboardSetFilesRequest| async move {
+                tokio::task::spawn_blocking(move || super::shell_menu::clipboard_set_files(req))
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // fs:clipboard-get (read files + copy/cut mode from Windows system clipboard)
+    {
+        let _ = bridge.register_typed(
+            commands::FS_CLIPBOARD_GET,
+            move |_: serde_json::Value| async move {
+                tokio::task::spawn_blocking(super::shell_menu::clipboard_get_files)
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // fs:clipboard-has-files (fast non-blocking check for paste availability)
+    {
+        let _ = bridge.register_typed(
+            commands::FS_CLIPBOARD_HAS_FILES,
+            move |_: serde_json::Value| async move {
+                tokio::task::spawn_blocking(super::shell_menu::clipboard_has_files)
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+
+    // shell:invoke-verb (execute canonical shell verb such as properties or runas)
+    {
+        let _ = bridge.register_typed(
+            commands::SHELL_INVOKE_VERB,
+            move |req: ShellInvokeVerbRequest| async move {
+                tokio::task::spawn_blocking(move || super::shell_menu::invoke_verb(req))
+                    .await
+                    .map_err(|err| err.to_string())?
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collect_existing_quick_access;
+
+    #[test]
+    fn collect_existing_quick_access_preserves_order_and_filters_missing() {
+        let root = tempfile::tempdir().expect("create tempdir");
+        let desktop = root.path().join("Desktop");
+        let downloads = root.path().join("Downloads");
+        let missing = root.path().join("Pictures");
+        std::fs::create_dir(&desktop).expect("create desktop");
+        std::fs::create_dir(&downloads).expect("create downloads");
+
+        let entries = collect_existing_quick_access([
+            ("desktop", "桌面", Some(desktop.clone())),
+            ("pictures", "图片", Some(missing)),
+            ("downloads", "下载", Some(downloads.clone())),
+        ]);
+
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].id, "desktop");
+        assert_eq!(entries[0].label, "桌面");
+        assert_eq!(entries[0].path, desktop.to_string_lossy());
+        assert_eq!(entries[1].id, "downloads");
+        assert_eq!(entries[1].label, "下载");
+        assert_eq!(entries[1].path, downloads.to_string_lossy());
     }
 }

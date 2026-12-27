@@ -17,6 +17,7 @@ pub mod commands {
     pub const HOST_GET_QUICKLOOK: &str = "host:get-quicklook";
     pub const HOST_CLOSE_QUICKLOOK: &str = "host:close-quicklook";
     pub const HOST_PICK_DIRECTORY: &str = "host:pick-directory";
+    pub const HOST_LIST_QUICK_ACCESS: &str = "host:list-quick-access";
 
     pub const FS_SCAN_DIRECTORY: &str = "fs:scan-directory";
     pub const FS_CANCEL_SCAN: &str = "fs:cancel-scan";
@@ -26,6 +27,7 @@ pub mod commands {
     pub const FS_LIST_DRIVES: &str = "fs:list-drives";
     pub const FS_WATCH_DIRECTORY: &str = "fs:watch-directory";
     pub const FS_UNWATCH_DIRECTORY: &str = "fs:unwatch-directory";
+    pub const FS_TOOLS: &str = "fs:tools";
     pub const FS_COPY_ENTRY: &str = "fs:copy-entry";
     pub const FS_MOVE_ENTRY: &str = "fs:move-entry";
     pub const FS_RENAME_ENTRY: &str = "fs:rename-entry";
@@ -33,6 +35,18 @@ pub mod commands {
     pub const FS_DELETE_ENTRY: &str = "fs:delete-entry";
     pub const FS_REVEAL_ENTRY: &str = "fs:reveal-entry";
     pub const FS_OPEN_ENTRY: &str = "fs:open-entry";
+    pub const FS_CLIPBOARD_SET: &str = "fs:clipboard-set";
+    pub const FS_CLIPBOARD_GET: &str = "fs:clipboard-get";
+    pub const FS_CLIPBOARD_HAS_FILES: &str = "fs:clipboard-has-files";
+
+    pub const SHELL_BUILD_MENU: &str = "shell:build-menu";
+    pub const SHELL_FILL_DEFERRED: &str = "shell:fill-deferred";
+    pub const SHELL_INVOKE_MENU: &str = "shell:invoke-menu";
+    pub const SHELL_RELEASE_MENU: &str = "shell:release-menu";
+    pub const SHELL_SHOW_NATIVE_MENU: &str = "shell:show-native-menu";
+    pub const SHELL_LIST_OPEN_WITH: &str = "shell:list-open-with";
+    pub const SHELL_INVOKE_OPEN_WITH: &str = "shell:invoke-open-with";
+    pub const SHELL_INVOKE_VERB: &str = "shell:invoke-verb";
 
     pub const THUMB_SET_PRIORITY_VIEWPORT: &str = "thumb:set-priority-viewport";
     pub const THUMB_REQUEST_BATCH: &str = "thumb:request-batch";
@@ -253,12 +267,41 @@ pub struct ListChildrenResponse {
     pub total_recursive_count: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickAccessEntry {
+    pub id: String,
+    pub label: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListQuickAccessResponse {
+    pub entries: Vec<QuickAccessEntry>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DriveCategory {
+    #[default]
+    Local,
+    Network,
+    Virtual,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriveEntry {
     pub name: String,
     pub path: String,
     pub label: String,
+    #[serde(default)]
+    pub kind: DriveCategory,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fs: Option<String>,
+    #[serde(default)]
+    pub removable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -532,4 +575,231 @@ pub struct LibraryEagleRequest {
 pub struct LibraryProgressSnapshotRequest {
     #[serde(default)]
     pub task_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardMode {
+    Copy,
+    Cut,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardSetFilesRequest {
+    #[serde(default)]
+    pub paths: Vec<String>,
+    pub mode: ClipboardMode,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardSetFilesResponse {
+    pub supported: bool,
+    pub ok: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardGetFilesResponse {
+    pub supported: bool,
+    pub mode: Option<ClipboardMode>,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardHasFilesResponse {
+    pub supported: bool,
+    pub has_files: bool,
+    pub sequence: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShellMenuTargetKind {
+    Items,
+    One,
+    Background,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ShellMenuOutcome {
+    Dismissed,
+    Rename,
+    Invoked,
+    OpenLocation,
+    NewFolder,
+    NewFile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellMenuTargetRequest {
+    pub target_kind: ShellMenuTargetKind,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub dir: Option<String>,
+    #[serde(default)]
+    pub extended: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellMenuItemDto {
+    pub id: u32,
+    pub label: String,
+    pub hint: Option<String>,
+    pub mnemonic: Option<String>,
+    pub verb: String,
+    pub icon_data_url: Option<String>,
+    pub icon_monochrome: bool,
+    pub enabled: bool,
+    pub checked: bool,
+    pub separator: bool,
+    pub children: Vec<ShellMenuItemDto>,
+    pub deferred: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellBuildMenuResponse {
+    pub supported: bool,
+    pub session_id: Option<u64>,
+    pub items: Vec<ShellMenuItemDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellFillDeferredRequest {
+    pub session_id: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellDeferredSubmenuDto {
+    pub deferred_id: u8,
+    pub items: Vec<ShellMenuItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellFillDeferredResponse {
+    pub submenus: Vec<ShellDeferredSubmenuDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellInvokeMenuRequest {
+    pub session_id: u64,
+    pub item_id: u32,
+    #[serde(default)]
+    pub screen_x: Option<i32>,
+    #[serde(default)]
+    pub screen_y: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellMenuInvokeResponse {
+    pub outcome: ShellMenuOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verb: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellReleaseMenuRequest {
+    pub session_id: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellReleaseMenuResponse {
+    pub released: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellShowNativeMenuRequest {
+    pub target_kind: ShellMenuTargetKind,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub dir: Option<String>,
+    pub screen_x: i32,
+    pub screen_y: i32,
+    #[serde(default)]
+    pub extended: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellShowNativeMenuResponse {
+    pub supported: bool,
+    pub outcome: ShellMenuOutcome,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verb: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellListOpenWithRequest {
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellOpenWithAppDto {
+    pub name: String,
+    pub id: String,
+    pub icon_data_url: Option<String>,
+    pub icon_monochrome: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellListOpenWithResponse {
+    pub supported: bool,
+    pub ext: Option<String>,
+    pub apps: Vec<ShellOpenWithAppDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellInvokeOpenWithRequest {
+    pub ext: String,
+    pub handler_id: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellInvokeVerbRequest {
+    pub target_kind: ShellMenuTargetKind,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub dir: Option<String>,
+    pub verb: String,
+    #[serde(default)]
+    pub screen_x: Option<i32>,
+    #[serde(default)]
+    pub screen_y: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellInvokeSimpleResponse {
+    pub invoked: bool,
 }
