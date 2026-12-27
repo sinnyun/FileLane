@@ -21,7 +21,9 @@
   }
   & main {
     flex: 1;
-    padding: 18px 22px;
+    padding: 10px 12px;
+    gap: 8px;
+    overflow: hidden;
   }
   & aside {
     background: var(--fl-surface);

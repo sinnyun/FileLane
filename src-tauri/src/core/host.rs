@@ -9,7 +9,8 @@ use crate::shared::domain::{
     WorkspaceDocument,
 };
 use crate::shared::protocol::{
-    CloseQuickLookResponse, DeleteEntryRequest, DeleteEntryResponse, MoveEntryRequest,
+    CloseQuickLookResponse, CreateDirRequest, CreateDirResponse, DeleteEntryRequest,
+    DeleteEntryResponse, MoveEntryRequest,
     MoveEntryResponse, OpenEntryRequest, OpenEntryResponse, OpenQuickLookRequest,
     OpenQuickLookResponse, OpenWorkspaceRequest,
     PickDirectoryRequest, PickDirectoryResponse, QuickLookTargetChangedPayload,
@@ -359,6 +360,25 @@ pub fn register_host_commands(kernel: Arc<BackendKernel>, quicklook: Arc<dyn Qui
                     renamed: true,
                     old_path,
                     new_path,
+                })
+            }
+        });
+    }
+
+    // fs:create-dir (validated non-overwriting mkdir)
+    {
+        let host = Arc::clone(&kernel);
+        let _ = bridge.register_typed(commands::FS_CREATE_DIR, move |req: CreateDirRequest| {
+            let host = Arc::clone(&host);
+            async move {
+                let path = tokio::task::spawn_blocking(move || {
+                    super::transfer::create_dir(&host, &req)
+                })
+                .await
+                .map_err(|err| err.to_string())??;
+                Ok(CreateDirResponse {
+                    created: true,
+                    path,
                 })
             }
         });

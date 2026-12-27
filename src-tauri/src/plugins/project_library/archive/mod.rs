@@ -21,7 +21,6 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use tauri::Manager;
 
 pub use catalog::{catalog, safe};
 pub use engine::{active_mounts, shutdown_all_mounts as shutdown};
@@ -121,8 +120,8 @@ pub fn extract_to_temp_for_eagle(
 }
 
 fn cache_stats(cache: &Path, limit: u64, keep: Option<&Path>) -> Result<Value> {
-    let mut items = vec![];
-    let mut bytes = 0;
+    let mut entries: Vec<(PathBuf, u64, std::time::SystemTime)> = vec![];
+    let mut bytes = 0u64;
     for e in fs::read_dir(cache)? {
         let dir = e?;
         let name = dir.file_name();
@@ -139,19 +138,20 @@ fn cache_stats(cache: &Path, limit: u64, keep: Option<&Path>) -> Result<Value> {
             if f.file_type()?.is_file() {
                 let m = f.metadata()?;
                 bytes += m.len();
-                items.push((m.modified()?, f.path(), m.len()));
+                entries.push((f.path(), m.len(), m.modified()?));
             }
         }
     }
-    let mut count = items.len();
-    items.sort();
-    for (_, path, len) in items {
-        if (limit == 0 || bytes > limit)
-            && keep != Some(path.as_path())
-            && fs::remove_file(path).is_ok()
-        {
-            bytes -= len;
-            count -= 1;
+    let mut count = entries.len();
+    let victims = crate::core::disk_cache::select_eviction_victims(&entries, limit);
+    let size_by_path: std::collections::HashMap<PathBuf, u64> =
+        entries.into_iter().map(|(p, len, _)| (p, len)).collect();
+    for path in victims {
+        if keep != Some(path.as_path()) && fs::remove_file(&path).is_ok() {
+            if let Some(len) = size_by_path.get(&path) {
+                bytes = bytes.saturating_sub(*len);
+            }
+            count = count.saturating_sub(1);
         }
     }
     Ok(json!({
@@ -242,7 +242,7 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
         stats["version"] = json!(engine::version());
         stats["mounts"] = json!(engine::active_mounts());
         stats["mountInfos"] = json!(engine::active_mount_infos());
-        stats["winfsp"] = crate::library_tools::detect_winfsp_status();
+        stats["winfsp"] = super::tools::detect_winfsp_status();
         return Ok(stats);
     }
 
@@ -518,7 +518,7 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
                 .file_name()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            crate::library_progress::begin_workflow(
+            super::progress::begin_workflow(
                 "verify",
                 "校验归档完整性",
                 &project_name,
@@ -528,11 +528,11 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
                     ("verify", "运行 zpaqfranz t 逐块完整性校验"),
                 ],
             );
-            crate::library_progress::activate_step(1, "正在执行逐块校验…");
+            super::progress::activate_step(1, "正在执行逐块校验…");
             match engine::verify(root, &target) {
                 Ok(()) => {
                     let ts = now_ms();
-                    let snap = crate::library_progress::finish_workflow(
+                    let snap = super::progress::finish_workflow(
                         "succeeded",
                         "归档完整性校验 100% 通过",
                         None,
@@ -544,7 +544,7 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
                     }))
                 }
                 Err(e) => {
-                    crate::library_progress::finish_workflow("failed", e.to_string(), None);
+                    super::progress::finish_workflow("failed", e.to_string(), None);
                     Err(e)
                 }
             }
@@ -585,33 +585,25 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
     }
 }
 
-#[tauri::command]
-pub async fn library_archive(
-    app: tauri::AppHandle,
+pub async fn handle_archive(
+    cache_dir: PathBuf,
     request: Request,
 ) -> std::result::Result<Value, String> {
-    let cache = app
-        .path()
-        .app_cache_dir()
+    let cache = cache_dir.join("library-extract");
+    tokio::task::spawn_blocking(move || execute(request, &cache).map_err(|e| e.to_string()))
+        .await
         .map_err(|e| e.to_string())?
-        .join("library-extract");
-    tauri::async_runtime::spawn_blocking(move || {
-        execute(request, &cache).map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Always offer copy-only data. The source may be an expiring preview cache entry.
-#[tauri::command]
-pub async fn library_drag(
-    app: tauri::AppHandle,
+pub async fn handle_drag(
+    cache_dir: PathBuf,
     root: PathBuf,
     rel: String,
 ) -> std::result::Result<(), String> {
     #[cfg(not(windows))]
     {
-        let _ = (app, root, rel);
+        let _ = (cache_dir, root, rel);
         Err("当前平台不支持原生文件拖放".into())
     }
     #[cfg(windows)]
@@ -620,12 +612,8 @@ pub async fn library_drag(
             return Err("无效文件路径".into());
         }
         let button = rf_win::dnd::held_drag_button().ok_or("拖动已结束")?;
-        let cache = app
-            .path()
-            .app_cache_dir()
-            .map_err(|e| e.to_string())?
-            .join("library-extract");
-        let path = tauri::async_runtime::spawn_blocking(move || -> Result<PathBuf> {
+        let cache = cache_dir.join("library-extract");
+        let path = tokio::task::spawn_blocking(move || -> Result<PathBuf> {
             let live = root.join(&rel);
             if live.is_file() && live.canonicalize()?.starts_with(root.canonicalize()?) {
                 return Ok(live);

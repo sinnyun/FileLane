@@ -13,11 +13,11 @@
 
 use super::catalog::{read_catalog, store_catalog, volumes};
 use super::engine::Result;
-use crate::library::scan;
-use crate::library_progress::{
+use super::super::progress::{
     NextActionHint, WorkflowCounts, activate_step, begin_workflow, finish_workflow, push_issue,
     set_counts, update_step_progress,
 };
+use super::super::scan::scan;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{

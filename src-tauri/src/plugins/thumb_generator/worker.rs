@@ -10,7 +10,7 @@ use image::codecs::png::{CompressionType, FilterType as PngFilterType, PngEncode
 use image::imageops::FilterType;
 use image::ImageEncoder;
 
-use crate::core::{ArchiveStreamService, EventBus};
+use crate::core::{ArchiveStreamService, EventBus, preview};
 use crate::shared::domain::ThumbReadyItem;
 use crate::shared::protocol::{ThumbBatchReadyPayload, events};
 
@@ -24,17 +24,7 @@ const MAX_FAILED_CACHE: usize = 2048;
 const MAX_HIT_CACHE: usize = 8192;
 
 fn is_decodable_raster_path(path: &str) -> bool {
-    let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) else {
-        return true;
-    };
-    #[cfg(windows)]
-    if rf_win::design::is_design_ext(&ext.to_ascii_lowercase()) {
-        return true;
-    }
-    !matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "svg" | "ai" | "cdr" | "pdf" | "eps" | "blend" | "blend1"
-    )
+    preview::is_decodable_raster_path(path)
 }
 
 struct ThumbJobResult {
@@ -325,79 +315,21 @@ fn process_job(
     });
 }
 
-fn decode_source(ctx: &Context, job: &ThumbJob, _size: u32) -> Result<image::DynamicImage, String> {
-    #[cfg(windows)]
-    if job.task.archive_source.is_none()
-        && let Some(path) = job.task.source_path.as_deref().map(Path::new)
-    {
-        use rf_win::{design, embedded_thumb, psd_thumb, thumbs};
-        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
-        let design_file = design::is_design_ext(&ext);
-        if design_file && let Some(image) = design::preview(path) {
-            return Ok(image::DynamicImage::ImageRgba8(image));
-        }
-        let photoshop = psd_thumb::handles(path);
-        let embedded = embedded_thumb::handles(path);
-        let preview = if photoshop {
-            psd_thumb::thumbnail(path, _size)
-        } else if embedded {
-            embedded_thumb::thumbnail(path, _size)
-        } else {
-            None
-        };
-        // Shell providers can return a tiny cached thumbnail. Keep full decoding for higher LOD.
-        let native_only = design_file || photoshop || matches!(ext.as_str(), "arw" | "cr2" | "cr3" | "nef" | "dng" | "avif");
-        let preview = preview.or_else(|| {
-            (native_only || _size <= 256).then(|| thumbs::picture_only(path, _size)).flatten()
-        });
-        if let Some(mut bgra) = preview {
-            for pixel in bgra.data.chunks_exact_mut(4) {
-                pixel.swap(0, 2);
-            }
-            return image::RgbaImage::from_raw(bgra.width, bgra.height, bgra.data)
-                .map(image::DynamicImage::ImageRgba8)
-                .ok_or_else(|| "Invalid native thumbnail".into());
-        }
-        if native_only {
-            return Err("No native preview available".into());
-        }
-    }
-    match image::load_from_memory(&load_source_bytes(ctx, job)?) {
-        Ok(img) => Ok(img),
-        Err(err) => {
-            // Fall back to Windows shell thumbnail when raster decode hits memory limits
-            // (e.g. massive print posters) or unsupported pixel layouts.
-            #[cfg(windows)]
-            if job.task.archive_source.is_none()
-                && let Some(path) = job.task.source_path.as_deref().map(Path::new)
-                && let Some(mut bgra) = rf_win::thumbs::picture_only(path, _size)
-            {
-                for pixel in bgra.data.chunks_exact_mut(4) {
-                    pixel.swap(0, 2);
-                }
-                if let Some(rgba) = image::RgbaImage::from_raw(bgra.width, bgra.height, bgra.data) {
-                    return Ok(image::DynamicImage::ImageRgba8(rgba));
-                }
-            }
-            Err(err.to_string())
-        }
-    }
-}
-
-fn load_source_bytes(ctx: &Context, job: &ThumbJob) -> Result<Vec<u8>, String> {
+fn decode_source(ctx: &Context, job: &ThumbJob, size: u32) -> Result<image::DynamicImage, String> {
     if let Some(archive_src) = &job.task.archive_source {
         // Resolve archive streaming dynamically via core service slot (no cross-plugin import).
         let service = ctx
             .try_service::<ArchiveStreamService>()
             .map_err(|_| "ArchiveStreamService is not active".to_string())?;
-        service
+        let bytes = service
             .0
-            .read_entry_bytes(Path::new(&archive_src.archive_path), &archive_src.entry_path)
-    } else if let Some(path) = &job.task.source_path {
-        std::fs::read(path).map_err(|err| format!("Failed to read '{path}': {err}"))
-    } else {
-        Err("Thumbnail job has neither source_path nor archive_source".to_string())
+            .read_entry_bytes(Path::new(&archive_src.archive_path), &archive_src.entry_path)?;
+        return preview::decode_bytes(&bytes);
     }
+    if let Some(path) = &job.task.source_path {
+        return preview::decode_path_preview(Path::new(path), size);
+    }
+    Err("Thumbnail job has neither source_path nor archive_source".to_string())
 }
 
 fn run_emitter_loop(

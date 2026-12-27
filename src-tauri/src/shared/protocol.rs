@@ -29,6 +29,7 @@ pub mod commands {
     pub const FS_COPY_ENTRY: &str = "fs:copy-entry";
     pub const FS_MOVE_ENTRY: &str = "fs:move-entry";
     pub const FS_RENAME_ENTRY: &str = "fs:rename-entry";
+    pub const FS_CREATE_DIR: &str = "fs:create-dir";
     pub const FS_DELETE_ENTRY: &str = "fs:delete-entry";
     pub const FS_REVEAL_ENTRY: &str = "fs:reveal-entry";
     pub const FS_OPEN_ENTRY: &str = "fs:open-entry";
@@ -44,6 +45,15 @@ pub mod commands {
     pub const INTEL_SET_CONFIG: &str = "intel:set-config";
     pub const INTEL_GET_DEFAULT_RULES: &str = "intel:get-default-rules";
     pub const INTEL_SET_DEFAULT_RULES: &str = "intel:set-default-rules";
+
+    pub const LIBRARY_SCAN: &str = "library:scan";
+    pub const LIBRARY_EXTRACT: &str = "library:extract";
+    pub const LIBRARY_ARCHIVE: &str = "library:archive";
+    pub const LIBRARY_DRAG: &str = "library:drag";
+    pub const LIBRARY_EAGLE: &str = "library:eagle";
+    pub const LIBRARY_TOOLS: &str = "library:tools";
+    pub const LIBRARY_PROGRESS: &str = "library:progress";
+    pub const LIBRARY_PROGRESS_SNAPSHOT: &str = "library:progress-snapshot";
 }
 
 pub mod events {
@@ -55,6 +65,7 @@ pub mod events {
     pub const THUMB_BATCH_READY: &str = "thumb:batch-ready";
     pub const QUICKLOOK_TARGET_CHANGED: &str = "quicklook:target-changed";
     pub const INTEL_SNAPSHOT_READY: &str = "intel:snapshot-ready";
+    pub const LIBRARY_PROGRESS: &str = "library:progress";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -292,6 +303,20 @@ pub struct RenameEntryResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CreateDirRequest {
+    pub parent_path: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDirResponse {
+    pub created: bool,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DeleteEntryRequest {
     pub paths: Vec<String>,
     #[serde(default)]
@@ -467,4 +492,44 @@ pub struct SetDefaultFolderRulesRequest {
 pub struct IntelSnapshotReadyPayload {
     pub root_path: String,
     pub snapshot: IntelligenceSnapshot,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryScanRequest {
+    pub path: String,
+    pub root: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryExtractRequest {
+    pub endpoint: String,
+    pub model: String,
+    pub key: String,
+    pub prompt: String,
+    pub sample: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryDragRequest {
+    pub root: String,
+    pub rel: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryEagleRequest {
+    pub action: String,
+    pub root: String,
+    #[serde(default)]
+    pub rel: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryProgressSnapshotRequest {
+    #[serde(default)]
+    pub task_id: Option<String>,
 }

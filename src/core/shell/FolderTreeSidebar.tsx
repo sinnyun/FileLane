@@ -2,41 +2,29 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
 import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
 import CornerDownRightIcon from 'kubai-icons-react/line/icons/corner-down-right';
-import EyeIcon from 'kubai-icons-react/line/icons/eye';
-import FileArchiveIcon from 'kubai-icons-react/line/icons/file-archive';
-import FileIcon from 'kubai-icons-react/line/icons/file';
-import FileImageIcon from 'kubai-icons-react/line/icons/file-image';
 import FolderIcon from 'kubai-icons-react/line/icons/folder';
 import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
-import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
-import HardDriveIcon from 'kubai-icons-react/line/icons/hard-drive';
 import MinimizeIcon from 'kubai-icons-react/line/icons/minimize';
 import type { Context } from 'cordis';
-import type { CanvasItem, CanvasRelation, DriveEntry, IndexedEntrySummary } from '@shared/domain';
+import type { CanvasItem, CanvasRelation, IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { BridgeService } from '../services/bridge.service';
 import type { LeftTreeTabSlot } from '../services/ui.service';
 
-export type LeftTreeTab = 'browser' | 'canvas' | (string & {});
+export type LeftTreeTab = 'canvas' | (string & {});
 
 export interface FolderTreeSidebarProps {
   bridge: BridgeService;
   items: ReadonlyMap<string, CanvasItem>;
   relations: ReadonlyMap<string, CanvasRelation>;
   selection: ReadonlySet<string>;
-  rootPath?: string | null;
   activeTab?: LeftTreeTab;
   onTabChange?: (tab: LeftTreeTab) => void;
-  activeBrowsePath?: string | null;
   extraTabs?: readonly LeftTreeTabSlot[];
   pluginCtx?: Context;
   onSelectFolder: (folderId: string) => void;
-  onOpenSystemFolder: (entry: { name: string; path: string }) => void;
-  onSelectSystemFile: (entry: IndexedEntrySummary) => void;
-  onPreviewSystemFile: (entry: IndexedEntrySummary) => void;
   onExpandSubFolder: (parentFolderId: string, subFolder: CanvasItem) => void;
   onCollapseSubFolder: (subFolderId: string) => void;
-  onPickLocalDirectory?: () => void;
 }
 
 const FORMAT_LEGEND = [
@@ -60,32 +48,6 @@ function isFolderLike(item: CanvasItem | undefined): item is CanvasItem {
     (item.kind === 'folder' || item.kind === 'group') &&
     item.metadata.swimlane !== true
   );
-}
-
-function formatEntrySize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return '';
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(0)} KB`;
-  }
-  if (bytes < 1024 * 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
-function renderEntryFileIcon(entry: IndexedEntrySummary) {
-  if (entry.kind === 'image') {
-    return <FileImageIcon size={13} />;
-  }
-  if (entry.kind === 'archive') {
-    return <FileArchiveIcon size={13} />;
-  }
-  return <FileIcon size={13} />;
 }
 
 function entryToSubFolderItem(entry: IndexedEntrySummary): CanvasItem {
@@ -131,34 +93,25 @@ interface CanvasTreeNode {
 }
 
 /**
- * Dual-tab left directory tree sidebar:
- * 1. "浏览视图": browse system drives, folders, and files. Clicking a folder opens
- *    it on the canvas; clicking a file selects/focuses it (double-click or eye
- *    button previews via QuickLook).
- * 2. "画布目录树": tree of canvas folders and their internal subfolders (both
- *    materialized children and lazy disk subfolders). Clicking a subfolder
- *    directly expands it on the canvas.
+ * Left directory tree sidebar:
+ * Displays canvas folders and their internal subfolders (both materialized
+ * children and lazy disk subfolders). Clicking a subfolder directly expands
+ * it on the canvas. Also hosts plugin-registered `extraTabs`.
  */
 export const FolderTreeSidebar = memo(function FolderTreeSidebar({
   bridge,
   items,
   relations,
   selection,
-  rootPath,
   activeTab: controlledTab,
   onTabChange,
-  activeBrowsePath,
   extraTabs,
   pluginCtx,
   onSelectFolder,
-  onOpenSystemFolder,
-  onSelectSystemFile,
-  onPreviewSystemFile,
   onExpandSubFolder,
   onCollapseSubFolder,
-  onPickLocalDirectory,
 }: FolderTreeSidebarProps) {
-  const [internalTab, setInternalTab] = useState<LeftTreeTab>('browser');
+  const [internalTab, setInternalTab] = useState<LeftTreeTab>('canvas');
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = useCallback(
     (tab: LeftTreeTab) => {
@@ -170,13 +123,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
     [controlledTab, onTabChange],
   );
 
-  // ── System browser state ──
-  const [drives, setDrives] = useState<DriveEntry[]>([]);
-  const [drivesLoading, setDrivesLoading] = useState(false);
-  const [drivesError, setDrivesError] = useState<string | null>(null);
-  const [browserExpanded, setBrowserExpanded] = useState<Set<string>>(() => new Set());
-  const [browserSelectedPath, setBrowserSelectedPath] = useState<string | null>(null);
-  const activeBrowserKey = activeBrowsePath ? normalizePathKey(activeBrowsePath) : browserSelectedPath;
+  // ── Directory cache for lazy canvas subfolders ──
   const [dirCache, setDirCache] = useState<Map<string, DirCacheEntry>>(() => new Map());
   const inFlightPathsRef = useRef<Set<string>>(new Set());
 
@@ -235,43 +182,6 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
       }
     },
     [bridge],
-  );
-
-  const loadDrives = useCallback(async () => {
-    setDrivesLoading(true);
-    setDrivesError(null);
-    try {
-      const res = await bridge.invoke(IPC_COMMANDS.FS_LIST_DRIVES, {});
-      setDrives(res.drives);
-    } catch (err) {
-      setDrivesError(err instanceof Error ? err.message : '获取驱动器列表失败');
-      setDrives([]);
-    } finally {
-      setDrivesLoading(false);
-    }
-  }, [bridge]);
-
-  useEffect(() => {
-    void loadDrives();
-  }, [loadDrives, rootPath]);
-
-  const toggleBrowserExpand = useCallback(
-    (path: string) => {
-      const key = normalizePathKey(path);
-      setBrowserExpanded((prev) => {
-        const next = new Set(prev);
-        if (next.has(key)) {
-          next.delete(key);
-        } else {
-          next.add(key);
-          if (!dirCache.has(key)) {
-            void loadDirectory(path);
-          }
-        }
-        return next;
-      });
-    },
-    [dirCache, loadDirectory],
   );
 
   // Map normalized sourcePath -> canvas item id for highlighting already-open folders/files.
@@ -501,138 +411,6 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
     [dirCache, loadDirectory],
   );
 
-  // ── Render System Browser Node ──
-  const renderBrowserChildren = (parentPath: string, depth: number) => {
-    const key = normalizePathKey(parentPath);
-    const cache = dirCache.get(key);
-    if (!cache || cache.loading) {
-      return (
-        <div className="fl-tree-status" style={{ paddingLeft: `${12 + depth * 14}px` }}>
-          加载中…
-        </div>
-      );
-    }
-    if (cache.error) {
-      return (
-        <div
-          className="fl-tree-status fl-tree-status--error"
-          style={{ paddingLeft: `${12 + depth * 14}px` }}
-          title={cache.error}
-        >
-          {cache.error}
-        </div>
-      );
-    }
-    if (cache.entries.length === 0) {
-      return (
-        <div className="fl-tree-status" style={{ paddingLeft: `${12 + depth * 14}px` }}>
-          空文件夹
-        </div>
-      );
-    }
-    return (
-      <div className="fl-tree-children">
-        {cache.entries.map((entry) => {
-          const isDir = entry.kind === 'folder' || entry.kind === 'group';
-          const entryKey = normalizePathKey(entry.path);
-          const isOpen = isDir && browserExpanded.has(entryKey);
-          const isSelected = activeBrowserKey === entryKey;
-          const isOnCanvas = canvasIdByPath.has(entryKey);
-
-          return (
-            <div key={entry.path} className="fl-tree-group">
-              <div
-                className={[
-                  'fl-tree-row',
-                  isSelected ? 'is-selected' : '',
-                  isOnCanvas ? 'is-on-canvas' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                style={{ paddingLeft: `${8 + depth * 14}px` }}
-                title={entry.path}
-                onClick={() => {
-                  setBrowserSelectedPath(entryKey);
-                  if (isDir) {
-                    onOpenSystemFolder({ name: entry.name, path: entry.path });
-                  } else {
-                    onSelectSystemFile(entry);
-                  }
-                }}
-                onDoubleClick={() => {
-                  if (isDir) {
-                    toggleBrowserExpand(entry.path);
-                  } else {
-                    onPreviewSystemFile(entry);
-                  }
-                }}
-              >
-                {isDir ? (
-                  <button
-                    type="button"
-                    className="fl-tree-chevron"
-                    aria-label={isOpen ? '折叠文件夹' : '展开文件夹'}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleBrowserExpand(entry.path);
-                    }}
-                  >
-                    {isOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-                  </button>
-                ) : (
-                  <span className="fl-tree-chevron-spacer" />
-                )}
-                <span className="fl-tree-icon">
-                  {isDir ? (
-                    isOpen ? (
-                      <FolderOpenIcon size={13} />
-                    ) : (
-                      <FolderIcon size={13} />
-                    )
-                  ) : (
-                    renderEntryFileIcon(entry)
-                  )}
-                </span>
-                <span className="fl-tree-label truncate">{entry.name}</span>
-                {isDir ? (
-                  isOnCanvas ? (
-                    <span className="fl-tree-badge" title="已在画布中">
-                      画布
-                    </span>
-                  ) : null
-                ) : (
-                  <>
-                    {entry.size > 0 ? (
-                      <span className="fl-tree-size">{formatEntrySize(entry.size)}</span>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="fl-tree-row-action"
-                      title="预览文件"
-                      aria-label={`预览 ${entry.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onPreviewSystemFile(entry);
-                      }}
-                    >
-                      <EyeIcon size={11} />
-                    </button>
-                  </>
-                )}
-              </div>
-              {isDir && isOpen ? renderBrowserChildren(entry.path, depth + 1) : null}
-            </div>
-          );
-        })}
-        {cache.totalCount > cache.entries.length ? (
-          <div className="fl-tree-status" style={{ paddingLeft: `${12 + depth * 14}px` }}>
-            已显示 {cache.entries.length} / {cache.totalCount} 项
-          </div>
-        ) : null}
-      </div>
-    );
-  };
-
   // ── Render Canvas Directory Tree Node ──
   const renderCanvasNode = (node: CanvasTreeNode, depth: number) => {
     const materializedChildren = canvasChildrenByParent.get(node.id) ?? [];
@@ -787,15 +565,6 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === 'browser'}
-          className={activeTab === 'browser' ? 'fl-left-tab is-active' : 'fl-left-tab'}
-          onClick={() => setActiveTab('browser')}
-        >
-          浏览视图
-        </button>
-        <button
-          type="button"
-          role="tab"
           aria-selected={activeTab === 'canvas'}
           className={activeTab === 'canvas' ? 'fl-left-tab is-active' : 'fl-left-tab'}
           onClick={() => setActiveTab('canvas')}
@@ -827,77 +596,9 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
             return <ExtraComponent ctx={pluginCtx} />;
           }
           return null;
-        })() ?? (activeTab === 'browser' ? (
-          <>
-            {drivesLoading ? (
-              <div className="fl-left-sidebar-empty">正在读取驱动器…</div>
-            ) : drivesError ? (
-              <div className="fl-left-sidebar-empty">{drivesError}</div>
-            ) : drives.length === 0 ? (
-              <div className="fl-left-sidebar-empty">
-                <div>当前未检测到驱动器或已挂载目录</div>
-                {onPickLocalDirectory ? (
-                  <button
-                    type="button"
-                    className="fl-btn fl-left-empty-btn"
-                    onClick={onPickLocalDirectory}
-                  >
-                    <FolderPlusIcon size={12} />
-                    选择本地目录
-                  </button>
-                ) : null}
-              </div>
-            ) : (
-              drives.map((drive) => {
-                const key = normalizePathKey(drive.path);
-                const isOpen = browserExpanded.has(key);
-                const isSelected = activeBrowserKey === key;
-                const isOnCanvas = canvasIdByPath.has(key);
-
-                return (
-                  <div key={drive.path} className="fl-tree-group">
-                    <div
-                      className={[
-                        'fl-tree-row',
-                        isSelected ? 'is-selected' : '',
-                        isOnCanvas ? 'is-on-canvas' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      style={{ paddingLeft: '8px' }}
-                      title={drive.path}
-                      onClick={() => {
-                        setBrowserSelectedPath(key);
-                        onOpenSystemFolder({ name: drive.label || drive.name, path: drive.path });
-                      }}
-                      onDoubleClick={() => toggleBrowserExpand(drive.path)}
-                    >
-                      <button
-                        type="button"
-                        className="fl-tree-chevron"
-                        aria-label={isOpen ? '折叠驱动器' : '展开驱动器'}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleBrowserExpand(drive.path);
-                        }}
-                      >
-                        {isOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-                      </button>
-                      <span className="fl-tree-icon">
-                        <HardDriveIcon size={13} />
-                      </span>
-                      <span className="fl-tree-label truncate">{drive.label || drive.name}</span>
-                      {isOnCanvas ? <span className="fl-tree-badge">画布</span> : null}
-                    </div>
-                    {isOpen ? renderBrowserChildren(drive.path, 1) : null}
-                  </div>
-                );
-              })
-            )}
-          </>
-        ) : canvasRoots.length === 0 ? (
+        })() ?? (canvasRoots.length === 0 ? (
           <div className="fl-left-sidebar-empty">
-            暂无画布文件夹，可在「浏览视图」点击文件夹打开，或点击「新建文件夹」
+            暂无画布文件夹，可在项目管理中打开项目，或点击「新建文件夹」
           </div>
         ) : (
           canvasRoots.map((root) => renderCanvasNode(root, 0))

@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { useContext, useState, useEffect } from 'react';
+import { IPC_COMMANDS } from '@shared/protocol';
 import { isThumbEligibleExtension, normalizeMediaExtension } from '../logic/media-formats';
 import { thumbnailPaths } from '../logic/archive';
 import { merge, size, total, type Entry, type Project, type Scan } from '../logic/model';
 import type { useLibrary } from '../logic/store';
 import { archiveRequest } from './ArchivePanel';
+import { Host } from './host';
 
 export function ThumbnailRepair({
   p,
@@ -13,6 +14,7 @@ export function ThumbnailRepair({
   p: Project;
   store: ReturnType<typeof useLibrary>;
 }) {
+  const kernel = useContext(Host)!;
   const [paths, setPaths] = useState<Set<string>>();
   const [selected, select] = useState<string[]>([]);
   const [ext, filter] = useState('');
@@ -22,7 +24,7 @@ export function ThumbnailRepair({
   const [eagle, showEagle] = useState(false);
   useEffect(() => {
     let live = true;
-    void archiveRequest('inspectThumbs', p)
+    void archiveRequest(kernel, 'inspectThumbs', p)
       .then((res) => {
         if (live) setPaths(new Set(res.paths));
       })
@@ -30,7 +32,7 @@ export function ThumbnailRepair({
     return () => {
       live = false;
     };
-  }, [p]);
+  }, [kernel, p]);
   const eligible = p.files.filter((f) => f.thumbSupported ?? isThumbEligibleExtension(f.relPath));
   const missing = paths
     ? eligible.filter((f) => !thumbnailPaths(p.path, f).some((path) => paths.has(path)))
@@ -41,13 +43,13 @@ export function ThumbnailRepair({
   const list = missing.filter((f) => !ext || suffix(f) === ext);
   const chosen = missing.filter((f) => selected.includes(f.relPath));
   const api = (action: string, rel = '') =>
-    invoke<{ current: string; cache: string }>('library_eagle', { action, root: p.path, rel });
+    kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_EAGLE, { action, root: p.path, rel });
   async function generate(useEagle: boolean) {
     const errors: string[] = [];
     await store.run(chosen, useEagle ? 'Eagle 补图' : '生成缩略图', async (f) => {
       try {
         if (useEagle) await api('generate', f.relPath);
-        else await archiveRequest('thumb', p, f);
+        else await archiveRequest(kernel, 'thumb', p, f);
       } catch (err) {
         errors.push(f.relPath);
         throw err;
@@ -56,7 +58,10 @@ export function ThumbnailRepair({
     setFailed(errors);
     select(errors);
     filter('');
-    const result = await invoke<Scan>('library_scan', { path: p.path, root: false });
+    const result = (await kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_SCAN, {
+      path: p.path,
+      root: false,
+    })) as Scan;
     store.patch([p], (current) => merge(p.path, result, current));
   }
   return (

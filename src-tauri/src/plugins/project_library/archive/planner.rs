@@ -4,7 +4,7 @@
 
 use super::catalog::{listed, removed_path_set, safe, sha256_file_hex, volumes};
 use super::engine::{self, Result};
-use crate::library::scan;
+use super::super::scan::scan;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{

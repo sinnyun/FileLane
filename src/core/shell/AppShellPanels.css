@@ -541,45 +541,7 @@
   pointer-events: none;
 }
 
-/* ── Dual Mode Switcher, Browse Address Bar & Project Manager ── */
-.fl-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--muted, #161920) 88%, transparent);
-  border: 1px solid var(--border, #262b36);
-}
-
-.fl-mode-btn {
-  height: 24px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: transparent;
-  color: var(--muted-foreground, #8b93a7);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 100ms ease-out, color 100ms ease-out;
-}
-
-.fl-mode-btn:hover {
-  color: var(--foreground, #e6e9ef);
-}
-
-.fl-mode-btn.is-active {
-  background: var(--fl-accent, #5b8cff);
-  color: #fff;
-  font-weight: 600;
-}
-
+/* ── Project Status Bar & Project Manager ── */
 .fl-address-bar {
   display: flex;
   align-items: center;
@@ -592,118 +554,6 @@
   font-size: 12px;
 }
 
-.fl-addr-nav-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.fl-addr-icon-btn {
-  width: 26px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--fl-text-muted, #8b93a7);
-  cursor: pointer;
-  transition: background 80ms ease-out, color 80ms ease-out;
-}
-
-.fl-addr-icon-btn:hover:not(:disabled) {
-  background: var(--fl-surface-elevated, #242936);
-  color: var(--fl-text, #e6e9ef);
-}
-
-.fl-addr-icon-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.fl-addr-crumb-box {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--fl-border, #262b36);
-  background: var(--popover, #11141c);
-  overflow: hidden;
-  cursor: text;
-}
-
-.fl-addr-crumbs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.fl-addr-crumb-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  color: var(--fl-text-muted, #8b93a7);
-}
-
-.fl-addr-crumb-btn {
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--fl-text-muted, #8b93a7);
-  font: inherit;
-  font-size: 11.5px;
-  padding: 2px 5px;
-  cursor: pointer;
-}
-
-.fl-addr-crumb-btn:hover {
-  background: var(--fl-surface-elevated, #242936);
-  color: var(--fl-text, #e6e9ef);
-}
-
-.fl-addr-crumb-btn.is-current {
-  color: var(--fl-text, #e6e9ef);
-  font-weight: 600;
-}
-
-.fl-addr-input {
-  width: 100%;
-  height: 22px;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--fl-text, #e6e9ef);
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  font-size: 11.5px;
-}
-
-.fl-addr-placeholder {
-  font-size: 11.5px;
-  color: var(--fl-text-muted, #8b93a7);
-  opacity: 0.7;
-}
-
-.fl-mode-cache-pill {
-  flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--muted-foreground, #8b93a7) 16%, transparent);
-  color: var(--muted-foreground, #8b93a7);
-  white-space: nowrap;
-}
-
-.fl-addr-promote-btn,
 .fl-addr-action-btn,
 .fl-addr-project-btn {
   flex-shrink: 0;
@@ -719,22 +569,6 @@
   white-space: nowrap;
   cursor: pointer;
   transition: opacity 100ms ease-out, background 100ms ease-out;
-}
-
-.fl-addr-promote-btn {
-  border: 0;
-  background: var(--fl-accent, #5b8cff);
-  color: #fff;
-  font-weight: 600;
-}
-
-.fl-addr-promote-btn:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-.fl-addr-promote-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .fl-addr-action-btn {

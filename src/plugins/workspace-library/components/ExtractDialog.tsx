@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { Host } from './host';
 import { sample, snippets } from '../logic/sample';
 import { defaults, type useLibrary } from '../logic/store';
 import type { Project } from '../types';
@@ -11,6 +12,7 @@ export function ExtractDialog({
   targets: Project[];
   close: () => void;
 }) {
+  const kernel = useContext(Host)!;
   const { config, configure } = store;
   const [inputs, setInputs] = useState(() => targets.map((p) => sample(p)));
   const [loading, setLoading] = useState(false),
@@ -19,7 +21,7 @@ export function ExtractDialog({
     setLoading(true);
     try {
       const samples: string[] = [];
-      for (const p of targets) samples.push(sample(p, await snippets(p)));
+      for (const p of targets) samples.push(sample(p, await snippets(p, kernel)));
       setInputs(samples);
       setMessage('已加入可读取的说明文本，请检查发送内容。');
     } catch (e) {

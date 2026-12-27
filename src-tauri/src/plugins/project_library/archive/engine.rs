@@ -1,6 +1,6 @@
 //! Pure zpaqfranz CLI runner & mount lifecycle manager.
 
-use crate::library_progress::{run_captured, set as progress};
+use super::super::progress::{run_captured, set as progress};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -47,12 +47,12 @@ pub fn normalize_path_key(path: &Path) -> String {
 }
 
 pub fn engine() -> Result<PathBuf> {
-    crate::library_tools::resolve_zpaq_engine().map(|(path, _)| path)
+    super::super::tools::resolve_zpaq_engine().map(|(path, _)| path)
 }
 
 pub fn version() -> Option<String> {
-    let (path, _) = crate::library_tools::resolve_zpaq_engine().ok()?;
-    crate::library_tools::probe_zpaq_version(&path)
+    let (path, _) = super::super::tools::resolve_zpaq_engine().ok()?;
+    super::super::tools::probe_zpaq_version(&path)
 }
 
 pub fn supports_chunks(version: &str) -> bool {

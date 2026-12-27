@@ -1,7 +1,5 @@
 import type { CanvasItem, Viewport, WorkspaceDocument } from '@shared/domain';
 
-export type AppViewMode = 'browse' | 'project';
-
 export interface ProjectRecord {
   id: string;
   name: string;
@@ -17,7 +15,6 @@ export interface BreadcrumbSegment {
   path: string;
 }
 
-export const BROWSE_NODE_ID = 'browse-active-folder';
 export const PROJECTS_STORAGE_KEY = 'filelane:projects:v1';
 export const PROJECT_DOC_STORAGE_PREFIX = 'filelane:project-doc:v1:';
 export const PROJECT_META_DIR = '.filelane';
@@ -129,60 +126,6 @@ export function splitPathBreadcrumbs(rawPath: string): BreadcrumbSegment[] {
     segments.push({ label: part, path: acc });
   }
   return segments;
-}
-
-/**
- * Build the single 1:1 folder node used in ephemeral Browse Mode.
- */
-export function createBrowseFolderItem(
-  folderPath: string,
-  title?: string,
-  revision = 0,
-): CanvasItem {
-  return {
-    id: BROWSE_NODE_ID,
-    kind: 'folder',
-    title: title?.trim() || getPathBaseName(folderPath),
-    sourcePath: folderPath,
-    archiveSource: null,
-    mimeType: null,
-    position: { x: 80, y: 60 },
-    size: { width: 760, height: 520 },
-    rotation: 0,
-    zIndex: 1,
-    parentGroupId: null,
-    displayUrl: null,
-    loadedLod: 'lod0',
-    metadata: {
-      manual: true,
-      lazyDirectory: true,
-      browseModeView: true,
-      scanRevision: revision,
-      sizePolicy: 'manual',
-      collapsed: false,
-    },
-  };
-}
-
-/**
- * Build an ephemeral WorkspaceDocument wrapping a single Browse Mode folder node.
- */
-export function createBrowseWorkspaceDocument(
-  folderPath: string,
-  viewport: Viewport,
-  title?: string,
-  revision = 0,
-): WorkspaceDocument {
-  const item = createBrowseFolderItem(folderPath, title, revision);
-  return {
-    version: 1,
-    name: item.title,
-    rootPath: folderPath,
-    viewport,
-    items: [item],
-    relations: [],
-    savedAt: new Date().toISOString(),
-  };
 }
 
 /**

@@ -169,6 +169,9 @@ export class BridgeService extends Service {
           payload as IpcEventMap['intel:snapshot-ready'],
         );
         break;
+      case 'library:progress':
+        this.ctx.emit('library:progress', payload as IpcEventMap['library:progress']);
+        break;
     }
   }
 
@@ -270,6 +273,15 @@ export class BridgeService extends Service {
         throw new Error('磁盘复制仅在桌面端可用');
       case IPC_COMMANDS.FS_RENAME_ENTRY:
         throw new Error('磁盘重命名仅在桌面端可用');
+      case IPC_COMMANDS.FS_CREATE_DIR: {
+        const payload = request as IpcCommandMap[typeof IPC_COMMANDS.FS_CREATE_DIR]['request'];
+        const sep = payload.parentPath.includes('\\') ? '\\' : '/';
+        const cleanDir = payload.parentPath.replace(/[\\/]+$/, '');
+        return {
+          created: true,
+          path: `${cleanDir}${sep}${payload.name.trim()}`,
+        } as IpcCommandMap[K]['response'];
+      }
       case IPC_COMMANDS.FS_DELETE_ENTRY:
         throw new Error('磁盘删除仅在桌面端可用');
       case IPC_COMMANDS.FS_REVEAL_ENTRY:
@@ -347,6 +359,17 @@ export class BridgeService extends Service {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.INTEL_SET_DEFAULT_RULES]['request'];
         return payload.rules as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.LIBRARY_SCAN:
+      case IPC_COMMANDS.LIBRARY_EXTRACT:
+      case IPC_COMMANDS.LIBRARY_ARCHIVE:
+      case IPC_COMMANDS.LIBRARY_DRAG:
+      case IPC_COMMANDS.LIBRARY_EAGLE:
+      case IPC_COMMANDS.LIBRARY_TOOLS:
+        throw new Error('项目库本地能力仅在桌面端可用');
+      case IPC_COMMANDS.LIBRARY_PROGRESS:
+        return '' as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.LIBRARY_PROGRESS_SNAPSHOT:
+        return { status: 'idle', steps: [], counts: {}, issues: [] } as IpcCommandMap[K]['response'];
     }
   }
 }

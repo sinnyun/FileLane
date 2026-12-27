@@ -234,4 +234,40 @@ describe('architecture guard', () => {
 
     expect(violations).toEqual([]);
   });
+
+  it('ensures no plugin bypasses BridgeService by importing @tauri-apps/api/core', () => {
+    const pluginDirs = getPluginDirectories();
+    const violations: string[] = [];
+
+    for (const pluginName of pluginDirs) {
+      const pluginRoot = path.join(PLUGINS_ROOT, pluginName);
+      const files = listFilesRecursive(pluginRoot, { skipTests: true, exts: CODE_EXTENSIONS })
+        .filter((f) => !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
+
+      for (const file of files) {
+        const source = fs.readFileSync(file, 'utf8');
+        const specifiers = extractImportSpecifiers(source);
+        const relFile = toPosix(path.relative(REPO_ROOT, file));
+        for (const spec of specifiers) {
+          if (spec === '@tauri-apps/api/core' || spec.startsWith('@tauri-apps/api/core/')) {
+            violations.push(`${relFile} -> ${spec}`);
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it('ensures src-tauri/src/lib.rs only exposes ipc_invoke in generate_handler!', () => {
+    const libRs = path.join(REPO_ROOT, 'src-tauri', 'src', 'lib.rs');
+    const source = stripComments(fs.readFileSync(libRs, 'utf8'));
+    const match = source.match(/tauri::generate_handler!\s*\[\s*([\s\S]*?)\s*\]/);
+    expect(match).not.toBeNull();
+    const handlers = (match?.[1] ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    expect(handlers).toEqual(['ipc_invoke']);
+  });
 });

@@ -1,8 +1,16 @@
+import {
+  FileBrowserView,
+  type BreadcrumbSegment,
+  type FileBrowserItem,
+  type FileBrowserSortDir,
+  type FileBrowserSortField,
+  type FileBrowserViewMode,
+} from '@core/file-browser';
+import { thumbnailPaths } from '../logic/archive';
 import { ExtractDialog } from './ExtractDialog';
 import { ThumbnailRepair } from './ThumbnailRepair';
 import { TaskPanel } from '@core/shell/TaskPanel';
 import { loadProjects, getParentPath, normalizePathKey } from '@core/shell/projectStore';
-import { invoke, isTauri } from '@tauri-apps/api/core';
 import { merge, type Scan } from '../logic/model';
 import { archiveRequest, useArchive } from './ArchivePanel';
 import { WorkflowProgressPanel } from './WorkflowProgressPanel';
@@ -28,12 +36,12 @@ import {
 import { tryParseQueryExpression } from '../logic/query';
 import { useLibrary } from '../logic/store';
 import { Host } from './host';
-import { Thumb } from './Thumb';
 import { Files } from './Files';
 import './library.css';
 
 export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
-  const store = useLibrary(kernel.tasks);
+  const isDesktop = kernel.bridge.isTauri();
+  const store = useLibrary(kernel);
   const { libs, patch, setStatus } = store;
   const tools = useToolsManager(kernel, setStatus);
   const archive = useArchive(kernel, store, tools.open);
@@ -51,9 +59,10 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     [file, setFile] = useState<Entry>(),
     [query, setQuery] = useState(''),
     [changed, setChanged] = useState(false),
-    [sort, setSort] = useState('名称'),
-    [zoom, setZoom] = useState(210),
-    [descending, setDescending] = useState(false);
+    [sortBy, setSortBy] = useState<FileBrowserSortField>('name'),
+    [sortDir, setSortDir] = useState<FileBrowserSortDir>('asc'),
+    [viewMode, setViewMode] = useState<FileBrowserViewMode>('grid'),
+    [zoom, setZoom] = useState(210);
   const [projectQuery, setProjectQuery] = useState('');
   const [tagFilter, filterTags] = useState('');
   const [multi, setMulti] = useState(false),
@@ -63,8 +72,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     [path, setPath] = useState(''),
     [name, setName] = useState(''),
     [left, setLeft] = useState(true),
-    [right, setRight] = useState(true),
-    [limit, setLimit] = useState(120);
+    [right, setRight] = useState(true);
   useEffect(() => {
     localStorage.setItem(
       'filelane.library.location',
@@ -87,7 +95,10 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     );
     const item = merge(
       root,
-      await invoke<Scan>('library_scan', { path: root, root: false }),
+      (await kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_SCAN, {
+        path: root,
+        root: false,
+      })) as Scan,
       existing,
     );
     store.put({ ...lib, projects: [...lib.projects.filter((v) => v !== existing), item] });
@@ -111,19 +122,48 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
             (!tagFilter || allTags(item).includes(tagFilter)) &&
             (!expression || matches(item, expression)),
         )
-        .map((item) => ({
-          item,
-          value: sort === '大小' ? total(item.files) : sort === '时间' ? item.scanned : 0,
-        }))
-        .sort(
-          (a, b) =>
-            (descending ? -1 : 1) *
-              (sort === '名称' ? collator.compare(a.item.name, b.item.name) : a.value - b.value) ||
-            collator.compare(a.item.name, b.item.name),
-        )
-        .map((v) => v.item),
-    [current, projects, expression, changed, descending, sort, tagFilter],
+        .sort((a, b) => collator.compare(a.name, b.name)),
+    [current, projects, expression, changed, tagFilter],
   );
+  const projectBrowserItems = useMemo<FileBrowserItem[]>(
+    () =>
+      visible.map((item) => {
+        const coverFile = item.files.find((v) => v.relPath === item.cover);
+        const candidates = thumbnailPaths(
+          item.path,
+          coverFile,
+          item.cover === item.originalCover ? item.coverFile : undefined,
+        );
+        return {
+          id: item.path,
+          name: item.name,
+          path: item.path,
+          isDir: true,
+          size: total(item.files),
+          mtimeMs: item.scanned,
+          ext: '',
+          category: 'folder',
+          itemCount: item.files.length,
+          tags: allTags(item),
+          cachedThumbUrls: candidates.map((rel) =>
+            kernel.bridge.toAssetUrl(join(item.path, rel)),
+          ),
+          raw: item,
+        };
+      }),
+    [kernel.bridge, visible],
+  );
+  const projectSelectedIds = useMemo(
+    () => (multi ? new Set(batch) : p ? new Set([p.path]) : new Set<string>()),
+    [batch, multi, p],
+  );
+  const libraryBreadcrumbs = useMemo<BreadcrumbSegment[]>(() => {
+    const segs: BreadcrumbSegment[] = [{ label: '全部项目', path: '' }];
+    if (current) {
+      segs.push({ label: current.name, path: current.path });
+    }
+    return segs;
+  }, [current]);
   const owner = libs.find((l) => l.projects.some((item) => item.path === selected));
   const listExpression = useMemo(
     () => tryParseQueryExpression(projectQuery).expression,
@@ -199,7 +239,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
   async function resolveFile(project: Project, entry: Entry) {
     if (!entry.offline) return join(project.path, entry.relPath);
     setStatus('正在从归档读取 ' + entry.relPath);
-    const result = await archiveRequest('preview', project, entry);
+    const result = await archiveRequest(kernel, 'preview', project, entry);
     if (!result.path) throw Error('提取失败');
     setStatus('已提取到 FileLane 缓存');
     return result.path;
@@ -224,9 +264,13 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     const sourcePath = await resolveFile(p, entry);
     const category = mediaCategoryOf(entry.relPath);
     const textPreview = isTextPreviewableExtension(entry.relPath)
-      ? await invoke<string>('library_archive', {
-          request: { action: 'snippet', path: getParentPath(sourcePath), rel: leaf(sourcePath) },
-        }).catch(() => null)
+      ? ((await kernel.bridge
+          .invoke(IPC_COMMANDS.LIBRARY_ARCHIVE, {
+            action: 'snippet',
+            path: getParentPath(sourcePath),
+            rel: leaf(sourcePath),
+          })
+          .catch(() => null)) as string | null)
       : null;
     const nativePreview =
       !textPreview &&
@@ -275,7 +319,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
         {p.files.length} 个文件 · {size(total(p.files))}
       </p>
       <small>{new Date(p.scanned).toLocaleString()} 更新</small>
-      {isTauri() && archive.panel(p)}
+      {isDesktop && archive.panel(p)}
       {p.checked && <p className="lib-warn">{p.checked}</p>}
       <div className="lib-row">
         <button disabled={busy} onClick={() => void store.update([p], true)}>
@@ -285,7 +329,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
           增量更新
         </button>
       </div>
-      {isTauri() && (
+      {isDesktop && (
         <button disabled={busy} onClick={() => setModal('查看缩略图并补图')}>
           查看缩略图并补图
         </button>
@@ -538,7 +582,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
             </button>
             <strong>{detail ? '项目文件' : (current?.name ?? '全部项目')}</strong>
             <small>{visible.length} 个项目</small>
-            {isTauri() && (
+            {isDesktop && (
               <>
                 <button
                   disabled={busy}
@@ -581,181 +625,216 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
               }}
             />
           ) : (
-            <>
-              <div className="lib-row">
-                <input
-                  type="search"
-                  placeholder="搜索项目名 / 文件名 / 类型 / 标签…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                {(tagFilter || query || changed) && (
-                  <button
-                    onClick={() => {
-                      filterTags('');
-                      setQuery('');
-                      setChanged(false);
-                    }}
-                  >
-                    清空筛选 {tagFilter}
-                  </button>
-                )}
-                <button aria-pressed={changed} onClick={() => setChanged(!changed)}>
-                  仅变更
-                </button>
-                <select
-                  aria-label="项目排序"
-                  value={sort}
-                  onChange={(e) => {
-                    setSort(e.target.value);
-                    setDescending(e.target.value !== '名称');
-                  }}
-                >
-                  {['名称', '大小', '时间'].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-                <button onClick={() => setDescending(!descending)}>{descending ? '↓' : '↑'}</button>
-                <input
-                  aria-label="卡片大小"
-                  type="range"
-                  min="150"
-                  max="330"
-                  step="30"
-                  value={zoom}
-                  onChange={(e) => setZoom(+e.target.value)}
-                />
-                <button
-                  aria-pressed={multi}
-                  onClick={() => {
-                    setMulti(!multi);
-                    setBatch([]);
-                  }}
-                >
-                  多选
-                </button>
-                <button disabled={busy || !aiTargets.length} onClick={() => ai(aiTargets)}>
-                  {multi ? '批量 AI 提取' : 'AI 提取未整理项目'}
-                </button>
-              </div>
-              {error && <p>{error.message}</p>}
-              {multi && (
-                <div className="lib-row">
-                  <button onClick={() => setBatch(visible.map((v) => v.path))}>全选结果</button>
-                  <button onClick={() => setBatch([])}>清空 {batch.length}</button>
-                  <input
-                    placeholder="标签，用逗号分隔"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                  />
-                  {isTauri() && (
-                    <>
-                      {archive.button(
-                        'pack',
-                        targets.filter((item) => !item.archive),
-                      )}
-                      {archive.button(
-                        'append',
-                        targets.filter(
-                          (item) =>
-                            item.archive &&
-                            !item.delta?.missing &&
-                            (item.delta?.added.length || item.delta?.modified.length),
-                        ),
-                      )}
-                    </>
-                  )}
-                  <button
-                    disabled={busy || !targets.length}
-                    onClick={() => void store.update(targets, true)}
-                  >
-                    批量检测变更
-                  </button>
-                  <button onClick={() => editTags(false)}>添加标签</button>
-                  <button onClick={() => editTags(true)}>移除标签</button>
-                  <button
-                    disabled={busy || !batch.length}
-                    onClick={() => void store.update(targets, false)}
-                  >
-                    批量更新
-                  </button>
-                </div>
-              )}
-              <div
-                className="lib-scroll"
-                onScroll={(e) => {
-                  const el = e.currentTarget;
-                  if (el.scrollTop + el.clientHeight > el.scrollHeight - 400)
-                    setLimit((v) => v + 120);
-                }}
-              >
-                <div className="lib-grid" style={{ '--tile': zoom + 'px' } as React.CSSProperties}>
-                  {visible.slice(0, limit).map((item) => (
+            <FileBrowserView
+              items={projectBrowserItems}
+              ctx={kernel}
+              bridge={kernel.bridge}
+              navigation={{
+                currentPath: current?.path ?? '',
+                breadcrumbs: libraryBreadcrumbs,
+                canGoBack: Boolean(current),
+                canGoForward: false,
+                canGoUp: Boolean(current),
+                editable: false,
+                placeholder: '全部项目',
+                onGoBack: () => switchLibrary(''),
+                onGoForward: () => {},
+                onGoUp: () => switchLibrary(''),
+                onRefresh: current
+                  ? () => {
+                      if (current.web) {
+                        setName(current.name);
+                        browser.current?.click();
+                      } else {
+                        void scan(current.path, current.name);
+                      }
+                    }
+                  : undefined,
+                onNavigate: (target) => switchLibrary(target),
+                onCopyPath: copy,
+              }}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              availableViews={['details', 'grid', 'masonry', 'justified', 'list']}
+              sortBy={sortBy}
+              onSortByChange={setSortBy}
+              sortDir={sortDir}
+              onSortDirChange={setSortDir}
+              availableGroups={['none']}
+              disableInternalQueryFilter={true}
+              query={query}
+              onQueryChange={setQuery}
+              searchPlaceholder="搜索项目名 / 文件名 / 类型 / 标签…"
+              zoom={zoom}
+              onZoomChange={setZoom}
+              selectedIds={projectSelectedIds}
+              onItemClick={(browserItem) => {
+                const item = browserItem.raw as Project | undefined;
+                if (!item) return;
+                if (multi) {
+                  setBatch((prev) =>
+                    prev.includes(item.path)
+                      ? prev.filter((id) => id !== item.path)
+                      : [...prev, item.path],
+                  );
+                } else {
+                  choose(item, true);
+                }
+              }}
+              onOpenFolder={(browserItem) => {
+                const item = browserItem.raw as Project | undefined;
+                if (item && !multi) choose(item, true);
+              }}
+              onItemContextMenu={(browserItem) => {
+                const item = browserItem.raw as Project | undefined;
+                if (!item) return;
+                choose(item);
+                setModal('项目操作');
+              }}
+              filterSlot={
+                <>
+                  {(tagFilter || query || changed) && (
                     <button
-                      key={item.path}
-                      className="lib-card"
-                      title={item.path}
-                      aria-pressed={multi ? batch.includes(item.path) : item === p}
+                      type="button"
                       onClick={() => {
-                        if (multi)
-                          setBatch(
-                            batch.includes(item.path)
-                              ? batch.filter((id) => id !== item.path)
-                              : [...batch, item.path],
-                          );
-                        else choose(item, true);
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        choose(item);
-                        setModal('项目操作');
+                        filterTags('');
+                        setQuery('');
+                        setChanged(false);
                       }}
                     >
-                      <Thumb
-                        path={item.path}
-                        cover={item.cover === item.originalCover ? item.coverFile : undefined}
-                        file={item.files.find((v) => v.relPath === item.cover)}
-                      />
-                      <b>
-                        {multi ? (batch.includes(item.path) ? '☑ ' : '☐ ') : ''}
-                        {item.name}
-                      </b>
-                      <small>
-                        {item.files.length} 个文件 · {size(total(item.files))}{' '}
-                        {item.ai ? ' · AI' : ''}{' '}
-                        {item.archive
-                          ? item.archiveInfo?.protectedLock
-                            ? ' · 🔒 已归档锁定'
-                            : ' · 已归档'
-                          : ''}
-                      </small>
-                      {item.checked && <small className="lib-warn">{item.checked}</small>}
-                      <small>
+                      清空筛选 {tagFilter}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={changed}
+                    onClick={() => setChanged(!changed)}
+                  >
+                    仅变更
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={multi}
+                    onClick={() => {
+                      setMulti(!multi);
+                      setBatch([]);
+                    }}
+                  >
+                    多选
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !aiTargets.length}
+                    onClick={() => ai(aiTargets)}
+                  >
+                    {multi ? '批量 AI 提取' : 'AI 提取未整理项目'}
+                  </button>
+                </>
+              }
+              subHeaderSlot={
+                multi ? (
+                  <div className="lib-row">
+                    <button type="button" onClick={() => setBatch(visible.map((v) => v.path))}>
+                      全选结果
+                    </button>
+                    <button type="button" onClick={() => setBatch([])}>
+                      清空 {batch.length}
+                    </button>
+                    <input
+                      placeholder="标签，用逗号分隔"
+                      value={input}
+                      onChange={(e) => setInput(e.target.value)}
+                    />
+                    {isDesktop && (
+                      <>
+                        {archive.button(
+                          'pack',
+                          targets.filter((item) => !item.archive),
+                        )}
+                        {archive.button(
+                          'append',
+                          targets.filter(
+                            (item) =>
+                              item.archive &&
+                              !item.delta?.missing &&
+                              (item.delta?.added.length || item.delta?.modified.length),
+                          ),
+                        )}
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy || !targets.length}
+                      onClick={() => void store.update(targets, true)}
+                    >
+                      批量检测变更
+                    </button>
+                    <button type="button" onClick={() => editTags(false)}>
+                      添加标签
+                    </button>
+                    <button type="button" onClick={() => editTags(true)}>
+                      移除标签
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !batch.length}
+                      onClick={() => void store.update(targets, false)}
+                    >
+                      批量更新
+                    </button>
+                  </div>
+                ) : error ? (
+                  <small className="fl-fb-query-error">{error.message}</small>
+                ) : undefined
+              }
+              renderItemMeta={(browserItem) => {
+                const item = browserItem.raw as Project | undefined;
+                if (!item) return null;
+                return (
+                  <>
+                    <span className="fl-fb-card-sub">
+                      {item.files.length} 个文件 · {size(total(item.files))}
+                      {item.ai ? ' · AI' : ''}
+                      {item.archive
+                        ? item.archiveInfo?.protectedLock
+                          ? ' · 🔒 已归档锁定'
+                          : ' · 已归档'
+                        : ''}
+                    </span>
+                    {item.checked ? (
+                      <span className="fl-fb-card-sub lib-warn">{item.checked}</span>
+                    ) : null}
+                    {[item.projectType || item.ai?.projectType, ...allTags(item)]
+                      .filter(Boolean)
+                      .length > 0 ? (
+                      <span className="fl-fb-card-sub">
                         {[item.projectType || item.ai?.projectType, ...allTags(item)]
                           .filter(Boolean)
                           .join(' · ')}
-                      </small>
-                    </button>
-                  ))}
-                </div>
-                {visible.length > limit && (
-                  <button onClick={() => setLimit(limit + 120)}>加载更多</button>
-                )}
-                {!visible.length && (
-                  <div className="lib-empty">
-                    <h2>{libs.length ? '没有符合条件的项目' : '添加第一个项目库'}</h2>
-                    <p>
-                      {libs.length
-                        ? '调整搜索或扫描库目录以检查变更。'
-                        : '选择一个根目录，每个一级子文件夹会成为一个项目。'}
-                    </p>
-                    <button className="primary" disabled={busy || !store.ready} onClick={add}>
-                      ＋ 添加项目库
-                    </button>
-                  </div>
-                )}
-              </div>
-            </>
+                      </span>
+                    ) : null}
+                  </>
+                );
+              }}
+              emptyTitle={libs.length ? '没有符合条件的项目' : '添加第一个项目库'}
+              emptyDescription={
+                libs.length
+                  ? '调整搜索或扫描库目录以检查变更。'
+                  : '选择一个根目录，每个一级子文件夹会成为一个项目。'
+              }
+              emptyActionSlot={
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || !store.ready}
+                  onClick={add}
+                >
+                  ＋ 添加项目库
+                </button>
+              }
+              resetKey={current?.path ?? '__all__'}
+              showStatusBar={true}
+            />
           )}
         </main>
         {right && (
@@ -825,7 +904,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                     库名称（可选）
                     <input value={name} onChange={(e) => setName(e.target.value)} />
                   </label>
-                  {isTauri() ? (
+                  {isDesktop ? (
                     <>
                       <label>
                         根目录

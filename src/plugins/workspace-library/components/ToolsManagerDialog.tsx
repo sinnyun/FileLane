@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import type { Context } from 'cordis';
+import { IPC_COMMANDS, IPC_EVENTS } from '@shared/protocol';
 import type { Project } from '../logic/model';
 import { archiveRequest } from './ArchivePanel';
 
@@ -47,8 +47,14 @@ const SOURCE_LABELS: Record<ZpaqToolStatus['source'], string> = {
   none: '未安装',
 };
 
-function callTools(request: Record<string, unknown>): Promise<ToolsStatusSnapshot> {
-  return invoke<ToolsStatusSnapshot>('library_tools', { request });
+function callTools(
+  kernel: Context,
+  request: Record<string, unknown>,
+): Promise<ToolsStatusSnapshot> {
+  return kernel.bridge.invoke(
+    IPC_COMMANDS.LIBRARY_TOOLS,
+    request,
+  ) as Promise<ToolsStatusSnapshot>;
 }
 
 export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) => void) {
@@ -80,14 +86,14 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
     setLoading(true);
     setError('');
     try {
-      const next = await callTools({ action: 'status' });
+      const next = await callTools(kernel, { action: 'status' });
       applySnapshot(next);
     } catch (err) {
       if (mountedRef.current) setError(String(err));
     } finally {
       if (mountedRef.current) setLoading(false);
     }
-  }, [applySnapshot]);
+  }, [applySnapshot, kernel]);
 
   const openDialog = useCallback(() => {
     setOpen(true);
@@ -99,29 +105,25 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
       tool: Exclude<BusyTool, null>,
       title: string,
       request: Record<string, unknown>,
-      pollProgress = false,
+      listenProgress = false,
     ) => {
       if (busyTool) return;
       setBusyTool(tool);
       setError('');
-      setProgressText(pollProgress ? `正在准备 ${title}…` : '');
-      const taskId = pollProgress
+      setProgressText(listenProgress ? `正在准备 ${title}…` : '');
+      const taskId = listenProgress
         ? kernel.tasks.startTask({ category: 'other', title, total: 1 })
         : null;
-      const timer = pollProgress
-        ? window.setInterval(() => {
-            void invoke<string>('library_progress')
-              .then((detail) => {
-                if (!mountedRef.current || !detail) return;
-                setProgressText(detail);
-                if (taskId) kernel.tasks.updateTask(taskId, { detail });
-              })
-              .catch(() => {});
-          }, 400)
+      const disposeProgress = listenProgress
+        ? kernel.on(IPC_EVENTS.LIBRARY_PROGRESS, (payload) => {
+            if (!mountedRef.current || !payload?.message) return;
+            setProgressText(payload.message);
+            if (taskId) kernel.tasks.updateTask(taskId, { detail: payload.message });
+          })
         : null;
 
       try {
-        const next = await callTools(request);
+        const next = await callTools(kernel, request);
         applySnapshot(next);
         if (next.message && !next.cancelled) {
           onStatusMessage(next.message);
@@ -139,14 +141,14 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
         if (taskId) kernel.tasks.failTask(taskId, msg);
         onStatusMessage(`${title}失败：${msg}`);
       } finally {
-        if (timer !== null) window.clearInterval(timer);
+        disposeProgress?.();
         if (mountedRef.current) {
           setBusyTool(null);
           setProgressText('');
         }
       }
     },
-    [applySnapshot, busyTool, kernel.tasks, onStatusMessage],
+    [applySnapshot, busyTool, kernel, onStatusMessage],
   );
 
   const handleUnmount = useCallback(
@@ -154,7 +156,7 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
       setBusyTool('winfsp');
       setError('');
       try {
-        await archiveRequest('unmount', { path: mountPath } as Project);
+        await archiveRequest(kernel, 'unmount', { path: mountPath } as Project);
         onStatusMessage(`已卸载虚拟盘：${mountPath}`);
         await refresh();
       } catch (err) {
@@ -163,7 +165,7 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
         if (mountedRef.current) setBusyTool(null);
       }
     },
-    [onStatusMessage, refresh],
+    [kernel, onStatusMessage, refresh],
   );
 
   const zpaq = snapshot?.zpaq;
@@ -260,13 +262,13 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
             </button>
             <button
               disabled={isBusy}
-              onClick={() => void callTools({ action: 'reveal', tool: 'zpaq' })}
+              onClick={() => void callTools(kernel, { action: 'reveal', tool: 'zpaq' })}
             >
               打开目录
             </button>
             <button
               disabled={isBusy}
-              onClick={() => void callTools({ action: 'openHomepage', tool: 'zpaq' })}
+              onClick={() => void callTools(kernel, { action: 'openHomepage', tool: 'zpaq' })}
             >
               官方发布页
             </button>
@@ -364,14 +366,14 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
             {winfsp?.installed && (
               <button
                 disabled={isBusy}
-                onClick={() => void callTools({ action: 'reveal', tool: 'winfsp' })}
+                onClick={() => void callTools(kernel, { action: 'reveal', tool: 'winfsp' })}
               >
                 打开目录
               </button>
             )}
             <button
               disabled={isBusy}
-              onClick={() => void callTools({ action: 'openHomepage', tool: 'winfsp' })}
+              onClick={() => void callTools(kernel, { action: 'openHomepage', tool: 'winfsp' })}
             >
               官方下载页
             </button>

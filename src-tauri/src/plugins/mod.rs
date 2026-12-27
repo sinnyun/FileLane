@@ -14,3 +14,6 @@ pub mod thumb_generator;
 
 #[cfg(feature = "plugin-project-intelligence")]
 pub mod project_intelligence;
+
+#[cfg(feature = "plugin-project-library")]
+pub mod project_library;

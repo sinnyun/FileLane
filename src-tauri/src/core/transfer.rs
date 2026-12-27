@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use super::{BackendKernel, IndexUpdateService};
 use crate::shared::domain::{FsChangeEvent, FsChangeKind};
 use crate::shared::protocol::{
-    DeleteEntryRequest, MoveEntryRequest, OpenEntryRequest, RenameEntryRequest, RevealEntryRequest,
+    CreateDirRequest, DeleteEntryRequest, MoveEntryRequest, OpenEntryRequest, RenameEntryRequest,
+    RevealEntryRequest,
 };
 
 /// Blocking filesystem work. Canvas labels never determine a disk filename.
@@ -162,6 +163,37 @@ pub(super) fn rename(host: &BackendKernel, req: &RenameEntryRequest) -> Result<S
     Ok(new_path)
 }
 
+/// Create a new subdirectory inside `parent_path` without overwriting existing entries.
+pub(super) fn create_dir(host: &BackendKernel, req: &CreateDirRequest) -> Result<String, String> {
+    let parent = Path::new(&req.parent_path);
+    if !parent.is_absolute() || !parent.is_dir() {
+        return Err("需要绝对路径和已存在的父目录".into());
+    }
+    let name = req.name.trim();
+    validate_name(name)?;
+
+    let dest = parent.join(name);
+    match dest.symlink_metadata() {
+        Ok(_) => return Err(format!("目标已存在，未覆盖：{}", dest.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+
+    std::fs::create_dir(&dest).map_err(|e| format!("创建文件夹失败：{e}"))?;
+    let new_path = dest.to_string_lossy().into_owned();
+    if let Ok(updater) = host.ctx().try_service::<IndexUpdateService>() {
+        updater.0.apply_fs_changes(
+            &req.parent_path,
+            &[FsChangeEvent {
+                kind: FsChangeKind::Created,
+                path: new_path.clone(),
+                entry: None,
+            }],
+        );
+    }
+    Ok(new_path)
+}
+
 /// Delete files or folders to the Recycle Bin (`permanent = false`) or permanently.
 pub(super) fn delete(
     host: &BackendKernel,
@@ -180,33 +212,148 @@ pub(super) fn delete(
         targets.push(p);
     }
 
+    if !req.permanent {
+        for p in &targets {
+            if is_network_or_no_recycle_path(p) {
+                return Err(format!(
+                    "该位置无可用系统回收站（网络盘或已禁用回收站），已拒绝静默永久删除：{}",
+                    p.display()
+                ));
+            }
+        }
+    }
+
     delete_os(&targets, req.permanent)?;
 
     let mut deleted = Vec::with_capacity(targets.len());
+    let mut deleted_paths = Vec::with_capacity(targets.len());
     for (raw, path) in req.paths.iter().zip(targets.iter()) {
         if matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
             deleted.push(raw.clone());
+            deleted_paths.push(path.clone());
         }
     }
     if deleted.is_empty() {
         return Err("未删除任何文件，操作可能已取消".into());
     }
-    if let Ok(updater) = host.ctx().try_service::<IndexUpdateService>() {
-        for raw in &deleted {
-            if let Some(parent) = Path::new(raw).parent() {
+    notify_index_removed(host.ctx(), &deleted_paths);
+    Ok(deleted)
+}
+
+/// Returns `true` for UNC / network paths where Windows Recycle Bin is unavailable.
+pub fn is_network_or_no_recycle_path(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    if s.starts_with(r"\\") && !s.starts_with(r"\\?\") {
+        return true;
+    }
+    if s.starts_with(r"\\?\UNC\") {
+        return true;
+    }
+    false
+}
+
+/// Notify the active `IndexUpdateService` (if loaded) that `deleted_paths` were removed from disk.
+pub fn notify_index_removed(ctx: &cordis::Context, deleted_paths: &[PathBuf]) {
+    if deleted_paths.is_empty() {
+        return;
+    }
+    if let Ok(updater) = ctx.try_service::<IndexUpdateService>() {
+        for path in deleted_paths {
+            if let Some(parent) = path.parent() {
                 let parent_str = parent.to_string_lossy().into_owned();
                 updater.0.apply_fs_changes(
                     &parent_str,
                     &[FsChangeEvent {
                         kind: FsChangeKind::Removed,
-                        path: raw.clone(),
+                        path: path.to_string_lossy().into_owned(),
                         entry: None,
                     }],
                 );
             }
         }
     }
-    Ok(deleted)
+}
+
+/// Safely delete files (reused by project library archive reclaim/unpack transactions):
+/// - Recycle mode (`permanent == false`): NEVER silently falls back to permanent delete;
+///   network paths or non-Windows platforms without a configured Recycle Bin are refused safely.
+/// - Permanent mode (`permanent == true`): requires explicit `confirmed_permanent == true`.
+/// Returns `(actually_deleted, failed_with_reason)`.
+pub fn delete_paths_safe(
+    paths: &[PathBuf],
+    permanent: bool,
+    confirmed_permanent: bool,
+) -> Result<(Vec<PathBuf>, Vec<(PathBuf, String)>), String> {
+    if paths.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    if permanent && !confirmed_permanent {
+        return Err("永久删除必须经过明确清单确认，已中止操作".into());
+    }
+
+    let mut deleted = Vec::new();
+    let mut failed = Vec::new();
+
+    if permanent {
+        for p in paths {
+            match p.symlink_metadata() {
+                Ok(m) if m.is_file() => match std::fs::remove_file(p) {
+                    Ok(()) => deleted.push(p.clone()),
+                    Err(e) => failed.push((p.clone(), format!("永久删除失败：{e}"))),
+                },
+                Ok(_) => failed.push((p.clone(), "目标不是普通文件，已跳过".to_owned())),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => deleted.push(p.clone()),
+                Err(e) => failed.push((p.clone(), e.to_string())),
+            }
+        }
+        return Ok((deleted, failed));
+    }
+
+    #[cfg(not(windows))]
+    {
+        for p in paths {
+            failed.push((
+                p.clone(),
+                "当前平台未配置系统回收站，拒绝静默永久删除；已安全保留".to_owned(),
+            ));
+        }
+        Ok((deleted, failed))
+    }
+
+    #[cfg(windows)]
+    {
+        let mut recyclable = Vec::new();
+        for p in paths {
+            if !p.exists() {
+                deleted.push(p.clone());
+                continue;
+            }
+            if is_network_or_no_recycle_path(p) {
+                failed.push((
+                    p.clone(),
+                    "该位置无可用系统回收站（网络盘或已禁用回收站），已安全保留；如需释放请手动切换为「永久删除」并核对清单".to_owned(),
+                ));
+            } else {
+                recyclable.push(p.clone());
+            }
+        }
+        if !recyclable.is_empty() {
+            let res = rf_win::fileops::delete(&recyclable, false);
+            let err_text = res.as_ref().err().map(|e| e.to_string());
+            for p in &recyclable {
+                match p.symlink_metadata() {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => deleted.push(p.clone()),
+                    _ => failed.push((
+                        p.clone(),
+                        err_text
+                            .clone()
+                            .unwrap_or_else(|| "未能移入回收站（文件可能被占用或取消操作），已安全保留".to_owned()),
+                    )),
+                }
+            }
+        }
+        Ok((deleted, failed))
+    }
 }
 
 #[cfg(windows)]
@@ -274,7 +421,11 @@ pub(super) fn reveal(req: &RevealEntryRequest) -> Result<(), String> {
     if raw.is_empty() {
         return Err("路径不能为空".into());
     }
-    let path = Path::new(raw);
+    reveal_path(Path::new(raw))
+}
+
+/// Public helper to open a folder or select a file in the OS file manager.
+pub fn reveal_path(path: &Path) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("需要绝对路径".into());
     }
@@ -338,13 +489,53 @@ pub(super) fn open_entry(req: &OpenEntryRequest) -> Result<(), String> {
     if trimmed.is_empty() {
         return Err("路径不能为空".into());
     }
-    let path = Path::new(trimmed);
+    open_path(Path::new(trimmed))
+}
+
+/// Public helper to launch a file or directory with the OS default application.
+pub fn open_path(path: &Path) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("需要绝对路径".into());
     }
     path.symlink_metadata()
         .map_err(|e| format!("路径不存在或无法访问：{e}"))?;
     open_entry_os(path)
+}
+
+/// Public helper to open an HTTPS URL in the OS default browser.
+pub fn open_https_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("非法链接地址".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("无法打开浏览器：{e}"))?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| format!("无法打开浏览器：{e}"))?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| format!("无法打开浏览器：{e}"))?;
+        Ok(())
+    }
 }
 
 #[cfg(windows)]

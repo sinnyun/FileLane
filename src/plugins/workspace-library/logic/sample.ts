@@ -1,4 +1,5 @@
-import { invoke } from '@tauri-apps/api/core';
+import type { Context } from 'cordis';
+import { IPC_COMMANDS } from '@shared/protocol';
 import {
   isThumbEligibleExtension,
   mediaCategoryOf,
@@ -17,7 +18,7 @@ const priority = (f: Entry) =>
         : /\.(md|txt)$/i.test(f.relPath)
           ? 10
           : 20);
-export async function snippets(p: Project) {
+export async function snippets(p: Project, kernel?: Context) {
   const list = p.files
     .filter(
       (f) => !f.offline && f.size > 0 && /\.(md|mdx|txt|rst|json|yaml|yml|toml)$/i.test(f.relPath),
@@ -29,9 +30,13 @@ export async function snippets(p: Project) {
     if (result.length === 2 || remaining <= 0) break;
     const text = f.blob
       ? await f.blob.slice(0, 8192).text()
-      : await invoke<string>('library_archive', {
-          request: { action: 'snippet', path: p.path, rel: f.relPath },
-        });
+      : kernel
+        ? ((await kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_ARCHIVE, {
+            action: 'snippet',
+            path: p.path,
+            rel: f.relPath,
+          })) as string)
+        : '';
     if (!text.trim() || text.includes('\0')) continue;
     const content = text.trim().slice(0, remaining);
     result.push({ relPath: f.relPath, content });

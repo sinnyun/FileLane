@@ -1,109 +1,61 @@
+use crate::core::fs_walk::{WalkPolicy, collect_files_parallel, list_direct_subdirs};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::Path,
-    time::{Duration, UNIX_EPOCH},
-};
-use tauri::command;
-
-fn entries(path: &Path) -> std::io::Result<Vec<fs::DirEntry>> {
-    let mut result = vec![];
-    for entry in fs::read_dir(path)? {
-        let e = entry?;
-        let kind = e.file_type()?;
-        let name = e.file_name().to_string_lossy().to_lowercase();
-        if kind.is_symlink()
-            || (kind.is_dir() && name.starts_with('.'))
-            || matches!(
-                name.as_str(),
-                "node_modules"
-                    | "__pycache__"
-                    | ".ds_store"
-                    | "thumbs.db"
-                    | "desktop.ini"
-                    | "$recycle.bin"
-                    | "system volume information"
-            )
-            || name.starts_with("~$")
-            || name.ends_with(".tmp")
-        {
-            continue;
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            if e.metadata()?.file_attributes() & 0x400 != 0 {
-                continue;
-            }
-        }
-        result.push(e)
-    }
-    Ok(result)
-}
+use std::{path::Path, time::Duration};
 
 pub(crate) fn scan(path: &Path, root: bool) -> std::io::Result<Value> {
     let base = path.canonicalize()?;
-    let mut stack = vec![base.clone()];
-    let thumbs = if root {
-        None
-    } else {
-        Some(crate::library_archive::scan_filelane_thumb_index(&base))
-    };
-    let mut items = vec![];
-    while let Some(dir) = stack.pop() {
-        for e in entries(&dir)? {
-            let p = e.path();
-            let kind = e.file_type()?;
-            if kind.is_dir() {
-                if root {
-                    items.push(json!(e.file_name().to_string_lossy()))
-                } else {
-                    stack.push(p)
-                }
-            } else if !root && kind.is_file() {
-                let m = e.metadata()?;
-                let mut item = json!({"relPath":p.strip_prefix(&base).unwrap().to_string_lossy().replace('\\',"/"),"size":m.len(),"mtimeMs":m.modified()?.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64});
-                let (key, readable) = crate::library_archive::tx::build_readable_thumb_for_scan(&base, &item);
-                item["thumbKey"] = json!(key);
-                if let Some(names) = &thumbs {
-                    if names.contains(&readable) {
-                        item["cachedThumb"] = json!(readable);
-                    } else {
-                        let legacy = crate::library_archive::thumb_name(&item);
-                        if names.contains(&legacy) {
-                            item["cachedThumb"] = json!(legacy);
-                        }
-                    }
-                }
-                items.push(item)
-            }
-        }
-    }
-    let path = base.to_string_lossy();
-    let path = if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+    let policy = WalkPolicy::library_project();
+
+    let clean_path = base.to_string_lossy();
+    let clean_path = if let Some(unc) = clean_path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}")
     } else {
-        path.trim_start_matches(r"\\?\").to_owned()
+        clean_path.trim_start_matches(r"\\?\").to_owned()
     };
+
     if root {
-        items.sort_by_cached_key(|v| v.as_str().unwrap_or_default().to_lowercase());
-        return Ok(json!({"path":path,"projects":items}));
+        let projects = list_direct_subdirs(&base, &policy)?;
+        return Ok(json!({ "path": clean_path, "projects": projects }));
     }
-    let meta = crate::library_archive::catalog(&base)?;
-    Ok(json!({"files":items,"meta":meta}))
+
+    let thumbs = super::archive::scan_filelane_thumb_index(&base);
+    let walked = collect_files_parallel(&base, policy)?;
+    let mut items = Vec::with_capacity(walked.len());
+    for entry in walked {
+        let Ok(rel) = entry.path.strip_prefix(&base) else {
+            continue;
+        };
+        let mut item = json!({
+            "relPath": rel.to_string_lossy().replace('\\', "/"),
+            "size": entry.size,
+            "mtimeMs": entry.mtime_ms,
+        });
+        let (key, readable) = super::archive::tx::build_readable_thumb_for_scan(&base, &item);
+        item["thumbKey"] = json!(key);
+        if thumbs.contains(&readable) {
+            item["cachedThumb"] = json!(readable);
+        } else {
+            let legacy = super::archive::thumb_name(&item);
+            if thumbs.contains(&legacy) {
+                item["cachedThumb"] = json!(legacy);
+            }
+        }
+        items.push(item);
+    }
+
+    let meta = super::archive::catalog(&base)?;
+    Ok(json!({ "files": items, "meta": meta }))
 }
 
-#[command]
-pub async fn library_scan(path: String, root: bool) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn handle_scan(path: String, root: bool) -> Result<Value, String> {
+    tokio::task::spawn_blocking(move || {
         scan(Path::new(&path), root).map_err(|e| format!("{path} — {e}"))
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-#[command]
-pub async fn library_extract(
+pub async fn handle_extract(
     endpoint: String,
     model: String,
     key: String,
@@ -137,6 +89,7 @@ pub async fn library_extract(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     #[test]
     fn indexes_only_projects_and_visible_files() {
         let root = tempfile::tempdir().unwrap();
@@ -181,8 +134,8 @@ mod tests {
                         .sum::<usize>();
                     let info = &data["meta"]["archive"];
                     if let Some(base) = info["archiveFileName"].as_str() {
-                        let (_, parts) = crate::library_archive::catalog::volumes(&path, base).unwrap();
-                        if let Err(error) = crate::library_archive::catalog::check_volumes(
+                        let (_, parts) = super::super::archive::catalog::volumes(&path, base).unwrap();
+                        if let Err(error) = super::super::archive::catalog::check_volumes(
                             &parts,
                             info["volumeCount"].as_u64().unwrap_or(1),
                             base,

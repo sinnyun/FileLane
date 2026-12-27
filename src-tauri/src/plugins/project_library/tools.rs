@@ -17,7 +17,8 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 
-use crate::library_progress::set as progress;
+use super::progress::set as progress;
+use crate::core::transfer;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -386,7 +387,7 @@ fn build_status_snapshot() -> Value {
             "mirrorPrefix": cfg.mirror_prefix,
             "customZpaqPath": cfg.custom_zpaq_path,
         },
-        "activeMounts": crate::library_archive::active_mounts(),
+        "activeMounts": super::archive::active_mounts(),
     })
 }
 
@@ -640,28 +641,18 @@ async fn import_winfsp(path_override: Option<String>) -> Result<Value> {
 }
 
 fn reveal_tool(tool: &str) -> Result<Value> {
-    #[cfg(windows)]
-    {
-        let target_path: Option<PathBuf> = match tool {
-            "winfsp" => winfsp_candidates().into_iter().find(|p| p.is_file()),
-            _ => resolve_zpaq_engine().ok().map(|(p, _)| p),
-        };
-        if let Some(p) = target_path {
-            let mut cmd = Command::new("explorer.exe");
-            cmd.arg(format!("/select,{}", p.display()));
-            let _ = cmd.spawn();
-        } else {
-            let dir = managed_tools_dir()?;
-            fs::create_dir_all(&dir)?;
-            let mut cmd = Command::new("explorer.exe");
-            cmd.arg(&dir);
-            let _ = cmd.spawn();
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = tool;
-    }
+    let target_path: Option<PathBuf> = match tool {
+        "winfsp" => winfsp_candidates().into_iter().find(|p| p.is_file()),
+        _ => resolve_zpaq_engine().ok().map(|(p, _)| p),
+    };
+    let reveal_target = if let Some(p) = target_path {
+        p
+    } else {
+        let dir = managed_tools_dir()?;
+        fs::create_dir_all(&dir)?;
+        dir
+    };
+    let _ = transfer::reveal_path(&reveal_target);
     Ok(build_status_snapshot())
 }
 
@@ -670,30 +661,13 @@ fn open_homepage(tool: &str) -> Result<Value> {
         "winfsp" => WINFSP_HOMEPAGE_URL,
         _ => ZPAQ_HOMEPAGE_URL,
     };
-    if !url.starts_with("https://") {
-        return Err("非法链接地址".into());
-    }
-    #[cfg(windows)]
-    {
-        let escaped = url.replace('\'', "''");
-        let mut cmd = Command::new("powershell.exe");
-        cmd.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &format!("Start-Process -FilePath '{escaped}'"),
-        ])
-        .stdin(std::process::Stdio::null());
-        hide_window(&mut cmd);
-        let _ = cmd.spawn();
-    }
+    transfer::open_https_url(url).map_err(std::io::Error::other)?;
     let mut snap = build_status_snapshot();
     snap["openedUrl"] = json!(url);
     Ok(snap)
 }
 
-#[tauri::command]
-pub async fn library_tools(request: ToolsRequest) -> std::result::Result<Value, String> {
+pub async fn handle_tools(request: ToolsRequest) -> std::result::Result<Value, String> {
     match request.action.as_str() {
         "status" => tokio::task::spawn_blocking(build_status_snapshot)
             .await

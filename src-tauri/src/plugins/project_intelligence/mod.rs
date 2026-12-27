@@ -19,6 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
 
+use crate::core::fs_walk::{WalkPolicy, collect_files_parallel};
 use crate::core::{BoxFuture, BridgeRegistry, EventBus, HostPaths, IndexSnapshotService};
 use crate::shared::domain::{
     CanvasItemKind, FolderRule, IndexedEntrySummary, IntelligenceSnapshot,
@@ -57,20 +58,6 @@ fn normalize_key(root_path: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn is_skipped_dir_name(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        ".filelane" | ".lane" | ".git" | "node_modules" | "target"
-    )
-}
-
-fn is_skipped_file_name(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "thumbs.db" | ".ds_store" | "desktop.ini"
-    )
-}
-
 fn classify_entry_kind(name: &str) -> CanvasItemKind {
     let ext = name
         .rsplit_once('.')
@@ -107,60 +94,36 @@ fn classify_entry_kind(name: &str) -> CanvasItemKind {
 /// (e.g. Browse Mode or first switch to the Material Track Board before scan finishes).
 pub(crate) fn collect_entries_from_disk(root_path: &str) -> Vec<IndexedEntrySummary> {
     let root = std::path::Path::new(root_path);
-    if !root.is_dir() {
+    let Ok(walked) = collect_files_parallel(root, WalkPolicy::project_intelligence()) else {
         return Vec::new();
-    }
+    };
     let root_norm = root_path.replace('\\', "/");
     let root_trimmed = root_norm.trim_end_matches('/');
 
-    let mut walker = ignore::WalkBuilder::new(root);
-    walker
-        .hidden(false)
-        .git_ignore(false)
-        .git_global(false)
-        .git_exclude(false)
-        .filter_entry(|entry| {
-            if entry.depth() == 0 {
-                return true;
+    walked
+        .into_iter()
+        .map(|entry| {
+            let name = entry
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let full_path = entry.path.to_string_lossy().into_owned();
+            let full_norm = full_path.replace('\\', "/");
+            let rel_norm = rules::normalize_rel_path(root_trimmed, &full_norm);
+            let kind = classify_entry_kind(&name);
+            IndexedEntrySummary {
+                id: format!("disk:{rel_norm}"),
+                name,
+                path: full_path,
+                kind,
+                size: entry.size,
+                mtime_ms: entry.mtime_ms,
+                mime_type: None,
             }
-            if entry.file_type().is_some_and(|ft| ft.is_dir()) {
-                let name = entry.file_name().to_string_lossy();
-                return !is_skipped_dir_name(&name);
-            }
-            true
-        });
-
-    let mut out = Vec::new();
-    for result in walker.build().flatten() {
-        if result.depth() == 0 || result.file_type().is_none_or(|ft| ft.is_dir()) {
-            continue;
-        }
-        let name = result.file_name().to_string_lossy().into_owned();
-        if is_skipped_file_name(&name) {
-            continue;
-        }
-        let full_path = result.path().to_string_lossy().into_owned();
-        let full_norm = full_path.replace('\\', "/");
-        let rel_norm = rules::normalize_rel_path(root_trimmed, &full_norm);
-        let meta = result.metadata().ok();
-        let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-        let mtime_ms = meta
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-            .unwrap_or(0);
-        let kind = classify_entry_kind(&name);
-        out.push(IndexedEntrySummary {
-            id: format!("disk:{rel_norm}"),
-            name,
-            path: full_path,
-            kind,
-            size,
-            mtime_ms,
-            mime_type: None,
-        });
-    }
-    out
+        })
+        .collect()
 }
 
 /// Pure function running the full L1 analysis pipeline over a list of indexed entries.

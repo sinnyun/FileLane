@@ -52,6 +52,7 @@ declare module 'cordis' {
     'thumb:batch-ready': (payload: IpcEventMap['thumb:batch-ready']) => void;
     'quicklook:target-changed': (payload: IpcEventMap['quicklook:target-changed']) => void;
     'intel:snapshot-ready': (payload: IpcEventMap['intel:snapshot-ready']) => void;
+    'library:progress': (payload: IpcEventMap['library:progress']) => void;
     'canvas:items-added': (payload: FrontendEventMap['canvas:items-added']) => void;
     'canvas:items-updated': (payload: FrontendEventMap['canvas:items-updated']) => void;
     'canvas:items-removed': (payload: FrontendEventMap['canvas:items-removed']) => void;
@@ -74,7 +75,6 @@ declare module 'cordis' {
     'intent:insert-on-relation': (payload: FrontendEventMap['intent:insert-on-relation']) => void;
     'intent:duplicate-items': (payload: FrontendEventMap['intent:duplicate-items']) => void;
     'intent:fit-view': (payload: FrontendEventMap['intent:fit-view']) => void;
-    'intent:browse-navigate': (payload: FrontendEventMap['intent:browse-navigate']) => void;
     'intent:open-subfolder': (payload: FrontendEventMap['intent:open-subfolder']) => void;
     'intent:collapse-subfolder': (payload: FrontendEventMap['intent:collapse-subfolder']) => void;
     'intent:toggle-folder-collapse': (

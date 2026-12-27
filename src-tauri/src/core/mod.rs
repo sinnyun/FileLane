@@ -1,8 +1,11 @@
 pub mod bridge;
+pub mod disk_cache;
+pub mod fs_walk;
 pub mod host;
-mod transfer;
 pub mod kernel;
+pub mod preview;
 pub mod services;
+pub mod transfer;
 
 pub use bridge::{BoxFuture, BridgeRegistry, CommandHandler, EventBus, EventSink};
 pub use host::{

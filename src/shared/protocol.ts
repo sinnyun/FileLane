@@ -40,6 +40,7 @@ export const IPC_COMMANDS = {
   FS_COPY_ENTRY: 'fs:copy-entry',
   FS_MOVE_ENTRY: 'fs:move-entry',
   FS_RENAME_ENTRY: 'fs:rename-entry',
+  FS_CREATE_DIR: 'fs:create-dir',
   FS_DELETE_ENTRY: 'fs:delete-entry',
   FS_REVEAL_ENTRY: 'fs:reveal-entry',
   FS_OPEN_ENTRY: 'fs:open-entry',
@@ -52,6 +53,14 @@ export const IPC_COMMANDS = {
   INTEL_SET_CONFIG: 'intel:set-config',
   INTEL_GET_DEFAULT_RULES: 'intel:get-default-rules',
   INTEL_SET_DEFAULT_RULES: 'intel:set-default-rules',
+  LIBRARY_SCAN: 'library:scan',
+  LIBRARY_EXTRACT: 'library:extract',
+  LIBRARY_ARCHIVE: 'library:archive',
+  LIBRARY_DRAG: 'library:drag',
+  LIBRARY_EAGLE: 'library:eagle',
+  LIBRARY_TOOLS: 'library:tools',
+  LIBRARY_PROGRESS: 'library:progress',
+  LIBRARY_PROGRESS_SNAPSHOT: 'library:progress-snapshot',
 } as const;
 
 export const IPC_EVENTS = {
@@ -61,6 +70,7 @@ export const IPC_EVENTS = {
   THUMB_BATCH_READY: 'thumb:batch-ready',
   QUICKLOOK_TARGET_CHANGED: 'quicklook:target-changed',
   INTEL_SNAPSHOT_READY: 'intel:snapshot-ready',
+  LIBRARY_PROGRESS: 'library:progress',
 } as const;
 
 export type IpcCommandName = (typeof IPC_COMMANDS)[keyof typeof IPC_COMMANDS];
@@ -177,6 +187,10 @@ export interface IpcCommandMap {
     request: { sourcePath: string; newName: string };
     response: { renamed: boolean; oldPath: string; newPath: string };
   };
+  [IPC_COMMANDS.FS_CREATE_DIR]: {
+    request: { parentPath: string; name: string };
+    response: { created: boolean; path: string };
+  };
   [IPC_COMMANDS.FS_DELETE_ENTRY]: {
     request: { paths: string[]; permanent?: boolean };
     response: { deleted: boolean; paths: string[]; permanent: boolean };
@@ -225,6 +239,38 @@ export interface IpcCommandMap {
     request: { rules: FolderRule[] };
     response: FolderRule[];
   };
+  [IPC_COMMANDS.LIBRARY_SCAN]: {
+    request: { path: string; root: boolean };
+    response: unknown;
+  };
+  [IPC_COMMANDS.LIBRARY_EXTRACT]: {
+    request: { endpoint: string; model: string; key: string; prompt: string; sample: string };
+    response: string;
+  };
+  [IPC_COMMANDS.LIBRARY_ARCHIVE]: {
+    request: Record<string, unknown>;
+    response: unknown;
+  };
+  [IPC_COMMANDS.LIBRARY_DRAG]: {
+    request: { root: string; rel: string };
+    response: void;
+  };
+  [IPC_COMMANDS.LIBRARY_EAGLE]: {
+    request: { action: string; root: string; rel?: string };
+    response: { current: string; cache: string };
+  };
+  [IPC_COMMANDS.LIBRARY_TOOLS]: {
+    request: Record<string, unknown>;
+    response: unknown;
+  };
+  [IPC_COMMANDS.LIBRARY_PROGRESS]: {
+    request: EmptyRequest | void;
+    response: string;
+  };
+  [IPC_COMMANDS.LIBRARY_PROGRESS_SNAPSHOT]: {
+    request: { taskId?: string } | EmptyRequest | void;
+    response: unknown;
+  };
 }
 
 export interface IpcEventMap {
@@ -258,6 +304,10 @@ export interface IpcEventMap {
   [IPC_EVENTS.INTEL_SNAPSHOT_READY]: {
     rootPath: string;
     snapshot: IntelligenceSnapshot;
+  };
+  [IPC_EVENTS.LIBRARY_PROGRESS]: {
+    message: string;
+    snapshot: unknown;
   };
 }
 
@@ -302,7 +352,6 @@ export interface FrontendEventMap {
   'intent:insert-on-relation': { relationId: string; item: CanvasItem };
   'intent:duplicate-items': { ids: string[]; offset?: Point2D };
   'intent:fit-view': { padding?: number; nodeIds?: string[] };
-  'intent:browse-navigate': { path: string; title?: string };
   'intent:open-subfolder': { parentFolderId: string; subFolder: CanvasItem };
   'intent:collapse-subfolder': { subFolderId: string };
   'intent:toggle-folder-collapse': { itemId: string };

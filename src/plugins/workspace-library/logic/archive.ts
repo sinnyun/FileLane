@@ -84,6 +84,7 @@ export function buildReadableThumbRelPath(
   thumbKey: string,
   ext: 'jpg' | 'png' | 'webp' | 'svg',
   projectPath?: string,
+  metaRoot: '.filelane/thumbs' | '.folio-meta/thumbs' = '.filelane/thumbs',
 ): string {
   const posixRel = relPath.replaceAll('\\', '/');
   const slashIdx = posixRel.lastIndexOf('/');
@@ -95,7 +96,7 @@ export function buildReadableThumbRelPath(
   const thumbFile = `${cleanBase}${suffix}`;
   const candidate = folderRel ? `${folderRel}/${thumbFile}` : thumbFile;
 
-  const winPrefixLen = projectPath ? (projectPath + '/.folio-meta/thumbs').length + 1 : 0;
+  const winPrefixLen = projectPath ? (projectPath + `/${metaRoot}`).length + 1 : 0;
   const maxRelLen = winPrefixLen > 0 ? Math.max(48, 235 - winPrefixLen) : 160;
 
   if (candidate.length <= maxRelLen && thumbFile.length <= 120) {
@@ -130,13 +131,14 @@ export function thumbnailPaths(path: string, file?: import('../types').Entry, co
   }
   const key = file?.thumbKey;
   if (file && key && /^[a-f0-9]+$/i.test(key) && file.thumbSupported !== false) {
-    const readable = buildReadableThumbRelPath(file.relPath, key, 'jpg', path);
+    const readable = buildReadableThumbRelPath(file.relPath, key, 'jpg', path, '.filelane/thumbs');
     if (!candidates.includes('.filelane/thumbs/' + readable)) {
       candidates.push('.filelane/thumbs/' + readable);
     }
     for (const ext of ['jpg', 'png', 'webp', 'svg'] as const) {
       candidates.push(
-        '.folio-meta/thumbs/' + buildReadableThumbRelPath(file.relPath, key, ext, path),
+        '.folio-meta/thumbs/' +
+          buildReadableThumbRelPath(file.relPath, key, ext, path, '.folio-meta/thumbs'),
       );
     }
     for (const n of [360, 120])

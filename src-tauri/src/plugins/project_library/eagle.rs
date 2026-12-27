@@ -5,7 +5,6 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tauri::Manager;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 struct Eagle(reqwest::Client);
@@ -109,13 +108,13 @@ fn decode(raw: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 async fn execute(
-    app: tauri::AppHandle,
+    cache_dir: PathBuf,
     action: String,
     root: PathBuf,
     rel: String,
 ) -> Result<Value> {
     let _guard = BUSY.try_lock().map_err(|_| "Eagle 正在补图")?;
-    let lib = app.path().app_cache_dir()?.join("FileLane-Eagle.library");
+    let lib = cache_dir.join("FileLane-Eagle.library");
     let eagle = Eagle(
         reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -136,7 +135,7 @@ async fn execute(
         }
         return Ok(json!({}));
     }
-    if action != "generate" || !crate::library_archive::safe(&rel) {
+    if action != "generate" || !super::archive::safe(&rel) {
         return Err("文件路径无效".into());
     }
     let live_source = root.join(&rel);
@@ -149,7 +148,7 @@ async fn execute(
     } else {
         // Archive-aware Eagle fallback: isolate single-file extraction in temp dir, never touching worktree!
         let (guard, extracted, size, mtime) =
-            crate::library_archive::extract_to_temp_for_eagle(&root, &rel)?;
+            super::archive::extract_to_temp_for_eagle(&root, &rel)?;
         (Some(guard), extracted, size, mtime)
     };
     if !lib.exists() {
@@ -168,21 +167,21 @@ async fn execute(
     let result = async {
         eagle.switch(&lib).await?;
         let image = eagle.generate(&source, &lib).await?;
-        crate::library_archive::make_thumb_for_entry(&root, &rel, entry_size, entry_mtime, &image)
+        super::archive::make_thumb_for_entry(&root, &rel, entry_size, entry_mtime, &image)
     }
     .await;
     let restored = eagle.switch(&previous).await;
     restored.map_err(|_| "未能自动切回原 Eagle 资源库，请手动切换")?;
     result
 }
-#[tauri::command]
-pub async fn library_eagle(
-    app: tauri::AppHandle,
+
+pub async fn handle_eagle(
+    cache_dir: PathBuf,
     action: String,
     root: PathBuf,
     rel: String,
 ) -> std::result::Result<Value, String> {
-    execute(app, action, root, rel)
+    execute(cache_dir, action, root, rel)
         .await
         .map_err(|e| e.to_string())
 }

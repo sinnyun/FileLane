@@ -1,0 +1,244 @@
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use ignore::{WalkBuilder, WalkState};
+
+/// Raw entry produced by the shared parallel directory walker.
+#[derive(Debug, Clone)]
+pub struct WalkedEntry {
+    pub path: PathBuf,
+    pub is_dir: bool,
+    pub size: u64,
+    pub mtime_ms: u64,
+}
+
+/// Configurable filtering policy for the shared `ignore::WalkBuilder` walker.
+#[derive(Debug, Clone)]
+pub struct WalkPolicy {
+    pub skip_hidden_dirs: bool,
+    pub skip_symlinks: bool,
+    pub skip_reparse_points: bool,
+    pub skip_temp_files: bool,
+    pub ignored_dir_names: &'static [&'static str],
+    pub ignored_file_names: &'static [&'static str],
+}
+
+impl WalkPolicy {
+    /// Policy used by `fs_indexer` for active workspace / browse / project indexing.
+    pub fn workspace_index() -> Self {
+        Self {
+            skip_hidden_dirs: false,
+            skip_symlinks: false,
+            skip_reparse_points: false,
+            skip_temp_files: false,
+            ignored_dir_names: &[".filelane", ".lane", ".git", "node_modules"],
+            ignored_file_names: &[".ds_store", "thumbs.db", "desktop.ini"],
+        }
+    }
+
+    /// Policy used by `project_intelligence` when falling back to direct disk walk.
+    pub fn project_intelligence() -> Self {
+        Self {
+            skip_hidden_dirs: false,
+            skip_symlinks: false,
+            skip_reparse_points: false,
+            skip_temp_files: false,
+            ignored_dir_names: &[".filelane", ".lane", ".git", "node_modules", "target"],
+            ignored_file_names: &[".ds_store", "thumbs.db", "desktop.ini"],
+        }
+    }
+
+    /// Policy used by `project_library` when scanning project folders and library roots.
+    pub fn library_project() -> Self {
+        Self {
+            skip_hidden_dirs: true,
+            skip_symlinks: true,
+            skip_reparse_points: true,
+            skip_temp_files: true,
+            ignored_dir_names: &[
+                "node_modules",
+                "__pycache__",
+                "$recycle.bin",
+                "system volume information",
+            ],
+            ignored_file_names: &[
+                ".ds_store",
+                "thumbs.db",
+                "desktop.ini",
+                "$recycle.bin",
+                "system volume information",
+                "node_modules",
+                "__pycache__",
+            ],
+        }
+    }
+
+    /// Check whether a directory entry with given name and attributes should be traversed/included.
+    pub fn allows_entry(&self, name: &str, is_dir: bool, is_symlink: bool, path: &Path) -> bool {
+        if self.skip_symlinks && is_symlink {
+            return false;
+        }
+        let lower = name.to_ascii_lowercase();
+        if is_dir {
+            if self.skip_hidden_dirs && lower.starts_with('.') {
+                return false;
+            }
+            if self.ignored_dir_names.contains(&lower.as_str()) {
+                return false;
+            }
+        } else {
+            if self.ignored_file_names.contains(&lower.as_str()) {
+                return false;
+            }
+            if self.skip_temp_files && (lower.starts_with("~$") || lower.ends_with(".tmp")) {
+                return false;
+            }
+        }
+        #[cfg(windows)]
+        if self.skip_reparse_points {
+            use std::os::windows::fs::MetadataExt;
+            if path
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_attributes() & 0x400 != 0)
+            {
+                return false;
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = path;
+        true
+    }
+}
+
+/// Workspace-default ignored entry name check (preserved for backward compatibility).
+pub fn is_ignored_workspace_name(name: &str) -> bool {
+    matches!(
+        name,
+        ".filelane" | ".lane" | ".git" | "node_modules" | ".DS_Store" | "Thumbs.db" | "desktop.ini"
+    )
+}
+
+pub fn system_time_to_ms(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+/// Parallel streaming walk using `ignore::WalkBuilder`.
+/// `on_entry` returns `true` to continue walking or `false` to quit early.
+pub fn walk_streaming<F>(root: &Path, policy: WalkPolicy, cancel: Arc<AtomicBool>, on_entry: F)
+where
+    F: Fn(WalkedEntry) -> bool + Send + Sync + 'static,
+{
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+
+    let filter_policy = policy.clone();
+    let walker = WalkBuilder::new(root)
+        .hidden(false)
+        .ignore(false)
+        .git_ignore(false)
+        .git_global(false)
+        .git_exclude(false)
+        .follow_links(false)
+        .filter_entry(move |entry| {
+            if entry.depth() == 0 {
+                return true;
+            }
+            let name = entry.file_name().to_string_lossy();
+            let ft = entry.file_type();
+            let is_dir = ft.is_some_and(|t| t.is_dir());
+            let is_symlink = ft.is_some_and(|t| t.is_symlink());
+            filter_policy.allows_entry(&name, is_dir, is_symlink, entry.path())
+        })
+        .threads(threads)
+        .build_parallel();
+
+    let cb = Arc::new(on_entry);
+    walker.run(|| {
+        let cb = Arc::clone(&cb);
+        let cancel = Arc::clone(&cancel);
+        let entry_policy = policy.clone();
+        Box::new(move |result| {
+            if cancel.load(Ordering::Relaxed) {
+                return WalkState::Quit;
+            }
+            let Ok(entry) = result else {
+                return WalkState::Continue;
+            };
+            if entry.depth() == 0 {
+                return WalkState::Continue;
+            }
+            let ft = entry.file_type();
+            if entry_policy.skip_symlinks && ft.is_some_and(|t| t.is_symlink()) {
+                return WalkState::Continue;
+            }
+            let is_dir = ft.is_some_and(|t| t.is_dir());
+            let (size, mtime_ms) = match entry.metadata() {
+                Ok(meta) => (
+                    if is_dir { 0 } else { meta.len() },
+                    meta.modified().map(system_time_to_ms).unwrap_or(0),
+                ),
+                Err(_) => (0, 0),
+            };
+            let walked = WalkedEntry {
+                path: entry.into_path(),
+                is_dir,
+                size,
+                mtime_ms,
+            };
+            if cb(walked) {
+                WalkState::Continue
+            } else {
+                WalkState::Quit
+            }
+        })
+    });
+}
+
+/// Collect all files (excluding directories) under `root` in parallel using `WalkBuilder`.
+pub fn collect_files_parallel(root: &Path, policy: WalkPolicy) -> io::Result<Vec<WalkedEntry>> {
+    if !root.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("directory does not exist: {}", root.display()),
+        ));
+    }
+    let collected = Arc::new(Mutex::new(Vec::<WalkedEntry>::new()));
+    let collected_ref = Arc::clone(&collected);
+    walk_streaming(root, policy, Arc::new(AtomicBool::new(false)), move |entry| {
+        if !entry.is_dir
+            && let Ok(mut guard) = collected_ref.lock()
+        {
+            guard.push(entry);
+        }
+        true
+    });
+    let mut entries = Arc::try_unwrap(collected)
+        .map(|m| m.into_inner().unwrap_or_default())
+        .unwrap_or_else(|arc| arc.lock().map(|g| g.clone()).unwrap_or_default());
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(entries)
+}
+
+/// List direct child directory names under `root` matching `policy`, sorted case-insensitively.
+pub fn list_direct_subdirs(root: &Path, policy: &WalkPolicy) -> io::Result<Vec<String>> {
+    let mut dirs = Vec::new();
+    for entry in std::fs::read_dir(root)? {
+        let e = entry?;
+        let ft = e.file_type()?;
+        if !ft.is_dir() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if policy.allows_entry(&name, true, ft.is_symlink(), &e.path()) {
+            dirs.push(name);
+        }
+    }
+    dirs.sort_by_cached_key(|s| s.to_lowercase());
+    Ok(dirs)
+}

@@ -56,9 +56,11 @@ default = [
   "plugin-thumb-generator",
   "plugin-archive-vfs",
   "plugin-project-intelligence",
+  "plugin-project-library",
 ]
 plugin-fs-indexer = []
 plugin-fs-watcher = []
 plugin-thumb-generator = []
 plugin-archive-vfs = []
 plugin-project-intelligence = []
+plugin-project-library = []

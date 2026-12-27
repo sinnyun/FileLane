@@ -1,24 +1,50 @@
-import { groupItemsByTime, groupItemsByCategory, groupItemsByNameInitial } from '../logic/grouping';
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { useMemo, useState } from 'react';
+import { useCallback, useContext, useMemo, useState } from 'react';
+import {
+  FileBrowserView,
+  useNavigationHistory,
+  type BreadcrumbSegment,
+  type FileBrowserGroupBy,
+  type FileBrowserItem,
+  type FileBrowserSortDir,
+  type FileBrowserSortField,
+  type FileBrowserViewMode,
+} from '@core/file-browser';
+import { IPC_COMMANDS } from '@shared/protocol';
+import { thumbnailPaths } from '../logic/archive';
 import { mediaCategoryOf } from '../logic/media-formats';
 import {
   categories,
-  collator,
   directoryListing,
   folder,
+  join,
   leaf,
-  size,
-  total,
-  type Project,
   type Entry,
+  type Project,
 } from '../logic/model';
 import { matchQuery, tryParseQueryExpression } from '../logic/query';
-import { Thumb } from './Thumb';
+import { Host } from './host';
+
+const PROJECTS_CRUMB_PATH = '__projects__';
+
 const ext = (f: Entry) =>
   leaf(f.relPath)
     .match(/\.([^.]+)$/)?.[1]
     .toLowerCase() ?? '';
+
+interface DirItemRaw {
+  readonly kind: 'dir';
+  readonly targetRel: string;
+}
+
+function isDirItemRaw(raw: unknown): raw is DirItemRaw {
+  return (
+    Boolean(raw) &&
+    typeof raw === 'object' &&
+    (raw as DirItemRaw).kind === 'dir' &&
+    typeof (raw as DirItemRaw).targetRel === 'string'
+  );
+}
+
 export function Files({
   p,
   select,
@@ -38,358 +64,426 @@ export function Files({
   back: () => void;
   onCheckoutFolder?: (folderRel: string) => void;
 }) {
+  const kernel = useContext(Host)!;
+  const isDesktop = kernel.bridge.isTauri();
+
   const [collection, setCollection] = useState<string | null>(null);
-  const [query, setQuery] = useState(''),
-    [category, setCategory] = useState(''),
-    [tag, setTag] = useState(''),
-    [group, setGroup] = useState('文件夹'),
-    [sort, setSort] = useState('名称'),
-    [dir, setDir] = useState(1),
-    [view, setView] = useState('网格'),
-    [zoom, setZoom] = useState(150),
-    [closed, setClosed] = useState<string[]>([]),
-    [limit, setLimit] = useState(180);
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('');
+  const [tag, setTag] = useState('');
+  const [group, setGroup] = useState<FileBrowserGroupBy>('folder');
+  const [sortBy, setSortBy] = useState<FileBrowserSortField>('name');
+  const [sortDir, setSortDir] = useState<FileBrowserSortDir>('asc');
+  const [viewMode, setViewMode] = useState<FileBrowserViewMode>('grid');
+  const [zoom, setZoom] = useState(150);
+
+  const nav = useNavigationHistory('');
+  const directory = nav.currentPath;
+
   const { expression, error } = useMemo(() => tryParseQueryExpression(query), [query]);
-  const [directory, setDirectory] = useState('');
-  function navigate(path: string) {
-    setDirectory(path);
-    setLimit(180);
-    setClosed([]);
-    select(undefined);
-  }
+
+  const navigateDirectory = useCallback(
+    (nextPath: string) => {
+      if (nextPath === PROJECTS_CRUMB_PATH) {
+        back();
+        return;
+      }
+      const cleaned = nextPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      if (cleaned && group !== 'browse') {
+        setGroup('browse');
+      }
+      nav.navigate(cleaned);
+      select(undefined);
+    },
+    [back, group, nav, select],
+  );
+
   const matches = useMemo(
     () =>
-      p.files
-        .filter((f) => {
-          const type = mediaCategoryOf(f.relPath),
-            tags = Object.hasOwn(p.fileTags, f.relPath) ? p.fileTags[f.relPath] : [];
-          return (
-            (!category || category === type) &&
-            (!tag || tags.includes(tag)) &&
-            matchQuery(expression, {
-              filename: leaf(f.relPath),
-              folder_path: folder(f.relPath),
-              tags,
-              metadata_text: [ext(f), type, categories[type], ...tags].join(' '),
-            })
-          );
-        })
-        .sort((a, b) => {
-          const name = collator.compare(leaf(a.relPath), leaf(b.relPath));
-          const cmp =
-            sort === '大小'
-              ? a.size - b.size
-              : sort === '时间'
-                ? a.mtimeMs - b.mtimeMs
-                : sort === '类型'
-                  ? mediaCategoryOf(a.relPath).localeCompare(mediaCategoryOf(b.relPath)) ||
-                    ext(a).localeCompare(ext(b))
-                  : name;
-          return dir * cmp || name;
-        }),
-    [p, category, tag, expression, dir, sort],
+      p.files.filter((f) => {
+        const type = mediaCategoryOf(f.relPath);
+        const fileTags = Object.hasOwn(p.fileTags, f.relPath) ? p.fileTags[f.relPath] : [];
+        return (
+          (!category || category === type) &&
+          (!tag || fileTags.includes(tag)) &&
+          matchQuery(expression, {
+            filename: leaf(f.relPath),
+            folder_path: folder(f.relPath),
+            tags: fileTags,
+            metadata_text: [ext(f), type, categories[type], ...fileTags].join(' '),
+          })
+        );
+      }),
+    [p, category, tag, expression],
   );
+
   const listing = useMemo(
-    () => (group === '逐级浏览' ? directoryListing(matches, directory) : null),
+    () => (group === 'browse' ? directoryListing(matches, directory) : null),
     [matches, group, directory],
   );
+
   const files = listing?.files ?? matches;
-  const grouped = useMemo(() => {
-    const groups = new Map<string, Entry[]>();
-    const buckets =
-      group === '时间'
-        ? groupItemsByTime(files, (f) => f.mtimeMs)
-        : group === '类型'
-          ? groupItemsByCategory(files, (f) => mediaCategoryOf(f.relPath))
-          : group === '名称'
-            ? groupItemsByNameInitial(files, (f) => leaf(f.relPath))
-            : null;
-    if (buckets) return new Map(buckets.map((b) => [b.title, [...b.items]]));
-    for (const f of files) {
-      const key = group === '文件夹' ? folder(f.relPath) : '全部文件';
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(f);
+
+  const browserItems = useMemo<FileBrowserItem[]>(() => {
+    const dirItems: FileBrowserItem[] = listing
+      ? listing.folders.map(([name, info]) => {
+          const targetRel = directory ? `${directory}/${name}` : name;
+          return {
+            id: `dir:${targetRel}`,
+            name,
+            path: join(p.path, targetRel),
+            relPath: targetRel,
+            isDir: true,
+            size: info.bytes,
+            mtimeMs: 0,
+            ext: '',
+            category: 'folder',
+            itemCount: info.count,
+            badge: info.offline ? '归档' : undefined,
+            badgeTone: info.offline ? 'muted' : undefined,
+            offline: info.offline,
+            folderDisplayPath: directory || '根目录',
+            raw: { kind: 'dir', targetRel } satisfies DirItemRaw,
+          };
+        })
+      : [];
+
+    const fileItems: FileBrowserItem[] = files.map((f) => {
+      const fileTags = Object.hasOwn(p.fileTags, f.relPath) ? p.fileTags[f.relPath] : [];
+      const cachedRel = thumbnailPaths(p.path, f);
+      let badge: string | undefined;
+      let badgeTone: FileBrowserItem['badgeTone'];
+      if (p.archive) {
+        if (p.markedRemove?.includes(f.relPath)) {
+          badge = '待下版移除';
+          badgeTone = 'danger';
+        } else if (f.offline) {
+          badge = '仅在归档中';
+          badgeTone = 'muted';
+        } else if (p.delta?.added.some((x) => x.relPath === f.relPath)) {
+          badge = '本地新增';
+          badgeTone = 'accent';
+        } else if (p.delta?.modified.some((x) => x.relPath === f.relPath)) {
+          badge = '本地已修改';
+          badgeTone = 'warn';
+        } else {
+          badge = '已同步副本';
+          badgeTone = 'accent';
+        }
+      }
+      return {
+        id: f.relPath,
+        name: leaf(f.relPath),
+        path: join(p.path, f.relPath),
+        relPath: f.relPath,
+        isDir: false,
+        size: f.size,
+        mtimeMs: f.mtimeMs,
+        ext: ext(f),
+        category: mediaCategoryOf(f.relPath),
+        tags: fileTags,
+        badge,
+        badgeTone,
+        offline: f.offline,
+        cachedThumbUrls: cachedRel.map((rel) => kernel.bridge.toAssetUrl(join(p.path, rel))),
+        blob: f.blob,
+        folderDisplayPath: folder(f.relPath),
+        raw: f,
+      };
+    });
+
+    return [...dirItems, ...fileItems];
+  }, [directory, files, kernel.bridge, listing, p]);
+
+  const selectedIds = useMemo(
+    () => (selected ? new Set([selected.relPath]) : new Set<string>()),
+    [selected],
+  );
+
+  const breadcrumbs = useMemo<BreadcrumbSegment[]>(() => {
+    const segs: BreadcrumbSegment[] = [
+      { label: '项目库', path: PROJECTS_CRUMB_PATH },
+      { label: p.name, path: '' },
+    ];
+    if (directory) {
+      const parts = directory.split('/').filter(Boolean);
+      parts.forEach((part, index) => {
+        segs.push({
+          label: part,
+          path: parts.slice(0, index + 1).join('/'),
+        });
+      });
     }
-    return groups;
-  }, [files, group]);
+    return segs;
+  }, [directory, p.name]);
+
+  const listSubfolders = useCallback(
+    async (segPath: string): Promise<BreadcrumbSegment[]> => {
+      if (segPath === PROJECTS_CRUMB_PATH) {
+        return [];
+      }
+      const sub = directoryListing(matches, segPath);
+      return sub.folders.map(([name]) => ({
+        label: name,
+        path: segPath ? `${segPath}/${name}` : name,
+      }));
+    },
+    [matches],
+  );
+
   const active = p.searches.find(
     (s) => s.query === query && s.category === category && s.tag === tag,
   );
-  let remaining = limit;
-  return (
+
+  const filterSlot = (
     <>
-      <div className="lib-row">
-        <button onClick={back}>‹ 项目卡片</button>
-        <strong>{p.name}</strong>
-        <small>
-          {files.length} 个文件 · {size(total(files))}
-        </small>
-      </div>
-      <div className="lib-row">
-        <input
-          type="search"
-          placeholder="搜索文件、文件夹、标签…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <select
-          aria-label="文件类型"
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-        >
-          <option value="">全部类型</option>
-          {Object.entries(categories).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <select aria-label="文件标签" value={tag} onChange={(e) => setTag(e.target.value)}>
-          <option value="">全部标签</option>
-          {[...new Set(Object.values(p.fileTags).flat())].map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-        <select
-          aria-label="智能集合"
-          value={active?.name ?? ''}
-          onChange={(e) => {
-            const s = p.searches.find((saved) => saved.name === e.target.value);
-            setQuery(s?.query ?? '');
-            setCategory(s?.category ?? '');
-            setTag(s?.tag ?? '');
-          }}
-        >
-          <option value="">智能集合</option>
-          {p.searches.map((s) => (
-            <option key={s.name}>{s.name}</option>
-          ))}
-        </select>
-        {collection === null ? (
-          <button disabled={!!error} onClick={() => setCollection('')}>
-            保存集合
-          </button>
-        ) : (
-          <form
-            className="lib-row"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const name = collection.trim();
-              if (name) {
-                save({
-                  searches: [
-                    ...p.searches.filter((s) => s.name !== name),
-                    { name, query, tag, category },
-                  ],
-                });
-                setCollection(null);
-              }
-            }}
-          >
-            <input
-              autoFocus
-              maxLength={80}
-              placeholder="集合名称"
-              value={collection}
-              onChange={(e) => setCollection(e.target.value)}
-            />
-            <button type="submit" disabled={!collection.trim() || !!error}>
-              保存
-            </button>
-            <button type="button" onClick={() => setCollection(null)}>
-              取消
-            </button>
-          </form>
-        )}
-        {active && (
-          <button onClick={() => save({ searches: p.searches.filter((s) => s !== active) })}>
-            删除集合
-          </button>
-        )}
-      </div>
-      {error && <small>{error.message}</small>}
-      <div className="lib-row">
-        <select
-          aria-label="分组"
-          value={group}
-          onChange={(e) => {
-            setGroup(e.target.value);
-            navigate('');
-            setClosed([]);
-          }}
-        >
-          <option value="逐级浏览">逐级浏览</option>
-          {['文件夹', '时间', '类型', '名称', '不分组'].map((s) => (
-            <option key={s} value={s}>
-              {s === '不分组' ? s : '按' + s + '分组'}
-            </option>
-          ))}
-        </select>
-        <button onClick={() => setClosed(closed.length ? [] : [...grouped.keys()])}>
-          {closed.length ? '展开' : '折叠'}全部
-        </button>
-        <select aria-label="排序" value={sort} onChange={(e) => setSort(e.target.value)}>
-          {['名称', '时间', '类型', '大小'].map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
-        <button onClick={() => setDir(-dir)}>{dir === 1 ? '↑' : '↓'}</button>
-        {['网格', '瀑布流', '等高', '列表'].map((s) => (
-          <button key={s} aria-pressed={s === view} onClick={() => setView(s)}>
-            {s}
-          </button>
+      <button type="button" onClick={back}>
+        ‹ 项目卡片
+      </button>
+      <select
+        aria-label="文件类型"
+        value={category}
+        onChange={(e) => setCategory(e.target.value)}
+      >
+        <option value="">全部类型</option>
+        {Object.entries(categories).map(([k, v]) => (
+          <option key={k} value={k}>
+            {v}
+          </option>
         ))}
-        <input
-          aria-label="文件大小缩放"
-          type="range"
-          min="90"
-          max="320"
-          value={zoom}
-          onChange={(e) => setZoom(+e.target.value)}
-        />
-      </div>
-      <div
-        key={group + ':' + directory}
-        className="lib-scroll"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          if (el.scrollTop + el.clientHeight > el.scrollHeight - 400) setLimit((n) => n + 180);
+      </select>
+      <select aria-label="文件标签" value={tag} onChange={(e) => setTag(e.target.value)}>
+        <option value="">全部标签</option>
+        {[...new Set(Object.values(p.fileTags).flat())].map((t) => (
+          <option key={t}>{t}</option>
+        ))}
+      </select>
+      <select
+        aria-label="智能集合"
+        value={active?.name ?? ''}
+        onChange={(e) => {
+          const s = p.searches.find((saved) => saved.name === e.target.value);
+          setQuery(s?.query ?? '');
+          setCategory(s?.category ?? '');
+          setTag(s?.tag ?? '');
         }}
       >
-        {listing && (
-          <>
-            <div className="lib-row">
-              <button disabled={!directory} onClick={() => navigate('')}>
-                根目录
-              </button>
-              {directory &&
-                directory.split('/').map((part, index, parts) => (
-                  <button
-                    key={index}
-                    disabled={index === parts.length - 1}
-                    onClick={() => navigate(parts.slice(0, index + 1).join('/'))}
-                  >
-                    › {part}
-                  </button>
-                ))}
-            </div>
-            <div className="lib-row">
-              {listing.folders.map(([name, info]) => {
-                const targetRel = directory ? directory + '/' + name : name;
-                return (
-                  <span key={name} className="lib-folder-chip">
-                    <button
-                      onClick={() => navigate(targetRel)}
-                      title={info.offline ? '仅在归档中' : '包含本地文件'}
-                    >
-                      ▸ {name} · {info.count} 项 · {size(info.bytes)}
-                      {info.offline ? ' · 归档' : ''}
-                    </button>
-                    {p.archive && onCheckoutFolder && isTauri() && (
-                      <button
-                        title={`检出整个文件夹「${targetRel}」到工作区`}
-                        onClick={() => onCheckoutFolder(targetRel)}
-                      >
-                        检出
-                      </button>
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-          </>
-        )}
-        {[...grouped].map(([name, list]) => {
-          const folded = closed.includes(name);
-          if (remaining <= 0) return null;
-          const visible = folded ? [] : list.slice(0, remaining);
-          remaining -= visible.length;
-          return (
-            <section key={name}>
-              <button
-                className="lib-heading"
-                onClick={() =>
-                  setClosed(folded ? closed.filter((x) => x !== name) : [...closed, name])
-                }
-              >
-                {folded ? '▸' : '▾'} {name} · {list.length} · {size(total(list))}
-              </button>
-              <div
-                className="lib-grid"
-                data-view={view}
-                style={{ '--tile': zoom + 'px' } as React.CSSProperties}
-              >
-                {visible.map((f) => (
-                  <button
-                    className="lib-card"
-                    draggable
-                    key={f.relPath}
-                    title={f.relPath}
-                    aria-pressed={selected?.relPath === f.relPath}
-                    onDragStart={(e) => {
-                      if (isTauri()) {
-                        e.preventDefault();
-                        if (f.offline) report('正在准备归档文件，请保持按住鼠标');
-                        void invoke('library_drag', { root: p.path, rel: f.relPath })
-                          .then(() => report('拖动结束'))
-                          .catch((err) => report(String(err)));
-                      } else if (f.blob) {
-                        e.dataTransfer.effectAllowed = 'copy';
-                        const url = URL.createObjectURL(f.blob);
-                        e.dataTransfer.setData(
-                          'DownloadURL',
-                          (f.blob.type || 'application/octet-stream') +
-                            ':' +
-                            f.blob.name +
-                            ':' +
-                            url,
-                        );
-                        setTimeout(() => URL.revokeObjectURL(url), 60000);
-                      }
-                    }}
-                    onClick={() => select(f)}
-                    onDoubleClick={() => action(f, false)}
-                    onKeyDown={(e) => {
-                      if (e.key === ' ') {
-                        e.preventDefault();
-                        action(f, false);
-                      }
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      action(f, true);
-                    }}
-                  >
-                    <Thumb path={p.path} file={f} />
-                    <b>{leaf(f.relPath)}</b>
-                    {p.archive && (
-                      <small className="lib-file-state">
-                        {p.markedRemove?.includes(f.relPath)
-                          ? '待下版移除'
-                          : f.offline
-                            ? '仅在归档中'
-                            : p.delta?.added.some((x) => x.relPath === f.relPath)
-                              ? '本地新增'
-                              : p.delta?.modified.some((x) => x.relPath === f.relPath)
-                                ? '本地已修改'
-                                : '已同步副本'}
-                      </small>
-                    )}
-                    {Object.hasOwn(p.fileTags, f.relPath) && p.fileTags[f.relPath].length > 0 && (
-                      <small>{p.fileTags[f.relPath].join(' · ')}</small>
-                    )}
-                    <small>
-                      {size(f.size)} · {new Date(f.mtimeMs).toLocaleDateString()}
-                    </small>
-                  </button>
-                ))}
-              </div>
-            </section>
-          );
-        })}
-        {!files.length && !listing?.folders.length && <p>没有符合条件的文件</p>}
-        {remaining <= 0 && <button onClick={() => setLimit((n) => n + 180)}>加载更多</button>}
-      </div>
+        <option value="">智能集合</option>
+        {p.searches.map((s) => (
+          <option key={s.name}>{s.name}</option>
+        ))}
+      </select>
+      {collection === null ? (
+        <button type="button" disabled={!!error} onClick={() => setCollection('')}>
+          保存集合
+        </button>
+      ) : (
+        <form
+          className="lib-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = collection.trim();
+            if (name) {
+              save({
+                searches: [
+                  ...p.searches.filter((s) => s.name !== name),
+                  { name, query, tag, category },
+                ],
+              });
+              setCollection(null);
+            }
+          }}
+        >
+          <input
+            autoFocus
+            maxLength={80}
+            placeholder="集合名称"
+            value={collection}
+            onChange={(e) => setCollection(e.target.value)}
+          />
+          <button type="submit" disabled={!collection.trim() || !!error}>
+            保存
+          </button>
+          <button type="button" onClick={() => setCollection(null)}>
+            取消
+          </button>
+        </form>
+      )}
+      {active && (
+        <button
+          type="button"
+          onClick={() => save({ searches: p.searches.filter((s) => s !== active) })}
+        >
+          删除集合
+        </button>
+      )}
     </>
+  );
+
+  return (
+    <FileBrowserView
+      items={browserItems}
+      ctx={kernel}
+      bridge={kernel.bridge}
+      filterSlot={filterSlot}
+      navigation={{
+        currentPath: directory,
+        breadcrumbs,
+        canGoBack: nav.canGoBack,
+        canGoForward: nav.canGoForward,
+        canGoUp: true,
+        historyEntries: nav.entries,
+        historyIndex: nav.index,
+        placeholder: '输入项目内相对路径…',
+        onGoBack: () => {
+          nav.goBack();
+          select(undefined);
+        },
+        onGoForward: () => {
+          nav.goForward();
+          select(undefined);
+        },
+        onGoUp: () => {
+          if (!directory) {
+            back();
+            return;
+          }
+          const parts = directory.split('/').filter(Boolean);
+          parts.pop();
+          navigateDirectory(parts.join('/'));
+        },
+        onNavigate: navigateDirectory,
+        onSelectHistoryIndex: (idx) => {
+          nav.goToIndex(idx);
+          select(undefined);
+        },
+        onListSubfolders: listSubfolders,
+        onCopyPath: (rel) => {
+          const full = rel ? join(p.path, rel) : p.path;
+          void navigator.clipboard
+            ?.writeText(full)
+            .then(() => report('已复制路径'))
+            .catch((err) => report(String(err)));
+        },
+      }}
+      viewMode={viewMode}
+      onViewModeChange={setViewMode}
+      availableViews={['details', 'grid', 'masonry', 'justified', 'list']}
+      sortBy={sortBy}
+      onSortByChange={setSortBy}
+      sortDir={sortDir}
+      onSortDirChange={setSortDir}
+      groupBy={group}
+      onGroupByChange={(next) => {
+        setGroup(next);
+        nav.reset('');
+        select(undefined);
+      }}
+      availableGroups={['browse', 'folder', 'time', 'type', 'name', 'none']}
+      disableInternalQueryFilter={true}
+      query={query}
+      onQueryChange={setQuery}
+      searchPlaceholder="搜索文件、文件夹、标签…"
+      zoom={zoom}
+      onZoomChange={setZoom}
+      selectedIds={selectedIds}
+      onSelectionChange={(_, picked) => {
+        const first = picked[0];
+        if (!first || first.isDir || isDirItemRaw(first.raw)) {
+          select(undefined);
+          return;
+        }
+        select(first.raw as Entry | undefined);
+      }}
+      onOpenFolder={(item) => {
+        if (isDirItemRaw(item.raw)) {
+          navigateDirectory(item.raw.targetRel);
+        }
+      }}
+      onItemDoubleClick={(item) => {
+        if (isDirItemRaw(item.raw)) {
+          navigateDirectory(item.raw.targetRel);
+          return;
+        }
+        const entry = item.raw as Entry | undefined;
+        if (entry) action(entry, false);
+      }}
+      onQuickLook={(item) => {
+        if (isDirItemRaw(item.raw)) {
+          navigateDirectory(item.raw.targetRel);
+          return;
+        }
+        const entry = item.raw as Entry | undefined;
+        if (entry) action(entry, false);
+      }}
+      onItemContextMenu={(item) => {
+        if (isDirItemRaw(item.raw)) return;
+        const entry = item.raw as Entry | undefined;
+        if (entry) action(entry, true);
+      }}
+      onItemDragStart={(item, _all, e) => {
+        if (isDirItemRaw(item.raw)) return;
+        const f = item.raw as Entry | undefined;
+        if (!f) return;
+        if (isDesktop) {
+          e.preventDefault();
+          if (f.offline) report('正在准备归档文件，请保持按住鼠标');
+          void kernel.bridge
+            .invoke(IPC_COMMANDS.LIBRARY_DRAG, { root: p.path, rel: f.relPath })
+            .then(() => report('拖动结束'))
+            .catch((err) => report(String(err)));
+        } else if (f.blob) {
+          e.dataTransfer.effectAllowed = 'copy';
+          const url = URL.createObjectURL(f.blob);
+          e.dataTransfer.setData(
+            'DownloadURL',
+            `${f.blob.type || 'application/octet-stream'}:${f.blob.name}:${url}`,
+          );
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        }
+      }}
+      renderItemMeta={(item) => {
+        if (isDirItemRaw(item.raw)) {
+          const targetRel = item.raw.targetRel;
+          return (
+            <>
+              {item.badge ? (
+                <span className="fl-fb-card-sub lib-file-state">{item.badge}</span>
+              ) : null}
+              {p.archive && onCheckoutFolder && isDesktop ? (
+                <span className="fl-fb-card-sub">
+                  <button
+                    type="button"
+                    title={`检出整个文件夹「${targetRel}」到工作区`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCheckoutFolder(targetRel);
+                    }}
+                  >
+                    检出
+                  </button>
+                </span>
+              ) : null}
+            </>
+          );
+        }
+        const f = item.raw as Entry | undefined;
+        if (!f) return null;
+        const fileTags = Object.hasOwn(p.fileTags, f.relPath) ? p.fileTags[f.relPath] : [];
+        return (
+          <>
+            {item.badge ? (
+              <span className="fl-fb-card-sub lib-file-state">{item.badge}</span>
+            ) : null}
+            {fileTags.length > 0 ? (
+              <span className="fl-fb-card-sub">{fileTags.join(' · ')}</span>
+            ) : null}
+          </>
+        );
+      }}
+      resetKey={`${p.path}:${group}:${directory}`}
+      emptyTitle={error ? error.message : '没有符合条件的文件'}
+      showStatusBar={true}
+    />
   );
 }

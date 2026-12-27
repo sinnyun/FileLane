@@ -163,36 +163,7 @@ pub fn is_thumb_candidate_ext(path: &Path) -> bool {
 }
 
 pub fn decode_thumbnail(source: &Path) -> Result<image::DynamicImage> {
-    #[cfg(windows)]
-    {
-        use rf_win::{design, embedded_thumb, psd_thumb, thumbs};
-        let ext = source
-            .extension()
-            .and_then(|v| v.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if design::is_design_ext(&ext)
-            && let Some(img) = design::preview(source)
-        {
-            return Ok(image::DynamicImage::ImageRgba8(img));
-        }
-        let preview = if psd_thumb::handles(source) {
-            psd_thumb::thumbnail(source, 480)
-        } else if embedded_thumb::handles(source) {
-            embedded_thumb::thumbnail(source, 480)
-        } else {
-            None
-        };
-        if let Some(mut bgra) = preview.or_else(|| thumbs::picture_only(source, 480)) {
-            for px in bgra.data.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
-            if let Some(img) = image::RgbaImage::from_raw(bgra.width, bgra.height, bgra.data) {
-                return Ok(image::DynamicImage::ImageRgba8(img));
-            }
-        }
-    }
-    Ok(image::open(source)?)
+    crate::core::preview::decode_path_preview(source, 480).map_err(Into::into)
 }
 
 fn ensure_nested_dirs(base: &Path, rel_file: &str) -> Result<PathBuf> {
@@ -232,7 +203,18 @@ pub fn generate_readable_thumb(root: &Path, source: &Path, f: &mut Value) -> Res
         if legacy_folio.is_file() && !legacy_folio.is_symlink() {
             copy_new(&legacy_folio, &out)?;
         } else {
-            let image = decode_thumbnail(source)?.thumbnail(480, 480).to_rgb8();
+            // Fast path: if `thumb_generator` already decoded a fresh PNG under
+            // `.filelane/thumbnails/`, transcode it to JPEG without re-parsing heavy source files.
+            let decoded = if let Some(cached_png) =
+                crate::core::preview::find_fresh_project_thumbnail(root, source, mtime_ms)
+            {
+                image::open(&cached_png)
+                    .map_err(|e| Box::<dyn std::error::Error + Send + Sync>::from(e))
+                    .or_else(|_| decode_thumbnail(source))?
+            } else {
+                decode_thumbnail(source)?
+            };
+            let image = decoded.thumbnail(480, 480).to_rgb8();
             let parent = out.parent().ok_or("缩略图目录无效")?;
             let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
             image.write_to(&mut tmp, image::ImageFormat::Jpeg)?;

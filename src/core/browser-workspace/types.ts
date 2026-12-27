@@ -1,0 +1,47 @@
+import type {
+  FileBrowserGroupBy,
+  FileBrowserSortDir,
+  FileBrowserSortField,
+  FileBrowserViewMode,
+  NavigationHistoryState,
+} from '../file-browser';
+
+export type BrowserLayoutMode = 'single' | 'dual' | 'columns';
+export type PaneId = 'left' | 'right';
+
+export interface BrowserTabState {
+  id: string;
+  path: string;
+  history: NavigationHistoryState;
+  viewMode: FileBrowserViewMode;
+  sortBy: FileBrowserSortField;
+  sortDir: FileBrowserSortDir;
+  groupBy: FileBrowserGroupBy;
+  zoom: number;
+  query: string;
+}
+
+export interface BrowserPaneState {
+  tabs: BrowserTabState[];
+  activeTabId: string;
+}
+
+export interface FavoriteFolder {
+  path: string;
+  label: string;
+}
+
+export interface BrowserWorkspaceState {
+  layoutMode: BrowserLayoutMode;
+  splitRatio: number;
+  activePane: PaneId;
+  panes: {
+    left: BrowserPaneState;
+    right: BrowserPaneState;
+  };
+  favorites: FavoriteFolder[];
+  recents: string[];
+  showHidden: boolean;
+  sidebarOpen: boolean;
+  previewOpen: boolean;
+}

@@ -1,7 +1,6 @@
 import { memo, useState } from 'react';
 import CheckIcon from 'kubai-icons-react/line/icons/check';
 import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
-import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
 import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
 import PencilIcon from 'kubai-icons-react/line/icons/pencil';
 import PinIcon from 'kubai-icons-react/line/icons/pin';
@@ -13,11 +12,9 @@ export interface ProjectManagerModalProps {
   open: boolean;
   projects: readonly ProjectRecord[];
   activeProjectId: string | null;
-  currentBrowsePath: string | null;
   onClose: () => void;
   onOpenProject: (projectId: string) => void;
   onCreateFromPicker: () => void;
-  onPromoteCurrentBrowse: () => void;
   onRenameProject: (projectId: string, nextName: string) => void;
   onTogglePinProject: (projectId: string) => void;
   onRemoveProject: (projectId: string) => void;
@@ -39,11 +36,9 @@ export const ProjectManagerModal = memo(function ProjectManagerModal({
   open,
   projects,
   activeProjectId,
-  currentBrowsePath,
   onClose,
   onOpenProject,
   onCreateFromPicker,
-  onPromoteCurrentBrowse,
   onRenameProject,
   onTogglePinProject,
   onRemoveProject,
@@ -92,12 +87,6 @@ export const ProjectManagerModal = memo(function ProjectManagerModal({
             <FolderPlusIcon size={13} />
             选择文件夹创建 / 打开项目
           </button>
-          {currentBrowsePath ? (
-            <button type="button" className="fl-btn" onClick={onPromoteCurrentBrowse}>
-              <FolderOpenIcon size={13} />
-              将当前浏览目录设为项目
-            </button>
-          ) : null}
         </div>
 
         <div className="fl-project-modal-hint">
@@ -108,7 +97,7 @@ export const ProjectManagerModal = memo(function ProjectManagerModal({
         <div className="fl-project-list">
           {projects.length === 0 ? (
             <div className="fl-left-sidebar-empty">
-              暂无已保存的项目。点击上方按钮选择文件夹，或在「浏览模式」中点击「设为项目」。
+              暂无已保存的项目。点击上方按钮选择文件夹，或在「浏览」工作空间中点击「设为项目」。
             </div>
           ) : (
             projects.map((proj) => {

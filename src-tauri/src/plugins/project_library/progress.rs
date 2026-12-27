@@ -1,9 +1,13 @@
+use crate::core::EventBus;
+use crate::shared::protocol::events;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::{
+    collections::HashMap,
     io::{BufReader, Read},
     process::{Command, Stdio},
-    sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{Arc, LazyLock, Mutex, RwLock},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -71,6 +75,63 @@ pub struct CommandOutput {
 
 static MESSAGE: Mutex<String> = Mutex::new(String::new());
 static SNAPSHOT: Mutex<Option<WorkflowProgressSnapshot>> = Mutex::new(None);
+static SNAPSHOTS_BY_ID: LazyLock<Mutex<HashMap<String, WorkflowProgressSnapshot>>> =
+    LazyLock::new(Default::default);
+static EVENT_BUS: LazyLock<RwLock<Option<Arc<EventBus>>>> = LazyLock::new(|| RwLock::new(None));
+static LAST_THROTTLED_EMIT: LazyLock<Mutex<Option<Instant>>> = LazyLock::new(|| Mutex::new(None));
+
+const MAX_RETAINED_SNAPSHOTS: usize = 32;
+
+pub fn attach_event_bus(bus: Arc<EventBus>) {
+    if let Ok(mut guard) = EVENT_BUS.write() {
+        *guard = Some(bus);
+    }
+}
+
+pub fn detach_event_bus() {
+    if let Ok(mut guard) = EVENT_BUS.write() {
+        *guard = None;
+    }
+}
+
+fn record_and_emit(message: String, snapshot: Option<WorkflowProgressSnapshot>, throttle: bool) {
+    if let Some(ref snap) = snapshot
+        && !snap.task_id.is_empty()
+        && let Ok(mut map) = SNAPSHOTS_BY_ID.lock()
+    {
+        if map.len() >= MAX_RETAINED_SNAPSHOTS && !map.contains_key(&snap.task_id) {
+            if let Some(oldest_key) = map
+                .iter()
+                .min_by_key(|(_, v)| v.updated_at)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest_key);
+            }
+        }
+        map.insert(snap.task_id.clone(), snap.clone());
+    }
+
+    if throttle
+        && let Ok(mut last) = LAST_THROTTLED_EMIT.lock()
+    {
+        if last.is_some_and(|t| t.elapsed().as_millis() < 80) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+
+    if let Ok(guard) = EVENT_BUS.read()
+        && let Some(ref bus) = *guard
+    {
+        bus.emit(
+            events::LIBRARY_PROGRESS,
+            &json!({
+                "message": message,
+                "snapshot": snapshot,
+            }),
+        );
+    }
+}
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -82,16 +143,21 @@ fn now_ms() -> u64 {
 pub fn set(message: impl Into<String>) {
     let text = message.into();
     *MESSAGE.lock().unwrap() = text.clone();
-    if let Some(snap) = SNAPSHOT.lock().unwrap().as_mut() {
-        snap.message = text.clone();
-        snap.updated_at = now_ms();
-        if let Some(step) = snap.steps.get_mut(snap.current_step)
-            && step.status == "active"
-            && !text.is_empty()
-        {
-            step.detail = text;
+    let snap_clone = {
+        let mut guard = SNAPSHOT.lock().unwrap();
+        if let Some(snap) = guard.as_mut() {
+            snap.message = text.clone();
+            snap.updated_at = now_ms();
+            if let Some(step) = snap.steps.get_mut(snap.current_step)
+                && step.status == "active"
+                && !text.is_empty()
+            {
+                step.detail = text.clone();
+            }
         }
-    }
+        guard.clone()
+    };
+    record_and_emit(text, snap_clone, true);
 }
 
 pub fn begin_workflow(
@@ -122,104 +188,151 @@ pub fn begin_workflow(
         .map(|s| s.label.clone())
         .unwrap_or_else(|| title.to_owned());
     *MESSAGE.lock().unwrap() = first_msg.clone();
-    *SNAPSHOT.lock().unwrap() = Some(WorkflowProgressSnapshot {
+    let snap = WorkflowProgressSnapshot {
         task_id: task_id.clone(),
         workflow: workflow.to_owned(),
         title: title.to_owned(),
         project_name: project_name.to_owned(),
         project_path: project_path.to_owned(),
         status: "running".to_owned(),
-        message: first_msg,
+        message: first_msg.clone(),
         current_step: 0,
         steps,
         counts: WorkflowCounts::default(),
         issues: Vec::new(),
         next_action: None,
         updated_at: now_ms(),
-    });
+    };
+    *SNAPSHOT.lock().unwrap() = Some(snap.clone());
+    record_and_emit(first_msg, Some(snap), false);
     task_id
 }
 
 pub fn activate_step(index: usize, detail: impl Into<String>) {
     let detail = detail.into();
-    if let Some(snap) = SNAPSHOT.lock().unwrap().as_mut() {
-        for (i, step) in snap.steps.iter_mut().enumerate() {
-            if i < index && step.status == "active" {
-                step.status = "done".to_owned();
-                if step.percent.is_some() {
-                    step.percent = Some(100);
+    let snap_clone = {
+        let mut guard = SNAPSHOT.lock().unwrap();
+        if let Some(snap) = guard.as_mut() {
+            for (i, step) in snap.steps.iter_mut().enumerate() {
+                if i < index && step.status == "active" {
+                    step.status = "done".to_owned();
+                    if step.percent.is_some() {
+                        step.percent = Some(100);
+                    }
+                } else if i == index {
+                    step.status = "active".to_owned();
+                    step.detail = detail.clone();
                 }
-            } else if i == index {
-                step.status = "active".to_owned();
-                step.detail = detail.clone();
             }
+            snap.current_step = index;
+            if !detail.is_empty() {
+                snap.message = detail.clone();
+            }
+            snap.updated_at = now_ms();
         }
-        snap.current_step = index;
-        if !detail.is_empty() {
-            snap.message = detail.clone();
-        }
-        snap.updated_at = now_ms();
-    }
+        guard.clone()
+    };
     if !detail.is_empty() {
-        *MESSAGE.lock().unwrap() = detail;
+        *MESSAGE.lock().unwrap() = detail.clone();
     }
+    let msg = snap_clone
+        .as_ref()
+        .map(|s| s.message.clone())
+        .unwrap_or(detail);
+    record_and_emit(msg, snap_clone, false);
 }
 
 pub fn update_step_progress(percent: Option<u8>, detail: impl Into<String>) {
     let detail = detail.into();
-    if let Some(snap) = SNAPSHOT.lock().unwrap().as_mut() {
-        if let Some(step) = snap.steps.get_mut(snap.current_step) {
-            if let Some(p) = percent {
-                step.percent = Some(p.min(100));
+    let snap_clone = {
+        let mut guard = SNAPSHOT.lock().unwrap();
+        if let Some(snap) = guard.as_mut() {
+            if let Some(step) = snap.steps.get_mut(snap.current_step) {
+                if let Some(p) = percent {
+                    step.percent = Some(p.min(100));
+                }
+                if !detail.is_empty() {
+                    step.detail = detail.clone();
+                }
             }
             if !detail.is_empty() {
-                step.detail = detail.clone();
+                snap.message = detail.clone();
             }
+            snap.updated_at = now_ms();
         }
-        if !detail.is_empty() {
-            snap.message = detail.clone();
-        }
-        snap.updated_at = now_ms();
-    }
+        guard.clone()
+    };
     if !detail.is_empty() {
-        *MESSAGE.lock().unwrap() = detail;
+        *MESSAGE.lock().unwrap() = detail.clone();
     }
+    let msg = snap_clone
+        .as_ref()
+        .map(|s| s.message.clone())
+        .unwrap_or(detail);
+    record_and_emit(msg, snap_clone, true);
 }
 
 pub fn mark_step_status(index: usize, status: &str, detail: impl Into<String>) {
     let detail = detail.into();
-    if let Some(snap) = SNAPSHOT.lock().unwrap().as_mut() {
-        if let Some(step) = snap.steps.get_mut(index) {
-            step.status = status.to_owned();
-            if !detail.is_empty() {
-                step.detail = detail;
+    let snap_clone = {
+        let mut guard = SNAPSHOT.lock().unwrap();
+        if let Some(snap) = guard.as_mut() {
+            if let Some(step) = snap.steps.get_mut(index) {
+                step.status = status.to_owned();
+                if !detail.is_empty() {
+                    step.detail = detail;
+                }
+                if status == "done" && step.percent.is_some() {
+                    step.percent = Some(100);
+                }
             }
-            if status == "done" && step.percent.is_some() {
-                step.percent = Some(100);
-            }
+            snap.updated_at = now_ms();
         }
-        snap.updated_at = now_ms();
-    }
+        guard.clone()
+    };
+    let msg = snap_clone
+        .as_ref()
+        .map(|s| s.message.clone())
+        .unwrap_or_default();
+    record_and_emit(msg, snap_clone, false);
 }
 
 pub fn set_counts(counts: WorkflowCounts) {
-    if let Some(snap) = SNAPSHOT.lock().unwrap().as_mut() {
-        snap.counts = counts;
-        snap.updated_at = now_ms();
-    }
+    let snap_clone = {
+        let mut guard = SNAPSHOT.lock().unwrap();
+        if let Some(snap) = guard.as_mut() {
+            snap.counts = counts;
+            snap.updated_at = now_ms();
+        }
+        guard.clone()
+    };
+    let msg = snap_clone
+        .as_ref()
+        .map(|s| s.message.clone())
+        .unwrap_or_default();
+    record_and_emit(msg, snap_clone, true);
 }
 
 pub fn push_issue(kind: &str, path: impl Into<String>, message: impl Into<String>) {
-    if let Some(snap) = SNAPSHOT.lock().unwrap().as_mut() {
-        if snap.issues.len() < 500 {
-            snap.issues.push(WorkflowIssue {
-                kind: kind.to_owned(),
-                path: path.into(),
-                message: message.into(),
-            });
+    let snap_clone = {
+        let mut guard = SNAPSHOT.lock().unwrap();
+        if let Some(snap) = guard.as_mut() {
+            if snap.issues.len() < 500 {
+                snap.issues.push(WorkflowIssue {
+                    kind: kind.to_owned(),
+                    path: path.into(),
+                    message: message.into(),
+                });
+            }
+            snap.updated_at = now_ms();
         }
-        snap.updated_at = now_ms();
-    }
+        guard.clone()
+    };
+    let msg = snap_clone
+        .as_ref()
+        .map(|s| s.message.clone())
+        .unwrap_or_default();
+    record_and_emit(msg, snap_clone, true);
 }
 
 pub fn finish_workflow(
@@ -229,26 +342,34 @@ pub fn finish_workflow(
 ) -> Option<WorkflowProgressSnapshot> {
     let message = message.into();
     *MESSAGE.lock().unwrap() = message.clone();
-    let mut guard = SNAPSHOT.lock().unwrap();
-    if let Some(snap) = guard.as_mut() {
-        snap.status = status.to_owned();
-        snap.message = message;
-        snap.next_action = next_action;
-        for step in &mut snap.steps {
-            if step.status == "active" {
-                step.status = match status {
-                    "failed" => "failed".to_owned(),
-                    "warning" => "warning".to_owned(),
-                    _ => "done".to_owned(),
-                };
-                if step.status == "done" && step.percent.is_some() {
-                    step.percent = Some(100);
+    let snap_clone = {
+        let mut guard = SNAPSHOT.lock().unwrap();
+        if let Some(snap) = guard.as_mut() {
+            snap.status = status.to_owned();
+            snap.message = message.clone();
+            snap.next_action = next_action;
+            for step in &mut snap.steps {
+                if step.status == "active" {
+                    step.status = match status {
+                        "failed" => "failed".to_owned(),
+                        "warning" => "warning".to_owned(),
+                        _ => "done".to_owned(),
+                    };
+                    if step.status == "done" && step.percent.is_some() {
+                        step.percent = Some(100);
+                    }
                 }
             }
+            snap.updated_at = now_ms();
         }
-        snap.updated_at = now_ms();
-    }
-    guard.clone()
+        guard.clone()
+    };
+    record_and_emit(message, snap_clone.clone(), false);
+    snap_clone
+}
+
+pub fn current_message() -> String {
+    MESSAGE.lock().unwrap().clone()
 }
 
 pub fn current_snapshot() -> WorkflowProgressSnapshot {
@@ -260,13 +381,14 @@ pub fn current_snapshot() -> WorkflowProgressSnapshot {
     })
 }
 
-#[tauri::command]
-pub fn library_progress() -> String {
-    MESSAGE.lock().unwrap().clone()
-}
-
-#[tauri::command]
-pub fn library_progress_snapshot() -> WorkflowProgressSnapshot {
+pub fn snapshot_for(task_id: Option<&str>) -> WorkflowProgressSnapshot {
+    if let Some(id) = task_id
+        && !id.is_empty()
+        && let Ok(map) = SNAPSHOTS_BY_ID.lock()
+        && let Some(snap) = map.get(id)
+    {
+        return snap.clone();
+    }
     current_snapshot()
 }
 

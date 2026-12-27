@@ -1,7 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import type { Context } from 'cordis';
-import { IPC_COMMANDS } from '@shared/protocol';
+import { IPC_COMMANDS, IPC_EVENTS } from '@shared/protocol';
 import { merge, size, total, type Entry, type Project, type Scan } from '../logic/model';
 import type { useLibrary } from '../logic/store';
 import { isProjectArchiveVolumeFileName } from '../logic/archive';
@@ -101,43 +100,42 @@ interface ExtraArchiveArgs {
 }
 
 export function archiveRequest(
+  kernel: Context,
   action: string,
   p?: Project,
   file?: Entry,
   destination?: string,
   extra?: ExtraArchiveArgs,
 ) {
-  return invoke<ArchiveResult>('library_archive', {
-    request: {
-      ...settings(),
-      annotations:
-        (action === 'export' || action === 'saveAnnotations') && p
-          ? {
-              summary: p.summary,
-              projectType: p.projectType,
-              tags: p.tags,
-              manualCover: p.manualCover,
-              cover: p.cover,
-              ai: p.ai,
-              searches: p.searches,
-              fileTags: p.fileTags,
-            }
-          : undefined,
-      action: action === 'history' ? 'mount' : action,
-      allVersions: action === 'history',
-      path: extra?.pathOverride ?? p?.path ?? '',
-      rel: extra?.relOverride ?? file?.relPath ?? '',
-      destination: destination ?? '',
-      autoUnmount: extra?.autoUnmount ?? false,
-      autoLock: extra?.autoLock ?? settings().autoLock,
-      permanent: extra?.permanent ?? false,
-      confirmedPermanent: extra?.confirmedPermanent ?? false,
-      reclaimAfter: extra?.reclaimAfter ?? false,
-      unpackMode: extra?.unpackMode ?? '',
-      removePaths: extra?.removePaths ?? [],
-      planAction: extra?.planAction ?? '',
-    },
-  });
+  return kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_ARCHIVE, {
+    ...settings(),
+    annotations:
+      (action === 'export' || action === 'saveAnnotations') && p
+        ? {
+            summary: p.summary,
+            projectType: p.projectType,
+            tags: p.tags,
+            manualCover: p.manualCover,
+            cover: p.cover,
+            ai: p.ai,
+            searches: p.searches,
+            fileTags: p.fileTags,
+          }
+        : undefined,
+    action: action === 'history' ? 'mount' : action,
+    allVersions: action === 'history',
+    path: extra?.pathOverride ?? p?.path ?? '',
+    rel: extra?.relOverride ?? file?.relPath ?? '',
+    destination: destination ?? '',
+    autoUnmount: extra?.autoUnmount ?? false,
+    autoLock: extra?.autoLock ?? settings().autoLock,
+    permanent: extra?.permanent ?? false,
+    confirmedPermanent: extra?.confirmedPermanent ?? false,
+    reclaimAfter: extra?.reclaimAfter ?? false,
+    unpackMode: extra?.unpackMode ?? '',
+    removePaths: extra?.removePaths ?? [],
+    planAction: extra?.planAction ?? '',
+  }) as Promise<ArchiveResult>;
 }
 
 function normalizePathKey(raw: string): string {
@@ -217,7 +215,7 @@ export function useArchive(
 
   async function refreshMountStatus() {
     try {
-      const res = await archiveRequest('status');
+      const res = await archiveRequest(kernel, 'status');
       setStats(res);
       if (Array.isArray(res?.mountInfos)) setMountInfos(res.mountInfos);
     } catch {
@@ -228,7 +226,7 @@ export function useArchive(
   async function status() {
     show(true);
     try {
-      const res = await archiveRequest('status');
+      const res = await archiveRequest(kernel, 'status');
       setStats(res);
       if (Array.isArray(res?.mountInfos)) setMountInfos(res.mountInfos);
     } catch (e) {
@@ -274,11 +272,13 @@ export function useArchive(
     let live = true;
     const req =
       job.action === 'pruneOrphanThumbs'
-        ? Promise.resolve(archiveRequest('inspectOrphanThumbs', target)).then((res) => {
+        ? Promise.resolve(archiveRequest(kernel, 'inspectOrphanThumbs', target)).then((res) => {
             if (live && Array.isArray(res?.orphans)) setOrphanPreview(res.orphans);
           })
         : Promise.resolve(
-            archiveRequest('plan', target, undefined, undefined, { planAction: job.action }),
+            archiveRequest(kernel, 'plan', target, undefined, undefined, {
+              planAction: job.action,
+            }),
           ).then((res) => {
             if (live && res && typeof res === 'object' && 'deletable' in res) {
               setPlan(res as unknown as WorkflowPlan);
@@ -292,7 +292,7 @@ export function useArchive(
     return () => {
       live = false;
     };
-  }, [job, reclaimAfterCommit]);
+  }, [job, kernel, reclaimAfterCommit]);
 
   function findMountFor(p: Project): ActiveMountInfo | undefined {
     const k = normalizePathKey(p.path);
@@ -336,38 +336,28 @@ export function useArchive(
     let currentStartedAt = Date.now();
     let stage = '';
 
-    const timer = setInterval(() => {
-      if (!stage || pause.current || stop.current) return;
-      void invoke<WorkflowProgressSnapshot>('library_progress_snapshot')
-        .then((snap) => {
-          if (!active || !snap || snap.status === 'idle') return;
-          if (currentLocalTaskId) {
-            upsertTask({
-              ...snap,
-              taskId: currentLocalTaskId,
-              startedAt: currentStartedAt,
-            });
-          }
-          if (snap.message) {
-            kernel.tasks.updateTask(task, { detail: snap.message });
-            store.setStatus(stage + ' · ' + snap.message);
-          }
-        })
-        .catch(() => {
-          void invoke<string>('library_progress')
-            .then((detail) => {
-              if (active && detail) {
-                kernel.tasks.updateTask(task, { detail });
-                store.setStatus(stage + ' · ' + detail);
-              }
-            })
-            .catch(() => {});
-        });
-    }, 350);
+    const disposeProgress = kernel.on(IPC_EVENTS.LIBRARY_PROGRESS, (payload) => {
+      if (!active || !stage || pause.current || stop.current) return;
+      const snap = payload?.snapshot as WorkflowProgressSnapshot | null | undefined;
+      if (snap && snap.status && snap.status !== 'idle') {
+        if (currentLocalTaskId) {
+          upsertTask({
+            ...snap,
+            taskId: currentLocalTaskId,
+            startedAt: currentStartedAt,
+          });
+        }
+      }
+      const detail = snap?.message || payload?.message;
+      if (detail) {
+        kernel.tasks.updateTask(task, { detail });
+        store.setStatus(stage + ' · ' + detail);
+      }
+    });
 
     try {
       if (action === 'clear') {
-        setStats(await archiveRequest('clear'));
+        setStats(await archiveRequest(kernel, 'clear'));
         return;
       }
       if (
@@ -404,7 +394,7 @@ export function useArchive(
           updatedAt: currentStartedAt,
           startedAt: currentStartedAt,
         });
-        const res = await archiveRequest(action, undefined, undefined, scriptDest, {
+        const res = await archiveRequest(kernel, action, undefined, undefined, scriptDest, {
           pathOverride: libraryRoot,
         });
         const msg = res?.message || labels[action] + '完成';
@@ -509,7 +499,7 @@ export function useArchive(
                 ? chosenUnpackMode === 'permanent'
                 : chosenReclaimAfter && chosenDeleteMode === 'permanent';
 
-          const result = await archiveRequest(action, p, file, destination, {
+          const result = await archiveRequest(kernel, action, p, file, destination, {
             autoUnmount: chosenAutoUnmount,
             permanent: isPermanent,
             confirmedPermanent: isPermanent ? chosenConfirmedPermanent : false,
@@ -584,9 +574,9 @@ export function useArchive(
           const errMsg = String(error);
           failures.push(p.name + ' · ' + errMsg);
           if (!committed) retryItems.push(p);
-          const snap = await invoke<WorkflowProgressSnapshot>('library_progress_snapshot').catch(
-            () => null,
-          );
+          const snap = (await kernel.bridge
+            .invoke(IPC_COMMANDS.LIBRARY_PROGRESS_SNAPSHOT, {})
+            .catch(() => null)) as WorkflowProgressSnapshot | null;
           if (snap && snap.projectPath === p.path && snap.status === 'failed') {
             upsertTask({
               ...snap,
@@ -630,7 +620,10 @@ export function useArchive(
           !['verify', 'save', 'export', 'mount', 'history', 'unmount'].includes(action)
         ) {
           try {
-            const scanned = await invoke<Scan>('library_scan', { path: p.path, root: false });
+            const scanned = (await kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_SCAN, {
+              path: p.path,
+              root: false,
+            })) as Scan;
             store.patch([p], (current) => merge(current.path, scanned, current));
           } catch (error) {
             failures.push(p.name + ' · 索引刷新失败 · ' + String(error));
@@ -659,7 +652,7 @@ export function useArchive(
       reportResult(String(e));
     } finally {
       active = false;
-      clearInterval(timer);
+      disposeProgress();
       if (stop.current) {
         kernel.tasks.cancelTask(task);
         store.setStatus('已停止后续操作 · ' + completed + ' / ' + items.length);

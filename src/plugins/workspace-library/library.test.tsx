@@ -1,18 +1,20 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { get, set } from 'idb-keyval';
-import { invoke } from '@tauri-apps/api/core';
 import { FrontendKernel } from '@core/kernel';
+import { IPC_COMMANDS, IPC_EVENTS } from '@shared/protocol';
 import { LibraryWorkspace } from './index';
+import { buildReadableThumbRelPath } from './logic/archive';
 import { directoryListing, merge, matches, changes, join, type Library } from './logic/model';
 import { parseQueryExpression } from './logic/query';
 
 vi.mock('idb-keyval', () => ({ get: vi.fn(), set: vi.fn(async () => {}) }));
-vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tauri-apps/api/core')>()),
-  isTauri: () => true,
-  invoke: vi.fn(),
-}));
+
+function createDesktopKernel() {
+  const kernel = new FrontendKernel();
+  vi.spyOn(kernel.bridge, 'isTauri').mockReturnValue(true);
+  return kernel;
+}
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -48,10 +50,13 @@ it('preserves archived file listings and rejects escaping paths', () => {
 });
 it('scans the selected root, saves a collection and removes only the library index', async () => {
   vi.mocked(get).mockResolvedValue(undefined);
-  vi.mocked(invoke)
+  const kernel = createDesktopKernel();
+  const scanMock = vi
+    .fn()
     .mockResolvedValueOnce({ path: 'D:\\库', projects: ['项目甲'] })
     .mockResolvedValueOnce({ files: [file] });
-  render(<LibraryWorkspace ctx={new FrontendKernel().ctx} />);
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_SCAN, scanMock);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
   await screen.findByText('就绪');
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   click('添加项目库');
@@ -76,7 +81,7 @@ it('scans the selected root, saves a collection and removes only the library ind
   fireEvent.click(screen.getByTitle('移除索引'));
   click('确认移除');
   expect(screen.getByText('添加第一个项目库')).toBeTruthy();
-  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(scanMock).toHaveBeenCalledTimes(2);
 });
 it('filters chunk artifacts, detects missing volumes and separates extracted files from new files', () => {
   const archive = {
@@ -109,12 +114,15 @@ it('requires confirmation before launching a pack job and keeps sources by defau
   vi.mocked(get).mockResolvedValue({
     libs: [{ name: '测试', path: 'D:/测试', projects: [project] }],
   });
-  render(<LibraryWorkspace ctx={new FrontendKernel().ctx} />);
+  const kernel = createDesktopKernel();
+  const archiveMock = vi.fn();
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, archiveMock);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
   fireEvent.click(await screen.findByText('项目甲'));
   fireEvent.click(screen.getByRole('button', { name: '归档' }));
   expect(screen.getByText(/校验后保留原文件/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '取消' }));
-  expect(invoke).not.toHaveBeenCalled();
+  expect(archiveMock).not.toHaveBeenCalled();
 });
 
 it('restores portable organization and reuses unchanged file entries', () => {
@@ -151,17 +159,15 @@ it('runs unarchived projects in list order and retries only failures', async () 
     archive: name === 'C' ? 'C.zpaq' : undefined,
   }));
   vi.mocked(get).mockResolvedValue({ libs: [{ name: '测试', path: 'D:/test', projects }] });
+  const kernel = createDesktopKernel();
   const requests: string[] = [];
-  vi.mocked(invoke).mockImplementation(async (command, args) => {
-    if (command === 'library_scan') return { files: [file] };
-    if (command === 'library_archive') {
-      const req = (args as { request: { path: string } }).request;
-      requests.push(req.path);
-      if (requests.length === 1) throw new Error('校验失败');
-    }
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_SCAN, async () => ({ files: [file] }));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async (req) => {
+    requests.push(String(req.path));
+    if (requests.length === 1) throw new Error('校验失败');
     return { message: '完成' };
   });
-  render(<LibraryWorkspace ctx={new FrontendKernel().ctx} />);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
   await screen.findByText('A');
   for (const name of ['多选', '全选结果', '归档', '确认归档'])
     fireEvent.click(screen.getByRole('button', { name }));
@@ -211,56 +217,58 @@ it('manages zpaqfranz, WinFsp, and mirror prefix lazily via 工具管理 dialog'
   };
 
   vi.mocked(get).mockResolvedValue(undefined);
-  vi.mocked(invoke).mockImplementation(async (command, args) => {
-    if (command === 'library_progress') return '';
-    if (command === 'library_tools') {
-      const req = (args as { request: Record<string, unknown> }).request;
-      if (req.action === 'status') return baseSnapshot;
-      if (req.action === 'installZpaq') {
-        return {
-          ...baseSnapshot,
-          zpaq: {
-            ...baseSnapshot.zpaq,
-            installed: true,
-            source: 'managed',
-            path: baseSnapshot.zpaq.managedPath,
-            version: '65.24z',
-            versionOk: true,
-            supportsChunks: true,
-          },
-          message: 'zpaqfranz 安装完成',
-        };
-      }
-      if (req.action === 'installWinFsp') {
-        return {
-          ...baseSnapshot,
-          winfsp: {
-            ...baseSnapshot.winfsp,
-            installed: true,
-            path: 'C:\\Program Files (x86)\\WinFsp\\bin\\winfsp-x64.dll',
-            version: '2.0.23075',
-          },
-          message: 'WinFsp 安装完成',
-        };
-      }
-      if (req.action === 'saveSettings') {
-        return {
-          ...baseSnapshot,
-          settings: {
-            mirrorPrefix: String(req.mirrorPrefix ?? ''),
-            customZpaqPath: null,
-          },
-          message: '已保存工具设置',
-        };
-      }
+  const kernel = createDesktopKernel();
+  const toolsMock = vi.fn(async (req: Record<string, unknown>) => {
+    if (req.action === 'status') return baseSnapshot;
+    if (req.action === 'installZpaq') {
+      kernel.ctx.emit(IPC_EVENTS.LIBRARY_PROGRESS, {
+        message: '正在下载 zpaqfranz 50%',
+        snapshot: null,
+      });
+      return {
+        ...baseSnapshot,
+        zpaq: {
+          ...baseSnapshot.zpaq,
+          installed: true,
+          source: 'managed',
+          path: baseSnapshot.zpaq.managedPath,
+          version: '65.24z',
+          versionOk: true,
+          supportsChunks: true,
+        },
+        message: 'zpaqfranz 安装完成',
+      };
+    }
+    if (req.action === 'installWinFsp') {
+      return {
+        ...baseSnapshot,
+        winfsp: {
+          ...baseSnapshot.winfsp,
+          installed: true,
+          path: 'C:\\Program Files (x86)\\WinFsp\\bin\\winfsp-x64.dll',
+          version: '2.0.23075',
+        },
+        message: 'WinFsp 安装完成',
+      };
+    }
+    if (req.action === 'saveSettings') {
+      return {
+        ...baseSnapshot,
+        settings: {
+          mirrorPrefix: String(req.mirrorPrefix ?? ''),
+          customZpaqPath: null,
+        },
+        message: '已保存工具设置',
+      };
     }
     return {};
   });
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_TOOLS, toolsMock);
 
-  render(<LibraryWorkspace ctx={new FrontendKernel().ctx} />);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
   await screen.findByText('就绪');
-  // Lazily loaded: no library_tools call on initial mount.
-  expect(invoke).not.toHaveBeenCalled();
+  // Lazily loaded: no library:tools call on initial mount.
+  expect(toolsMock).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole('button', { name: '工具管理' }));
   await screen.findByText('zpaqfranz（压缩与归档引擎）');
@@ -277,8 +285,9 @@ it('manages zpaqfranz, WinFsp, and mirror prefix lazily via 工具管理 dialog'
   });
   fireEvent.click(screen.getByRole('button', { name: '保存镜像设置' }));
   await waitFor(() => {
-    expect(invoke).toHaveBeenCalledWith('library_tools', {
-      request: { action: 'saveSettings', mirrorPrefix: 'https://ghfast.top/' },
+    expect(toolsMock).toHaveBeenCalledWith({
+      action: 'saveSettings',
+      mirrorPrefix: 'https://ghfast.top/',
     });
   });
 });
@@ -308,99 +317,92 @@ it('requires itemized review and double confirmation for permanent delete and re
     libs: [{ name: '测试库', path: 'D:/库', projects: [archivedProject] }],
   });
 
+  const kernel = createDesktopKernel();
   let reclaimPayload: Record<string, unknown> | undefined;
-  vi.mocked(invoke).mockImplementation(async (command, args) => {
-    if (command === 'library_progress_snapshot') {
-      return { status: 'idle', steps: [], counts: {}, issues: [] };
-    }
-    if (command === 'library_scan') {
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_SCAN, async () => ({
+    files: [
+      { relPath: '项目乙.zpaq', size: 512, mtimeMs: 10 },
+      { relPath: '海报/新草稿.psd', size: 1024, mtimeMs: 20 },
+    ],
+    meta: {
+      archive: {
+        mode: 'archived',
+        archiveFileName: '项目乙.zpaq',
+        versions: 2,
+        volumeCount: 1,
+      },
+      groups: [{ files: [{ relPath: '海报/定稿.psd', size: 2048, mtimeMs: 10 }] }],
+    },
+  }));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async (req) => {
+    if (req.action === 'plan') {
       return {
-        files: [
-          { relPath: '项目乙.zpaq', size: 512, mtimeMs: 10 },
-          { relPath: '海报/新草稿.psd', size: 1024, mtimeMs: 20 },
-        ],
-        meta: {
-          archive: {
-            mode: 'archived',
-            archiveFileName: '项目乙.zpaq',
-            versions: 2,
-            volumeCount: 1,
-          },
-          groups: [{ files: [{ relPath: '海报/定稿.psd', size: 2048, mtimeMs: 10 }] }],
-        },
+        action: 'reclaim',
+        active: true,
+        archiveFileName: '项目乙.zpaq',
+        versions: 2,
+        mounted: false,
+        catalogOutOfSync: false,
+        hasFolioMeta: false,
+        folioMigrated: false,
+        added: [{ relPath: '海报/新草稿.psd', size: 1024, mtimeMs: 20, state: 'added' }],
+        modified: [],
+        synced: [{ relPath: '海报/定稿.psd', size: 2048, mtimeMs: 10, state: 'synced' }],
+        vaultOnlyCount: 0,
+        removedCandidates: [],
+        caseCollisions: [],
+        deletable: [{ relPath: '海报/定稿.psd', size: 2048, mtimeMs: 10, state: 'synced' }],
+        deletableBytes: 2048,
+        protected: [{ relPath: '海报/新草稿.psd', size: 1024, mtimeMs: 20, state: 'added' }],
+        protectedBytes: 1024,
       };
     }
-    if (command === 'library_archive') {
-      const req = (args as { request: Record<string, unknown> }).request;
-      if (req.action === 'plan') {
-        return {
-          action: 'reclaim',
-          active: true,
-          archiveFileName: '项目乙.zpaq',
-          versions: 2,
-          mounted: false,
-          catalogOutOfSync: false,
-          hasFolioMeta: false,
-          folioMigrated: false,
-          added: [{ relPath: '海报/新草稿.psd', size: 1024, mtimeMs: 20, state: 'added' }],
-          modified: [],
-          synced: [{ relPath: '海报/定稿.psd', size: 2048, mtimeMs: 10, state: 'synced' }],
-          vaultOnlyCount: 0,
-          removedCandidates: [],
-          caseCollisions: [],
-          deletable: [{ relPath: '海报/定稿.psd', size: 2048, mtimeMs: 10, state: 'synced' }],
-          deletableBytes: 2048,
-          protected: [{ relPath: '海报/新草稿.psd', size: 1024, mtimeMs: 20, state: 'added' }],
-          protectedBytes: 1024,
-        };
-      }
-      if (req.action === 'reclaim') {
-        reclaimPayload = req;
-        return {
+    if (req.action === 'reclaim') {
+      reclaimPayload = req;
+      return {
+        message: '已安全永久删除 1 个已同步副本，严格保护 1 个新增/已修改文件',
+        reclaimedCount: 1,
+        protectedCount: 1,
+        skippedCount: 0,
+        snapshot: {
+          taskId: 'wf_reclaim_1',
+          workflow: 'reclaim',
+          title: '释放本地空间（永久删除）',
+          projectName: '项目乙',
+          projectPath: 'D:/库/项目乙',
+          status: 'succeeded',
           message: '已安全永久删除 1 个已同步副本，严格保护 1 个新增/已修改文件',
-          reclaimedCount: 1,
-          protectedCount: 1,
-          skippedCount: 0,
-          snapshot: {
-            taskId: 'wf_reclaim_1',
-            workflow: 'reclaim',
-            title: '释放本地空间（永久删除）',
-            projectName: '项目乙',
-            projectPath: 'D:/库/项目乙',
-            status: 'succeeded',
-            message: '已安全永久删除 1 个已同步副本，严格保护 1 个新增/已修改文件',
-            currentStep: 3,
-            steps: [
-              { id: 'verify', label: '校验归档包完整性与挂载状态', status: 'done', detail: '' },
-              { id: 'hash', label: '逐文件核对 SHA-256 内容一致性', status: 'done', detail: '' },
-              { id: 'delete', label: '删前复核并执行永久删除', status: 'done', detail: '' },
-              { id: 'finalize', label: '核实磁盘状态、清理空目录并刷新索引', status: 'done', detail: '' },
-            ],
-            counts: {
-              total: 1,
-              processed: 1,
-              protected: 1,
-              reclaimed: 1,
-              skipped: 0,
-              conflicts: 0,
-            },
-            issues: [
-              { kind: 'protected', path: '海报/新草稿.psd', message: '本地新增文件（未归档），已严格保护跳过' },
-            ],
-            nextAction: {
-              message: '已严格保护 1 个本地新增/已修改文件；可点「提交增量版本」将其归档',
-              action: 'append',
-              label: '提交增量版本',
-            },
-            updatedAt: Date.now(),
+          currentStep: 3,
+          steps: [
+            { id: 'verify', label: '校验归档包完整性与挂载状态', status: 'done', detail: '' },
+            { id: 'hash', label: '逐文件核对 SHA-256 内容一致性', status: 'done', detail: '' },
+            { id: 'delete', label: '删前复核并执行永久删除', status: 'done', detail: '' },
+            { id: 'finalize', label: '核实磁盘状态、清理空目录并刷新索引', status: 'done', detail: '' },
+          ],
+          counts: {
+            total: 1,
+            processed: 1,
+            protected: 1,
+            reclaimed: 1,
+            skipped: 0,
+            conflicts: 0,
           },
-        };
-      }
+          issues: [
+            { kind: 'protected', path: '海报/新草稿.psd', message: '本地新增文件（未归档），已严格保护跳过' },
+          ],
+          nextAction: {
+            message: '已严格保护 1 个本地新增/已修改文件；可点「提交增量版本」将其归档',
+            action: 'append',
+            label: '提交增量版本',
+          },
+          updatedAt: Date.now(),
+        },
+      };
     }
     return { message: '完成' };
   });
 
-  render(<LibraryWorkspace ctx={new FrontendKernel().ctx} />);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
   fireEvent.click((await screen.findAllByText('项目乙'))[0]);
   fireEvent.click(await screen.findByRole('button', { name: '释放本地空间' }));
 
@@ -450,22 +452,16 @@ it('supports library-wide batch unlock for migration via 防删锁与迁移 dial
     libs: [{ name: '设计归档库', path: 'D:/库', projects: [lockedProject] }],
   });
 
+  const kernel = createDesktopKernel();
   const calls: Record<string, unknown>[] = [];
-  vi.mocked(invoke).mockImplementation(async (command, args) => {
-    if (command === 'library_progress_snapshot') {
-      return { status: 'idle', steps: [], counts: {}, issues: [] };
-    }
-    if (command === 'library_archive') {
-      const req = (args as { request: Record<string, unknown> }).request;
-      calls.push(req);
-      return {
-        message: '已完成整库解锁：1 个归档项目共解锁 1 个分卷文件，现在可安全迁移整个项目库',
-      };
-    }
-    return {};
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async (req) => {
+    calls.push(req);
+    return {
+      message: '已完成整库解锁：1 个归档项目共解锁 1 个分卷文件，现在可安全迁移整个项目库',
+    };
   });
 
-  render(<LibraryWorkspace ctx={new FrontendKernel().ctx} />);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
   expect(await screen.findByText(/🔒 已归档锁定/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '防删锁与迁移' }));
   fireEvent.click(await screen.findByRole('button', { name: /整库批量解锁/ }));
@@ -477,4 +473,17 @@ it('supports library-wide batch unlock for migration via 防删锁与迁移 dial
     ),
   );
   expect((await screen.findAllByText(/已完成整库解锁/)).length).toBeGreaterThan(0);
+});
+
+it('aligns .filelane/thumbs long-path truncation budget with Rust backend', () => {
+  const projectPath = 'D:/' + 'a'.repeat(150);
+  const rel = '海报/主视觉/' + '设计定稿_'.repeat(10) + 'KV.psd';
+  const key = '0123456789abcdef01234567';
+  const fl = buildReadableThumbRelPath(rel, key, 'jpg', projectPath, '.filelane/thumbs');
+  const folio = buildReadableThumbRelPath(rel, key, 'jpg', projectPath, '.folio-meta/thumbs');
+  expect(fl.length).toBeLessThanOrEqual(235 - (projectPath.length + '/.filelane/thumbs/'.length));
+  expect(folio.length).toBeLessThanOrEqual(
+    235 - (projectPath.length + '/.folio-meta/thumbs/'.length),
+  );
+  expect(fl.endsWith('__01234567.jpg')).toBe(true);
 });

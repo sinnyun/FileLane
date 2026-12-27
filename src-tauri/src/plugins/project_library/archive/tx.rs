@@ -16,11 +16,12 @@ use super::thumbs::{
     build_readable_thumb_rel_path, compute_thumb_key, find_orphan_thumbs, generate_readable_thumb,
     is_thumb_candidate_ext, prune_empty_subdirs,
 };
-use crate::library::scan;
-use crate::library_progress::{
+use super::super::progress::{
     NextActionHint, WorkflowCounts, activate_step, begin_workflow, finish_workflow,
     mark_step_status, push_issue, set_counts, update_step_progress,
 };
+use super::super::scan::scan;
+use crate::core::transfer;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -86,98 +87,20 @@ fn track_entry(root: &Path, rel: &str) -> Result<Value> {
     }))
 }
 
-fn is_network_or_no_recycle_path(path: &Path) -> bool {
-    let s = path.to_string_lossy();
-    if s.starts_with(r"\\") && !s.starts_with(r"\\?\") {
-        return true;
-    }
-    if s.starts_with(r"\\?\UNC\") {
-        return true;
-    }
-    false
-}
-
-/// Safely delete paths inside Rust:
-/// - Recycle mode (`permanent == false`): NEVER silently falls back to permanent delete!
-///   Network paths or drives without Recycle Bin are refused and kept intact.
-/// - Permanent mode (`permanent == true`): requires explicit `confirmed_permanent == true`.
-/// Returns `(actually_deleted, failed_with_reason)`.
+/// Safely delete paths via `core::transfer::delete_paths_safe` and notify `IndexUpdateService`.
 pub fn delete_paths_safely(
     paths: &[PathBuf],
     permanent: bool,
     confirmed_permanent: bool,
 ) -> Result<(Vec<PathBuf>, Vec<(PathBuf, String)>)> {
-    if paths.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    if permanent && !confirmed_permanent {
-        return Err("永久删除必须经过明确清单确认，已中止操作".into());
-    }
-
-    let mut deleted = Vec::new();
-    let mut failed = Vec::new();
-
-    if permanent {
-        for p in paths {
-            match p.symlink_metadata() {
-                Ok(m) if m.is_file() => match fs::remove_file(p) {
-                    Ok(()) => deleted.push(p.clone()),
-                    Err(e) => failed.push((p.clone(), format!("永久删除失败：{e}"))),
-                },
-                Ok(_) => failed.push((p.clone(), "目标不是普通文件，已跳过".to_owned())),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => deleted.push(p.clone()),
-                Err(e) => failed.push((p.clone(), e.to_string())),
-            }
-        }
-        return Ok((deleted, failed));
-    }
-
-    // Recycle Bin mode (default safe path)
-    #[cfg(not(windows))]
+    let (deleted, failed) =
+        transfer::delete_paths_safe(paths, permanent, confirmed_permanent).map_err(io::Error::other)?;
+    if !deleted.is_empty()
+        && let Some(ctx) = super::super::active_context()
     {
-        for p in paths {
-            failed.push((
-                p.clone(),
-                "当前平台未配置系统回收站，拒绝静默永久删除；已安全保留".to_owned(),
-            ));
-        }
-        Ok((deleted, failed))
+        transfer::notify_index_removed(&ctx, &deleted);
     }
-
-    #[cfg(windows)]
-    {
-        let mut recyclable = Vec::new();
-        for p in paths {
-            if !p.exists() {
-                deleted.push(p.clone());
-                continue;
-            }
-            if is_network_or_no_recycle_path(p) {
-                failed.push((
-                    p.clone(),
-                    "该位置无可用系统回收站（网络盘或已禁用回收站），已安全保留；如需释放请手动切换为「永久删除」并核对清单".to_owned(),
-                ));
-            } else {
-                recyclable.push(p.clone());
-            }
-        }
-        if !recyclable.is_empty() {
-            let res = rf_win::fileops::delete(&recyclable, false);
-            let err_text = res.as_ref().err().map(|e| e.to_string());
-            for p in &recyclable {
-                match p.symlink_metadata() {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => deleted.push(p.clone()),
-                    _ => failed.push((
-                        p.clone(),
-                        err_text
-                            .clone()
-                            .unwrap_or_else(|| "未能移入回收站（文件可能被占用或取消操作），已安全保留".to_owned()),
-                    )),
-                }
-            }
-        }
-        Ok((deleted, failed))
-    }
+    Ok((deleted, failed))
 }
 
 /// Prune empty parent directories inside `root` for a list of deleted relative file paths.

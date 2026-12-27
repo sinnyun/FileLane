@@ -1,8 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { AppShell, FrontendKernel } from '@core/index';
-
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { AppShell, BrowserWorkspace, FrontendKernel } from '@core/index';
+import { TitleBar } from '@core/shell/TitleBar';
 import { LibraryWorkspace } from '@plugins/workspace-library';
 import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
+
+type ActiveWorkspace = 'browse' | 'project' | 'library';
 
 function createBootedKernel(): FrontendKernel {
   const kernel = new FrontendKernel();
@@ -19,8 +21,14 @@ export function App() {
     (cb) => kernel.workspace.subscribe(cb),
     () => kernel.workspace.listEngines().some((e) => e.id === 'workspace-library'),
   );
-  const [visited, setVisited] = useState(false);
-  const [library, setLibrary] = useState(false);
+  const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspace>('browse');
+  const [visited, setVisited] = useState({ project: false, library: false });
+  const [browseRequest, setBrowseRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const [pendingProjectPath, setPendingProjectPath] = useState<{
+    path: string;
+    nonce: number;
+  } | null>(null);
+
   useEffect(() => {
     void kernel.boot({ loadConfig: true });
     return () => {
@@ -28,18 +36,70 @@ export function App() {
     };
   }, [kernel]);
 
+  const switchWorkspace = useCallback((next: ActiveWorkspace) => {
+    setActiveWorkspace(next);
+    if (next === 'project') {
+      setVisited((prev) => (prev.project ? prev : { ...prev, project: true }));
+    } else if (next === 'library') {
+      setVisited((prev) => (prev.library ? prev : { ...prev, library: true }));
+    }
+  }, []);
+
+  const handleOpenInBrowse = useCallback(
+    (path?: string) => {
+      if (path) {
+        setBrowseRequest({ path, nonce: Date.now() });
+      }
+      switchWorkspace('browse');
+    },
+    [switchWorkspace],
+  );
+
+  const handlePromoteToProject = useCallback(
+    (path: string) => {
+      setPendingProjectPath({ path, nonce: Date.now() });
+      switchWorkspace('project');
+    },
+    [switchWorkspace],
+  );
+
+  const activeTitle =
+    activeWorkspace === 'browse' ? '浏览' : activeWorkspace === 'project' ? '项目' : '项目库';
+
   return (
     <div className="fl-main-window">
-      <AppShell
-        kernel={kernel}
-        library={library}
-        onLibrary={(open) => {
-          setLibrary(open);
-          if (open) setVisited(true);
+      <TitleBar
+        active={activeTitle}
+        onChange={(name) => {
+          switchWorkspace(name === '浏览' ? 'browse' : name === '项目' ? 'project' : 'library');
         }}
       />
-      {visited && (
-        <div hidden={!library} style={{ minHeight: 0 }}>
+      <div
+        hidden={activeWorkspace !== 'browse'}
+        style={{ minHeight: 0, height: '100%' }}
+      >
+        <BrowserWorkspace
+          kernel={kernel}
+          externalPathRequest={browseRequest}
+          onPromoteToProject={handlePromoteToProject}
+        />
+      </div>
+      {visited.project && (
+        <div
+          hidden={activeWorkspace !== 'project'}
+          style={{ minHeight: 0, height: '100%' }}
+        >
+          <AppShell
+            kernel={kernel}
+            defaultProjectHome
+            hideTitleBar
+            pendingProjectPath={pendingProjectPath}
+            onOpenBrowsePath={handleOpenInBrowse}
+          />
+        </div>
+      )}
+      {visited.library && (
+        <div hidden={activeWorkspace !== 'library'} style={{ minHeight: 0 }}>
           {libraryEnabled ? (
             <LibraryWorkspace ctx={kernel.ctx} />
           ) : (

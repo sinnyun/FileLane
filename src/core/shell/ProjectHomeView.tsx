@@ -1,7 +1,6 @@
 import { memo, useState } from 'react';
 import CheckIcon from 'kubai-icons-react/line/icons/check';
 import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
-import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
 import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
 import PencilIcon from 'kubai-icons-react/line/icons/pencil';
 import PinIcon from 'kubai-icons-react/line/icons/pin';
@@ -12,10 +11,8 @@ import type { ProjectRecord } from './projectStore';
 export interface ProjectHomeViewProps {
   projects: readonly ProjectRecord[];
   openProjectIds: ReadonlySet<string>;
-  currentBrowsePath: string | null;
   onOpenProject: (projectId: string) => void;
   onCreateFromPicker: () => void;
-  onPromoteCurrentBrowse: () => void;
   onRenameProject: (projectId: string, nextName: string) => void;
   onTogglePinProject: (projectId: string) => void;
   onRemoveProject: (projectId: string) => void;
@@ -43,10 +40,8 @@ function formatDateTime(iso: string): string {
 export const ProjectHomeView = memo(function ProjectHomeView({
   projects,
   openProjectIds,
-  currentBrowsePath,
   onOpenProject,
   onCreateFromPicker,
-  onPromoteCurrentBrowse,
   onRenameProject,
   onTogglePinProject,
   onRemoveProject,
@@ -77,17 +72,6 @@ export const ProjectHomeView = memo(function ProjectHomeView({
             </p>
           </div>
           <div className="fl-project-home-cta">
-            {currentBrowsePath ? (
-              <button
-                type="button"
-                className="fl-btn"
-                onClick={onPromoteCurrentBrowse}
-                title={`将 ${currentBrowsePath} 设为项目`}
-              >
-                <FolderOpenIcon size={14} />
-                将当前浏览目录设为项目
-              </button>
-            ) : null}
             <button type="button" className="fl-btn fl-btn-primary" onClick={onCreateFromPicker}>
               <FolderPlusIcon size={14} />
               新建 / 打开项目
@@ -100,7 +84,7 @@ export const ProjectHomeView = memo(function ProjectHomeView({
             <FolderKanbanIcon size={32} />
             <div className="fl-project-home-empty-title">还没有已创建的项目</div>
             <div className="fl-project-home-empty-desc">
-              点击右上角「新建 / 打开项目」选择任意文件夹，或在「浏览模式」中点击「设为项目」。
+              点击右上角「新建 / 打开项目」选择任意文件夹，或在「浏览」工作空间中点击「设为项目」。
             </div>
           </div>
         ) : (

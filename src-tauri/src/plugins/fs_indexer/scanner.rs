@@ -4,17 +4,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use ignore::{WalkBuilder, WalkState};
-
 use crate::core::EventBus;
+use crate::core::fs_walk::{WalkPolicy, walk_streaming};
 use crate::shared::protocol::{
     FsChunkReadyPayload, FsScanCompletePayload, ScanDirectoryRequest, ScanDirectoryResponse,
     events,
 };
 
-use super::arena::{
-    RawScannedEntry, SharedIndexArena, is_ignored_entry_name, system_time_to_ms,
-};
+use super::arena::{RawScannedEntry, SharedIndexArena};
 
 pub const DEFAULT_INITIAL_WINDOW_LIMIT: usize = 500;
 pub const DEFAULT_MAX_CHUNK_SIZE: usize = 200;
@@ -149,59 +146,20 @@ fn run_scan_blocking(
     let walker_cancel = Arc::clone(&cancel_flag);
 
     let walker_handle = std::thread::spawn(move || {
-        let threads = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4);
-
-        let walker = WalkBuilder::new(&walker_root)
-            .hidden(false)
-            .ignore(false)
-            .git_ignore(false)
-            .filter_entry(|entry| {
-                if entry.depth() == 0 {
-                    return true;
-                }
-                let name = entry.file_name().to_string_lossy();
-                !is_ignored_entry_name(&name)
-            })
-            .threads(threads)
-            .build_parallel();
-
-        walker.run(|| {
-            let tx = tx.clone();
-            let cancel = Arc::clone(&walker_cancel);
-            Box::new(move |result| {
-                if cancel.load(Ordering::Relaxed) {
-                    return WalkState::Quit;
-                }
-                let Ok(entry) = result else {
-                    return WalkState::Continue;
-                };
-                if entry.depth() == 0 {
-                    return WalkState::Continue;
-                }
-
-                let is_dir = entry.file_type().is_some_and(|ft| ft.is_dir());
-                let (size, mtime_ms) = match entry.metadata() {
-                    Ok(meta) => (
-                        if is_dir { 0 } else { meta.len() },
-                        meta.modified().map(system_time_to_ms).unwrap_or(0),
-                    ),
-                    Err(_) => (0, 0),
-                };
-
+        walk_streaming(
+            &walker_root,
+            WalkPolicy::workspace_index(),
+            walker_cancel,
+            move |entry| {
                 let raw = RawScannedEntry {
-                    path: entry.into_path(),
-                    is_dir,
-                    size,
-                    mtime_ms,
+                    path: entry.path,
+                    is_dir: entry.is_dir,
+                    size: entry.size,
+                    mtime_ms: entry.mtime_ms,
                 };
-                if tx.send(raw).is_err() {
-                    return WalkState::Quit;
-                }
-                WalkState::Continue
-            })
-        });
+                tx.send(raw).is_ok()
+            },
+        );
     });
 
     let mut total_indexed = 0usize;

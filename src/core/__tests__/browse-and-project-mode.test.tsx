@@ -8,9 +8,7 @@ import { BrowseAddressBar } from '../shell/BrowseAddressBar';
 import { ProjectHomeView } from '../shell/ProjectHomeView';
 import { ProjectManagerModal } from '../shell/ProjectManagerModal';
 import {
-  BROWSE_NODE_ID,
   PROJECTS_STORAGE_KEY,
-  createBrowseWorkspaceDocument,
   createProjectRootDocument,
   getParentPath,
   joinProjectWorkspaceFile,
@@ -49,15 +47,7 @@ describe('projectStore helpers', () => {
     ]);
   });
 
-  it('builds 1:1 browse docs and per-project workspace paths', () => {
-    const docA = createBrowseWorkspaceDocument('D:\\Photos', VIEWPORT);
-    const docB = createBrowseWorkspaceDocument('D:\\Videos', VIEWPORT);
-    expect(docA.items).toHaveLength(1);
-    expect(docB.items).toHaveLength(1);
-    expect(docA.items[0]!.id).toBe(BROWSE_NODE_ID);
-    expect(docB.items[0]!.id).toBe(BROWSE_NODE_ID);
-    expect(docA.items[0]!.metadata.browseModeView).toBe(true);
-
+  it('builds per-project workspace paths and root documents', () => {
     expect(joinProjectWorkspaceFile('D:\\Work\\App')).toBe('D:\\Work\\App\\.filelane\\project.json');
     expect(joinProjectWorkspaceFile('/home/user/app')).toBe('/home/user/app/.filelane/project.json');
 
@@ -75,67 +65,18 @@ describe('projectStore helpers', () => {
   });
 });
 
-describe('BrowseAddressBar', () => {
+describe('BrowseAddressBar (project status bar)', () => {
   afterEach(() => {
     cleanup();
   });
 
-  it('navigates breadcrumbs, back/up buttons, and promotes to project', () => {
-    const onGoBack = vi.fn();
-    const onGoUp = vi.fn();
-    const onNavigatePath = vi.fn();
-    const onPromoteToProject = vi.fn();
-
-    render(
-      <BrowseAddressBar
-        mode="browse"
-        currentPath={'D:\\Work\\Design'}
-        canGoBack={true}
-        canGoForward={false}
-        onGoBack={onGoBack}
-        onGoForward={vi.fn()}
-        onGoUp={onGoUp}
-        onRefresh={vi.fn()}
-        onNavigatePath={onNavigatePath}
-        onPromoteToProject={onPromoteToProject}
-        activeProject={null}
-        projectSaveState="idle"
-        onOpenProjectManager={vi.fn()}
-        onSaveProject={vi.fn()}
-        onBrowseProjectRoot={vi.fn()}
-      />,
-    );
-
-    fireEvent.click(screen.getByLabelText('返回上一页'));
-    expect(onGoBack).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByLabelText('上级文件夹'));
-    expect(onGoUp).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByText('Work'));
-    expect(onNavigatePath).toHaveBeenCalledWith('D:\\Work');
-
-    fireEvent.click(screen.getByText('设为项目'));
-    expect(onPromoteToProject).toHaveBeenCalledWith('D:\\Work\\Design');
-  });
-
-  it('renders project status bar in project mode', () => {
+  it('renders project status bar and actions', () => {
     const project = makeProjectRecord('D:\\Work\\Brand', '品牌项目');
     const onSaveProject = vi.fn();
     const onBrowseProjectRoot = vi.fn();
 
     render(
       <BrowseAddressBar
-        mode="project"
-        currentPath={null}
-        canGoBack={false}
-        canGoForward={false}
-        onGoBack={vi.fn()}
-        onGoForward={vi.fn()}
-        onGoUp={vi.fn()}
-        onRefresh={vi.fn()}
-        onNavigatePath={vi.fn()}
-        onPromoteToProject={vi.fn()}
         activeProject={project}
         projectSaveState="saved"
         onOpenProjectManager={vi.fn()}
@@ -158,31 +99,25 @@ describe('ProjectManagerModal', () => {
     cleanup();
   });
 
-  it('supports opening, renaming, pinning, and promoting current folder', () => {
+  it('supports opening, renaming, and pinning projects', () => {
     const project = makeProjectRecord('D:\\Work\\Alpha', 'Alpha');
     const onOpenProject = vi.fn();
     const onRenameProject = vi.fn();
     const onTogglePinProject = vi.fn();
-    const onPromoteCurrentBrowse = vi.fn();
 
     render(
       <ProjectManagerModal
         open={true}
         projects={[project]}
         activeProjectId={null}
-        currentBrowsePath={'D:\\Work\\Beta'}
         onClose={vi.fn()}
         onOpenProject={onOpenProject}
         onCreateFromPicker={vi.fn()}
-        onPromoteCurrentBrowse={onPromoteCurrentBrowse}
         onRenameProject={onRenameProject}
         onTogglePinProject={onTogglePinProject}
         onRemoveProject={vi.fn()}
       />,
     );
-
-    fireEvent.click(screen.getByText('将当前浏览目录设为项目'));
-    expect(onPromoteCurrentBrowse).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByLabelText('置顶项目'));
     expect(onTogglePinProject).toHaveBeenCalledWith(project.id);
@@ -213,10 +148,8 @@ describe('ProjectHomeView', () => {
       <ProjectHomeView
         projects={[projA, projB]}
         openProjectIds={new Set([projA.id])}
-        currentBrowsePath={'D:\\Temp'}
         onOpenProject={onOpenProject}
         onCreateFromPicker={onCreateFromPicker}
-        onPromoteCurrentBrowse={vi.fn()}
         onRenameProject={vi.fn()}
         onTogglePinProject={vi.fn()}
         onRemoveProject={vi.fn()}
@@ -254,10 +187,9 @@ describe('ProjectHomeView', () => {
     }));
 
     try {
-      render(<AppShell kernel={kernel} />);
+      render(<AppShell kernel={kernel} defaultProjectHome />);
 
-      // Switch to Project Mode (shows Project Home).
-      fireEvent.click(screen.getByRole('button', { name: /项目模式/ }));
+      // Project Home is shown by default when defaultProjectHome is true.
       expect(await screen.findByTestId('project-home-view')).toBeInTheDocument();
 
       // Add first Chinese project on D:.
