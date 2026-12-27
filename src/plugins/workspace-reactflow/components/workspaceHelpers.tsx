@@ -36,6 +36,7 @@ export interface ChildDragGhostState {
   x: number;
   y: number;
   canDrop: boolean;
+  workingTarget?: boolean;
 }
 
 

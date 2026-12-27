@@ -12,6 +12,7 @@ function isTauriRuntime(): boolean {
 
 function needsNativePreview(item: CanvasItem): boolean {
   return (
+    item.metadata.nativePreview === true ||
     item.mimeType === 'application/x-filelane-design' ||
     item.mimeType === 'image/vnd.adobe.photoshop'
   );
@@ -146,7 +147,11 @@ export function QuickLookWindow() {
   }, []);
 
   const previewUrl = target ? resolvePreviewUrl(target) : null;
-  const isImage = target?.kind === 'image' || target?.mimeType?.startsWith('image/');
+  const isImage =
+    target &&
+    (needsNativePreview(target) ||
+      target.kind === 'image' ||
+      target.mimeType?.startsWith('image/'));
 
   return (
     <div className="fl-quicklook" data-testid="quicklook-window">
@@ -158,6 +163,23 @@ export function QuickLookWindow() {
       <main className="fl-quicklook-stage">
         {!target ? (
           <div className="fl-plugin-desc">请在画布上选择一个项目以预览。</div>
+        ) : typeof target.metadata.textPreview === 'string' ? (
+          <pre
+            style={{
+              whiteSpace: 'pre-wrap',
+              overflow: 'auto',
+              width: '100%',
+              height: '100%',
+              padding: 16,
+              userSelect: 'text',
+            }}
+          >
+            {target.metadata.textPreview}
+          </pre>
+        ) : target.mimeType?.startsWith('video/') && previewUrl ? (
+          <video controls src={previewUrl} style={{ maxWidth: '100%', maxHeight: '100%' }} />
+        ) : target.mimeType?.startsWith('audio/') && previewUrl ? (
+          <audio controls src={previewUrl} />
         ) : isImage && previewUrl ? (
           <img src={previewUrl} alt={target.title} className="fl-quicklook-image" />
         ) : (

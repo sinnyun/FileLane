@@ -1,4 +1,9 @@
 pub mod core;
+mod library;
+mod library_archive;
+mod library_eagle;
+mod library_progress;
+mod library_tools;
 pub mod shared;
 
 #[cfg(any(
@@ -163,7 +168,17 @@ pub fn run() {
             app.manage(kernel);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![ipc_invoke]);
+        .invoke_handler(tauri::generate_handler![
+            ipc_invoke,
+            library::library_scan,
+            library::library_extract,
+            library_archive::library_archive,
+            library_archive::library_drag,
+            library_eagle::library_eagle,
+            library_progress::library_progress,
+            library_progress::library_progress_snapshot,
+            library_tools::library_tools
+        ]);
 
     let app = match builder.build(tauri::generate_context!()) {
         Ok(app) => app,
@@ -177,6 +192,7 @@ pub fn run() {
         if let tauri::RunEvent::Exit = event
             && let Some(kernel) = app_handle.try_state::<Arc<BackendKernel>>()
         {
+            library_archive::shutdown();
             let k = Arc::clone(kernel.inner());
             tauri::async_runtime::block_on(async move {
                 k.shutdown().await;

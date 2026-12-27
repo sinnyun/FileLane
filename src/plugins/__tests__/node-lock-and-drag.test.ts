@@ -1,3 +1,5 @@
+import { FolderNode } from '@plugins/workspace-reactflow/components/nodes/FolderNode';
+import { markWorkingFile, readWorkingFiles } from '@plugins/workspace-reactflow/components/workingFiles';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
@@ -223,4 +225,26 @@ describe('node lock badge, conversion, and state guards', () => {
       kernel.dispose();
     }
   });
+});
+
+it('keeps working files unique, newest first, and removes only the selected mark', () => {
+  const folder = makeItem('folder', { kind: 'folder' });
+  const a = makeItem('a');
+  const b = makeItem('b');
+  expect(markWorkingFile(folder, folder)).toBeNull();
+  for (const child of [a, b, a]) {
+    Object.assign(folder.metadata, markWorkingFile(folder, child));
+  }
+  expect(readWorkingFiles(folder.metadata.workingFiles).map(e => e.id)).toEqual(['a', 'b']);
+  const updateItemMetadata = vi.fn();
+  const openLightbox = vi.fn();
+  const view = renderWithProvider(
+    createElement(FolderNode, { item: folder, childPreviews: [a, b] }),
+    { updateItemMetadata, openLightbox },
+  );
+  fireEvent.click(view.getByTitle('/projects/a.wav'));
+  expect(openLightbox).toHaveBeenCalledWith(a);
+  fireEvent.click(view.getByLabelText('移出修改中 a.wav'));
+  expect(updateItemMetadata.mock.calls[0][0]).toBe(folder.id);
+  expect(readWorkingFiles(updateItemMetadata.mock.calls[0][1].workingFiles).map(e => e.id)).toEqual(['b']);
 });

@@ -8,6 +8,8 @@ import {
   useSyncExternalStore,
   type MouseEvent,
 } from 'react';
+import { readWorkingFiles } from '../workingFiles';
+import './WorkingFiles.css';
 import { NodeResizer } from '@xyflow/react';
 import FolderIcon from 'kubai-icons-react/line/icons/folder';
 import type { CanvasItem, IndexedEntrySummary } from '@shared/domain';
@@ -295,6 +297,16 @@ export const FolderNode = memo(function FolderNode({
     return merged;
   }, [fullMaterializedChildren, isLazyDirectory, item.id, lazyEntries, lazyThumbMap]);
 
+  const workingOpen = item.metadata.workingOpen === true;
+  const workingFiles = useMemo(() => readWorkingFiles(item.metadata.workingFiles), [item.metadata.workingFiles]);
+  const workingKeys = useMemo(() => new Set(workingFiles.map(e => e.path || e.id)), [workingFiles]);
+  const workingItems = useMemo(() => {
+    if (!workingOpen || !workingFiles.length) return [];
+    const current = new Map(previewList.map(child => [child.sourcePath || child.id, child]));
+    return workingFiles.map(entry => current.get(entry.path || entry.id) ??
+      (isLazyDirectory && entry.path ? indexedEntryToPreviewItem(entry, item.id) : null));
+  }, [workingOpen, workingFiles, previewList, isLazyDirectory, item.id]);
+
   const lazyEntryByIdRef = useRef<Map<string, IndexedEntrySummary>>(new Map());
   useEffect(() => {
     const map = new Map<string, IndexedEntrySummary>();
@@ -487,6 +499,7 @@ export const FolderNode = memo(function FolderNode({
       <div
         key={child.id}
         className={tileClass}
+        data-working={workingKeys.has(child.sourcePath || child.id) || undefined}
         data-child-kind={child.kind}
         data-expanded={expanded ? 'true' : undefined}
         data-stacked={isStacked ? 'true' : undefined}
@@ -612,6 +625,7 @@ export const FolderNode = memo(function FolderNode({
       <div
         key={child.id}
         className={expanded ? 'fl-rf-folder-list-row is-expanded' : 'fl-rf-folder-list-row'}
+        data-working={workingKeys.has(child.sourcePath || child.id) || undefined}
         data-child-kind={child.kind}
         data-expanded={expanded ? 'true' : undefined}
         title={
@@ -843,6 +857,7 @@ export const FolderNode = memo(function FolderNode({
                       <div
                         key={child.id}
                         className={`fl-rf-folder-stack-card fl-rf-folder-stack-card--${index}`}
+                        data-working={workingKeys.has(child.sourcePath || child.id) || undefined}
                         data-child-kind={child.kind}
                         title={
                           isFolderItem(child)
@@ -941,6 +956,47 @@ export const FolderNode = memo(function FolderNode({
           ) : null}
         </div>
       </BaseCanvasNode>
+      <aside
+        className="fl-working nodrag nopan nowheel"
+        data-working-folder={item.id}
+        data-open={workingOpen}
+        onPointerDown={event => event.stopPropagation()}
+        onClick={event => event.stopPropagation()}
+        onDoubleClick={event => event.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="fl-working-toggle"
+          aria-expanded={workingOpen}
+          title={workingOpen ? '收起修改中' : '展开修改中，也可直接拖入本文件夹的文件'}
+          onClick={() => actions.updateItemMetadata(item.id, { workingOpen: !workingOpen })}
+        >
+          修改中 {workingFiles.length || ''} {workingOpen ? '‹' : '›'}
+        </button>
+        {workingOpen && (
+          <div className="fl-working-list">
+            {!workingFiles.length && <p>将本文件夹的文件拖到这里</p>}
+            {workingFiles.map((entry, index) => {
+              const child = workingItems[index];
+              const name = child?.title ?? entry.name;
+              return (
+                <div key={entry.id} className="fl-working-row">
+                  <button type="button" disabled={!child}
+                    title={child ? entry.path || name : '文件已不在此文件夹'}
+                    onClick={() => child && actions.openLightbox(child)}>
+                    <NodeKindIcon kind={entry.kind} size={14} />
+                    <span>{name}</span>
+                  </button>
+                  <button type="button" title="完成修改，移出此栏" aria-label={`移出修改中 ${name}`}
+                    onClick={() => actions.updateItemMetadata(item.id, {
+                      workingFiles: JSON.stringify(workingFiles.filter(e => e.id !== entry.id)),
+                    })}>✓</button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </aside>
     </>
   );
 });

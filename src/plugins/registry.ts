@@ -1,3 +1,4 @@
+import { workspaceLibraryPlugin } from '@plugins/workspace-library';
 import type { FrontendPluginDefinition } from '@core/kernel';
 import { featureAutoLayoutPlugin } from '@plugins/feature-auto-layout';
 import { featureCanvasProfilePlugin } from '@plugins/feature-canvas-profile';
@@ -19,6 +20,7 @@ import { workspaceReactFlowPlugin } from '@plugins/workspace-reactflow';
 
 export const BUILTIN_FRONTEND_PLUGINS: readonly FrontendPluginDefinition[] = [
   workspaceReactFlowPlugin,
+  workspaceLibraryPlugin,
   featureLodSchedulerPlugin,
   featurePhotowallPlugin,
   featureWebHostBridgePlugin,

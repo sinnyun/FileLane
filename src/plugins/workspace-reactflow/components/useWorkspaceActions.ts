@@ -6,6 +6,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { markWorkingFile } from './workingFiles';
 import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, IndexedEntrySummary, Point2D } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -318,6 +319,14 @@ export function useWorkspaceActions({
           setChildDragGhost(null);
         };
 
+        const workingTarget = (event: PointerEvent) => {
+          const panel = document.elementFromPoint(event.clientX, event.clientY)
+            ?.closest<HTMLElement>('[data-working-folder]');
+          if (!panel) return null;
+          return panel.dataset.workingFolder === sourceFolderId &&
+            childItem.kind !== 'folder' && childItem.kind !== 'group';
+        };
+
         const computeCanDrop = (x: number, y: number): boolean => {
           const wsRect = containerRef.current?.getBoundingClientRect() ?? null;
           if (wsRect && !isInsideRect(x, y, wsRect)) {
@@ -336,8 +345,9 @@ export function useWorkspaceActions({
             dragging = true;
           }
           moveEvent.preventDefault();
-          const canDrop = computeCanDrop(moveEvent.clientX, moveEvent.clientY);
-          if (canDrop && !exitedFocus && focusedContainerId === sourceFolderId) {
+          const working = workingTarget(moveEvent);
+          const canDrop = working ?? computeCanDrop(moveEvent.clientX, moveEvent.clientY);
+          if (working === null && canDrop && !exitedFocus && focusedContainerId === sourceFolderId) {
             exitedFocus = true;
             setFocusedContainerId(null);
           }
@@ -347,11 +357,20 @@ export function useWorkspaceActions({
             displayUrl: childItem.displayUrl,
             x: moveEvent.clientX,
             y: moveEvent.clientY,
+            workingTarget: working !== null,
             canDrop,
           });
         };
 
         const onUp = (upEvent: PointerEvent) => {
+          const working = dragging ? workingTarget(upEvent) : null;
+          if (working !== null) {
+            cleanup();
+            const folder = ctx.canvasState.getState().items.get(sourceFolderId);
+            const patch = working && folder && markWorkingFile(folder, childItem);
+            if (patch) actions.updateItemMetadata(sourceFolderId, patch);
+            return;
+          }
           const wasDragging = dragging;
           const canDrop = wasDragging && computeCanDrop(upEvent.clientX, upEvent.clientY);
           cleanup();

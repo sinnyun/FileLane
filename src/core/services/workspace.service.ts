@@ -8,6 +8,8 @@ export interface WorkspaceComponentProps {
 export interface WorkspaceEngineDef {
   id: string;
   label: string;
+  /** Full-window workspaces are selected from the title bar, independently of the canvas engine. */
+  standalone?: boolean;
   component: ComponentType<WorkspaceComponentProps>;
 }
 
@@ -26,7 +28,11 @@ export class WorkspaceService extends Service {
 
   registerWorkspace(id: string, def: WorkspaceEngineDef): () => void {
     this.engines.set(id, { ...def, id });
-    if (this.activeId === FALLBACK_WORKSPACE_ID && id !== FALLBACK_WORKSPACE_ID) {
+    if (
+      !def.standalone &&
+      this.activeId === FALLBACK_WORKSPACE_ID &&
+      id !== FALLBACK_WORKSPACE_ID
+    ) {
       this.activeId = id;
       this.ctx.emit('workspace:switched', { workspaceId: id });
     }
@@ -38,7 +44,8 @@ export class WorkspaceService extends Service {
         if (this.activeId === id) {
           this.activeId = this.engines.has(FALLBACK_WORKSPACE_ID)
             ? FALLBACK_WORKSPACE_ID
-            : (this.engines.keys().next().value ?? FALLBACK_WORKSPACE_ID);
+            : (this.listEngines().find((engine) => !engine.standalone)?.id ??
+              FALLBACK_WORKSPACE_ID);
           this.ctx.emit('workspace:switched', { workspaceId: this.activeId });
         }
         this.notify();
@@ -47,6 +54,7 @@ export class WorkspaceService extends Service {
   }
 
   switchTo(id: string): void {
+    if (this.engines.get(id)?.standalone) return;
     const targetId = this.engines.has(id) ? id : FALLBACK_WORKSPACE_ID;
     if (this.activeId === targetId) {
       return;

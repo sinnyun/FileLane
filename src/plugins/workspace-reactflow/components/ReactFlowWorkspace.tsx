@@ -1321,7 +1321,9 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           <div className="fl-rf-child-drag-ghost-meta">
             <span className="truncate">{childDragGhost.title}</span>
             <span className="fl-rf-child-drag-ghost-hint">
-              {childDragGhost.canDrop ? '松开创建独立节点' : '拖出文件夹外'}
+              {childDragGhost.workingTarget
+                ? childDragGhost.canDrop ? '松开加入修改中' : '仅限本文件夹的文件'
+                : childDragGhost.canDrop ? '松开创建独立节点' : '拖出文件夹外'}
             </span>
           </div>
         </div>

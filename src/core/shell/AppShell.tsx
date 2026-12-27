@@ -1,3 +1,4 @@
+import { TitleBar } from './TitleBar';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
 import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
 import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
@@ -53,6 +54,8 @@ interface WorkspaceTabRecord {
 }
 
 export interface AppShellProps {
+  library?: boolean;
+  onLibrary?: (open: boolean) => void;
   kernel: FrontendKernel;
 }
 
@@ -70,7 +73,7 @@ function StatusBarViewport({ kernel }: { kernel: FrontendKernel }) {
   );
 }
 
-export function AppShell({ kernel }: AppShellProps) {
+export function AppShell({ kernel, library, onLibrary }: AppShellProps) {
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [projectManagerOpen, setProjectManagerOpen] = useState(false);
   const [addItemMode, setAddItemMode] = useState<AddItemMode | null>(null);
@@ -156,7 +159,7 @@ export function AppShell({ kernel }: AppShellProps) {
     () => kernel.state.getHistoryState().canRedo,
   );
 
-  const engines = kernel.workspace.listEngines();
+  const engines = kernel.workspace.listEngines().filter(engine => !engine.standalone);
   const activeEngine = kernel.workspace.getActiveEngine();
   const ActiveWorkspaceComponent = activeEngine?.component ?? FallbackWorkspace;
   const activePluginCount = plugins.filter((p) => p.active).length;
@@ -813,8 +816,8 @@ export function AppShell({ kernel }: AppShellProps) {
     });
   };
 
-  return (
-    <div className="fl-shell" data-testid="app-shell">
+  const shell = (
+    <div className="fl-shell" style={library ? { display: 'none' } : undefined} data-testid="app-shell">
       <div className="fl-workspace-tabs" role="tablist" aria-label="工作区标签栏">
         {viewMode === 'project' ? (
           <>
@@ -1278,5 +1281,20 @@ export function AppShell({ kernel }: AppShellProps) {
       <ContextMenu kernel={kernel} />
       <ToastHost kernel={kernel} />
     </div>
+  );
+
+  return (
+    <>
+      {onLibrary && (
+        <TitleBar
+          active={library ? '项目库' : viewMode === 'browse' ? '浏览' : '项目'}
+          onChange={(name) => {
+            onLibrary(name === '项目库');
+            if (name !== '项目库') handleSwitchMode(name === '浏览' ? 'browse' : 'project');
+          }}
+        />
+      )}
+      {shell}
+    </>
   );
 }

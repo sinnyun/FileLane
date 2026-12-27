@@ -1,0 +1,1496 @@
+import { useEffect, useState, useRef } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import type { Context } from 'cordis';
+import { IPC_COMMANDS } from '@shared/protocol';
+import { merge, size, total, type Entry, type Project, type Scan } from '../logic/model';
+import type { useLibrary } from '../logic/store';
+import { isProjectArchiveVolumeFileName } from '../logic/archive';
+import type {
+  ActiveMountInfo,
+  WorkflowPlan,
+  WorkflowProgressSnapshot,
+  WorkflowTaskRecord,
+} from '../types';
+
+const presets = {
+  chunk: 8,
+  limit: 512,
+  method: 'default',
+  sequential: true,
+  drive: '',
+  disposal: 'keep',
+  autoLock: true,
+};
+const key = 'filelane.library.archive';
+function settings(): typeof presets {
+  try {
+    return { ...presets, ...JSON.parse(localStorage.getItem(key) ?? '{}') };
+  } catch {
+    return presets;
+  }
+}
+
+const labels = {
+  pack: '归档',
+  append: '提交增量版本',
+  reclaim: '释放本地空间',
+  verify: '校验完整性',
+  reconcile: '从归档重建清单',
+  migrateFolio: '迁移旧 .folio-meta 数据',
+  pruneOrphanThumbs: '清理过期缩略图',
+  restore: '全部检出（保留归档）',
+  recover: '坏包抢救',
+  unpack: '退出归档',
+  export: '导出归档包',
+  mount: '只读挂载',
+  history: '挂载全部版本',
+  unmount: '卸载虚拟盘',
+  extract: '检出到工作区',
+  extractFolder: '检出文件夹到工作区',
+  discardLocal: '放弃本地修改并恢复归档版',
+  save: '另存到指定目录',
+  thumb: '重建缩略图',
+  clear: '清空提取缓存',
+  leftover: '清理残留归档',
+  lock: '开启防删锁',
+  unlock: '解除防删锁',
+  lockLibrary: '整库批量上锁',
+  unlockLibrary: '整库批量解锁',
+  exportUnlockScript: '导出独立解锁脚本',
+};
+export type ArchiveAction = keyof typeof labels;
+
+interface ArchiveResult {
+  message?: string;
+  verifiedAt?: number;
+  paths?: string[];
+  path?: string;
+  backupPath?: string;
+  engine?: string;
+  version?: string;
+  mounts?: string[];
+  mountInfos?: ActiveMountInfo[];
+  mountInfo?: ActiveMountInfo;
+  count?: number;
+  bytes?: number;
+  cache?: string;
+  reclaimedCount?: number;
+  protectedCount?: number;
+  skippedCount?: number;
+  lockStatus?: import('../types').ArchiveLockStatus;
+  orphans?: { relPath: string; size: number }[];
+  snapshot?: WorkflowProgressSnapshot | null;
+  winfsp?: {
+    installed: boolean;
+    version: string | null;
+    path: string | null;
+  };
+}
+
+interface ExtraArchiveArgs {
+  autoUnmount?: boolean;
+  autoLock?: boolean;
+  permanent?: boolean;
+  confirmedPermanent?: boolean;
+  reclaimAfter?: boolean;
+  unpackMode?: 'backup' | 'recycle' | 'permanent' | 'keep';
+  removePaths?: string[];
+  planAction?: string;
+  relOverride?: string;
+  pathOverride?: string;
+}
+
+export function archiveRequest(
+  action: string,
+  p?: Project,
+  file?: Entry,
+  destination?: string,
+  extra?: ExtraArchiveArgs,
+) {
+  return invoke<ArchiveResult>('library_archive', {
+    request: {
+      ...settings(),
+      annotations:
+        (action === 'export' || action === 'saveAnnotations') && p
+          ? {
+              summary: p.summary,
+              projectType: p.projectType,
+              tags: p.tags,
+              manualCover: p.manualCover,
+              cover: p.cover,
+              ai: p.ai,
+              searches: p.searches,
+              fileTags: p.fileTags,
+            }
+          : undefined,
+      action: action === 'history' ? 'mount' : action,
+      allVersions: action === 'history',
+      path: extra?.pathOverride ?? p?.path ?? '',
+      rel: extra?.relOverride ?? file?.relPath ?? '',
+      destination: destination ?? '',
+      autoUnmount: extra?.autoUnmount ?? false,
+      autoLock: extra?.autoLock ?? settings().autoLock,
+      permanent: extra?.permanent ?? false,
+      confirmedPermanent: extra?.confirmedPermanent ?? false,
+      reclaimAfter: extra?.reclaimAfter ?? false,
+      unpackMode: extra?.unpackMode ?? '',
+      removePaths: extra?.removePaths ?? [],
+      planAction: extra?.planAction ?? '',
+    },
+  });
+}
+
+function normalizePathKey(raw: string): string {
+  return raw.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function needsPreflightPlan(action: ArchiveAction, reclaimAfter: boolean) {
+  return (
+    ['append', 'reclaim', 'unpack', 'leftover', 'pruneOrphanThumbs'].includes(action) ||
+    (action === 'pack' && reclaimAfter)
+  );
+}
+
+export function useArchive(
+  kernel: Context,
+  store: ReturnType<typeof useLibrary>,
+  onOpenTools?: () => void,
+) {
+  const [options, setOptions] = useState(settings);
+  const [stats, setStats] = useState<ArchiveResult>();
+  const [mountInfos, setMountInfos] = useState<ActiveMountInfo[]>([]);
+  const [dialog, show] = useState(false);
+
+  const [job, setJob] = useState<{
+    items: Project[];
+    action: ArchiveAction;
+    keep?: boolean;
+    file?: Entry;
+    folderRel?: string;
+    libraryRoot?: string;
+    libraryName?: string;
+  }>();
+
+  // Transparent preflight plan + per-dialog safety state
+  const [plan, setPlan] = useState<WorkflowPlan | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [orphanPreview, setOrphanPreview] = useState<{ relPath: string; size: number }[] | null>(
+    null,
+  );
+  const [selectedRemovals, setSelectedRemovals] = useState<string[]>([]);
+  const [reclaimAfterCommit, setReclaimAfterCommit] = useState(false);
+  const [deleteMode, setDeleteMode] = useState<'recycle' | 'permanent'>('recycle');
+  const [unpackMode, setUnpackMode] = useState<'backup' | 'recycle' | 'permanent' | 'keep'>(
+    'backup',
+  );
+  const [autoUnmount, setAutoUnmount] = useState(true);
+  const [confirmedPermanent, setConfirmedPermanent] = useState(false);
+  const [deleteFilter, setDeleteFilter] = useState('');
+
+  // Independent Progress Center state
+  const [workflowTasks, setWorkflowTasks] = useState<WorkflowTaskRecord[]>([]);
+  const [progressOpen, setProgressOpen] = useState(false);
+
+  const stop = useRef(false);
+  const pause = useRef(false);
+  const [paused, setPaused] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+  const [retry, setRetry] = useState<typeof job>();
+  const [running, setRunning] = useState(false);
+  const [report, reportResult] = useState('');
+
+  function change(patch: Partial<typeof presets>) {
+    const next = { ...options, ...patch };
+    setOptions(next);
+    localStorage.setItem(key, JSON.stringify(next));
+  }
+
+  function upsertTask(record: WorkflowTaskRecord) {
+    setWorkflowTasks((prev) => {
+      const idx = prev.findIndex((t) => t.taskId === record.taskId);
+      if (idx === -1) return [record, ...prev].slice(0, 30);
+      const copy = [...prev];
+      copy[idx] = { ...copy[idx], ...record };
+      return copy;
+    });
+  }
+
+  async function refreshMountStatus() {
+    try {
+      const res = await archiveRequest('status');
+      setStats(res);
+      if (Array.isArray(res?.mountInfos)) setMountInfos(res.mountInfos);
+    } catch {
+      // ignore in web/test mode
+    }
+  }
+
+  async function status() {
+    show(true);
+    try {
+      const res = await archiveRequest('status');
+      setStats(res);
+      if (Array.isArray(res?.mountInfos)) setMountInfos(res.mountInfos);
+    } catch (e) {
+      reportResult(String(e));
+    }
+  }
+
+  function openConfirm(nextJob: NonNullable<typeof job>) {
+    const willReclaim =
+      (nextJob.action === 'pack' || nextJob.action === 'append') &&
+      !nextJob.keep &&
+      options.disposal !== 'keep';
+    setJob(nextJob);
+    setPlan(null);
+    setOrphanPreview(null);
+    setPlanLoading(nextJob.items.length === 1 && needsPreflightPlan(nextJob.action, willReclaim));
+    setConfirmedPermanent(false);
+    setDeleteFilter('');
+    setAutoUnmount(true);
+    setDeleteMode(
+      nextJob.action === 'pack' || nextJob.action === 'append'
+        ? options.disposal === 'delete'
+          ? 'permanent'
+          : 'recycle'
+        : 'recycle',
+    );
+    setReclaimAfterCommit(willReclaim);
+    setUnpackMode('backup');
+    setSelectedRemovals(
+      nextJob.action === 'append' && nextJob.items.length === 1
+        ? [...(nextJob.items[0].markedRemove ?? [])]
+        : [],
+    );
+  }
+
+  // Fetch transparent preflight plan whenever confirmation opens for a single project.
+  useEffect(() => {
+    if (!job || job.items.length !== 1) return;
+    const target = job.items[0];
+    if (!needsPreflightPlan(job.action, reclaimAfterCommit && !job.keep)) {
+      return;
+    }
+    let live = true;
+    const req =
+      job.action === 'pruneOrphanThumbs'
+        ? Promise.resolve(archiveRequest('inspectOrphanThumbs', target)).then((res) => {
+            if (live && Array.isArray(res?.orphans)) setOrphanPreview(res.orphans);
+          })
+        : Promise.resolve(
+            archiveRequest('plan', target, undefined, undefined, { planAction: job.action }),
+          ).then((res) => {
+            if (live && res && typeof res === 'object' && 'deletable' in res) {
+              setPlan(res as unknown as WorkflowPlan);
+            }
+          });
+    void req
+      .catch(() => {})
+      .finally(() => {
+        if (live) setPlanLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [job, reclaimAfterCommit]);
+
+  function findMountFor(p: Project): ActiveMountInfo | undefined {
+    const k = normalizePathKey(p.path);
+    return mountInfos.find((m) => normalizePathKey(m.path) === k);
+  }
+
+  async function execute() {
+    if (!job || running) return;
+    const { items, action, file, folderRel, libraryRoot, libraryName } = job;
+    const chosenReclaimAfter = reclaimAfterCommit && !job.keep;
+    const chosenDeleteMode = deleteMode;
+    const chosenUnpackMode = unpackMode;
+    const chosenAutoUnmount = autoUnmount;
+    const chosenRemovals = [...selectedRemovals];
+    const chosenConfirmedPermanent = confirmedPermanent;
+
+    setJob(undefined);
+    stop.current = false;
+    pause.current = false;
+    setPaused(false);
+    setCancelled(false);
+    setRetry(undefined);
+    setRunning(true);
+    if (
+      (items.length > 0 && action !== 'mount' && action !== 'unmount') ||
+      action === 'lockLibrary' ||
+      action === 'unlockLibrary'
+    ) {
+      setProgressOpen(true);
+    }
+
+    let completed = 0;
+    const task = kernel.tasks.startTask({
+      category: 'other',
+      title: labels[action],
+      total: Math.max(1, items.length),
+    });
+    let failed = false;
+    let active = true;
+    let currentLocalTaskId = '';
+    let currentStartedAt = Date.now();
+    let stage = '';
+
+    const timer = setInterval(() => {
+      if (!stage || pause.current || stop.current) return;
+      void invoke<WorkflowProgressSnapshot>('library_progress_snapshot')
+        .then((snap) => {
+          if (!active || !snap || snap.status === 'idle') return;
+          if (currentLocalTaskId) {
+            upsertTask({
+              ...snap,
+              taskId: currentLocalTaskId,
+              startedAt: currentStartedAt,
+            });
+          }
+          if (snap.message) {
+            kernel.tasks.updateTask(task, { detail: snap.message });
+            store.setStatus(stage + ' · ' + snap.message);
+          }
+        })
+        .catch(() => {
+          void invoke<string>('library_progress')
+            .then((detail) => {
+              if (active && detail) {
+                kernel.tasks.updateTask(task, { detail });
+                store.setStatus(stage + ' · ' + detail);
+              }
+            })
+            .catch(() => {});
+        });
+    }, 350);
+
+    try {
+      if (action === 'clear') {
+        setStats(await archiveRequest('clear'));
+        return;
+      }
+      if (
+        (action === 'lockLibrary' ||
+          action === 'unlockLibrary' ||
+          action === 'exportUnlockScript') &&
+        libraryRoot
+      ) {
+        let scriptDest: string | undefined;
+        if (action === 'exportUnlockScript') {
+          const picked = await kernel.bridge.invoke(IPC_COMMANDS.HOST_PICK_DIRECTORY, {
+            title: '选择独立解锁脚本 (.cmd) 的导出目录',
+          });
+          if (!picked.path) return;
+          scriptDest = picked.path;
+        }
+        currentStartedAt = Date.now();
+        currentLocalTaskId = `ui_${action}_${currentStartedAt}`;
+        stage = labels[action] + ' · ' + (libraryName || libraryRoot);
+        store.setStatus(stage);
+        upsertTask({
+          taskId: currentLocalTaskId,
+          workflow: action,
+          title: labels[action],
+          projectName: libraryName || libraryRoot,
+          projectPath: libraryRoot,
+          status: 'running',
+          message: '正在处理整库归档锁…',
+          currentStep: 0,
+          steps: [],
+          counts: { total: 0, processed: 0, protected: 0, reclaimed: 0, skipped: 0, conflicts: 0 },
+          issues: [],
+          nextAction: null,
+          updatedAt: currentStartedAt,
+          startedAt: currentStartedAt,
+        });
+        const res = await archiveRequest(action, undefined, undefined, scriptDest, {
+          pathOverride: libraryRoot,
+        });
+        const msg = res?.message || labels[action] + '完成';
+        if (res?.snapshot) {
+          upsertTask({
+            ...res.snapshot,
+            taskId: currentLocalTaskId,
+            startedAt: currentStartedAt,
+            finishedAt: Date.now(),
+          });
+        } else {
+          upsertTask({
+            taskId: currentLocalTaskId,
+            workflow: action,
+            title: labels[action],
+            projectName: libraryName || libraryRoot,
+            projectPath: libraryRoot,
+            status: 'succeeded',
+            message: msg,
+            currentStep: 0,
+            steps: [],
+            counts: { total: 1, processed: 1, protected: 0, reclaimed: 0, skipped: 0, conflicts: 0 },
+            issues: [],
+            nextAction: null,
+            updatedAt: Date.now(),
+            startedAt: currentStartedAt,
+            finishedAt: Date.now(),
+          });
+        }
+        // Update in-memory lock flags for projects belonging to this library
+        if (action === 'lockLibrary' || action === 'unlockLibrary') {
+          const libProjects =
+            store.libs.find((l) => normalizePathKey(l.path) === normalizePathKey(libraryRoot))
+              ?.projects ?? [];
+          const archivedInLib = libProjects.filter((item) => item.archive);
+          if (archivedInLib.length) {
+            store.patch(archivedInLib, (current) => ({
+              archiveInfo: current.archiveInfo
+                ? { ...current.archiveInfo, protectedLock: action === 'lockLibrary' }
+                : undefined,
+            }));
+          }
+        }
+        store.setStatus(msg);
+        return;
+      }
+      let destination: string | undefined;
+      if (
+        action === 'export' ||
+        action === 'save' ||
+        (action === 'unpack' && chosenUnpackMode === 'backup')
+      ) {
+        const picked = await kernel.bridge.invoke(IPC_COMMANDS.HOST_PICK_DIRECTORY, {
+          title:
+            action === 'unpack'
+              ? '选择存放旧 .zpaq 归档分卷的外部备份目录'
+              : labels[action],
+        });
+        if (!picked.path) return;
+        destination = picked.path;
+      }
+
+      const failures: string[] = [];
+      const retryItems: Project[] = [];
+
+      for (const p of items) {
+        while (pause.current && !stop.current)
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        if (stop.current) break;
+
+        const title =
+          labels[action] + ' · ' + (completed + 1) + ' / ' + items.length + ' · ' + p.name;
+        stage = title;
+        store.setStatus(title);
+
+        currentStartedAt = Date.now();
+        currentLocalTaskId = `ui_${action}_${currentStartedAt}_${completed}`;
+        upsertTask({
+          taskId: currentLocalTaskId,
+          workflow: action,
+          title: labels[action],
+          projectName: p.name,
+          projectPath: p.path,
+          status: 'running',
+          message: '正在准备执行…',
+          currentStep: 0,
+          steps: [],
+          counts: { total: 0, processed: 0, protected: 0, reclaimed: 0, skipped: 0, conflicts: 0 },
+          issues: [],
+          nextAction: null,
+          updatedAt: currentStartedAt,
+          startedAt: currentStartedAt,
+        });
+
+        let message = labels[action];
+        let committed = false;
+        try {
+          const isPermanent =
+            (action === 'reclaim' || action === 'leftover')
+              ? chosenDeleteMode === 'permanent'
+              : action === 'unpack'
+                ? chosenUnpackMode === 'permanent'
+                : chosenReclaimAfter && chosenDeleteMode === 'permanent';
+
+          const result = await archiveRequest(action, p, file, destination, {
+            autoUnmount: chosenAutoUnmount,
+            permanent: isPermanent,
+            confirmedPermanent: isPermanent ? chosenConfirmedPermanent : false,
+            reclaimAfter:
+              (action === 'pack' || action === 'append') && chosenReclaimAfter,
+            unpackMode: action === 'unpack' ? chosenUnpackMode : undefined,
+            removePaths: action === 'append' ? chosenRemovals : undefined,
+            relOverride: action === 'extractFolder' ? folderRel : undefined,
+          });
+          message = result?.message || labels[action];
+          committed = true;
+
+          if (result?.snapshot) {
+            upsertTask({
+              ...result.snapshot,
+              taskId: currentLocalTaskId,
+              startedAt: currentStartedAt,
+              finishedAt: Date.now(),
+            });
+          } else {
+            upsertTask({
+              taskId: currentLocalTaskId,
+              workflow: action,
+              title: labels[action],
+              projectName: p.name,
+              projectPath: p.path,
+              status: 'succeeded',
+              message,
+              currentStep: 0,
+              steps: [],
+              counts: {
+                total: result?.count ?? 0,
+                processed: result?.count ?? 0,
+                protected: result?.protectedCount ?? 0,
+                reclaimed: result?.reclaimedCount ?? 0,
+                skipped: result?.skippedCount ?? 0,
+                conflicts: 0,
+              },
+              issues: [],
+              nextAction: null,
+              updatedAt: Date.now(),
+              startedAt: currentStartedAt,
+              finishedAt: Date.now(),
+            });
+          }
+
+          if (action === 'verify' && result?.verifiedAt) {
+            store.patch([p], (current) => ({
+              archiveInfo: current.archiveInfo
+                ? { ...current.archiveInfo, verifiedAt: result.verifiedAt }
+                : undefined,
+            }));
+          }
+          if ((action === 'lock' || action === 'unlock') && result?.lockStatus) {
+            store.patch([p], (current) => ({
+              archiveInfo: current.archiveInfo
+                ? { ...current.archiveInfo, protectedLock: result.lockStatus!.locked }
+                : undefined,
+            }));
+          }
+          if (action === 'append' && chosenRemovals.length) {
+            store.patch([p], (current) => ({
+              markedRemove: (current.markedRemove ?? []).filter(
+                (r) => !chosenRemovals.includes(r),
+              ),
+            }));
+          }
+          if (action === 'mount' || action === 'history' || action === 'unmount') {
+            await refreshMountStatus();
+          }
+        } catch (error) {
+          const errMsg = String(error);
+          failures.push(p.name + ' · ' + errMsg);
+          if (!committed) retryItems.push(p);
+          const snap = await invoke<WorkflowProgressSnapshot>('library_progress_snapshot').catch(
+            () => null,
+          );
+          if (snap && snap.projectPath === p.path && snap.status === 'failed') {
+            upsertTask({
+              ...snap,
+              taskId: currentLocalTaskId,
+              startedAt: currentStartedAt,
+              finishedAt: Date.now(),
+            });
+          } else {
+            upsertTask({
+              taskId: currentLocalTaskId,
+              workflow: action,
+              title: labels[action],
+              projectName: p.name,
+              projectPath: p.path,
+              status: 'failed',
+              message: errMsg,
+              currentStep: 0,
+              steps: [],
+              counts: {
+                total: 0,
+                processed: 0,
+                protected: 0,
+                reclaimed: 0,
+                skipped: 0,
+                conflicts: 0,
+              },
+              issues: [{ kind: 'error', path: p.name, message: errMsg }],
+              nextAction: {
+                message: '本次操作已中止，源文件未受损；处理问题后可重试',
+                action: 'retry',
+                label: '重试',
+              },
+              updatedAt: Date.now(),
+              startedAt: currentStartedAt,
+              finishedAt: Date.now(),
+            });
+          }
+        }
+
+        if (
+          !['verify', 'save', 'export', 'mount', 'history', 'unmount'].includes(action)
+        ) {
+          try {
+            const scanned = await invoke<Scan>('library_scan', { path: p.path, root: false });
+            store.patch([p], (current) => merge(current.path, scanned, current));
+          } catch (error) {
+            failures.push(p.name + ' · 索引刷新失败 · ' + String(error));
+          }
+        }
+        completed++;
+        kernel.tasks.updateTask(task, { completed, detail: p.name });
+        store.setStatus(message + ' · ' + completed + ' / ' + items.length);
+      }
+
+      if (failures.length) {
+        failed = true;
+        if (retryItems.length) setRetry({ ...job, items: retryItems });
+        const failureReport = failures.join('\n');
+        if (!stop.current) kernel.tasks.failTask(task, failureReport);
+        reportResult(failureReport);
+        store.setStatus(
+          '已处理 ' + completed + ' 项 · ' + failures.length + ' 个错误 · ' + failures[0],
+        );
+      }
+    } catch (e) {
+      setRetry({ ...job, items: items.slice(completed) });
+      failed = true;
+      kernel.tasks.failTask(task, String(e));
+      store.setStatus('已完成 ' + completed + ' 项，任务停止 · ' + String(e));
+      reportResult(String(e));
+    } finally {
+      active = false;
+      clearInterval(timer);
+      if (stop.current) {
+        kernel.tasks.cancelTask(task);
+        store.setStatus('已停止后续操作 · ' + completed + ' / ' + items.length);
+      } else if (!failed) {
+        kernel.tasks.completeTask(task);
+      }
+      setRunning(false);
+    }
+  }
+
+  function triggerNextAction(task: WorkflowTaskRecord, action: string) {
+    if (action === 'retry' && retry) {
+      reportResult('');
+      openConfirm(retry);
+      return;
+    }
+    const targetProject = store.libs
+      .flatMap((l) => l.projects)
+      .find((item) => normalizePathKey(item.path) === normalizePathKey(task.projectPath));
+    if (!targetProject) return;
+    if (
+      action === 'reclaim' ||
+      action === 'append' ||
+      action === 'mount' ||
+      action === 'unmount' ||
+      action === 'reconcile' ||
+      action === 'leftover'
+    ) {
+      openConfirm({ items: [targetProject], action });
+    }
+  }
+
+  const button = (
+    action: ArchiveAction,
+    items: Project[],
+    file?: Entry,
+    extraClass?: string,
+  ) => (
+    <button
+      key={action}
+      className={extraClass}
+      disabled={
+        running ||
+        store.busy ||
+        !items.length ||
+        (items.some((item) => item.delta?.missing) &&
+          !['recover', 'save', 'unmount', 'reconcile'].includes(action)) ||
+        (items.some((item) => item.catalogOutOfSync) &&
+          !['reconcile', 'verify', 'unmount', 'recover'].includes(action))
+      }
+      onClick={() => openConfirm({ items, action, file })}
+    >
+      {labels[action]}
+    </button>
+  );
+
+  function panel(p: Project) {
+    const delta = p.delta;
+    const archive = p.archiveInfo;
+    const bytes = archive?.archiveBytes ?? 0;
+    const original = total(p.files);
+    const activeMount = findMountFor(p);
+    const markedCount = p.markedRemove?.length ?? 0;
+    const pendingCommitCount =
+      (delta?.added.length ?? 0) + (delta?.modified.length ?? 0) + markedCount;
+    const syncedCount = delta?.clean.length ?? 0;
+
+    return (
+      <section className="archive-panel">
+        <div className="lib-row">
+          <strong>归档仓 · ZPAQ</strong>
+          {p.archive && (
+            <small>
+              v{archive?.versions ?? 1} · {archive?.volumeCount ?? 1} 卷
+            </small>
+          )}
+        </div>
+
+        {/* 1. 状态总览与挂载条 */}
+        {p.catalogOutOfSync && (
+          <div className="lib-alert-danger">
+            <p>
+              <b>检测到归档分卷外部变更：</b>
+              {p.driftReason || '磁盘 .zpaq 分卷与当前清单不一致，已暂停写入与清理操作以防数据错乱。'}
+            </p>
+            {button('reconcile', [p], undefined, 'primary')}
+          </div>
+        )}
+
+        {activeMount && (
+          <div className="lib-mount-banner">
+            <small>
+              <b>只读虚拟盘已挂载</b>
+              {activeMount.drive ? ` (${activeMount.drive})` : ''}
+              {activeMount.allVersions ? ' · 全部历史版本' : ' · 仅最新版'}
+              <br />
+              只读浏览与复制，卸载不会删除任何文件
+            </small>
+            {button('unmount', [p])}
+          </div>
+        )}
+
+        {p.archive ? (
+          <>
+            <small>{p.archive}</small>
+            <small>
+              {size(bytes)}
+              {original > 0
+                ? ' · 节省 ' + Math.max(0, Math.round(100 * (1 - bytes / original))) + '%'
+                : ''}
+              {archive?.verifiedAt
+                ? ' · 校验于 ' + new Date(archive.verifiedAt).toLocaleString()
+                : ''}
+            </small>
+
+            <div
+              className={
+                archive?.protectedLock ? 'lib-lock-banner is-locked' : 'lib-lock-banner'
+              }
+            >
+              <small>
+                {archive?.protectedLock ? (
+                  <>
+                    <b>🔒 NTFS 防删锁已开启</b>
+                    <br />
+                    同步软件可正常读取上传，外部删除/修改/重命名已禁止
+                  </>
+                ) : (
+                  <>
+                    <b>🔓 归档未上防删锁</b>
+                    <br />
+                    开启后可防外部与同步软件误删，本软件写入时会自动临解回锁
+                  </>
+                )}
+              </small>
+              {archive?.protectedLock ? button('unlock', [p]) : button('lock', [p])}
+            </div>
+
+            {delta && (
+              <div className="lib-state-box">
+                {delta.missing && (
+                  <p className="lib-warn">
+                    分卷缺失或编号不连续，清单记录 {archive?.volumeCount ?? 1} 卷。请检查同步状态或备份。
+                  </p>
+                )}
+                {(
+                  [
+                    ['本地新增（待提交）', delta.added],
+                    ['本地已修改（受保护 · 待提交）', delta.modified],
+                    ['已同步副本（与归档一致 · 可释放空间）', delta.clean],
+                    ['本地缺失 / 候选移除', delta.removed ?? []],
+                  ] as const
+                ).map(([label, list]) => (
+                  <details key={label}>
+                    <summary>
+                      {label} {list.length} · {size(total(list))}
+                    </summary>
+                    {list.slice(0, 80).map((v) => (
+                      <div key={v.relPath} className="lib-file-line">
+                        {v.relPath}
+                      </div>
+                    ))}
+                    {list.length > 80 && <small>…另有 {list.length - 80} 个文件</small>}
+                  </details>
+                ))}
+                {markedCount > 0 && (
+                  <small className="lib-warn">
+                    已标记下版逻辑移除：{markedCount} 个文件（旧版本仍保留）
+                  </small>
+                )}
+              </div>
+            )}
+
+            {/* 2. 核心高频区 */}
+            <div className="lib-section-label">日常高频操作</div>
+            <div className="lib-row">
+              <button
+                disabled={store.busy || running}
+                onClick={() => void store.update([p], true)}
+              >
+                刷新状态
+              </button>
+              {pendingCommitCount > 0 && button('append', [p], undefined, 'primary')}
+              {syncedCount > 0 &&
+                button(
+                  'reclaim',
+                  [p],
+                  undefined,
+                  pendingCommitCount === 0 ? 'primary' : undefined,
+                )}
+            </div>
+            {pendingCommitCount === 0 && syncedCount > 0 && (
+              <small>
+                当前没有新增或修改的文件，无需提交新版本；{syncedCount} 个未修改副本可直接「释放本地空间」。
+              </small>
+            )}
+            <div className="lib-row">
+              {!activeMount && button('mount', [p])}
+              {!activeMount && button('history', [p])}
+              {activeMount && button('unmount', [p])}
+            </div>
+
+            {/* 3. 检出与退出归档区 */}
+            <div className="lib-section-label">检出与退出归档</div>
+            <div className="lib-row">
+              {button('restore', [p])}
+              {button('unpack', [p], undefined, 'danger')}
+            </div>
+
+            {/* 4. 维护与迁移折叠区 */}
+            <details className="lib-maint-details">
+              <summary>维护、校验与旧数据迁移</summary>
+              <div className="lib-row" style={{ marginTop: 6 }}>
+                {button('verify', [p])}
+                {button('reconcile', [p])}
+                {button('export', [p])}
+                {button('pruneOrphanThumbs', [p])}
+                {button('recover', [p])}
+                {p.hasFolioMeta && button('migrateFolio', [p])}
+              </div>
+            </details>
+          </>
+        ) : (
+          <>
+            <div className="lib-row">
+              {p.artifacts?.length ? (
+                p.restored ? (
+                  button('leftover', [p])
+                ) : (
+                  <small>检测到同名归档，缺少还原记录，已禁止覆盖和清理。</small>
+                )
+              ) : (
+                button('pack', [p], undefined, 'primary')
+              )}
+            </div>
+            {p.hasFolioMeta && (
+              <div className="lib-row">
+                {button('migrateFolio', [p])}
+                {p.folioMigrated && <small>已迁移过旧数据</small>}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    );
+  }
+
+  // Compute itemized permanent-delete list for the 4-layer safety guard
+  const isPermanentSelected =
+    !!job &&
+    (((job.action === 'reclaim' || job.action === 'leftover') && deleteMode === 'permanent') ||
+      (job.action === 'unpack' && unpackMode === 'permanent') ||
+      ((job.action === 'pack' || job.action === 'append') &&
+        reclaimAfterCommit &&
+        !job.keep &&
+        deleteMode === 'permanent'));
+
+  const deletableItems = plan?.deletable ?? [];
+  const filteredDeletable = deleteFilter.trim()
+    ? deletableItems.filter((item) =>
+        item.relPath.toLowerCase().includes(deleteFilter.trim().toLowerCase()),
+      )
+    : deletableItems;
+  const protectedItems = plan?.protected ?? [];
+
+  const confirmDisabled =
+    planLoading || (isPermanentSelected && !confirmedPermanent);
+
+  const controls = (
+    <>
+      {dialog && (
+        <div className="lib-overlay">
+          <div role="dialog" className="lib-dialog-wide">
+            <div className="lib-row">
+              <strong>ZPAQ 归档策略与缓存</strong>
+              <button onClick={() => show(false)}>关闭</button>
+            </div>
+            <small>
+              {stats?.engine ??
+                '未检测到 zpaqfranz 引擎，请点击下方「打开工具管理」一键安装或导入'}
+            </small>
+            {stats?.version && (
+              <small>zpaqfranz {stats.version} · 分卷备份要求 65.11 或更新版本</small>
+            )}
+            <small>
+              WinFsp 虚拟挂载驱动：
+              {stats?.winfsp?.installed
+                ? `已安装${stats.winfsp.version ? ` (${stats.winfsp.version})` : ''}`
+                : '未安装（只读挂载需要 WinFsp）'}
+            </small>
+            {onOpenTools && (
+              <button
+                onClick={() => {
+                  show(false);
+                  onOpenTools();
+                }}
+              >
+                打开工具管理（安装 / 配置）
+              </button>
+            )}
+            {stats?.mounts?.map((path) => (
+              <small key={path}>已挂载只读盘 · {path}</small>
+            ))}
+            <label>
+              分卷大小上限（GB）
+              <input
+                type="number"
+                min=".25"
+                max="1024"
+                step=".25"
+                value={options.chunk}
+                onChange={(e) => change({ chunk: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              压缩等级
+              <select value={options.method} onChange={(e) => change({ method: e.target.value })}>
+                <option value="default">默认平衡</option>
+                <option value="m9">较高压缩 -m9</option>
+                <option value="m7">冷归档 -m7</option>
+              </select>
+            </label>
+            <label>
+              归档通过校验后默认处理方式（每次执行前仍可在弹窗单独调整）
+              <select
+                value={options.disposal}
+                onChange={(e) => change({ disposal: e.target.value })}
+              >
+                <option value="keep">保留原文件（最安全，推荐）</option>
+                <option value="recycle">释放已同步副本到系统回收站</option>
+                <option value="delete">永久删除已同步副本（每次须逐条核对清单）</option>
+              </select>
+            </label>
+            <label>
+              <span>
+                <input
+                  type="checkbox"
+                  checked={options.autoLock}
+                  onChange={(e) => change({ autoLock: e.target.checked })}
+                />{' '}
+                归档与增量校验后自动开启 NTFS 防删锁（推荐；允许同步读取，防误删）
+              </span>
+            </label>
+            <label>
+              <span>
+                <input
+                  type="checkbox"
+                  checked={options.sequential}
+                  onChange={(e) => change({ sequential: e.target.checked })}
+                />{' '}
+                整包检出/还原使用顺序写入（xx）
+              </span>
+            </label>
+            <label>
+              只读挂载盘符（需要 WinFsp）
+              <input
+                maxLength={1}
+                placeholder="自动分配"
+                value={options.drive}
+                onChange={(e) => change({ drive: e.target.value.toUpperCase() })}
+              />
+            </label>
+            <label>
+              提取缓存上限（MB）
+              <input
+                type="number"
+                min={64}
+                max={16384}
+                value={options.limit}
+                onChange={(e) => change({ limit: Number(e.target.value) })}
+              />
+            </label>
+            <small>
+              {stats?.cache} · {stats?.count ?? 0} 个文件 · {size(stats?.bytes ?? 0)}
+            </small>
+            <button disabled={running} onClick={() => openConfirm({ items: [], action: 'clear' })}>
+              清空提取缓存
+            </button>
+          </div>
+        </div>
+      )}
+
+      {job && (
+        <div className="lib-overlay">
+          <div role="dialog" className="lib-dialog-wide">
+            <strong>{labels[job.action]}</strong>
+            {job.items.map((p) => (
+              <small key={p.path}>{p.path}</small>
+            ))}
+            {job.file && <p>目标文件：{job.file.relPath}</p>}
+            {job.folderRel && <p>目标文件夹：{job.folderRel}</p>}
+
+            {planLoading && <small>正在预检磁盘文件与校验状态…</small>}
+
+            {/* Mount auto-unmount prompt */}
+            {plan?.mounted && (
+              <div className="lib-mount-banner">
+                <label>
+                  <span>
+                    <input
+                      type="checkbox"
+                      checked={autoUnmount}
+                      onChange={(e) => setAutoUnmount(e.target.checked)}
+                    />{' '}
+                    检测到项目已挂载只读虚拟盘
+                    {plan.mountInfo?.drive ? ` (${plan.mountInfo.drive})` : ''}
+                    ，执行前先自动优雅卸载
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {/* Case collision warning */}
+            {plan && plan.caseCollisions.length > 0 && (
+              <div className="lib-alert-danger">
+                检测到 Windows 大小写文件名冲突：{plan.caseCollisions.join('、')}
+              </div>
+            )}
+
+            {/* Pack / Append details */}
+            {(job.action === 'pack' || job.action === 'append') && (
+              <>
+                {plan && (
+                  <div className="lib-plan-summary">
+                    <small>
+                      ＋ 新增 <b>{plan.added.length}</b> · ～ 已修改 <b>{plan.modified.length}</b>{' '}
+                      · ＝ 未修改副本（不重打） <b>{plan.synced.length}</b>
+                    </small>
+                    {plan.added.length + plan.modified.length > 0 && (
+                      <details>
+                        <summary>
+                          查看将写入归档的文件（{plan.added.length + plan.modified.length} 个）
+                        </summary>
+                        <div className="lib-item-list">
+                          {plan.added.map((f) => (
+                            <div key={'a:' + f.relPath}>
+                              <span>＋ {f.relPath}</span>
+                              <small>{size(f.size)}</small>
+                            </div>
+                          ))}
+                          {plan.modified.map((f) => (
+                            <div key={'m:' + f.relPath}>
+                              <span>～ {f.relPath}</span>
+                              <small>
+                                {size(f.size)} {f.reason ? `· ${f.reason}` : ''}
+                              </small>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+
+                    {/* Explicit logical removal checkboxes (default UNCHECKED for safety!) */}
+                    {job.action === 'append' && plan.removedCandidates.length > 0 && (
+                      <div className="lib-removal-box">
+                        <small>
+                          <b>检测到 {plan.removedCandidates.length} 个本地缺失文件</b>
+                          （默认不移除；仅勾选后才在新版本中移除，旧历史版本仍完整保留在 .zpaq 中）：
+                        </small>
+                        <div className="lib-item-list">
+                          {plan.removedCandidates.map((item) => (
+                            <label key={item.relPath} className="lib-check-row">
+                              <input
+                                type="checkbox"
+                                checked={selectedRemovals.includes(item.relPath)}
+                                onChange={(e) =>
+                                  setSelectedRemovals((prev) =>
+                                    e.target.checked
+                                      ? [...prev, item.relPath]
+                                      : prev.filter((x) => x !== item.relPath),
+                                  )
+                                }
+                              />
+                              <span>
+                                {item.relPath}
+                                {item.suspectedRenameTo && (
+                                  <small> · 疑似已重命名为 {item.suspectedRenameTo}</small>
+                                )}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <p>
+                  将写入归档和 FileLane 清单（自动记录每个文件的 SHA-256 与可读目录结构缩略图）。校验后
+                  {job.keep || !reclaimAfterCommit
+                    ? '保留原文件'
+                    : deleteMode === 'permanent'
+                      ? '永久删除与归档内容一致的已同步副本'
+                      : '将与归档内容一致的已同步副本移入回收站'}
+                  。
+                </p>
+
+                {!job.keep && (
+                  <label>
+                    校验通过后处理已同步副本
+                    <select
+                      value={
+                        !reclaimAfterCommit
+                          ? 'keep'
+                          : deleteMode === 'permanent'
+                            ? 'permanent'
+                            : 'recycle'
+                      }
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setConfirmedPermanent(false);
+                        if (v === 'keep') {
+                          setReclaimAfterCommit(false);
+                        } else {
+                          setReclaimAfterCommit(true);
+                          setDeleteMode(v === 'permanent' ? 'permanent' : 'recycle');
+                        }
+                      }}
+                    >
+                      <option value="keep">保留原文件（推荐）</option>
+                      <option value="recycle">移入系统回收站释放空间</option>
+                      <option value="permanent">永久删除（不进回收站，须逐条核对清单）</option>
+                    </select>
+                  </label>
+                )}
+              </>
+            )}
+
+            {/* Reclaim / Leftover details */}
+            {(job.action === 'reclaim' || job.action === 'leftover') && (
+              <>
+                {plan && (
+                  <div className="lib-plan-summary">
+                    <small>
+                      待核验释放：<b>{plan.deletable.length}</b> 个文件（{size(plan.deletableBytes)}
+                      ） · <b>严格保护跳过</b>（新增/修改）：<b>{plan.protected.length}</b> 个
+                    </small>
+                    {protectedItems.length > 0 && (
+                      <details>
+                        <summary>
+                          查看受保护、绝对不会删除的文件（{protectedItems.length} 个）
+                        </summary>
+                        <div className="lib-item-list">
+                          {protectedItems.map((item) => (
+                            <div key={item.relPath}>
+                              <span>🛡 {item.relPath}</span>
+                              <small>
+                                {item.state === 'added' ? '本地新增' : '本地已修改'} ·{' '}
+                                {size(item.size)}
+                              </small>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                )}
+
+                <label>
+                  删除方式
+                  <select
+                    value={deleteMode}
+                    onChange={(e) => {
+                      setDeleteMode(e.target.value === 'permanent' ? 'permanent' : 'recycle');
+                      setConfirmedPermanent(false);
+                    }}
+                  >
+                    <option value="recycle">
+                      移入系统回收站（推荐；网络盘或无回收站时自动跳过保护）
+                    </option>
+                    <option value="permanent">
+                      永久删除（彻底删除，不经过回收站，须逐条核对清单）
+                    </option>
+                  </select>
+                </label>
+              </>
+            )}
+
+            {/* Unpack (Exit Archive) details */}
+            {job.action === 'unpack' && (
+              <>
+                <div className="lib-alert-danger">
+                  <b>历史版本风险提醒：</b>
+                  当前归档包含 <b>v1 ~ v{plan?.versions ?? job.items[0]?.archiveInfo?.versions ?? 1}</b>{' '}
+                  版本记录。退出归档仅还原最新版到项目目录；如果移除 `.zpaq` 分卷，旧历史版本将无法再回溯。
+                </div>
+                <label>
+                  全量还原并逐文件 SHA-256 核对通过后，如何处理旧 .zpaq 分卷？
+                  <select
+                    value={unpackMode}
+                    onChange={(e) => {
+                      setUnpackMode(e.target.value as typeof unpackMode);
+                      setConfirmedPermanent(false);
+                    }}
+                  >
+                    <option value="backup">迁移 .zpaq 分卷到项目外备份目录（最安全，推荐）</option>
+                    <option value="recycle">将 .zpaq 分卷移入系统回收站</option>
+                    <option value="keep">仅全部还原并解除归档态，暂留 .zpaq 在原目录</option>
+                    <option value="permanent">
+                      永久删除 .zpaq 分卷（不进回收站，须逐条核对清单）
+                    </option>
+                  </select>
+                </label>
+              </>
+            )}
+
+            {/* 4-LAYER PERMANENT DELETE SAFETY GUARD */}
+            {isPermanentSelected && (
+              <div className="lib-alert-danger">
+                <strong>⚠ 极高危操作：永久删除清单核对（不经过回收站，无法恢复）</strong>
+                <p>
+                  后端在真正删除每个文件前仍会执行归档完整性校验 + SHA-256 比对 +
+                  删前瞬间未修改复核。请逐条核对以下即将被永久删除的内容（共{' '}
+                  <b>{deletableItems.length}</b> 项，{size(plan?.deletableBytes ?? 0)}）：
+                </p>
+                {deletableItems.length > 8 && (
+                  <input
+                    type="search"
+                    placeholder="筛选核对待永久删除的文件路径…"
+                    value={deleteFilter}
+                    onChange={(e) => setDeleteFilter(e.target.value)}
+                  />
+                )}
+                <div className="lib-item-list lib-item-list--danger">
+                  {filteredDeletable.length > 0 ? (
+                    filteredDeletable.map((item) => (
+                      <div key={item.relPath}>
+                        <code>{item.relPath}</code>
+                        <small>{size(item.size)}</small>
+                      </div>
+                    ))
+                  ) : (
+                    <small>
+                      {planLoading
+                        ? '正在生成精确删除清单…'
+                        : '批量操作或多项目模式将在执行时按逐文件 SHA-256 校验后永久删除已同步副本。'}
+                    </small>
+                  )}
+                </div>
+                <label className="lib-check-row">
+                  <input
+                    type="checkbox"
+                    checked={confirmedPermanent}
+                    onChange={(e) => setConfirmedPermanent(e.target.checked)}
+                  />
+                  <span>
+                    我已逐条核对以上永久删除清单，知晓这些文件不会进入回收站且无法撤销
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {/* Checkout / Discard / Migrate / Orphan Thumbs explanations */}
+            {['restore', 'recover', 'extract', 'extractFolder'].includes(job.action) && (
+              <p>
+                将先解压到项目同盘暂存区并执行<b>全量冲突预检</b>：遇到任何本地已修改文件立即停止、0
+                文件落盘，绝不覆盖你的修改；无冲突时落盘并恢复原始修改时间。
+              </p>
+            )}
+            {job.action === 'discardLocal' && (
+              <p>
+                安全恢复流程：会先将你当前的本地修改版<b>移入系统回收站</b>
+                （绝不直接覆盖销毁），再从归档恢复原版并还原原始时间。
+              </p>
+            )}
+            {job.action === 'migrateFolio' && (
+              <p>
+                无损复制 `.folio-meta/thumbs/`（保留原始目录层级与可读文件名）、封面和标注到
+                `.filelane/`。<b>不会删除或修改原 `.folio-meta` 目录</b>。
+              </p>
+            )}
+            {job.action === 'reconcile' && (
+              <p>
+                将验证 `.zpaq` 完整性并通过 `zpaqfranz l` 读取真实归档内容，重建 `.filelane/archive.json`
+                清单与分卷摘要，保留已有的 SHA-256 校验记录。
+              </p>
+            )}
+            {job.action === 'pruneOrphanThumbs' && (
+              <div className="lib-plan-summary">
+                <p>仅清理 `.filelane/thumbs/` 中不再被引用的过期缩略图（不动原文件与 `.folio-meta`）：</p>
+                {orphanPreview && (
+                  <div className="lib-item-list">
+                    {orphanPreview.length === 0 ? (
+                      <small>没有检测到过期缩略图。</small>
+                    ) : (
+                      orphanPreview.map((item) => (
+                        <div key={item.relPath}>
+                          <code>{item.relPath}</code>
+                          <small>{size(item.size)}</small>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {job.action === 'lock' && (
+              <p>
+                将在 Windows NTFS 层为本项目的 `.zpaq` 分卷与索引加上精细防删锁（拒绝删除/写入/重命名，<b>完整保留读取权限</b>）。同步软件和只读挂载可正常读取上传，FileLane 增量归档时会自动临时解锁并重新上锁。
+              </p>
+            )}
+            {job.action === 'unlock' && (
+              <p>
+                将解除本项目 `.zpaq` 分卷的 NTFS 防删锁，解除后你可以自由移动、剪切或迁移该项目文件夹。
+              </p>
+            )}
+            {job.action === 'lockLibrary' && (
+              <p>
+                将扫描项目库「{job.libraryName}」内的全部已归档项目，批量为所有 `.zpaq` 分卷开启 NTFS 防删锁（允许同步软件正常读取上传，禁止外部或同步软件误删）。
+              </p>
+            )}
+            {job.action === 'unlockLibrary' && (
+              <p>
+                将一键解除项目库「{job.libraryName}」内所有归档分卷的 NTFS 防删锁，便于你整体剪切、复制或迁移整个项目库。迁移完成后建议重新执行「整库批量上锁」。
+              </p>
+            )}
+            {job.action === 'exportUnlockScript' && (
+              <p>
+                将导出一个零依赖的纯 Windows 原生解锁脚本（`FileLane-一键解锁归档库.cmd`）。即使将来不使用或卸载 FileLane，双击该脚本也能一键解锁整个项目库。
+              </p>
+            )}
+            {job.action === 'clear' && (
+              <p>将清空 FileLane 的临时预览缓存，不会影响项目目录和归档包。</p>
+            )}
+
+            <div className="lib-row">
+              <button onClick={() => setJob(undefined)}>取消</button>
+              <button
+                className={isPermanentSelected ? 'danger' : 'primary'}
+                disabled={confirmDisabled}
+                onClick={() => void execute()}
+              >
+                {isPermanentSelected
+                  ? `确认永久删除 (${deletableItems.length || job.items.length})`
+                  : `确认${labels[job.action]}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {report && (
+        <div className="lib-overlay">
+          <div role="dialog" className="lib-dialog-wide">
+            <strong>归档任务未完成</strong>
+            <div className="lib-row">
+              {retry && (
+                <button
+                  onClick={() => {
+                    reportResult('');
+                    openConfirm(retry);
+                  }}
+                >
+                  重试未完成项
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  reportResult('');
+                  setProgressOpen(true);
+                }}
+              >
+                在进度中心查看明细
+              </button>
+            </div>
+            <pre>{report}</pre>
+            {onOpenTools && /zpaqfranz|winfsp/i.test(report) && (
+              <button
+                className="primary"
+                onClick={() => {
+                  reportResult('');
+                  onOpenTools();
+                }}
+              >
+                打开工具管理
+              </button>
+            )}
+            <button onClick={() => reportResult('')}>关闭</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  return {
+    panel,
+    fromCanvas: (p: Project) =>
+      openConfirm({ items: [p], keep: true, action: p.archive ? 'append' : 'pack' }),
+    checkoutFolder: (p: Project, folderRel: string) =>
+      openConfirm({ items: [p], action: 'extractFolder', folderRel }),
+    discardLocal: (p: Project, file: Entry) =>
+      openConfirm({ items: [p], action: 'discardLocal', file }),
+    lockLibrary: (libraryRoot: string, libraryName: string) =>
+      openConfirm({ items: [], action: 'lockLibrary', libraryRoot, libraryName }),
+    unlockLibrary: (libraryRoot: string, libraryName: string) =>
+      openConfirm({ items: [], action: 'unlockLibrary', libraryRoot, libraryName }),
+    exportUnlockScript: (libraryRoot: string, libraryName: string) =>
+      openConfirm({ items: [], action: 'exportUnlockScript', libraryRoot, libraryName }),
+    button,
+    controls,
+    workflowTasks,
+    progressOpen,
+    setProgressOpen,
+    clearWorkflowHistory: () =>
+      setWorkflowTasks((prev) => prev.filter((t) => t.status === 'running')),
+    triggerNextAction,
+    queue: running && (
+      <>
+        <button
+          disabled={cancelled}
+          onClick={() => {
+            pause.current = !paused;
+            setPaused(!paused);
+          }}
+        >
+          {paused ? '继续队列' : '暂停队列'}
+        </button>
+        <button
+          disabled={cancelled}
+          onClick={() => {
+            stop.current = true;
+            setCancelled(true);
+          }}
+        >
+          {cancelled ? '等待当前操作结束' : '停止后续操作'}
+        </button>
+      </>
+    ),
+    running,
+    status,
+    volume: (p: Project) =>
+      p.artifacts?.find((v) => isProjectArchiveVolumeFileName(v.relPath, p.archive ?? ''))?.relPath,
+  };
+}
