@@ -215,6 +215,10 @@ export interface DeliveryRecord {
 
 export interface ProjectIntelligenceConfig {
   version: number;
+  enabled?: boolean;
+  foldMode?: boolean;
+  expandedFoldKeys?: string[];
+  separateMembers?: string[];
   folderRules: FolderRule[];
   overrides: IntelligenceOverrides;
   deliveries: DeliveryRecord[];

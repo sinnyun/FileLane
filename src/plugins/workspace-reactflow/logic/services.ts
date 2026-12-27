@@ -213,6 +213,14 @@ export function getStageWorkflowService(ctx: Context): StageWorkflowServiceLike 
   }
 }
 
+export interface FileStatusLike {
+  relPath: string;
+  stage: string;
+  delivered: boolean;
+  needsReview: boolean;
+  materials: string[];
+}
+
 export interface FolderFoldViewLike {
   folderRelPath: string;
   stage: string;
@@ -228,7 +236,8 @@ export interface FolderFoldViewLike {
   activeMaterialLens: string | null;
   lensMatchedRelPaths: Set<string>;
   crossDirPairCount: number;
-  fileStatusByRelPath: Map<string, { relPath: string; delivered: boolean; needsReview: boolean }>;
+  inspectedRelPath: string | null;
+  fileStatusByRelPath: Map<string, FileStatusLike>;
 }
 
 export interface ProjectIntelligenceServiceLike {
@@ -238,11 +247,13 @@ export interface ProjectIntelligenceServiceLike {
   getRevision(): number;
   subscribe(listener: () => void): () => void;
   getFolderView(folderAbsPath: string | null): FolderFoldViewLike | null;
+  getFileStatus(path: string): FileStatusLike | null;
   isFoldGroupExpanded(key: string): boolean;
   toggleFoldGroup(key: string): void;
   inspectFile(absOrRelPath: string | null): void;
   openRuleModal(folderAbsPath: string, title: string): void;
   openVersionPeek(target: {
+    sourceId?: string;
     primaryRelPath: string;
     memberRelPaths: string[];
     title: string;

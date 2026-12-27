@@ -425,6 +425,8 @@ pub struct SetPriorityViewportResponse {
 pub struct RequestThumbBatchRequest {
     pub generation: Option<u64>,
     pub items: Vec<ThumbTaskDescriptor>,
+    #[serde(default)]
+    pub silent: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

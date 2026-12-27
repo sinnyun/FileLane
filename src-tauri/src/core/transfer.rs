@@ -204,7 +204,7 @@ pub(super) fn delete(
     }
     let mut targets = Vec::with_capacity(req.paths.len());
     for raw in &req.paths {
-        let p = PathBuf::from(raw);
+        let p = crate::core::win_path::to_os_path(raw);
         if !p.is_absolute() {
             return Err(format!("需要绝对路径：{raw}"));
         }

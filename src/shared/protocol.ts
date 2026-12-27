@@ -228,7 +228,7 @@ export interface IpcCommandMap {
     response: { accepted: number; generation: number };
   };
   [IPC_COMMANDS.THUMB_REQUEST_BATCH]: {
-    request: { generation?: number; items: ThumbTaskDescriptor[] };
+    request: { generation?: number; items: ThumbTaskDescriptor[]; silent?: boolean };
     response: { queued: number };
   };
   [IPC_COMMANDS.THUMB_SET_PROJECT_ROOT]: {
@@ -420,7 +420,7 @@ export interface FrontendEventMap {
   'intent:insert-on-relation': { relationId: string; item: CanvasItem };
   'intent:duplicate-items': { ids: string[]; offset?: Point2D };
   'intent:fit-view': { padding?: number; nodeIds?: string[] };
-  'intent:open-subfolder': { parentFolderId: string; subFolder: CanvasItem };
+  'intent:open-subfolder': { parentFolderId: string; subFolder: CanvasItem; path?: CanvasItem[] };
   'intent:collapse-subfolder': { subFolderId: string };
   'intent:toggle-folder-collapse': { itemId: string };
   'intent:set-folder-collapse': { itemId: string; collapsed: boolean };

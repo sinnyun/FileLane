@@ -17,6 +17,7 @@ import {
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
 import { getFormatBadge, isItemLocked, stopNodeEvent } from './helpers';
+import { NodeFileProgress } from './FileProgress';
 
 export interface BaseCanvasNodePortOverride {
   color?: string;
@@ -44,6 +45,8 @@ export interface BaseCanvasNodeProps {
   showFormatBadge?: boolean;
   /** Node-specific toolbar actions injected before built-in Duplicate / Delete. */
   toolbarActions?: ReactNode;
+  /** Optional resize control rendered inside `.fl-rf-node` so it moves in lockstep. */
+  resizer?: ReactNode;
   /** Main body content provided by each specialized node extension. */
   children: ReactNode;
 }
@@ -86,6 +89,7 @@ export function BaseCanvasNode({
   showToolbar = true,
   showFormatBadge = true,
   toolbarActions,
+  resizer,
   children,
 }: BaseCanvasNodeProps) {
   const actions = useWorkspaceActions();
@@ -246,6 +250,7 @@ export function BaseCanvasNode({
       ) : null}
 
       <div className={rootClassName} data-item-id={item.id} data-item-kind={item.kind}>
+        {resizer ? <div className="fl-rf-resizer-anchor">{resizer}</div> : null}
         {floatingLabel ? (
           <div className="fl-rf-floating-label" title={floatingLabel}>
             {isRefCard ? <span className="fl-rf-ref-pill">引用</span> : null}
@@ -267,6 +272,9 @@ export function BaseCanvasNode({
           </button>
         ) : null}
 
+        {item.sourcePath && (item.kind === 'file' || item.kind === 'image' || item.kind === 'archive') ? (
+          <NodeFileProgress path={item.sourcePath} />
+        ) : null}
         {formatBadge ? (
           <span
             className="fl-rf-format-badge"

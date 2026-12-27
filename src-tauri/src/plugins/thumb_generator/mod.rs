@@ -67,12 +67,16 @@ impl Plugin for ThumbGeneratorPlugin {
         );
 
         let viewport_queue = Arc::clone(&queue);
+        let viewport_runtime = Arc::clone(&runtime);
         let dispose_viewport = bridge.register_typed(
             commands::THUMB_SET_PRIORITY_VIEWPORT,
             move |req: SetPriorityViewportRequest| {
                 let queue = Arc::clone(&viewport_queue);
+                let runtime = Arc::clone(&viewport_runtime);
                 async move {
-                    let accepted = queue.set_priority_viewport(req.generation, req.items);
+                    let (root, epoch) = runtime.project_context();
+                    let accepted =
+                        queue.set_priority_viewport_with_context(req.generation, req.items, root, epoch);
                     Ok(SetPriorityViewportResponse {
                         accepted,
                         generation: req.generation,
@@ -82,12 +86,21 @@ impl Plugin for ThumbGeneratorPlugin {
         );
 
         let batch_queue = Arc::clone(&queue);
+        let batch_runtime = Arc::clone(&runtime);
         let dispose_batch = bridge.register_typed(
             commands::THUMB_REQUEST_BATCH,
             move |req: RequestThumbBatchRequest| {
                 let queue = Arc::clone(&batch_queue);
+                let runtime = Arc::clone(&batch_runtime);
                 async move {
-                    let queued = queue.enqueue_batch(req.generation, req.items);
+                    let (root, epoch) = runtime.project_context();
+                    let queued = queue.enqueue_batch_with_context(
+                        req.generation,
+                        req.items,
+                        req.silent,
+                        root,
+                        epoch,
+                    );
                     Ok(RequestThumbBatchResponse { queued })
                 }
             },

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
+import { ProjectCanvasLayer } from '../feature-project-intelligence/components/ProjectCanvasLayer';
 import { FrontendKernel } from '@core/kernel';
 import {
   DeliveryModal,
+  IntelligenceResultsPanel,
   MaterialProgressList,
   MaterialTrackBoard,
   VersionStackPeekPopover,
@@ -186,7 +188,7 @@ describe('feature-project-intelligence', () => {
     expect(api?.getRuleModalTarget()?.folderRelPath).toBe('0');
     api?.closeRuleModal();
     expect(api?.getRuleModalTarget()).toBeNull();
-    expect(kernel.ui.getSnapshot().canvasOverlays.some((o) => o.id.includes('track-board'))).toBe(true);
+    expect(kernel.ui.getSnapshot().canvasOverlays.find((o) => o.id.includes('track-board'))?.space).toBe('world');
     expect(kernel.ui.getSnapshot().leftTreeTabs).toEqual([]);
 
     await kernel.disablePlugin(featureProjectIntelligencePlugin.manifest.id);
@@ -655,7 +657,8 @@ describe('feature-project-intelligence', () => {
     expect(document.querySelector('[data-track-stage="order"]')).not.toBeNull();
 
     // Material chip highlights matching cards and dims non-matching ones
-    fireEvent.click(screen.getByRole('tab', { name: '拱门' }));
+    fireEvent.click(screen.getByRole('button', { name: '拱门' }));
+    expect(api.getFolderView('P:/Huawei/平面设计文件/制作文件')?.lensMatchedRelPaths.has(snap.files[0]!.relPath)).toBe(true);
     const fileCard = screen
       .getByText('101-拱门-制作文件.cdr')
       .closest('[data-track-file="平面设计文件/制作文件/101-拱门-制作文件.cdr"]')!;
@@ -666,7 +669,8 @@ describe('feature-project-intelligence', () => {
     expect(posterCard).toHaveClass('is-dimmed');
 
     // Click chip again clears highlight
-    fireEvent.click(screen.getByRole('tab', { name: '拱门' }));
+    fireEvent.click(screen.getByRole('button', { name: '拱门' }));
+    expect(api.getActiveMaterialLens()).toBeNull();
     expect(posterCard).not.toHaveClass('is-dimmed');
 
     // Click file card inspects it for bottom lineage
@@ -685,15 +689,12 @@ describe('feature-project-intelligence', () => {
     expect(screen.getByRole('menuitem', { name: '记录发出 / 客户确认…' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: '在空间目录中定位文件夹' })).toBeInTheDocument();
 
-    // Click lens item switches back to spatial with material lens active
+    // The directory and the track layer stay visible together.
     fireEvent.click(screen.getByRole('menuitem', { name: '在空间目录中透镜高亮「拱门」' }));
-    expect(api.getCanvasDisplayMode()).toBe('spatial');
+    expect(api.getCanvasDisplayMode()).toBe('tracks');
     expect(api.getActiveMaterialLens()).toBe('拱门');
 
-    // Switch back to tracks and click alias merge suggestion
-    act(() => {
-      api.setCanvasDisplayMode('tracks');
-    });
+    // Click alias merge suggestion
     fireEvent.click(screen.getByRole('button', { name: '合并' }));
     await act(async () => {
       await Promise.resolve();
@@ -713,7 +714,7 @@ describe('feature-project-intelligence', () => {
     kernel.dispose();
   });
 
-  it('renders stacked deck cards and opens VersionStackPeekPopover from the ×N badge', async () => {
+  it('renders stacked deck cards and opens VersionStackPeekPopover from the version badge', async () => {
     const kernel = new FrontendKernel();
     kernel.registerPlugin(featureProjectIntelligencePlugin);
     await kernel.boot({ loadConfig: false });
@@ -760,24 +761,25 @@ describe('feature-project-intelligence', () => {
     expect(fileCard).toHaveClass('is-stacked');
     expect(fileCard).toHaveAttribute('data-stacked', 'true');
 
-    // Click ×3 badge opens VersionStackPeekPopover beside the card
-    fireEvent.click(screen.getByRole('button', { name: '×3' }));
+    fireEvent.click(screen.getByRole('button', { name: '版本 3' }));
     const popover = screen.getByTestId('version-stack-peek');
     expect(popover).toBeInTheDocument();
     expect(screen.getByText('当前最新')).toBeInTheDocument();
-    expect(screen.getByText('自动备份')).toBeInTheDocument();
+    expect(popover.querySelectorAll('.fl-cover-slot')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: '上一张' }));
     expect(screen.getByText('同名导出')).toBeInTheDocument();
-
-    // Clicking a member row inspects it
-    const backupRow = screen
-      .getByText('Backup_of_101-拱门-制作文件.cdr')
-      .closest('[data-vpeek-file="平面设计文件/制作文件/Backup_of_101-拱门-制作文件.cdr"]')!;
+    expect(screen.getByText('3 / 3')).toBeInTheDocument();
+    fireEvent.keyDown(popover.querySelector('.fl-cover-face')!, { key:'Home' });
+    expect(screen.getByText('1 / 3')).toBeInTheDocument();
+    const backupRow = screen.getByRole('button', { name:'Backup_of_101-拱门-制作文件.cdr' });
     fireEvent.click(backupRow);
+    expect(backupRow).toHaveAttribute('aria-pressed','true');
+    expect(screen.getByText('自动备份')).toBeInTheDocument();
     expect(api.getInspectedFileRelPath()).toBe(
       '平面设计文件/制作文件/Backup_of_101-拱门-制作文件.cdr',
     );
 
-    // Double-clicking a member row opens it with OS default app
+    // Double-clicking the active cover opens its file.
     fireEvent.doubleClick(backupRow);
     expect(invokeSpy).toHaveBeenCalledWith(IPC_COMMANDS.FS_OPEN_ENTRY, {
       path: expect.stringContaining('Backup_of_101-拱门-制作文件.cdr'),
@@ -798,7 +800,91 @@ describe('feature-project-intelligence', () => {
     kernel.dispose();
   });
 
-  it('auto-triggers INTEL_ANALYZE_PROJECT when switching to tracks with rootPath and no snapshot', async () => {
+  it('places, moves and retracts a temporary version without changing the saved canvas', async () => {
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureProjectIntelligencePlugin);
+    await kernel.boot({ loadConfig: false });
+    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
+    const snap = makeSnapshot();
+    const group = snap.folderFolds[0]!.foldedGroups[0]!;
+    const member = group.hiddenRelPaths[0]!;
+    snap.files.push({ ...snap.files[0]!, id: 'backup', relPath: member, name: 'backup.cdr', isBackup: true, materials: [] });
+    api.setSnapshot(snap);
+    const canvas = {
+      bounds: () => new DOMRect(50, 50, 800, 600),
+      toWorld: ({ x, y }: { x: number; y: number }) => ({ x: (x - 50) / 2, y: (y - 50) / 2 }),
+    };
+    const open = () => act(() => api.openVersionPeek({
+      ...group, memberRelPaths: group.hiddenRelPaths, title: '拱门', anchorX: 100, anchorY: 100,
+    }));
+    const graph = kernel.state.getState();
+    const { container } = render(createElement(ProjectCanvasLayer, { ctx: kernel.ctx, canvas }));
+    open();
+    const row = screen.getByRole('button',{name:'backup.cdr'});
+    const drag = (node: Element, x: number, y: number) => {
+      fireEvent.pointerDown(node, { button: 0, clientX: 100, clientY: 100, pointerId: 5 });
+      fireEvent.pointerMove(window, { clientX: x, clientY: y, pointerId: 5 });
+      fireEvent.pointerUp(window, { clientX: x, clientY: y, pointerId: 5 });
+    };
+    drag(row, 900, 400);
+    expect(container.querySelector('[data-loose-file]')).toBeNull();
+    fireEvent.pointerDown(row, { button: 0, clientX: 100, clientY: 100, pointerId: 6 });
+    fireEvent.pointerMove(window, { clientX: 450, clientY: 350, pointerId: 6 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(window, { clientX: 450, clientY: 350, pointerId: 6 });
+    expect(container.querySelector('[data-loose-file]')).toBeNull();
+    expect(api.getVersionPeekTarget()).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    drag(screen.getByRole('button', { name: 'backup.cdr' }), 450, 350);
+    const card = container.querySelector('[data-loose-file]')!;
+    expect(card).toHaveAttribute('data-loose-file', member);
+    expect(card).toHaveStyle({ left: '110px', top: '79px' });
+    expect(api.getVersionPeekTarget()).toBeNull();
+    expect(api.isFoldGroupExpanded(group.primaryRelPath)).toBe(false);
+    drag(card, 160, 160);
+    expect(card).toHaveStyle({ left: '140px', top: '109px' });
+    act(() => api.setCanvasDisplayMode('tracks'));
+    expect(screen.getByTestId('material-track-board')).toBeInTheDocument();
+    expect(card).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '收回' }));
+    expect(container.querySelector('[data-loose-file]')).toBeNull();
+    open();
+    expect(screen.getByRole('button', { name: '网格', pressed: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'backup.cdr'}));
+    fireEvent.click(screen.getByRole('button', { name: '堆叠' }));
+    expect(screen.getByRole('button', { name: 'backup.cdr', pressed: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '单独显示' }));
+    const folder = 'P:/Huawei/平面设计文件/制作文件';
+    expect(api.getFolderView(folder)?.hiddenRelPaths).toEqual(new Set([group.hiddenRelPaths[1]]));
+    expect(api.getFileStatus(member)?.materials).toEqual(['拱门']);
+    expect(container.querySelectorAll('[data-track-material="拱门"] [data-track-file]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-track-file]')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: '跟随折叠' }));
+    expect(api.getFolderView(folder)?.hiddenRelPaths.has(member)).toBe(true);
+    expect(container.querySelectorAll('[data-track-file]')).toHaveLength(1);
+    act(() => api.setFoldMode(false));
+    expect(container.querySelectorAll('[data-track-file]')).toHaveLength(2);
+    expect(container.querySelector('[data-stacked="true"]')).toBeNull();
+    act(() => api.setFoldMode(true));
+    fireEvent.click(screen.getByRole('button', { name: '放到画布' }));
+    expect(container.querySelector('[data-loose-file]')).toHaveAttribute('data-loose-file', member);
+    act(() => {
+      api.toggleSeparateMember(member);
+      api.toggleFoldGroup(group.primaryRelPath);
+      api.setActiveMaterialLens('拱门');
+      api.setSnapshot({ ...snap, rootPath: 'P:/another' });
+    });
+    expect(container.querySelector('[data-loose-file]')).toBeNull();
+    expect(api.getSeparateMembers().size).toBe(0);
+    expect(api.isFoldGroupExpanded(group.primaryRelPath)).toBe(false);
+    expect(api.getActiveMaterialLens()).toBeNull();
+    expect(kernel.state.getState().items).toBe(graph.items);
+    expect(kernel.state.getState().relations).toBe(graph.relations);
+    cleanup();
+    kernel.dispose();
+  });
+
+  it('stays opt-in by default on load and enables/analyzes when switching to tracks or toggling on', async () => {
     const kernel = new FrontendKernel();
     kernel.registerPlugin(featureProjectIntelligencePlugin);
     await kernel.boot({ loadConfig: false });
@@ -825,24 +911,40 @@ describe('feature-project-intelligence', () => {
 
     await act(async () => {
       await Promise.resolve();
+      await Promise.resolve();
     });
-    expect(invokeSpy).toHaveBeenCalledWith(
+    expect(api.isEnabled()).toBe(false);
+    expect(invokeSpy).not.toHaveBeenCalledWith(
       IPC_COMMANDS.INTEL_ANALYZE_PROJECT,
-      expect.objectContaining({ rootPath: 'P:/DemoProject' }),
+      expect.anything(),
     );
 
     invokeSpy.mockClear();
-    api.setSnapshot(null);
     act(() => {
       api.setCanvasDisplayMode('tracks');
     });
     await act(async () => {
       await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
     });
+    expect(api.isEnabled()).toBe(true);
+    expect(invokeSpy).toHaveBeenCalledWith(
+      IPC_COMMANDS.INTEL_GET_SNAPSHOT,
+      expect.objectContaining({ rootPath: 'P:/DemoProject' }),
+    );
     expect(invokeSpy).toHaveBeenCalledWith(
       IPC_COMMANDS.INTEL_ANALYZE_PROJECT,
       expect.objectContaining({ rootPath: 'P:/DemoProject' }),
     );
+
+    // Manual fold / separate adjustments persist into WorkspaceDocument and survive re-analysis.
+    api.toggleSeparateMember('平面设计文件/制作文件/old.cdr');
+    api.toggleFoldGroup('平面设计文件/制作文件/latest.cdr');
+    const doc = kernel.state.toWorkspaceDocument();
+    expect(doc.intelligence?.enabled).toBe(true);
+    expect(doc.intelligence?.separateMembers).toContain('平面设计文件/制作文件/old.cdr');
+    expect(doc.intelligence?.expandedFoldKeys).toContain('平面设计文件/制作文件/latest.cdr');
 
     kernel.dispose();
   });
@@ -911,6 +1013,65 @@ describe('feature-project-intelligence', () => {
     expect(screen.getByText('春季活动海报')).toBeInTheDocument();
     expect(screen.getByText('春季活动海报.psd')).toBeInTheDocument();
     expect(screen.queryByText('暂无文件')).not.toBeInTheDocument();
+
+    cleanup();
+    kernel.dispose();
+  });
+
+  it('registers and renders IntelligenceResultsPanel with folded groups, edges, materials, and folders', async () => {
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureProjectIntelligencePlugin);
+    await kernel.boot({ loadConfig: false });
+
+    const panel = kernel.ui
+      .getSnapshot()
+      .sidebarPanels.find((p) => p.id === 'feature-project-intelligence-results');
+    expect(panel?.title).toBe('分析结果');
+
+    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
+    const snap = makeSnapshot();
+    snap.edges = [
+      {
+        sourceRelPath: '平面设计文件/制作文件/资源 9@10x.jpg',
+        targetRelPath: '平面设计文件/制作文件/资源 9@10x.png',
+        kind: 'version',
+        confidence: 'inferred',
+        evidence: '视觉一致 (差异 0.0%)',
+      },
+    ];
+    snap.materials = [
+      {
+        name: '拱门',
+        code: '101',
+        isAuxiliary: false,
+        subMaterials: [],
+        fileCount: 3,
+        hasDesign: true,
+        hasProduction: true,
+        hasOrder: false,
+        delivered: false,
+        needsReview: false,
+        latestDesignRelPath: null,
+        latestProductionRelPath: null,
+        latestOrderRelPath: null,
+        fileRelPaths: ['平面设计文件/制作文件/101-拱门-制作文件.cdr'],
+        branches: [],
+      },
+    ];
+    api.setSnapshot(snap);
+
+    render(createElement(IntelligenceResultsPanel, { ctx: kernel.ctx }));
+    expect(screen.getByTestId('intelligence-results-panel')).toBeInTheDocument();
+    expect(screen.getByText('101-拱门-制作文件.cdr')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('intel-tab-edges'));
+    expect(screen.getByText(/视觉一致/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('intel-tab-materials'));
+    expect(screen.getByText('拱门')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('intel-tab-folders'));
+    expect(screen.getByText('平面设计文件/制作文件')).toBeInTheDocument();
 
     cleanup();
     kernel.dispose();

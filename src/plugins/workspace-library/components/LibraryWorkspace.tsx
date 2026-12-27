@@ -4,8 +4,8 @@ import {
   type FileBrowserItem,
   type FileBrowserSortDir,
   type FileBrowserSortField,
-  type FileBrowserViewMode,
 } from '@core/file-browser';
+import { view, zoomSize, sidebar, info as infoPanel } from '../settings';
 import { thumbnailPaths } from '../logic/archive';
 import { ExtractDialog } from './ExtractDialog';
 import { ThumbnailRepair } from './ThumbnailRepair';
@@ -61,8 +61,8 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     [changed, setChanged] = useState(false),
     [sortBy, setSortBy] = useState<FileBrowserSortField>('name'),
     [sortDir, setSortDir] = useState<FileBrowserSortDir>('asc'),
-    [viewMode, setViewMode] = useState<FileBrowserViewMode>('grid'),
-    [zoom, setZoom] = useState(210);
+    [viewMode, setViewMode] = view.useValue(),
+    [zoom, setZoom] = zoomSize.useValue();
   const [projectQuery, setProjectQuery] = useState('');
   const [tagFilter, filterTags] = useState('');
   const [multi, setMulti] = useState(false),
@@ -71,8 +71,8 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     [modal, setModal] = useState(''),
     [path, setPath] = useState(''),
     [name, setName] = useState(''),
-    [left, setLeft] = useState(true),
-    [right, setRight] = useState(true);
+    [left, setLeft] = sidebar.useValue(),
+    [right, setRight] = infoPanel.useValue();
   useEffect(() => {
     localStorage.setItem(
       'filelane.library.location',

@@ -1,0 +1,48 @@
+/* Category overrides are absent when the original component styles are in use. */
+:root[data-radius-button]
+  :where(button, [role='button']):not(
+    :where(
+      .fl-fb-card,
+      .fl-cover-tile,
+      .fl-rf-folder-tile,
+      .fl-track-file-card,
+      .fl-track-file-card-front,
+      .fl-project-card,
+      .fl-task-card,
+      .fl-fallback-card,
+      .lib-tool-card,
+      .fl-rf-lineage-compare-card,
+      .fl-rf-side-expand-card,
+      .fl-rf-quickpeek-img-card,
+      .fl-rf-node
+    )
+  ) {
+  border-radius: var(--fl-button-radius) !important;
+}
+
+/* File cards are often buttons themselves. Keep their radius independent. */
+:root[data-radius-card]
+  :is(
+    .fl-fb-card,
+    .fl-cover-tile,
+    .fl-rf-folder-tile,
+    .fl-rf-folder-tile-thumb,
+    .fl-track-file-card-front,
+    .fl-project-card,
+    .fl-task-card,
+    .fl-fallback-card,
+    .lib-tool-card,
+    .fl-rf-lineage-compare-card,
+    .fl-rf-side-expand-card,
+    .fl-rf-quickpeek-img-card
+  ) {
+  border-radius: var(--fl-card-radius) !important;
+}
+
+:root[data-radius-node] .fl-rf-node {
+  border-radius: var(--fl-node-radius) !important;
+}
+
+:root[data-radius-node] .fl-rf-node .fl-rf-image-body {
+  border-radius: inherit;
+}

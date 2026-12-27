@@ -7,7 +7,7 @@ import type {
   Point2D,
 } from '@shared/domain';
 
-import type { FolderFoldViewLike } from '../logic/services';
+import type { FileStatusLike, FolderFoldViewLike } from '../logic/services';
 
 export type QuickPeekMode = 'folder' | 'version';
 
@@ -74,13 +74,17 @@ export interface WorkspaceActions {
     sourceFolderId: string,
     childItem: CanvasItem,
     event: ReactPointerEvent<HTMLElement>,
+    onPlaced?: () => void,
   ) => void;
   /** Creates an independent reference card on the canvas while keeping the original inside the folder. */
   pinRefCard: (sourceFolderId: string, childItem: CanvasItem, worldPos?: Point2D) => void;
   /** Opens / expands a subfolder tile as a connected folder node directly to the right. */
   openSubFolderNode: (parentFolderId: string, subFolder: CanvasItem) => void;
+  openSubFolderPath: (path: CanvasItem[]) => void;
   /** Closes an expanded subfolder node (and its spawned descendants) and reflows siblings. */
   collapseSubFolderNode: (subFolderId: string) => void;
+  /** Toggles a folder's compact appearance without closing its connected branch. */
+  toggleFolderCapsule: (itemId: string) => void;
   /** Persists a resized node's bounds and reflows any connected subfolder tree. */
   resizeItem: (itemId: string, position: Point2D, size: { width: number; height: number }) => void;
   /** Restores `sizePolicy: 'auto'` on a folder node and resizes it to fit its current direct item count. */
@@ -101,6 +105,8 @@ export interface WorkspaceActions {
   requestFolderThumbnails: (entries: readonly IndexedEntrySummary[], label?: string) => void;
   /** Returns immutable snapshot map of loaded lazy thumbnail URLs by entry id. */
   getLazyThumbMap: () => ReadonlyMap<string, string>;
+  /** Looks up a cached lazy thumbnail URL by item id or sourcePath. */
+  getLazyThumbUrl: (id: string, sourcePath?: string | null) => string | undefined;
   /** Subscribes to lazy thumbnail cache updates. */
   subscribeLazyThumbs: (listener: () => void) => () => void;
   /** Current relations, used by `setRelationKind` to build the replaced list. */
@@ -113,6 +119,7 @@ export interface WorkspaceActions {
   getIntelligenceRootPath: () => string | null;
   /** Returns computed folding & role badge view for a folder path. */
   getFolderIntelligenceView: (folderAbsPath: string | null) => FolderFoldViewLike | null;
+  getFileStatus: (path: string) => FileStatusLike | null;
   /** Whether a fold group or sequence atlas is currently expanded. */
   isFoldGroupExpanded: (key: string) => boolean;
   /** Toggles inline expansion of a fold group or sequence atlas. */
@@ -126,6 +133,7 @@ export interface WorkspaceActions {
     title: string,
     anchorX: number,
     anchorY: number,
+    sourceId?: string,
   ) => void;
   /** Focuses a file inside the bottom lineage panel without dragging it onto the canvas. */
   inspectFileInLineage: (absPath: string | null, openPanel?: boolean) => void;
@@ -155,7 +163,9 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   startChildDrag: () => {},
   pinRefCard: () => {},
   openSubFolderNode: () => {},
+  openSubFolderPath: () => {},
   collapseSubFolderNode: () => {},
+  toggleFolderCapsule: () => {},
   resizeItem: () => {},
   fitFolderToContent: () => {},
   applyFolderAutoSize: () => {},
@@ -171,12 +181,14 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   }),
   requestFolderThumbnails: () => {},
   getLazyThumbMap: () => EMPTY_THUMB_MAP,
+  getLazyThumbUrl: () => undefined,
   subscribeLazyThumbs: () => () => {},
   getRelations: () => [],
   subscribeIntelligence: () => () => {},
   getIntelligenceRevision: () => 0,
   getIntelligenceRootPath: () => null,
   getFolderIntelligenceView: () => null,
+  getFileStatus: () => null,
   isFoldGroupExpanded: () => false,
   toggleFoldGroup: () => {},
   openFolderRuleModal: () => {},

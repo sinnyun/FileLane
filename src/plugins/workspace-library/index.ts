@@ -1,10 +1,22 @@
+import { librarySettings } from './settings';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
+import { LibraryToolsSettings } from './components/ToolsManagerDialog';
 import { LibraryWorkspace } from './components/LibraryWorkspace';
 import { libraryManifest } from './manifest';
 export { LibraryWorkspace };
 export const workspaceLibraryPlugin: FrontendPluginDefinition = {
+  settings: librarySettings,
   manifest: libraryManifest,
   apply(ctx) {
+    if (ctx.bridge.isTauri())
+      ctx.effect(() =>
+        ctx.ui.registerSettings({
+          id: 'library-tools',
+          title: '归档工具',
+          order: 45,
+          component: LibraryToolsSettings,
+        }),
+      );
     ctx.effect(() =>
       ctx.workspace.registerWorkspace(libraryManifest.id, {
         id: libraryManifest.id,

@@ -15,6 +15,7 @@ import { featureWebHostBridgePlugin } from '@plugins/feature-web-host-bridge';
 import { uiDialogsPlugin } from '@plugins/ui-dialogs';
 import { uiInspectorPlugin } from '@plugins/ui-inspector';
 import { uiQuicklookPlugin } from '@plugins/ui-quicklook';
+import { settingsPlugin } from './ui-settings';
 import { uiThemePlugin } from '@plugins/ui-theme';
 import { workspaceReactFlowPlugin } from '@plugins/workspace-reactflow';
 
@@ -36,5 +37,6 @@ export const BUILTIN_FRONTEND_PLUGINS: readonly FrontendPluginDefinition[] = [
   uiDialogsPlugin,
   uiInspectorPlugin,
   uiQuicklookPlugin,
+  settingsPlugin,
   uiThemePlugin,
 ];

@@ -9,6 +9,7 @@ export const featureLayerGizmoPlugin: FrontendPluginDefinition = {
       const disposeOverlay = ctx.ui.registerCanvasOverlay({
         id: 'layer-gizmo-overlay',
         order: 50,
+        space: 'world',
         component: LayerGizmoOverlay,
       });
 

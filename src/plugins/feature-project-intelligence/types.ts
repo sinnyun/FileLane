@@ -31,6 +31,7 @@ export const POLICY_LABELS: Record<FolderInferencePolicy, string> = {
 
 export interface FileStatusInfo {
   relPath: string;
+  stage: WorkStage;
   delivered: boolean;
   needsReview: boolean;
   materials: string[];
@@ -57,6 +58,7 @@ export interface FolderFoldView {
   activeMaterialLens: string | null;
   /** File relPaths inside this folder that belong to the active material lens (incl. sub-materials). */
   lensMatchedRelPaths: Set<string>;
+  inspectedRelPath: string | null;
   /** Total cross-directory evolution edge count involving this folder. */
   crossDirPairCount: number;
 }
@@ -92,6 +94,7 @@ export interface StageColumnData {
 }
 
 export interface VersionPeekTarget {
+  sourceId?: string;
   primaryRelPath: string;
   memberRelPaths: string[];
   title: string;
@@ -126,6 +129,9 @@ export interface RecordDeliveryInput {
 
 export interface ProjectIntelligenceApi {
   getSnapshot(): IntelligenceSnapshot | null;
+  isEnabled(): boolean;
+  setEnabled(enabled: boolean): Promise<void>;
+  toggleEnabled(): Promise<void>;
   isAnalyzing(): boolean;
   getConfig(): ProjectIntelligenceConfig;
   getDefaultRules(): FolderRule[];
@@ -138,7 +144,11 @@ export interface ProjectIntelligenceApi {
   getRevision(): number;
   subscribe(listener: () => void): () => void;
   getFolderView(folderAbsPath: string | null): FolderFoldView | null;
+  getFileStatus(path: string): FileStatusInfo | null;
   isFoldGroupExpanded(key: string): boolean;
+  getExpandedFoldKeys(): ReadonlySet<string>;
+  getSeparateMembers(): ReadonlySet<string>;
+  toggleSeparateMember(relPath: string): void;
   toggleFoldGroup(key: string): void;
   getActiveMaterialLens(): string | null;
   setActiveMaterialLens(name: string | null): void;

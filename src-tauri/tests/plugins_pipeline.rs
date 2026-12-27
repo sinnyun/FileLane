@@ -784,6 +784,7 @@ async fn bench_real_folder_pipeline() {
             serde_json::to_value(RequestThumbBatchRequest {
                 generation: Some(1),
                 items: img_tasks.clone(),
+                silent: false,
             })
             .unwrap(),
         )
@@ -814,6 +815,7 @@ async fn bench_real_folder_pipeline() {
             serde_json::to_value(RequestThumbBatchRequest {
                 generation: Some(2),
                 items: img_tasks,
+                silent: false,
             })
             .unwrap(),
         )

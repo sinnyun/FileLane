@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
 import LayersIcon from 'kubai-icons-react/line/icons/layers';
 import XIcon from 'kubai-icons-react/line/icons/x';
+import { FileCoverFlow } from '@shared/FileCoverFlow';
 import type { CanvasItem, IndexedEntrySummary } from '@shared/domain';
-import { getFormatBadge, indexedEntryToPreviewItem, parseVersionEntries } from './nodes/helpers';
+import { getFormatBadge, indexedEntryToPreviewItem, parseVersionEntries, versionFile } from './nodes/helpers';
 import { NodeKindIcon } from './nodes/BaseCanvasNode';
-import { VirtualScrollGrid } from './VirtualScrollGrid';
+import { VirtualScrollGrid } from '@shared/VirtualScrollGrid';
 import type { FolderChildrenPage, QuickPeekMode } from '../types/workspaceActions';
 
 export interface QuickPeekPopoverProps {
@@ -25,6 +26,7 @@ export interface QuickPeekPopoverProps {
   onClose: () => void;
   onModeChange: (mode: QuickPeekMode) => void;
   onSelectVersion: (itemId: string, versionId: string) => void;
+  onDragFile?: import('../types/workspaceActions').WorkspaceActions['startChildDrag'];
   onPinRef: (sourceFolderId: string, child: CanvasItem) => void;
   onOpenLightbox: (child: CanvasItem) => void;
 }
@@ -58,6 +60,7 @@ export function QuickPeekPopover({
   onClose,
   onModeChange,
   onSelectVersion,
+  onDragFile,
   onPinRef,
   onOpenLightbox,
 }: QuickPeekPopoverProps) {
@@ -222,13 +225,15 @@ export function QuickPeekPopover({
     [lazyEntryById, requestFolderThumbnails],
   );
 
+  const panelWidth = mode === 'version' ? 620 : POPOVER_WIDTH;
+  const panelHeight = mode === 'version' ? 510 : POPOVER_HEIGHT;
   const left =
     typeof window !== 'undefined'
-      ? Math.max(12, Math.min(anchorX, window.innerWidth - POPOVER_WIDTH - 12))
+      ? Math.max(12, Math.min(anchorX, window.innerWidth - panelWidth - 12))
       : anchorX;
   const top =
     typeof window !== 'undefined'
-      ? Math.max(12, Math.min(anchorY, window.innerHeight - POPOVER_HEIGHT - 12))
+      ? Math.max(12, Math.min(anchorY, window.innerHeight - panelHeight - 12))
       : anchorY;
 
   const versions = parseVersionEntries(item);
@@ -239,8 +244,15 @@ export function QuickPeekPopover({
 
   return (
     <div
+      data-canvas-drag-source=""
       className={closing ? 'fl-rf-quickpeek is-closing' : 'fl-rf-quickpeek'}
-      style={{ left: `${left}px`, top: `${top}px`, width: `${POPOVER_WIDTH}px` }}
+      style={{
+        left,
+        top,
+        width: panelWidth,
+        maxWidth: 'calc(100vw - 24px)',
+        maxHeight: `min(${panelHeight}px, calc(100vh - 24px))`,
+      }}
       role="dialog"
       aria-label="悬浮速览面板"
       data-testid="quick-peek-popover"
@@ -333,8 +345,11 @@ export function QuickPeekPopover({
                     title={
                       isSubFolder
                         ? `点击进入「${child.title}」`
-                        : `${child.title}（点击放大，按钮钉到画布）`
+                        : `${child.title}（点击放大，拖到画布创建引用）`
                     }
+                    onPointerDown={(event) => {
+                      if (!(event.target as Element).closest('button')) onDragFile?.(item.id, child, event);
+                    }}
                     onClick={() => {
                       if (isSubFolder && isLazy && child.sourcePath) {
                         const nextPath = child.sourcePath;
@@ -391,32 +406,16 @@ export function QuickPeekPopover({
           {versions.length === 0 ? (
             <div className="fl-rf-quickpeek-empty">该节点尚未记录多版本历史</div>
           ) : (
-            <div className="fl-rf-version-list">
-              {versions.map((ver) => {
-                const active = ver.id === activeVersionId;
-                return (
-                  <button
-                    key={ver.id}
-                    type="button"
-                    className={active ? 'fl-rf-version-row is-active' : 'fl-rf-version-row'}
-                    onClick={() => onSelectVersion(item.id, ver.id)}
-                  >
-                    <span
-                      className="fl-rf-version-swatch"
-                      style={{ background: ver.color || '#004369' }}
-                    />
-                    <span className="fl-rf-version-info">
-                      <span className="fl-rf-version-label">{ver.label}</span>
-                      <span className="fl-rf-version-time">
-                        {ver.timestamp}
-                        {active ? ' · 当前封面' : ''}
-                      </span>
-                    </span>
-                    <span className="fl-rf-version-ext">{ver.ext.toUpperCase()}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <FileCoverFlow
+              items={versions}
+              onDragFile={(version, event) => onDragFile?.(item.id, versionFile(item, version), event)}
+              selectedId={activeVersionId}
+              cover={(v) => ({ id: v.id, name: v.label, format: v.ext, color: v.color, url: v.url })}
+              onChoose={(v) => {
+                if (v.id !== activeVersionId) onSelectVersion(item.id, v.id);
+              }}
+              renderDetails={(v) => <span>{v.timestamp} · 当前封面</span>}
+            />
           )}
         </div>
       )}

@@ -1,6 +1,24 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Service, type Context } from 'cordis';
-import type { CanvasItem, CanvasRelation } from '@shared/domain';
+import type { CanvasItem, CanvasRelation, Point2D } from '@shared/domain';
+
+export interface SettingsSection {
+  id: string;
+  title: string;
+  order?: number;
+  fields?: readonly SettingField[];
+  component?: ComponentType<{ ctx: Context }>;
+}
+export type SettingField = { label: string; subscribe?: (cb: () => void) => () => void } & (
+  | { type: 'toggle'; value: boolean; change: (value: boolean) => void }
+  | {
+      type: 'select';
+      value: string;
+      options: readonly { id: string; label: string }[];
+      change: (value: string) => void;
+    }
+  | { type: 'range'; value: number; min: number; max: number; change: (value: number) => void }
+);
 
 export interface ToolbarActionSlot {
   id: string;
@@ -65,10 +83,17 @@ export interface ContextMenuItemSlot {
   onSelect: (targetIds: string[], menuCtx?: ContextMenuContext) => void;
 }
 
+export interface CanvasCoordinates {
+  bounds(): DOMRect | null;
+  toWorld(point: Point2D): Point2D;
+}
+
 export interface CanvasOverlaySlot {
   id: string;
   order?: number;
-  component: ComponentType<{ ctx: Context }>;
+  /** World overlays pan and zoom with the workspace. Other overlays stay in the shell. */
+  space?: 'world' | 'screen';
+  component: ComponentType<{ ctx: Context; canvas?: CanvasCoordinates }>;
 }
 
 export interface OmniModalSlot {
@@ -96,6 +121,8 @@ export interface ToastItem {
 
 export interface UISnapshot {
   toolbarActions: ToolbarActionSlot[];
+  titleActions: ToolbarActionSlot[];
+  settings: SettingsSection[];
   sidebarPanels: SidebarPanelSlot[];
   leftTreeTabs: LeftTreeTabSlot[];
   contextMenuItems: ContextMenuItemSlot[];
@@ -111,8 +138,33 @@ function sortByOrder<T extends { order?: number }>(items: Iterable<T>): T[] {
   return Array.from(items).sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
 }
 
+export interface CanvasFileDrag {
+  item: CanvasItem;
+  sourceId?: string;
+  onPlaced?: () => void;
+}
+
+type FileDragHandler = (event: React.PointerEvent<HTMLElement>, drag: CanvasFileDrag) => void;
+
 export class UIService extends Service {
+  private fileDragHandler?: FileDragHandler;
+
+  registerCanvasFileDrag(handler: FileDragHandler) {
+    this.fileDragHandler = handler;
+    return () => {
+      if (this.fileDragHandler === handler) this.fileDragHandler = undefined;
+    };
+  }
+
+  startCanvasFileDrag(event: React.PointerEvent<HTMLElement>, drag: CanvasFileDrag) {
+    if (!this.fileDragHandler) return false;
+    this.fileDragHandler(event, drag);
+    return true;
+  }
+
   private readonly toolbarActions: Map<string, ToolbarActionSlot> = new Map();
+  private readonly titleActions: Map<string, ToolbarActionSlot> = new Map();
+  private readonly settings: Map<string, SettingsSection> = new Map();
   private readonly sidebarPanels: Map<string, SidebarPanelSlot> = new Map();
   private readonly leftTreeTabs: Map<string, LeftTreeTabSlot> = new Map();
   private readonly contextMenuItems: Map<string, ContextMenuItemSlot> = new Map();
@@ -124,6 +176,8 @@ export class UIService extends Service {
   private toastSeq = 0;
   private cachedSnapshot: UISnapshot = {
     toolbarActions: [],
+    titleActions: [],
+    settings: [],
     sidebarPanels: [],
     leftTreeTabs: [],
     contextMenuItems: [],
@@ -135,6 +189,28 @@ export class UIService extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'ui', true);
+  }
+
+  registerSettings(slot: SettingsSection): () => void {
+    this.settings.set(slot.id, slot);
+    this.invalidate();
+    return () => {
+      if (this.settings.get(slot.id) === slot) {
+        this.settings.delete(slot.id);
+        this.invalidate();
+      }
+    };
+  }
+
+  registerTitleAction(slot: ToolbarActionSlot): () => void {
+    this.titleActions.set(slot.id, slot);
+    this.invalidate();
+    return () => {
+      if (this.titleActions.get(slot.id) === slot) {
+        this.titleActions.delete(slot.id);
+        this.invalidate();
+      }
+    };
   }
 
   registerToolbarAction(slot: ToolbarActionSlot): () => void {
@@ -277,6 +353,8 @@ export class UIService extends Service {
   private invalidate(): void {
     this.cachedSnapshot = {
       toolbarActions: sortByOrder(this.toolbarActions.values()),
+      titleActions: sortByOrder(this.titleActions.values()),
+      settings: sortByOrder(this.settings.values()),
       sidebarPanels: sortByOrder(this.sidebarPanels.values()),
       leftTreeTabs: sortByOrder(this.leftTreeTabs.values()),
       contextMenuItems: sortByOrder(this.contextMenuItems.values()),

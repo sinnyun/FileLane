@@ -635,6 +635,7 @@ pub async fn handle_drag(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+        let path = crate::core::win_path::to_os_path(path);
         let (sender, receiver) = tokio::sync::oneshot::channel();
         rf_win::sta::run_drag(move |owner| {
             let result = rf_win::dnd::drag_downloads(owner, 0, &[path], button)

@@ -57,6 +57,36 @@ export function toProjectRelPath(rootPath: string | null, absPath: string): stri
   return full;
 }
 
+const statusBySnapshot = new WeakMap<IntelligenceSnapshot, Map<string, FileStatusInfo>>();
+
+/** Use the same file identity in folders, references and tracks. Backups usually have no inferred material. */
+export function fileStatuses(snapshot: IntelligenceSnapshot) {
+  const cached = statusBySnapshot.get(snapshot);
+  if (cached) return cached;
+  const statuses = new Map<string, FileStatusInfo>();
+  for (const { relPath, stage, delivered, needsReview, materials } of snapshot.files) {
+    statuses.set(relPath, { relPath, stage, delivered, needsReview, materials: [...materials] });
+  }
+  for (const material of snapshot.materials) {
+    for (const rel of material.fileRelPaths) {
+      const status = statuses.get(rel);
+      if (status && !status.materials.includes(material.name)) status.materials.push(material.name);
+    }
+  }
+  for (const folder of snapshot.folderFolds) {
+    for (const group of folder.foldedGroups) {
+      const primary = statuses.get(group.primaryRelPath);
+      if (!primary) continue;
+      for (const rel of group.hiddenRelPaths) {
+        const member = statuses.get(rel);
+        if (member && !member.materials.length) member.materials = primary.materials;
+      }
+    }
+  }
+  statusBySnapshot.set(snapshot, statuses);
+  return statuses;
+}
+
 /**
  * Compute per-folder folding, atlas grouping, role badge metadata, and file status
  * lookup from the current backend IntelligenceSnapshot.
@@ -67,6 +97,8 @@ export function computeFolderView(
   foldMode: boolean,
   expandedFoldKeys: ReadonlySet<string>,
   activeMaterialLens: string | null = null,
+  separateMembers: ReadonlySet<string> = new Set(),
+  inspectedRelPath: string | null = null,
 ): FolderFoldView | null {
   if (!snapshot || !folderAbsPath) {
     return null;
@@ -88,7 +120,7 @@ export function computeFolderView(
     foldHiddenByPrimary.set(grp.primaryRelPath, grp.hiddenRelPaths);
     if (foldMode && !expandedFoldKeys.has(grp.primaryRelPath)) {
       for (const rel of grp.hiddenRelPaths) {
-        hiddenRelPaths.add(rel);
+        if (!separateMembers.has(rel)) hiddenRelPaths.add(rel);
       }
     }
   }
@@ -97,7 +129,7 @@ export function computeFolderView(
     atlasByCover.set(atlas.coverRelPath, atlas);
     if (foldMode && !expandedFoldKeys.has(atlas.coverRelPath)) {
       for (const rel of atlas.memberRelPaths) {
-        if (rel !== atlas.coverRelPath) {
+        if (rel !== atlas.coverRelPath && !separateMembers.has(rel)) {
           hiddenRelPaths.add(rel);
         }
       }
@@ -116,15 +148,12 @@ export function computeFolderView(
       }
     }
   }
+  const statuses = fileStatuses(snapshot);
   for (const file of snapshot.files) {
     if (file.folderRelPath.toLowerCase() === folderRelLower) {
-      fileStatusByRelPath.set(file.relPath, {
-        relPath: file.relPath,
-        delivered: file.delivered,
-        needsReview: file.needsReview,
-        materials: file.materials,
-      });
-      if (lensNames.size > 0 && file.materials.some((m) => lensNames.has(m))) {
+      const status = statuses.get(file.relPath)!;
+      fileStatusByRelPath.set(file.relPath, status);
+      if (lensNames.size > 0 && status.materials.some((m) => lensNames.has(m))) {
         lensMatchedRelPaths.add(file.relPath);
       }
     }
@@ -147,13 +176,14 @@ export function computeFolderView(
     stageLabel: WORK_STAGE_LABELS[foldSummary.stage] ?? foldSummary.stage,
     policyLabel: POLICY_LABELS[foldSummary.policy] ?? foldSummary.policy,
     totalCount: foldSummary.totalCount,
-    visibleCount: foldSummary.visibleCount,
+    visibleCount: Math.max(0, foldSummary.totalCount - hiddenRelPaths.size),
     hiddenCount: hiddenRelPaths.size,
     hiddenRelPaths,
     foldHiddenByPrimary,
     atlasByCover,
     fileStatusByRelPath,
     activeMaterialLens,
+    inspectedRelPath,
     lensMatchedRelPaths,
     crossDirPairCount,
   };
@@ -283,6 +313,8 @@ const SWIMLANE_STAGE_DEFS: ReadonlyArray<{
 export function buildStageTrackColumns(
   snapshot: IntelligenceSnapshot,
   foldMode: boolean,
+  expanded: ReadonlySet<string> = new Set(),
+  separateMembers: ReadonlySet<string> = new Set(),
 ): StageColumnData[] {
   const hiddenSet = new Set<string>();
   const foldedByPrimary = new Map<string, string[]>();
@@ -290,7 +322,7 @@ export function buildStageTrackColumns(
   for (const ff of snapshot.folderFolds) {
     for (const grp of ff.foldedGroups) {
       foldedByPrimary.set(grp.primaryRelPath, grp.hiddenRelPaths);
-      if (foldMode) {
+      if (foldMode && !expanded.has(grp.primaryRelPath)) {
         for (const h of grp.hiddenRelPaths) {
           hiddenSet.add(h);
         }
@@ -298,10 +330,8 @@ export function buildStageTrackColumns(
     }
     for (const atlas of ff.atlasGroups) {
       const members = atlas.memberRelPaths.filter((p) => p !== atlas.coverRelPath);
-      if (members.length > 0 && !foldedByPrimary.has(atlas.coverRelPath)) {
-        foldedByPrimary.set(atlas.coverRelPath, members);
-      }
-      if (foldMode) {
+      foldedByPrimary.set(atlas.coverRelPath, [...new Set([...(foldedByPrimary.get(atlas.coverRelPath) ?? []), ...members])]);
+      if (foldMode && !expanded.has(atlas.coverRelPath)) {
         for (const h of members) {
           hiddenSet.add(h);
         }
@@ -309,16 +339,17 @@ export function buildStageTrackColumns(
     }
   }
 
+  const statuses = fileStatuses(snapshot);
   const buckets = new Map<WorkStage, TrackStageFile[]>();
   for (const def of SWIMLANE_STAGE_DEFS) {
     buckets.set(def.stage, []);
   }
 
   for (const f of snapshot.files) {
-    if (f.isBackup || f.isNoise || f.policy === 'ignore') {
+    if (f.isNoise || f.policy === 'ignore') {
       continue;
     }
-    if (foldMode && hiddenSet.has(f.relPath)) {
+    if (hiddenSet.has(f.relPath) && !separateMembers.has(f.relPath)) {
       continue;
     }
     let bucketStage: WorkStage;
@@ -351,7 +382,7 @@ export function buildStageTrackColumns(
       isPackage: f.isPackage,
       foldedCount: foldedRelPaths.length,
       foldedRelPaths,
-      materials: f.materials,
+      materials: statuses.get(f.relPath)!.materials,
     });
   }
 
@@ -398,6 +429,7 @@ export interface IntelligenceStore {
   foldMode: boolean;
   canvasDisplayMode: CanvasDisplayMode;
   expandedFoldKeys: Set<string>;
+  separateMembers: Set<string>;
   activeMaterialLens: string | null;
   inspectedFileRelPath: string | null;
   ruleModalTarget: RuleModalTarget | null;
@@ -409,6 +441,7 @@ export interface IntelligenceStore {
 }
 
 export function createIntelligenceStore(): IntelligenceStore {
+  let projectKey: string | null = null;
   const store: IntelligenceStore = {
     snapshot: null,
     analyzing: false,
@@ -417,6 +450,7 @@ export function createIntelligenceStore(): IntelligenceStore {
     foldMode: true,
     canvasDisplayMode: 'spatial',
     expandedFoldKeys: new Set(),
+    separateMembers: new Set(),
     activeMaterialLens: null,
     inspectedFileRelPath: null,
     ruleModalTarget: null,
@@ -425,6 +459,17 @@ export function createIntelligenceStore(): IntelligenceStore {
     revision: 0,
     listeners: new Set(),
     notify() {
+      const root = store.snapshot ? normalizePath(store.snapshot.rootPath).toLowerCase() : null;
+      if (root !== null) {
+        if (projectKey !== null && projectKey !== root) {
+          store.expandedFoldKeys = new Set();
+          store.separateMembers = new Set();
+          store.versionPeekTarget = null;
+          store.activeMaterialLens = null;
+          store.inspectedFileRelPath = null;
+        }
+        projectKey = root;
+      }
       store.revision += 1;
       for (const listener of store.listeners) {
         listener();

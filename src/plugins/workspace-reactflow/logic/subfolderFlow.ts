@@ -4,6 +4,57 @@ export const SUBFOLDER_COLUMN_GAP = 96;
 export const SUBFOLDER_ROW_GAP = 32;
 export const DEFAULT_SUBFOLDER_NODE_WIDTH = 320;
 export const DEFAULT_SUBFOLDER_NODE_HEIGHT = 210;
+export const FOLDER_CAPSULE_SIZE = { width: 200, height: 44 };
+
+/** Toggle the folder's presentation while keeping its connected subtree intact. */
+export function buildToggleFolderCapsulePlan(
+  items: ReadonlyMap<string, CanvasItem>,
+  relations: ReadonlyMap<string, CanvasRelation>,
+  itemId: string,
+): Array<{ id: string } & Partial<CanvasItem>> {
+  const item = items.get(itemId);
+  if (!isFolderLike(item)) {
+    return [];
+  }
+  const metadata = { ...item.metadata };
+  let size = FOLDER_CAPSULE_SIZE;
+  if (metadata.folderCapsule === true) {
+    const width = metadata.folderCapsuleWidth;
+    const height = metadata.folderCapsuleHeight;
+    size = {
+      width:
+        typeof width === 'number' && Number.isFinite(width) && width > 0
+          ? width
+          : DEFAULT_SUBFOLDER_NODE_WIDTH,
+      height:
+        typeof height === 'number' && Number.isFinite(height) && height > 0
+          ? height
+          : DEFAULT_SUBFOLDER_NODE_HEIGHT,
+    };
+    // Graph patches merge metadata, so explicitly clear the persisted flags.
+    metadata.folderCapsule = false;
+    metadata.folderCapsuleWidth = null;
+    metadata.folderCapsuleHeight = null;
+  } else {
+    metadata.folderCapsule = true;
+    metadata.folderCapsuleWidth = item.size.width;
+    metadata.folderCapsuleHeight = item.size.height;
+  }
+  const nextItems = new Map(items);
+  nextItems.set(itemId, { ...item, size, metadata });
+  const patches: Array<{ id: string } & Partial<CanvasItem>> = [{ id: itemId, size, metadata }];
+  for (const [id, position] of computeSubfolderTreeLayout(nextItems, relations, itemId)) {
+    const current = nextItems.get(id);
+    if (
+      current &&
+      (Math.round(current.position.x) !== position.x ||
+        Math.round(current.position.y) !== position.y)
+    ) {
+      patches.push({ id, position });
+    }
+  }
+  return patches;
+}
 
 const MAX_TREE_GUARD = 200;
 
@@ -22,10 +73,7 @@ function getExpandedOrder(item: CanvasItem): number {
     : Number.MAX_SAFE_INTEGER;
 }
 
-function isSubfolderTreeEdge(
-  rel: CanvasRelation,
-  items: ReadonlyMap<string, CanvasItem>,
-): boolean {
+function isSubfolderTreeEdge(rel: CanvasRelation, items: ReadonlyMap<string, CanvasItem>): boolean {
   if (rel.kind !== 'contains' || rel.sourceId === rel.targetId) {
     return false;
   }
@@ -202,7 +250,8 @@ export function computeSubfolderTreeLayout(
     }
     let childrenTotal = 0;
     for (let i = 0; i < children.length; i += 1) {
-      childrenTotal += subtreeHeights.get(children[i]!) ?? items.get(children[i]!)?.size.height ?? 0;
+      childrenTotal +=
+        subtreeHeights.get(children[i]!) ?? items.get(children[i]!)?.size.height ?? 0;
       if (i > 0) {
         childrenTotal += rowGap;
       }
@@ -322,6 +371,62 @@ export interface OpenSubFolderPlan {
   treeRootId: string;
 }
 
+/** Materialize a sidebar path and compact its intermediate folders on the canvas. */
+export function buildOpenSubfolderPathPlan(
+  items: ReadonlyMap<string, CanvasItem>,
+  relations: ReadonlyMap<string, CanvasRelation>,
+  path: readonly CanvasItem[],
+): OpenSubFolderPlan | null {
+  const root = path[0];
+  if (!root || path.length < 2 || !isFolderLike(items.get(root.id))) {
+    return null;
+  }
+  const nextItems = new Map(items);
+  let nextRelations = new Map(relations);
+  const opened: string[] = [];
+  let parentId = root.id;
+  for (const folder of path.slice(1)) {
+    const plan = buildOpenSubFolderPlan(nextItems, nextRelations, parentId, folder);
+    if (!plan || plan.targetId === root.id || opened.includes(plan.targetId)) {
+      return null;
+    }
+    for (const item of plan.upserts) {
+      nextItems.set(item.id, item);
+    }
+    for (const patch of plan.patches) {
+      const item = nextItems.get(patch.id);
+      if (item) nextItems.set(item.id, { ...item, ...patch });
+    }
+    nextRelations = plan.relations;
+    parentId = plan.targetId;
+    opened.push(parentId);
+  }
+  const targetId = parentId;
+  for (const id of opened) {
+    const isCompact = nextItems.get(id)?.metadata.folderCapsule === true;
+    if ((id === targetId && isCompact) || (id !== targetId && !isCompact)) {
+      for (const patch of buildToggleFolderCapsulePlan(nextItems, nextRelations, id)) {
+        const item = nextItems.get(patch.id);
+        if (item) nextItems.set(item.id, { ...item, ...patch });
+      }
+    }
+  }
+  const upserts: CanvasItem[] = [];
+  const patches: OpenSubFolderPlan['patches'] = [];
+  for (const [id, item] of nextItems) {
+    if (!items.has(id)) upserts.push(item);
+    else if (items.get(id) !== item) patches.push(item);
+  }
+  return {
+    targetId,
+    alreadyExpanded: upserts.length === 0 && patches.length === 0,
+    upserts,
+    patches,
+    relations: nextRelations,
+    treeRootId: findSubfolderTreeRoot(nextItems, nextRelations, root.id),
+  };
+}
+
 /**
  * Computes an atomic, undoable graph update to expand a subfolder card as a
  * connected folder node directly to the right of `parentFolderId`, reflowing
@@ -401,10 +506,7 @@ export function buildOpenSubFolderPlan(
       parent.size.width,
       DEFAULT_SUBFOLDER_NODE_WIDTH,
     ),
-    height: Math.max(
-      existing?.size.height ?? subFolder.size.height,
-      DEFAULT_SUBFOLDER_NODE_HEIGHT,
-    ),
+    height: Math.max(existing?.size.height ?? subFolder.size.height, DEFAULT_SUBFOLDER_NODE_HEIGHT),
   };
   const initialPos: Point2D = {
     x: parent.position.x + parent.size.width + (options?.columnGap ?? SUBFOLDER_COLUMN_GAP),

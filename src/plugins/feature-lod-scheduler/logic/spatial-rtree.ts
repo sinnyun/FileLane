@@ -5,6 +5,7 @@ import type { SpatialEntry } from '../types';
 function toSpatialEntry(item: CanvasItem): SpatialEntry {
   return {
     id: item.id,
+    parentGroupId: item.parentGroupId,
     minX: item.position.x,
     minY: item.position.y,
     maxX: item.position.x + Math.max(0, item.size.width),
@@ -36,14 +37,24 @@ export class SpatialRTree {
     }
   }
 
-  upsert(item: CanvasItem): void {
+  upsert(item: CanvasItem): boolean {
     const existing = this.entries.get(item.id);
+    const next = toSpatialEntry(item);
+    if (
+      existing &&
+      existing.minX === next.minX &&
+      existing.minY === next.minY &&
+      existing.maxX === next.maxX &&
+      existing.maxY === next.maxY &&
+      existing.parentGroupId === next.parentGroupId
+    )
+      return false;
     if (existing) {
       this.tree.remove(existing);
     }
-    const next = toSpatialEntry(item);
     this.entries.set(item.id, next);
     this.tree.insert(next);
+    return true;
   }
 
   remove(id: string): void {

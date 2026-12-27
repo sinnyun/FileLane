@@ -231,6 +231,12 @@ mod win_impl {
         }
     }
 
+    // The index uses '/' for stable keys. SHParseDisplayName needs native
+    // separators for drive and UNC paths. Keep shell namespace names intact.
+    fn shell_path(raw: &str) -> PathBuf {
+        crate::core::win_path::to_os_path(raw)
+    }
+
     fn to_target(
         kind: ShellMenuTargetKind,
         paths: &[String],
@@ -242,7 +248,7 @@ mod win_impl {
                     .filter(|s| !s.trim().is_empty())
                     .or_else(|| paths.first().map(|s| s.as_str()))
                     .ok_or_else(|| "缺少目标目录".to_string())?;
-                Ok(ShellTarget::Background(PathBuf::from(raw)))
+                Ok(ShellTarget::Background(shell_path(raw)))
             }
             ShellMenuTargetKind::One => {
                 let raw = paths
@@ -251,13 +257,13 @@ mod win_impl {
                     .filter(|s| !s.trim().is_empty())
                     .or_else(|| dir.filter(|s| !s.trim().is_empty()))
                     .ok_or_else(|| "缺少目标路径".to_string())?;
-                Ok(ShellTarget::One(PathBuf::from(raw)))
+                Ok(ShellTarget::One(shell_path(raw)))
             }
             ShellMenuTargetKind::Items => {
                 let list: Vec<PathBuf> = paths
                     .iter()
                     .filter(|s| !s.trim().is_empty())
-                    .map(PathBuf::from)
+                    .map(|path| shell_path(path))
                     .collect();
                 if list.is_empty() {
                     return Err("缺少目标文件或文件夹".to_string());
@@ -415,7 +421,7 @@ mod win_impl {
             .paths
             .iter()
             .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
+            .map(|path| shell_path(path))
             .collect();
         let Some(ext) = rf_win::openwith::ext_for_items(&paths) else {
             return Ok(ShellListOpenWithResponse {
@@ -459,7 +465,7 @@ mod win_impl {
             .paths
             .iter()
             .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
+            .map(|path| shell_path(path))
             .collect();
         if paths.is_empty() {
             return Err("缺少目标文件".to_string());
@@ -502,7 +508,7 @@ mod win_impl {
             .paths
             .iter()
             .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
+            .map(|path| shell_path(path))
             .collect();
         let kind = match req.mode {
             ClipboardMode::Copy => rf_win::fileops::Transfer::Copy,
@@ -728,6 +734,29 @@ pub fn flush_clipboard_on_exit() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn builds_shell_menu_for_indexed_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shot 004 中文.png");
+        image::RgbaImage::new(2, 2).save(&path).unwrap();
+        for indexed in [false, true] {
+            let format_path = |p: &std::path::Path| {
+                let raw = p.display().to_string();
+                if indexed { raw.replace('\\', "/") } else { raw }
+            };
+            let menu = build_menu(ShellMenuTargetRequest {
+                target_kind: ShellMenuTargetKind::Items,
+                paths: vec![format_path(&path)],
+                dir: Some(format_path(dir.path())),
+                extended: false,
+            }).unwrap_or_else(|e| panic!("indexed={indexed}: {e}"));
+            let session_id = menu.session_id.unwrap();
+            release_menu(ShellReleaseMenuRequest { session_id }).unwrap();
+            assert!(menu.supported);
+        }
+    }
 
     fn leaf(id: u32, label: &str, verb: &str) -> ShellMenuItemDto {
         ShellMenuItemDto {

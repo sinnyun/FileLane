@@ -1,4 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { FileCoverFlow } from '@shared/FileCoverFlow';
+import { createPortal } from 'react-dom';
+import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { CanvasFileActions } from './ProjectCanvasLayer';
+import { WORK_STAGE_LABELS } from '../types';
 import type { Context } from 'cordis';
 import type { ThumbTaskDescriptor } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -49,9 +54,11 @@ interface CardContextMenuState {
 
 export interface MaterialTrackBoardProps {
   ctx: Context;
+  files?: CanvasFileActions;
+  onMove?: (event: ReactPointerEvent) => void;
 }
 
-export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
+export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardProps) {
   const api = (() => {
     try {
       return ctx.get('projectIntelligence') as ProjectIntelligenceApi | undefined;
@@ -65,7 +72,7 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
     () => (api ? api.getRevision() : 0),
   );
 
-  const [activeMaterialFilter, setActiveMaterialFilter] = useState<string | null>(null);
+  const activeMaterialFilter = api?.getActiveMaterialLens() ?? null;
   const [query, setQuery] = useState('');
   const [ctxMenu, setCtxMenu] = useState<CardContextMenuState | null>(null);
   const [thumbMap, setThumbMap] = useState<Map<string, string>>(() => new Map());
@@ -76,6 +83,8 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
   const analyzing = api?.isAnalyzing() ?? false;
   const activeRootPath = ctx.canvasState.getState().rootPath;
   const foldMode = api?.getFoldMode() ?? true;
+  const expanded = api?.getExpandedFoldKeys();
+  const separate = api?.getSeparateMembers();
   const inspectedRel = api?.getInspectedFileRelPath() ?? null;
 
   // Listen for generated thumbnails so cards show real design previews.
@@ -91,6 +100,7 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
         const next = new Map(prev);
         let changed = false;
         for (const item of items) {
+          if (item.lodLevel !== 'lod1' || !requestedIdsRef.current.has(item.id)) continue;
           const url = item.cachePath
             ? ctx.bridge.toAssetUrl(item.cachePath)
             : (item.assetUrl ?? '');
@@ -107,23 +117,21 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
     };
   }, [ctx, displayMode]);
 
-  // Dismiss context menu or active material highlight with Escape.
   useEffect(() => {
-    if (displayMode !== 'tracks') {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (ctxMenu) {
-          setCtxMenu(null);
-        } else if (activeMaterialFilter !== null) {
-          setActiveMaterialFilter(null);
-        }
-      }
+    if (!ctxMenu) return;
+    const dismiss = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.('.fl-track-ctx-menu')) setCtxMenu(null);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeMaterialFilter, ctxMenu, displayMode]);
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCtxMenu(null);
+    };
+    window.addEventListener('pointerdown', dismiss, true);
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('pointerdown', dismiss, true);
+      window.removeEventListener('keydown', escape);
+    };
+  }, [ctxMenu]);
 
   // Expand selected material chip to include its sub-materials.
   const activeFilterSet = useMemo(() => {
@@ -145,55 +153,78 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
     if (!inspectedRel || !snapshot) {
       return null;
     }
-    const file = snapshot.files.find((f) => f.relPath === inspectedRel);
+    const file = api?.getFileStatus(inspectedRel);
     if (!file || file.materials.length === 0) {
       return null;
     }
     return new Set(file.materials);
-  }, [inspectedRel, snapshot]);
+  }, [api, inspectedRel, snapshot]);
 
-  const { columns, materialChips, visibleFiles } = useMemo(() => {
-    if (!snapshot) {
-      return { columns: [], materialChips: [], visibleFiles: [] as TrackStageFile[] };
+  const {
+    columns,
+    rows: materialRows,
+    visibleFiles: shownFiles,
+  } = useMemo(() => {
+    if (!snapshot || displayMode !== 'tracks') {
+      return { columns: [], rows: [], visibleFiles: [] as TrackStageFile[] };
     }
     const needle = query.trim().toLowerCase();
-    const rawCols = buildStageTrackColumns(snapshot, foldMode);
-    const cols = rawCols.map((col) => {
-      if (!needle) {
-        return col;
+    const cols = buildStageTrackColumns(snapshot, foldMode, expanded, separate);
+    const buckets = new Map<string, TrackStageFile[][]>();
+    const add = (name: string, col: number, file: TrackStageFile) => {
+      let row = buckets.get(name);
+      if (!row) {
+        row = cols.map(() => []);
+        buckets.set(name, row);
       }
-      return {
-        ...col,
-        files: col.files.filter(
-          (f) =>
-            f.name.toLowerCase().includes(needle) ||
-            f.folderRelPath.toLowerCase().includes(needle) ||
-            f.materials.some((m) => m.toLowerCase().includes(needle)),
-        ),
-      };
-    });
-
-    const vFiles: TrackStageFile[] = [];
-    for (const col of cols) {
-      vFiles.push(...col.files);
-    }
-
-    const prim = snapshot.materials.filter((m) => !m.isAuxiliary);
-    const aux = snapshot.materials.filter((m) => m.isAuxiliary);
-    return {
-      columns: cols,
-      materialChips: [...prim, ...aux],
-      visibleFiles: vFiles,
+      row[col]!.push(file);
     };
-  }, [snapshot, foldMode, query]);
+    const visibleFiles: TrackStageFile[] = [];
+    cols.forEach((col, index) => {
+      for (const file of col.files) {
+        if (
+          needle &&
+          ![file.name, file.folderRelPath, ...file.materials].some((s) =>
+            s.toLowerCase().includes(needle),
+          )
+        )
+          continue;
+        visibleFiles.push(file);
+        if (!file.materials.length) add('', index, file);
+        for (const name of new Set(file.materials)) add(name, index, file);
+      }
+    });
+    const materials = new Map(snapshot.materials.map((m) => [m.name, m]));
+    const names = [...new Set([...materials.keys(), ...buckets.keys()])].filter((name) =>
+      buckets.has(name),
+    );
+    const rows = names.map((name) => {
+      const mat = materials.get(name);
+      const status = !mat
+        ? ''
+        : mat.needsReview
+          ? '需复核'
+          : mat.delivered
+            ? '已发出'
+            : mat.hasOrder
+              ? '待发出'
+              : mat.hasProduction
+                ? '缺下单稿'
+                : mat.hasDesign
+                  ? '缺制作稿'
+                  : '';
+      return { name, status, cells: buckets.get(name)! };
+    });
+    return { columns: cols, rows, visibleFiles };
+  }, [snapshot, foldMode, query, expanded, separate, displayMode]);
 
   // Queue thumbnail requests once per visible file.
   useEffect(() => {
-    if (displayMode !== 'tracks' || !snapshot || visibleFiles.length === 0) {
+    if (displayMode !== 'tracks' || !snapshot || shownFiles.length === 0) {
       return;
     }
     const batch: ThumbTaskDescriptor[] = [];
-    for (const f of visibleFiles) {
+    for (const f of shownFiles) {
       if (f.isPackage || requestedIdsRef.current.has(f.id) || thumbMap.has(f.id)) {
         continue;
       }
@@ -206,10 +237,10 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
         targetLod: 'lod1',
       });
     }
-    if (batch.length > 0) {
-      void ctx.bridge.invoke(IPC_COMMANDS.THUMB_REQUEST_BATCH, { items: batch.slice(0, 120) });
+    for (let i = 0; i < batch.length; i += 120) {
+      void ctx.bridge.invoke(IPC_COMMANDS.THUMB_REQUEST_BATCH, { items: batch.slice(i, i + 120) });
     }
-  }, [ctx, displayMode, snapshot, visibleFiles, thumbMap]);
+  }, [ctx, displayMode, snapshot, shownFiles, thumbMap]);
 
   if (!api || displayMode !== 'tracks') {
     return null;
@@ -219,7 +250,6 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
     if (!snapshot) {
       return;
     }
-    api.setCanvasDisplayMode('spatial');
     const targetAbs = folderRelPath
       ? joinRootRel(snapshot.rootPath, folderRelPath)
       : snapshot.rootPath;
@@ -242,8 +272,16 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
   };
 
   const renderFileCard = (file: TrackStageFile) => {
-    const isSelected = inspectedRel === file.relPath;
-    const isStacked = file.foldedCount > 0;
+    const isStacked =
+      !api.isFoldGroupExpanded(file.relPath) &&
+      file.foldedRelPaths.some((rel) => !api.getSeparateMembers().has(rel));
+    const isSelected =
+      !activeFilterSet &&
+      (inspectedRel === file.relPath ||
+        (isStacked &&
+          inspectedRel &&
+          file.foldedRelPaths.includes(inspectedRel) &&
+          !api.getSeparateMembers().has(inspectedRel)));
     const thumbUrl = thumbMap.get(file.id);
     const badgeColor = EXT_COLORS[file.ext] ?? '#475569';
 
@@ -274,8 +312,16 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
         key={file.relPath}
         className={cardClass}
         data-track-file={file.relPath}
+        onPointerDown={(e) =>
+          files?.drag(e, {
+            relPath: file.relPath,
+            name: file.name,
+            thumbUrl,
+            role: WORK_STAGE_LABELS[file.stage],
+          })
+        }
         data-stacked={isStacked ? 'true' : undefined}
-        title={`${file.name}\n${file.folderRelPath || '根目录'}\n单击看关联 · 双击打开 · 右键更多操作`}
+        title={`${file.name}\n${file.folderRelPath || '根目录'}\n单击看关联 · 拖到画布创建引用 · 双击打开 · 右键更多操作`}
         onClick={() => {
           setCtxMenu(null);
           api.inspectFile(file.relPath);
@@ -290,12 +336,6 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
           setCtxMenu({ file, x: e.clientX, y: e.clientY });
         }}
       >
-        {isStacked ? (
-          <>
-            <span className="fl-track-stack-layer fl-track-stack-layer--2" aria-hidden="true" />
-            <span className="fl-track-stack-layer fl-track-stack-layer--1" aria-hidden="true" />
-          </>
-        ) : null}
         <div className="fl-track-file-card-front">
           <div className="fl-track-file-thumb">
             {file.needsReview ? (
@@ -303,7 +343,7 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
             ) : file.delivered ? (
               <span className="fl-track-badge fl-track-badge--delivered">已发</span>
             ) : null}
-            {isStacked ? (
+            {file.foldedCount > 0 ? (
               <button
                 type="button"
                 className="fl-track-badge fl-track-badge--fold fl-track-badge-btn"
@@ -321,10 +361,25 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
                   });
                 }}
               >
-                ×{file.foldedCount + 1}
+                {isStacked ? '版本 ' + (file.foldedCount + 1) : '已展开'}
               </button>
             ) : null}
-            {thumbUrl ? (
+            {isStacked ? (
+              <FileCoverFlow
+                variant="mini"
+                items={[
+                  file.relPath,
+                  ...file.foldedRelPaths
+                    .filter((rel) => !api.getSeparateMembers().has(rel))
+                    .slice(0, 4),
+                ]}
+                cover={(rel) => ({
+                  id: rel,
+                  name: rel.split('/').pop() ?? rel,
+                  url: rel === file.relPath ? thumbUrl : undefined,
+                })}
+              />
+            ) : thumbUrl ? (
               <img src={thumbUrl} alt={file.name} loading="lazy" draggable={false} />
             ) : (
               <span className="fl-track-file-ext" style={{ background: badgeColor }}>
@@ -340,9 +395,11 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
 
   return (
     <section
-      className="fl-track-board"
+      data-canvas-drag-source=""
+      className="fl-track-board nodrag nopan nowheel"
+      onContextMenu={(e) => e.stopPropagation()}
       data-testid="material-track-board"
-      aria-label="阶段泳道与物料高亮视图"
+      aria-label="画布物料轨道"
       onClick={() => {
         if (ctxMenu) {
           setCtxMenu(null);
@@ -350,53 +407,21 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
       }}
     >
       <div className="fl-track-toolbar">
-        <button
-          type="button"
-          className="fl-toolbar-btn"
-          onClick={() => api.setCanvasDisplayMode('spatial')}
-          title="返回自由空间目录画布"
-        >
-          ← 空间目录
-        </button>
-
-        {materialChips.length > 0 ? (
-          <div className="fl-track-mat-chips" role="tablist" aria-label="按物料高亮筛选">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeMaterialFilter === null}
-              className={activeMaterialFilter === null ? 'fl-track-chip is-active' : 'fl-track-chip'}
-              onClick={() => setActiveMaterialFilter(null)}
-            >
-              全部
-            </button>
-            {materialChips.map((mat) => {
-              const active = activeMaterialFilter === mat.name;
-              return (
-                <button
-                  key={mat.name}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-material-chip={mat.name}
-                  className={active ? 'fl-track-chip is-active' : 'fl-track-chip'}
-                  title={mat.needsReview ? `${mat.name}（需复核）` : mat.delivered ? `${mat.name}（已发出）` : mat.name}
-                  onClick={() => setActiveMaterialFilter(active ? null : mat.name)}
-                >
-                  {mat.needsReview ? (
-                    <span className="fl-track-chip-dot is-review" />
-                  ) : mat.delivered ? (
-                    <span className="fl-track-chip-dot is-delivered" />
-                  ) : null}
-                  <span>{mat.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="fl-track-spacer" />
+        <div className="fl-track-handle" onPointerDown={onMove} title="拖动以移动轨道">
+          <span aria-hidden="true">⠿</span> 物料轨道
+          <small>
+            {materialRows.length} 行 · {shownFiles.length} 个文件
+          </small>
+        </div>
+        {activeMaterialFilter && (
+          <button
+            type="button"
+            className="fl-toolbar-btn is-active"
+            onClick={() => api.setActiveMaterialLens(null)}
+          >
+            清除高亮 ×
+          </button>
         )}
-
         <div className="fl-track-toolbar-right">
           <input
             type="search"
@@ -413,6 +438,14 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
             title="重新扫描并分析当前目录"
           >
             {analyzing ? '分析中…' : '刷新'}
+          </button>
+          <button
+            type="button"
+            className="fl-toolbar-btn"
+            aria-label="隐藏物料轨道"
+            onClick={() => api.setCanvasDisplayMode('spatial')}
+          >
+            ×
           </button>
         </div>
       </div>
@@ -454,7 +487,9 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
           {analyzing ? (
             <div>正在扫描并分析当前目录…</div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+            <div
+              style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}
+            >
               <div>打开项目或本地文件夹后，文件卡片将按阶段列平铺在这里。</div>
               {activeRootPath ? (
                 <button
@@ -470,119 +505,166 @@ export function MaterialTrackBoard({ ctx }: MaterialTrackBoardProps) {
         </div>
       ) : (
         <div className="fl-swim-lanes">
-          {columns.map((col, idx) => (
-            <section
-              key={col.stage}
-              className={idx % 2 === 1 ? 'fl-swim-col is-alt' : 'fl-swim-col'}
-              data-track-stage={col.stage}
-              aria-label={`阶段列 ${col.label}`}
-            >
+          <div
+            className="fl-track-matrix"
+            style={{
+              gridTemplateColumns: '120px repeat(' + columns.length + ', minmax(160px, 1fr))',
+            }}
+          >
+            <div className="fl-swim-col-header fl-track-corner">物料 / 进度</div>
+            {columns.map((col, index) => (
               <header
+                key={col.stage}
                 className="fl-swim-col-header"
+                data-track-stage={col.stage}
                 style={{ borderTopColor: col.accent }}
               >
-                <span className="fl-swim-num" style={{ color: col.accent }}>
-                  {col.num}
+                <span className="fl-swim-label">
+                  {col.label}
+                  {['production', 'order'].includes(col.stage) ? '文件' : ''}
                 </span>
-                <span className="fl-swim-label">{col.label}</span>
-                <span className="fl-swim-count">{col.files.length}</span>
+                <span className="fl-swim-count">
+                  {
+                    new Set(materialRows.flatMap((row) => row.cells[index]!.map((f) => f.relPath)))
+                      .size
+                  }
+                </span>
               </header>
-              <div className="fl-swim-col-body">
-                {col.files.length === 0 ? (
-                  <div className="fl-swim-empty">暂无文件</div>
-                ) : (
-                  <div className="fl-swim-grid">{col.files.map(renderFileCard)}</div>
-                )}
+            ))}
+            {materialRows.map(({ name, status, cells }) => (
+              <div key={name} className="fl-material-row" data-track-material={name}>
+                <div className="fl-material-name">
+                  {name ? (
+                    <button
+                      type="button"
+                      data-material-chip={name}
+                      aria-pressed={activeMaterialFilter === name}
+                      onClick={() => api.toggleMaterialLens(name)}
+                      title={'高亮目录内关联文件 · ' + name}
+                    >
+                      {name}
+                    </button>
+                  ) : (
+                    <span>未归类</span>
+                  )}
+                  {status && <small data-status={status}>{status}</small>}
+                </div>
+                {cells.map((cell, i) => (
+                  <div key={columns[i]!.stage} className="fl-track-cell">
+                    {cell.length ? (
+                      cell.map(renderFileCard)
+                    ) : (
+                      <span className="fl-track-gap">—</span>
+                    )}
+                  </div>
+                ))}
               </div>
-            </section>
-          ))}
+            ))}
+          </div>
+          {!materialRows.length && (
+            <div className="fl-track-empty">{query ? '没有匹配的文件' : '暂无可关联的文件'}</div>
+          )}
         </div>
       )}
 
-      {ctxMenu ? (
-        <div
-          className="fl-track-ctx-menu"
-          data-testid="track-card-context-menu"
-          role="menu"
-          style={{
-            left: Math.max(8, Math.min(ctxMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1280) - 210)),
-            top: Math.max(8, Math.min(ctxMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 720) - 200)),
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="fl-track-ctx-item"
-            onClick={() => {
-              const target = ctxMenu.file;
-              setCtxMenu(null);
-              void api.openFileInSystemApp(target.relPath);
-            }}
-          >
-            用系统软件打开
-          </button>
-          {ctxMenu.file.foldedCount > 0 ? (
-            <button
-              type="button"
-              role="menuitem"
-              className="fl-track-ctx-item"
-              onClick={() => {
-                const { file, x, y } = ctxMenu;
-                setCtxMenu(null);
-                api.openVersionPeek({
-                  primaryRelPath: file.relPath,
-                  memberRelPaths: file.foldedRelPaths,
-                  title: file.name,
-                  anchorX: x,
-                  anchorY: y,
-                });
+      {ctxMenu
+        ? createPortal(
+            <div
+              className="fl-track-ctx-menu"
+              data-testid="track-card-context-menu"
+              role="menu"
+              style={{
+                left: Math.max(
+                  8,
+                  Math.min(
+                    ctxMenu.x,
+                    (typeof window !== 'undefined' ? window.innerWidth : 1280) - 210,
+                  ),
+                ),
+                top: Math.max(
+                  8,
+                  Math.min(
+                    ctxMenu.y,
+                    (typeof window !== 'undefined' ? window.innerHeight : 720) - 200,
+                  ),
+                ),
               }}
+              onClick={(e) => e.stopPropagation()}
             >
-              查看版本速览 (×{ctxMenu.file.foldedCount + 1})
-            </button>
-          ) : null}
-          <button
-            type="button"
-            role="menuitem"
-            className="fl-track-ctx-item"
-            onClick={() => {
-              const target = ctxMenu.file;
-              setCtxMenu(null);
-              api.openDeliveryModal([target.relPath], target.name);
-            }}
-          >
-            记录发出 / 客户确认…
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="fl-track-ctx-item"
-            onClick={() => {
-              const target = ctxMenu.file;
-              setCtxMenu(null);
-              locateFolderInSpatial(target.folderRelPath);
-            }}
-          >
-            在空间目录中定位文件夹
-          </button>
-          {ctxMenu.file.materials[0] ? (
-            <button
-              type="button"
-              role="menuitem"
-              className="fl-track-ctx-item"
-              onClick={() => {
-                const matName = ctxMenu.file.materials[0]!;
-                setCtxMenu(null);
-                api.setActiveMaterialLens(matName);
-                api.setCanvasDisplayMode('spatial');
-              }}
-            >
-              在空间目录中透镜高亮「{ctxMenu.file.materials[0]}」
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+              <button
+                type="button"
+                role="menuitem"
+                className="fl-track-ctx-item"
+                onClick={() => {
+                  const target = ctxMenu.file;
+                  setCtxMenu(null);
+                  void api.openFileInSystemApp(target.relPath);
+                }}
+              >
+                用系统软件打开
+              </button>
+              {ctxMenu.file.foldedCount > 0 ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="fl-track-ctx-item"
+                  onClick={() => {
+                    const { file, x, y } = ctxMenu;
+                    setCtxMenu(null);
+                    api.openVersionPeek({
+                      primaryRelPath: file.relPath,
+                      memberRelPaths: file.foldedRelPaths,
+                      title: file.name,
+                      anchorX: x,
+                      anchorY: y,
+                    });
+                  }}
+                >
+                  查看版本速览 (×{ctxMenu.file.foldedCount + 1})
+                </button>
+              ) : null}
+              <button
+                type="button"
+                role="menuitem"
+                className="fl-track-ctx-item"
+                onClick={() => {
+                  const target = ctxMenu.file;
+                  setCtxMenu(null);
+                  api.openDeliveryModal([target.relPath], target.name);
+                }}
+              >
+                记录发出 / 客户确认…
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="fl-track-ctx-item"
+                onClick={() => {
+                  const target = ctxMenu.file;
+                  setCtxMenu(null);
+                  locateFolderInSpatial(target.folderRelPath);
+                }}
+              >
+                在空间目录中定位文件夹
+              </button>
+              {ctxMenu.file.materials[0] ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="fl-track-ctx-item"
+                  onClick={() => {
+                    const matName = ctxMenu.file.materials[0]!;
+                    setCtxMenu(null);
+                    api.setActiveMaterialLens(matName);
+                  }}
+                >
+                  在空间目录中透镜高亮「{ctxMenu.file.materials[0]}」
+                </button>
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </section>
   );
 }

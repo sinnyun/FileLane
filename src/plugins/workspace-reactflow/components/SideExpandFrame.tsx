@@ -4,7 +4,7 @@ import XIcon from 'kubai-icons-react/line/icons/x';
 import type { CanvasItem, IndexedEntrySummary } from '@shared/domain';
 import { NodeKindIcon } from './nodes/BaseCanvasNode';
 import { getFormatBadge, indexedEntryToPreviewItem } from './nodes/helpers';
-import { VirtualScrollGrid } from './VirtualScrollGrid';
+import { VirtualScrollGrid } from '@shared/VirtualScrollGrid';
 import type { FolderChildrenPage } from '../types/workspaceActions';
 
 export interface SideExpandFrameProps {
@@ -19,6 +19,7 @@ export interface SideExpandFrameProps {
   getLazyThumbMap?: () => ReadonlyMap<string, string>;
   subscribeLazyThumbs?: (listener: () => void) => () => void;
   onClose: () => void;
+  onDragFile?: import('../types/workspaceActions').WorkspaceActions['startChildDrag'];
   onPinRef: (sourceFolderId: string, child: CanvasItem) => void;
   onOpenLightbox: (child: CanvasItem) => void;
 }
@@ -44,6 +45,7 @@ export function SideExpandFrame({
   getLazyThumbMap,
   subscribeLazyThumbs,
   onClose,
+  onDragFile,
   onPinRef,
   onOpenLightbox,
 }: SideExpandFrameProps) {
@@ -195,6 +197,7 @@ export function SideExpandFrame({
 
   return (
     <aside
+      data-canvas-drag-source=""
       className="fl-rf-side-expand"
       data-testid="side-expand-frame"
       aria-label={`${folder.title} 旁展文件夹框`}
@@ -258,6 +261,9 @@ export function SideExpandFrame({
             return (
               <div
                 className="fl-rf-side-expand-card"
+                onPointerDown={(event) => {
+                  if (!(event.target as Element).closest('button')) onDragFile?.(folder.id, child, event);
+                }}
                 onClick={() => {
                   if (isSubFolder && isLazy && child.sourcePath) {
                     const nextPath = child.sourcePath;

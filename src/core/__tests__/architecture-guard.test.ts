@@ -270,4 +270,27 @@ describe('architecture guard', () => {
       .filter(Boolean);
     expect(handlers).toEqual(['ipc_invoke']);
   });
+
+  it('enforces win_path::to_os_path boundary before Windows Shell/COM rf_win path APIs', () => {
+    const rustFiles = listFilesRecursive(path.join(REPO_ROOT, 'src-tauri', 'src'), {
+      exts: new Set(['.rs']),
+    });
+    // Windows Shell/COM APIs that reject forward slashes ('/') or duplicate separators.
+    const shellApiPattern =
+      /\brf_win::(?:thumbs|ctxmenu|fileops|openwith|clipboard|dnd)::/;
+    const violations: string[] = [];
+
+    for (const file of rustFiles) {
+      const relFile = toPosix(path.relative(REPO_ROOT, file));
+      if (relFile.endsWith('/win_path.rs')) {
+        continue;
+      }
+      const source = stripComments(fs.readFileSync(file, 'utf8'));
+      if (shellApiPattern.test(source) && !source.includes('win_path::to_os_path')) {
+        violations.push(`${relFile}: calls Windows Shell rf_win API without win_path::to_os_path`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
 });

@@ -13,6 +13,7 @@ import {
   VersionStackCard,
 } from './nodes';
 import { isAudioItem, isColorSwatchItem, isVersionStackItem } from './nodes/helpers';
+import { FolderCapsule } from './nodes/FolderCapsule';
 
 /**
  * React Flow `canvasItem` node dispatcher.
@@ -65,6 +66,9 @@ export const CanvasItemNode = memo(function CanvasItemNode({
       return <ImageNode item={item} selected={Boolean(selected)} lineageRole={lineageRole} />;
     case 'folder':
     case 'group':
+      if (item.metadata.folderCapsule === true) {
+        return <FolderCapsule item={item} selected={Boolean(selected)} lineageRole={lineageRole} />;
+      }
       return (
         <FolderNode
           item={item}

@@ -116,6 +116,48 @@ describe('ImageNode proportional aspect-ratio display & resizing', () => {
     expect(fitItemSize).not.toHaveBeenCalled();
   });
 
+  it('falls back to lazyThumbStore by sourcePath when item.displayUrl is null after reload', () => {
+    let cachedUrl: string | undefined;
+    const listeners = new Set<() => void>();
+    const actions: WorkspaceActions = {
+      ...EMPTY_WORKSPACE_ACTIONS,
+      getLazyThumbUrl: (_id, sourcePath) =>
+        sourcePath === '/photos/ref.png' ? cachedUrl : undefined,
+      subscribeLazyThumbs: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+
+    const item = makeImageItem('ref-1', {
+      sourcePath: '/photos/ref.png',
+      displayUrl: null,
+      loadedLod: 'lod0',
+    });
+    const { container } = render(
+      createElement(
+        ReactFlowProvider,
+        null,
+        createElement(
+          WorkspaceActionsContext.Provider,
+          { value: actions },
+          createElement(ImageNode, { item, selected: false }),
+        ),
+      ),
+    );
+
+    expect(container.querySelector('.fl-rf-image-placeholder')).not.toBeNull();
+
+    act(() => {
+      cachedUrl = 'asset://fallback-lod1.png';
+      for (const listener of listeners) listener();
+    });
+
+    const img = container.querySelector('img.fl-rf-image-thumb') as HTMLImageElement | null;
+    expect(img).not.toBeNull();
+    expect(img?.getAttribute('src')).toBe('asset://fallback-lod1.png');
+  });
+
   it('locks LayerGizmoOverlay corner resize strictly to aspect ratio for image nodes', () => {
     const start = { x: 100, y: 100, width: 160, height: 90 };
 
@@ -203,6 +245,61 @@ describe('ImageNode proportional aspect-ratio display & resizing', () => {
     });
     expect(frame.style.left).toBe('100px');
     expect(frame.style.top).toBe('120px');
+
+    kernel.dispose();
+  });
+
+  it('skips duplicate world-space frame for single native-resizable nodes and uses world coords for multi-select', async () => {
+    const kernel = new FrontendKernel();
+    await kernel.boot({ loadConfig: false });
+
+    const img = makeImageItem('single-img', {
+      position: { x: 100, y: 120 },
+      size: { width: 160, height: 90 },
+    });
+    const note: CanvasItem = {
+      ...img,
+      id: 'note-1',
+      kind: 'note',
+      title: 'note.md',
+      position: { x: 300, y: 120 },
+      size: { width: 140, height: 100 },
+      metadata: {},
+    };
+    const stubCanvas = {
+      bounds: () => null,
+      toWorld: (p: { x: number; y: number }) => p,
+    };
+
+    kernel.state.commitGraph({ upserts: [img, note] });
+    kernel.state.setViewport({
+      x: 500,
+      y: 300,
+      zoom: 2,
+      width: 1200,
+      height: 800,
+      bounds: { minX: -250, minY: -150, maxX: 350, maxY: 250 },
+    });
+    kernel.state.setSelection(['single-img'], false);
+
+    const single = render(
+      createElement(LayerGizmoOverlay, { ctx: kernel.ctx, canvas: stubCanvas }),
+    );
+    expect(single.container.querySelector('[data-testid="layer-gizmo-frame"]')).toBeNull();
+    single.unmount();
+
+    act(() => {
+      kernel.state.setSelection(['single-img', 'note-1'], false);
+    });
+    const multi = render(
+      createElement(LayerGizmoOverlay, { ctx: kernel.ctx, canvas: stubCanvas }),
+    );
+    const frame = multi.container.querySelector('[data-testid="layer-gizmo-frame"]') as HTMLElement;
+    expect(frame).not.toBeNull();
+    expect(frame.style.left).toBe('100px');
+    expect(frame.style.top).toBe('120px');
+    expect(frame.style.width).toBe('340px');
+    expect(frame.style.height).toBe('100px');
 
     kernel.dispose();
   });

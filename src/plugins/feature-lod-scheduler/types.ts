@@ -1,6 +1,7 @@
 import type { LODLevel } from '@shared/domain';
 
 export interface SpatialEntry {
+  parentGroupId?: string | null;
   minX: number;
   minY: number;
   maxX: number;

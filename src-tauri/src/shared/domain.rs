@@ -337,6 +337,14 @@ pub struct DeliveryRecord {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectIntelligenceConfig {
     pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fold_mode: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expanded_fold_keys: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separate_members: Option<Vec<String>>,
     #[serde(default)]
     pub folder_rules: Vec<FolderRule>,
     #[serde(default)]
@@ -351,6 +359,10 @@ impl Default for ProjectIntelligenceConfig {
     fn default() -> Self {
         Self {
             version: 1,
+            enabled: None,
+            fold_mode: None,
+            expanded_fold_keys: None,
+            separate_members: None,
             folder_rules: Vec::new(),
             overrides: IntelligenceOverrides::default(),
             deliveries: Vec::new(),

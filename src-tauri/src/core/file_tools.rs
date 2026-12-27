@@ -1,4 +1,4 @@
-use super::{BackendKernel, IndexUpdateService, fs_walk::system_time_to_ms};
+use super::{BackendKernel, IndexUpdateService, fs_walk::system_time_to_ms, win_path};
 use crate::shared::{
     domain::{FsChangeEvent, FsChangeKind},
     protocol::{MoveEntryRequest, RenameEntryRequest, commands},
@@ -92,12 +92,16 @@ pub fn register(kernel: &Arc<BackendKernel>) {
     let writes = Arc::new(Mutex::new(()));
     let _ = kernel
         .bridge()
-        .register_typed(commands::FS_TOOLS, move |req: Request| {
+        .register_typed(commands::FS_TOOLS, move |mut req: Request| {
             let jobs = jobs.clone();
             let host = weak.upgrade();
             let writes = writes.clone();
             async move {
                 let host = host.ok_or("服务已停止")?;
+                req.paths = req.paths.into_iter().map(win_path::to_os_path).collect();
+                if !req.target.as_os_str().is_empty() {
+                    req.target = win_path::to_os_path(req.target);
+                }
                 if matches!(req.op.as_str(), "cancel" | "status") {
                     let map = jobs.lock().unwrap();
                     if let Some(job) = map.get(&req.job) {

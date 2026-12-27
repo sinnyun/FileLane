@@ -1,22 +1,24 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import { getThemeController } from '../logic/controller';
-import {
-  DEFAULT_THEME_CONFIG,
-  THEME_ACCENT_SWATCHES,
-  THEME_PRESETS,
-} from '../logic/presets';
-import type { ThemeRadius } from '../types';
+import { DEFAULT_THEME_CONFIG, THEME_ACCENT_SWATCHES, THEME_PRESETS } from '../logic/presets';
+import type { CategoryRadius, RadiusCategory, ThemeRadius } from '../types';
 
 export interface ThemeSettingsPanelProps {
   ctx: Context;
 }
 
 const RADIUS_OPTIONS: readonly { id: ThemeRadius; label: string }[] = [
-  { id: 'none', label: '0' },
-  { id: 'sm', label: 'SM' },
-  { id: 'md', label: 'MD' },
-  { id: 'lg', label: 'LG' },
+  { id: 'none', label: '直角' },
+  { id: 'sm', label: '小' },
+  { id: 'md', label: '中' },
+  { id: 'lg', label: '大' },
+];
+
+const RADIUS_CATEGORY_OPTIONS: readonly { id: RadiusCategory; label: string }[] = [
+  { id: 'card', label: '卡片' },
+  { id: 'node', label: '画布节点' },
+  { id: 'button', label: '按钮' },
 ];
 
 export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
@@ -109,7 +111,7 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
 
       <div className="flex flex-col gap-1.5">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          圆角
+          通用圆角
         </span>
         <div className="grid grid-cols-4 gap-1">
           {RADIUS_OPTIONS.map((option) => {
@@ -131,6 +133,32 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
             );
           })}
         </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          分类圆角
+        </span>
+        {RADIUS_CATEGORY_OPTIONS.map(({ id, label }) => (
+          <label key={id} className="flex items-center justify-between gap-2">
+            <span>{label}</span>
+            <select
+              aria-label={`${label}圆角`}
+              value={config.radiusOverrides[id]}
+              onChange={(event) =>
+                controller?.setCategoryRadius(id, event.target.value as CategoryRadius)
+              }
+              className="rounded-md border border-border bg-popover px-2 py-1 text-[11px] text-foreground"
+            >
+              <option value="default">跟随通用</option>
+              {RADIUS_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label === '直角' ? '直角' : `${option.label}圆角`}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
       </div>
 
       <div className="flex justify-end pt-1">

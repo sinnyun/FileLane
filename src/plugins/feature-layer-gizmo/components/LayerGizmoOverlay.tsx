@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { Context } from 'cordis';
+import type { CanvasCoordinates } from '@core/services/ui.service';
 import type { CanvasItem, Point2D, Viewport } from '@shared/domain';
 import {
   computeAlignmentMoves,
@@ -56,7 +57,33 @@ function getSelectedItems(ctx: Context): CanvasItem[] {
   return result;
 }
 
-export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
+function hasNativeNodeResizer(item: CanvasItem): boolean {
+  if (item.metadata.cardType === 'version-stack') {
+    return true;
+  }
+  if (Array.isArray(item.metadata.versions) && item.metadata.versions.length >= 2) {
+    return true;
+  }
+  if (item.metadata.cardType === 'color-swatch' || item.metadata.cardType === 'audio') {
+    return false;
+  }
+  if (item.kind === 'image') {
+    return true;
+  }
+  if (item.kind === 'folder' || item.kind === 'group') {
+    return item.metadata.folderCapsule !== true;
+  }
+  return false;
+}
+
+export function LayerGizmoOverlay({
+  ctx,
+  canvas,
+}: {
+  ctx: Context;
+  canvas?: CanvasCoordinates;
+}) {
+  const isWorldSpace = Boolean(canvas);
   const [selectedItems, setSelectedItems] = useState<CanvasItem[]>(() => getSelectedItems(ctx));
   const [viewport, setViewport] = useState<Viewport>(() => ctx.canvasState.getState().viewport);
   const [dragPositions, setDragPositions] = useState<ReadonlyMap<string, Point2D>>(
@@ -226,31 +253,60 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
     return null;
   }
 
+  // Inside the React Flow world overlay, single resizable nodes already render
+  // their own in-layer NodeResizer; skip the duplicate square gizmo frame.
+  if (isWorldSpace && effectiveItems.length === 1 && hasNativeNodeResizer(effectiveItems[0]!)) {
+    return null;
+  }
+
+  const frameBox = isWorldSpace ? worldBounds : screenBounds;
+  const invZoom = isWorldSpace && viewport.zoom > 0 ? 1 / viewport.zoom : 1;
+
   return (
     <div
-      style={{
-        position: 'absolute',
-        inset: 0,
-        pointerEvents: 'none',
-        overflow: 'hidden',
-        zIndex: 20,
-      }}
+      style={
+        isWorldSpace
+          ? {
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              width: 0,
+              height: 0,
+              pointerEvents: 'none',
+              zIndex: 20,
+            }
+          : {
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              overflow: 'hidden',
+              zIndex: 20,
+            }
+      }
     >
       <div
         data-testid="layer-gizmo-frame"
         className="pointer-events-none absolute box-border rounded-[2px] border border-primary ring-1 ring-background/40"
         style={{
-          left: screenBounds.x,
-          top: screenBounds.y,
-          width: screenBounds.width,
-          height: screenBounds.height,
+          left: frameBox.x,
+          top: frameBox.y,
+          width: frameBox.width,
+          height: frameBox.height,
         }}
       >
         {selectedItems.length >= 2 && (
           <div
             role="toolbar"
             aria-label="对齐所选项目"
-            className="pointer-events-auto absolute bottom-[calc(100%+8px)] left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-md border border-border bg-popover/95 p-0.5 shadow-lg backdrop-blur-sm"
+            className={`pointer-events-auto absolute bottom-[calc(100%+8px)] left-1/2 flex items-center gap-0.5 rounded-md border border-border bg-popover/95 p-0.5 shadow-lg backdrop-blur-sm${isWorldSpace ? '' : ' -translate-x-1/2'}`}
+            style={
+              isWorldSpace
+                ? {
+                    transform: `translateX(-50%) scale(${invZoom})`,
+                    transformOrigin: 'bottom center',
+                  }
+                : undefined
+            }
           >
             {ALIGN_BUTTONS.map(({ mode, label, title }) => (
               <button
@@ -278,20 +334,29 @@ export function LayerGizmoOverlay({ ctx }: { ctx: Context }) {
             onPointerDown={(event) => {
               startResize(handle, event);
             }}
-            className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-primary bg-card p-0 shadow-sm"
+            className={`pointer-events-auto absolute rounded-[2px] border border-primary bg-card p-0 shadow-sm${isWorldSpace ? '' : ' -translate-x-1/2 -translate-y-1/2'}`}
             style={{
               left,
               top,
               width: HANDLE_SIZE,
               height: HANDLE_SIZE,
               cursor,
+              ...(isWorldSpace ? { transform: `translate(-50%, -50%) scale(${invZoom})` } : {}),
             }}
           />
         ))}
 
         <div
           data-testid="layer-gizmo-hud"
-          className="pointer-events-none absolute top-[calc(100%+6px)] left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-popover/95 px-1.5 py-0.5 text-[11px] tabular-nums text-foreground shadow-sm"
+          className={`pointer-events-none absolute top-[calc(100%+6px)] left-1/2 whitespace-nowrap rounded bg-popover/95 px-1.5 py-0.5 text-[11px] tabular-nums text-foreground shadow-sm${isWorldSpace ? '' : ' -translate-x-1/2'}`}
+          style={
+            isWorldSpace
+              ? {
+                  transform: `translateX(-50%) scale(${invZoom})`,
+                  transformOrigin: 'top center',
+                }
+              : undefined
+          }
         >
           {Math.round(worldBounds.width)} × {Math.round(worldBounds.height)}
           {lockAspectRatio ? ' · 等比' : ''}

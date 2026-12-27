@@ -21,6 +21,12 @@ import {
   type WorkspaceActions,
 } from '@plugins/workspace-reactflow';
 import { FolderNode } from '@plugins/workspace-reactflow/components/nodes/FolderNode';
+import { FolderCapsule } from '@plugins/workspace-reactflow/components/nodes/FolderCapsule';
+import {
+  buildToggleFolderCapsulePlan,
+  buildOpenSubfolderPathPlan,
+  FOLDER_CAPSULE_SIZE,
+} from '@plugins/workspace-reactflow/logic/subfolderFlow';
 import type { CanvasItem, CanvasRelation } from '@shared/domain';
 
 function makeItem(id: string, overrides?: Partial<CanvasItem>): CanvasItem {
@@ -47,12 +53,7 @@ function rectsOverlap(
   a: { x: number; y: number; width: number; height: number },
   b: { x: number; y: number; width: number; height: number },
 ): boolean {
-  return (
-    a.x < b.x + b.width &&
-    a.x + a.width > b.x &&
-    a.y < b.y + b.height &&
-    a.y + a.height > b.y
-  );
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
 function applyPlan(
@@ -83,8 +84,125 @@ function applyPlan(
 }
 
 describe('subfolder flowchart layout & plans', () => {
+  it('materializes a nested sidebar path and compacts only its intermediate folders', async () => {
+    const kernel = new FrontendKernel();
+    await kernel.boot({ loadConfig: false });
+    try {
+      const root = makeItem('root');
+      const middle = makeItem('middle', { metadata: { lazyDirectory: true, collapsed: true } });
+      const leaf = makeItem('leaf', { metadata: { lazyDirectory: true, collapsed: true } });
+      kernel.state.commitGraph({ upserts: [root] });
+      const state = kernel.state.getState();
+      const plan = buildOpenSubfolderPathPlan(state.items, state.relations, [root, middle, leaf]);
+      expect(plan?.targetId).toBe('leaf');
+      expect(plan).not.toBeNull();
+      kernel.state.commitGraph({
+        upserts: plan!.upserts,
+        patches: plan!.patches,
+        relations: plan!.relations,
+      });
+      const next = kernel.state.getState();
+      expect(next.items.get('middle')?.metadata.folderCapsule).toBe(true);
+      expect(next.items.get('leaf')?.metadata.folderCapsule).not.toBe(true);
+      expect(next.items.get('leaf')?.metadata.expandedFromFolderId).toBe('middle');
+      expect(next.items.get('leaf')?.position.x).toBe(
+        next.items.get('middle')!.position.x + FOLDER_CAPSULE_SIZE.width + SUBFOLDER_COLUMN_GAP,
+      );
+      expect(next.relations.size).toBe(2);
+      const repeated = buildOpenSubfolderPathPlan(next.items, next.relations, [root, middle, leaf]);
+      expect(repeated?.alreadyExpanded).toBe(true);
+    } finally {
+      kernel.dispose();
+    }
+  });
+  it('compacts a middle folder without removing descendants or connections and restores its size', () => {
+    const root = makeItem('root');
+    const middle = makeItem('middle', { size: { width: 410, height: 280 } });
+    const leaf = makeItem('leaf');
+    let items = new Map([[root.id, root]]);
+    let relations = new Map<string, CanvasRelation>();
+    for (const [parent, child] of [
+      ['root', middle],
+      ['middle', leaf],
+    ] as const) {
+      const plan = buildOpenSubFolderPlan(items, relations, parent, child);
+      const applied = applyPlan(items, plan);
+      items = applied.items;
+      relations = applied.relations;
+    }
+    const originalSize = items.get('middle')!.size;
+    const applyPatches = (patches: ReturnType<typeof buildToggleFolderCapsulePlan>) => {
+      const next = new Map(items);
+      for (const patch of patches) {
+        next.set(patch.id, { ...next.get(patch.id)!, ...patch });
+      }
+      items = next;
+    };
+    applyPatches(buildToggleFolderCapsulePlan(items, relations, 'middle'));
+    expect(items.get('middle')?.size).toEqual(FOLDER_CAPSULE_SIZE);
+    expect(items.get('middle')?.metadata.folderCapsule).toBe(true);
+    expect(items.get('leaf')?.position.x).toBe(
+      items.get('middle')!.position.x + FOLDER_CAPSULE_SIZE.width + SUBFOLDER_COLUMN_GAP,
+    );
+    expect(relations.size).toBe(2);
+    applyPatches(buildToggleFolderCapsulePlan(items, relations, 'middle'));
+    expect(items.get('middle')?.size).toEqual(originalSize);
+    expect(items.get('middle')?.metadata.folderCapsule).toBe(false);
+    expect(items.has('leaf')).toBe(true);
+    expect(relations.size).toBe(2);
+    expect(buildToggleFolderCapsulePlan(items, relations, 'missing')).toEqual([]);
+  });
+
+  it('restores the folder through the canvas state metadata merge', async () => {
+    const kernel = new FrontendKernel();
+    await kernel.boot({ loadConfig: false });
+    try {
+      const folder = makeItem('folder', { size: { width: 420, height: 260 } });
+      kernel.state.commitGraph({ upserts: [folder] });
+      for (const compact of [true, false, true, false]) {
+        const state = kernel.state.getState();
+        kernel.state.commitGraph({
+          patches: buildToggleFolderCapsulePlan(state.items, state.relations, folder.id),
+        });
+        const current = kernel.state.getState().items.get(folder.id)!;
+        expect(current.metadata.folderCapsule).toBe(compact);
+        expect(current.size).toEqual(compact ? FOLDER_CAPSULE_SIZE : folder.size);
+      }
+    } finally {
+      kernel.dispose();
+    }
+  });
+
+  it('offers capsule and restore controls', () => {
+    const toggleFolderCapsule = vi.fn();
+    const actions = { ...EMPTY_WORKSPACE_ACTIONS, toggleFolderCapsule };
+    const folder = makeItem('middle');
+    const wrap = (child: ReturnType<typeof createElement>) =>
+      createElement(
+        ReactFlowProvider,
+        null,
+        createElement(WorkspaceActionsContext.Provider, { value: actions }, child),
+      );
+    const full = render(wrap(createElement(FolderNode, { item: folder })));
+    fireEvent.click(full.getByRole('button', { name: '折叠为胶囊 middle' }));
+    expect(toggleFolderCapsule).toHaveBeenCalledWith('middle');
+    full.unmount();
+    const compact = render(
+      wrap(
+        createElement(FolderCapsule, {
+          item: { ...folder, metadata: { folderCapsule: true } },
+        }),
+      ),
+    );
+    fireEvent.click(compact.getByRole('button', { name: '展开文件夹 middle' }));
+    expect(toggleFolderCapsule).toHaveBeenCalledTimes(2);
+  });
+
   it('places a single expanded subfolder directly to the right aligned with parent', () => {
-    const parent = makeItem('root', { position: { x: 100, y: 200 }, size: { width: 320, height: 210 } });
+    const parent = makeItem('root', {
+      position: { x: 100, y: 200 },
+      size: { width: 320, height: 210 },
+    });
     const sub = makeItem('sub-a', { title: 'Sub A', sourcePath: '/root/sub-a' });
     const items = new Map<string, CanvasItem>([['root', parent]]);
     const relations = new Map<string, CanvasRelation>();
@@ -114,7 +232,10 @@ describe('subfolder flowchart layout & plans', () => {
 
   it('fans out multiple sibling subfolders symmetrically without overlap while keeping root anchored', () => {
     let items = new Map<string, CanvasItem>([
-      ['root', makeItem('root', { position: { x: 100, y: 200 }, size: { width: 320, height: 210 } })],
+      [
+        'root',
+        makeItem('root', { position: { x: 100, y: 200 }, size: { width: 320, height: 210 } }),
+      ],
     ]);
     let relations = new Map<string, CanvasRelation>();
 
@@ -140,7 +261,10 @@ describe('subfolder flowchart layout & plans', () => {
 
   it('automatically avoids overlaps across multi-level recursive branches', () => {
     let items = new Map<string, CanvasItem>([
-      ['root', makeItem('root', { position: { x: 100, y: 200 }, size: { width: 320, height: 210 } })],
+      [
+        'root',
+        makeItem('root', { position: { x: 100, y: 200 }, size: { width: 320, height: 210 } }),
+      ],
     ]);
     let relations = new Map<string, CanvasRelation>();
 
@@ -175,7 +299,9 @@ describe('subfolder flowchart layout & plans', () => {
     const c2 = items.get('c2')!;
     expect(g1.position.x).toBe(c1.position.x + c1.size.width + SUBFOLDER_COLUMN_GAP);
     expect(g2.position.x).toBe(g1.position.x);
-    expect(c2.position.y).toBeGreaterThanOrEqual(g2.position.y + g2.size.height + SUBFOLDER_ROW_GAP);
+    expect(c2.position.y).toBeGreaterThanOrEqual(
+      g2.position.y + g2.size.height + SUBFOLDER_ROW_GAP,
+    );
 
     // Standalone computeSubfolderTreeLayout matches the exact placed positions.
     const recomputed = computeSubfolderTreeLayout(items, relations, 'g2');
@@ -515,14 +641,20 @@ describe('FolderNode unified cards & removed full-expand UI', () => {
     );
 
     // Virtual scroller mounts ONLY a bounded visible slice (never all 120 DOM nodes).
-    const mountedTiles = container.querySelectorAll('.fl-rf-folder-grid--virtual .fl-rf-folder-tile');
+    const mountedTiles = container.querySelectorAll(
+      '.fl-rf-folder-grid--virtual .fl-rf-folder-tile',
+    );
     expect(mountedTiles.length).toBeGreaterThan(0);
     expect(mountedTiles.length).toBeLessThan(120);
     // Total scrollable height reflects ALL 120 items (40 rows @ 3 cols).
-    const spacer = container.querySelector('.fl-rf-folder-grid--virtual > div') as HTMLElement | null;
+    const spacer = container.querySelector(
+      '.fl-rf-folder-grid--virtual > div',
+    ) as HTMLElement | null;
     expect(spacer).not.toBeNull();
     expect(parseFloat(spacer?.style.height || '0')).toBeGreaterThan(3000);
     // Dynamic footer reflects remaining unshown count outside current viewport.
-    expect(container.querySelector('.fl-rf-folder-more-btn')?.textContent).toContain('当前视野外还有');
+    expect(container.querySelector('.fl-rf-folder-more-btn')?.textContent).toContain(
+      '当前视野外还有',
+    );
   });
 });

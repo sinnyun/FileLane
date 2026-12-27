@@ -36,9 +36,12 @@
   user-select: none;
 }
 
+.react-flow__node.dragging {
+  will-change: transform;
+}
+
 .react-flow__node.dragging .fl-rf-node {
   transition: none !important;
-  will-change: transform;
 }
 
 .fl-rf-node:hover {
@@ -50,6 +53,12 @@
   border-color: var(--primary, #5b9dff);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary, #5b9dff) 32%, transparent),
     0 12px 30px -12px rgba(0, 0, 0, 0.36);
+}
+
+/* When NodeResizer is visible on a selected node, keep only the resize drag frame. */
+.fl-rf-node--selected:has(.fl-rf-folder-resizer-line) {
+  border-color: transparent;
+  box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.36);
 }
 
 .fl-rf-node--locked {
@@ -83,6 +92,53 @@
   border-radius: 18px;
   background: color-mix(in srgb, var(--card, #1d2129) 88%, var(--muted, #242934) 12%);
   border-color: color-mix(in srgb, var(--border, #364152) 90%, transparent);
+}
+
+.fl-rf-node.fl-rf-folder-capsule {
+  border-radius: 999px;
+  border-color: color-mix(in srgb, var(--primary, #5b9dff) 42%, var(--border, #364152));
+  background: color-mix(in srgb, var(--card, #1d2129) 90%, var(--primary, #5b9dff) 10%);
+}
+
+.fl-rf-folder-capsule-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  min-width: 0;
+  padding: 0 12px;
+}
+
+.fl-rf-folder-capsule-content > svg {
+  flex-shrink: 0;
+  color: var(--primary, #5b9dff);
+}
+
+.fl-rf-folder-capsule-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fl-rf-folder-capsule-expand {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted-foreground, #8993a5);
+  cursor: pointer;
+}
+
+.fl-rf-folder-capsule-expand:hover {
+  background: color-mix(in srgb, var(--primary, #5b9dff) 18%, transparent);
+  color: var(--primary, #5b9dff);
 }
 
 .fl-rf-node--archive {
@@ -206,7 +262,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px;
+  padding: 10px 12px;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
@@ -254,7 +310,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--fl-folder-tile-size));
   grid-auto-rows: max-content;
-  gap: 8px;
+  gap: 12px;
   overflow-y: auto;
   overflow-x: hidden;
   padding-right: 3px;
@@ -265,7 +321,7 @@
 
 .fl-rf-folder-grid--virtual {
   display: block;
-  padding-right: 3px;
+  padding: 2px 4px 2px 0;
 }
 
 .fl-rf-folder-list--virtual {
@@ -284,6 +340,18 @@
   flex: 1 1 auto;
   min-height: 36px;
   aspect-ratio: 1 / 1;
+}
+
+/* Anchor NodeResizer inside .fl-rf-node so it shares the exact same compositor layer & transform. */
+.fl-rf-resizer-anchor {
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.fl-rf-resizer-anchor > .react-flow__resize-control {
+  pointer-events: all;
 }
 
 .fl-rf-folder-resizer-line {
@@ -593,6 +661,7 @@
 }
 
 .fl-rf-handle {
+  z-index: 5;
   width: 6px;
   height: 14px;
   border-radius: 3px;
@@ -789,7 +858,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
   overflow-y: auto;
 }
 
@@ -852,73 +921,15 @@
   font-family: var(--fl-mono, ui-monospace, monospace);
 }
 
-/* Folder STACK view (3-layer fan deck on hover) */
 .fl-rf-folder-stack {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 92px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 8px;
+  position:relative;
+  flex:1 1 auto;
+  min-height:100px;
+  display:flex;
+  flex-direction:column;
 }
-
-.fl-rf-folder-stack-card {
-  position: absolute;
-  width: 78%;
-  height: 82%;
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--card, #ffffff);
-  box-shadow: 0 6px 18px -6px rgba(25, 27, 35, 0.22), 0 1px 3px rgba(25, 27, 35, 0.08);
-  transition: transform 280ms var(--ux-spring, ease);
-}
-
-.fl-rf-folder-stack-card img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.fl-rf-folder-stack-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px;
-  text-align: center;
-}
-
-.fl-rf-folder-stack-card--0 {
-  z-index: 3;
-  transform: translateY(0) scale(1);
-}
-
-.fl-rf-folder-stack-card--1 {
-  z-index: 2;
-  transform: translateY(-7px) scale(0.95);
-}
-
-.fl-rf-folder-stack-card--2 {
-  z-index: 1;
-  transform: translateY(-14px) scale(0.9);
-}
-
-.fl-rf-folder-stack:hover .fl-rf-folder-stack-card--0 {
-  transform: translateY(4px) rotate(0deg) scale(1);
-}
-
-.fl-rf-folder-stack:hover .fl-rf-folder-stack-card--1 {
-  transform: translate(-18px, -10px) rotate(-6deg) scale(0.95);
-}
-
-.fl-rf-folder-stack:hover .fl-rf-folder-stack-card--2 {
-  transform: translate(18px, -10px) rotate(6deg) scale(0.92);
-}
+.fl-cover-linked { position:absolute; inset:0; pointer-events:none; border-radius:inherit; }
+.fl-rf-folder-stack-card .fl-file-progress { pointer-events:none; }
 
 /* Referenced-on-canvas state inside FolderNode */
 .fl-rf-folder-tile.is-referenced,
@@ -1017,29 +1028,80 @@
   border-color: rgba(74, 222, 128, 0.3);
 }
 
-.fl-rf-folder-tile-fold-btn,
-.fl-rf-folder-tile-atlas-btn {
-  position: absolute;
-  top: 4px;
-  right: 4px;
+.fl-rf-node [data-stage="production"] { --fl-stage-color: #a78bfa; }
+.fl-rf-node [data-stage="order"] { --fl-stage-color: #2dd4bf; }
+.fl-rf-node [data-stage="design"] { --fl-stage-color: #60a5fa; }
+
+.fl-rf-folder-body:is([data-stage="production"], [data-stage="order"], [data-stage="design"]) {
+  box-shadow: inset 0 3px var(--fl-stage-color);
+}
+
+.fl-rf-folder-body[data-stage] .fl-rf-folder-role-pill--full {
+  background: color-mix(in srgb, var(--fl-stage-color, #64748b) 18%, var(--card, #171a21));
+  border-color: var(--fl-stage-color, #64748b);
+  color: var(--card-foreground, #e6e9ef);
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.fl-rf-folder-tile-fold-btn, .fl-file-progress {
+  flex-shrink: 0;
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
   z-index: 3;
-  padding: 1px 5px;
-  border: none;
-  border-radius: 999px;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1.4;
-  color: #f8fafc;
-  cursor: pointer;
-  backdrop-filter: blur(4px);
 }
 
 .fl-rf-folder-tile-fold-btn {
-  background: rgba(15, 23, 42, 0.82);
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  color: #f8fafc;
+  background: color-mix(in srgb, #1e3a68 88%, transparent);
+  border: 1px solid color-mix(in srgb, #609aee 72%, transparent);
+  cursor: pointer;
+}
+.fl-rf-folder-tile-fold-btn:hover { background: #2556a2; }
+.fl-file-progress {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  background: #121923ed;
+  color: var(--fl-stage-color, #dbeafe);
+  pointer-events: none;
 }
 
-.fl-rf-folder-tile-atlas-btn {
-  background: rgba(37, 99, 235, 0.88);
+.fl-file-progress[data-state="复核"] { color: #fcd34d; }
+.fl-file-progress[data-state="已发"] { color: #6ee7b7; }
+.fl-rf-folder-list-row :is(.fl-file-progress, .fl-rf-folder-tile-fold-btn) {
+  position: static;
+  padding: 1px 5px;
+  font-size: 9px;
+  line-height: 1.3;
+  border-radius: 4px;
+}
+.fl-rf-folder-tile-thumb:has(.fl-file-progress) .fl-rf-folder-tile-badge {
+  top: auto; bottom: 4px; left: 2px; right: auto; padding-inline: 2px;
+}
+.fl-capsule-stage { color: var(--fl-stage-color); font-size: 11px; font-weight: 600; }
+.fl-rf-folder-capsule-content[data-linked="true"] { border-radius: inherit; }
+.fl-rf-node [data-linked="true"] {
+  outline: 2px solid var(--fl-accent, #60a5fa);
+  outline-offset: -2px;
+  background: var(--fl-accent-soft, #213753);
+}
+.fl-rf-node .fl-rf-folder-tile[data-linked="true"] {
+  outline: none;
+  background: transparent;
+}
+.fl-rf-node .fl-rf-folder-tile[data-linked="true"] .fl-rf-folder-tile-thumb {
+  border-color: var(--fl-accent, #60a5fa);
+}
+.fl-rf-node .fl-rf-folder-tile[data-linked="true"] .fl-rf-folder-tile-name {
+  color: var(--fl-accent, #60a5fa);
 }
 
 .fl-rf-folder-body.is-lens-dimmed {
@@ -1060,28 +1122,6 @@
   cursor: pointer;
 }
 
-.fl-rf-folder-tile-status {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  z-index: 3;
-  padding: 1px 5px;
-  border-radius: 999px;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1.4;
-  color: #0f172a;
-  pointer-events: none;
-}
-
-.fl-rf-folder-tile-status--delivered {
-  background: rgba(52, 211, 153, 0.92);
-}
-
-.fl-rf-folder-tile-status--review {
-  background: rgba(251, 191, 36, 0.95);
-}
-
 /* Stacked card deck visual for folded multi-version / atlas tiles */
 .fl-rf-folder-tile-thumb-wrap {
   position: relative;
@@ -1097,39 +1137,6 @@
   width: 100%;
 }
 
-.fl-rf-folder-tile.is-stacked {
-  overflow: visible;
-}
-
-.fl-rf-tile-stack-layer {
-  position: absolute;
-  inset: 0;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--popover, #1f242e) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border, #334155) 85%, transparent);
-  pointer-events: none;
-  transition: transform 160ms ease, opacity 160ms ease;
-}
-
-.fl-rf-tile-stack-layer--1 {
-  z-index: 1;
-  transform: translate(3px, 3px);
-  opacity: 0.9;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
-}
-
-.fl-rf-tile-stack-layer--2 {
-  z-index: 0;
-  transform: translate(6px, 5px);
-  opacity: 0.62;
-  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.28);
-}
-
-.fl-rf-folder-tile.is-stacked:hover .fl-rf-tile-stack-layer--1 {
-  transform: translate(5px, 4px) rotate(1.5deg);
-}
-
-.fl-rf-folder-tile.is-stacked:hover .fl-rf-tile-stack-layer--2 {
-  transform: translate(8px, 7px) rotate(3deg);
-}
+.fl-rf-folder-tile.is-stacked .fl-cover-scene { margin-block: 13px; }
+.fl-rf-folder-tile.is-stacked .fl-rf-folder-tile-badge { display:none; }
 

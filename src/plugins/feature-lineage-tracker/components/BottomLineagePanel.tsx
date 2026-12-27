@@ -1,3 +1,6 @@
+import type { Context } from 'cordis';
+import { FileBrowserThumb } from '@core/file-browser/components/FileBrowserThumb';
+import { mediaCategoryOf, normalizeMediaExtension } from '@core/file-browser/logic/media-formats';
 import {
   useCallback,
   useEffect,
@@ -45,9 +48,30 @@ function NodeKindIcon({ kind }: { kind: CanvasItemKind; size?: number }) {
   );
 }
 
+function LineageThumb({ ctx, item }: { ctx?: Context; item?: CanvasItem }) {
+  const file = useMemo(() => {
+    if (!item || (!item.sourcePath && !item.displayUrl && item.kind !== 'folder')) return;
+    const path = item.sourcePath ?? '';
+    const isDir = item.kind === 'folder';
+    return {
+      path,
+      isDir,
+      name: item.title,
+      ext: normalizeMediaExtension(path || item.title).slice(1),
+      category: isDir ? ('folder' as const) : mediaCategoryOf(path || item.title),
+      mtimeMs: typeof item.metadata.mtimeMs === 'number' ? item.metadata.mtimeMs : 0,
+      cachedThumbUrls: item.displayUrl ? [item.displayUrl] : undefined,
+    };
+  }, [item]);
+  if (!item) return null;
+  if (!file) return <NodeKindIcon kind={item.kind} />;
+  return <FileBrowserThumb ctx={ctx} item={file} className="fl-rf-lineage-thumb" />;
+}
+
 export type BottomLineageMode = 'chain' | 'pairs';
 
 export interface BottomLineagePanelProps {
+  ctx?: Context;
   items: ReadonlyMap<string, CanvasItem>;
   relations: ReadonlyMap<string, CanvasRelation>;
   selectedIds: readonly string[];
@@ -72,6 +96,7 @@ const MIN_PANEL_HEIGHT = 170;
 const MAX_PANEL_HEIGHT = 520;
 
 export function BottomLineagePanel({
+  ctx,
   items,
   relations,
   selectedIds,
@@ -211,6 +236,12 @@ export function BottomLineagePanel({
     setEditingRelId(null);
   };
 
+  const dragFile = (event: ReactPointerEvent<HTMLElement>, item?: CanvasItem) => {
+    if (!item || item.kind === 'folder' || item.kind === 'group') return;
+    if ((event.target as Element).closest('button') && event.currentTarget.tagName !== 'BUTTON') return;
+    ctx?.ui.startCanvasFileDrag(event, { item });
+  };
+
   const renderChainCard = (node: BottomLineageNode) => {
     const isCenter = node.hop === 0;
     const isCompared = compareIds.includes(node.id);
@@ -225,12 +256,11 @@ export function BottomLineagePanel({
       <div
         key={node.id}
         className={isCenter ? 'fl-rf-lineage-card is-center' : 'fl-rf-lineage-card'}
+        onPointerDown={(event) => dragFile(event, node.item)}
         data-lineage-hop={node.hop}
       >
         <div className="fl-rf-lineage-card-head">
-          <span className={`fl-rf-folder-tile-icon fl-rf-folder-tile-icon--${node.item.kind}`}>
-            <NodeKindIcon kind={node.item.kind} size={12} />
-          </span>
+          <LineageThumb ctx={ctx} item={node.item} />
           <span className="fl-rf-lineage-card-title" title={node.item.title}>
             {node.item.title}
           </span>
@@ -290,6 +320,8 @@ export function BottomLineagePanel({
 
   return (
     <section
+      data-canvas-drag-source=""
+      onDragStart={(event) => event.preventDefault()}
       className="fl-rf-bottom-lineage nodrag nopan"
       data-testid="bottom-lineage-panel"
       aria-label="底部关联画布面板"
@@ -593,11 +625,9 @@ export function BottomLineagePanel({
                   </div>
                   <div className="fl-rf-lineage-compare-row">
                     {compareItems.map((cmp) => (
-                      <div key={cmp.id} className="fl-rf-lineage-compare-card">
+                      <div key={cmp.id} onPointerDown={(event) => dragFile(event, cmp)} className="fl-rf-lineage-compare-card">
                         <div className="fl-rf-lineage-card-head">
-                          <span className={`fl-rf-folder-tile-icon fl-rf-folder-tile-icon--${cmp.kind}`}>
-                            <NodeKindIcon kind={cmp.kind} size={12} />
-                          </span>
+                          <LineageThumb ctx={ctx} item={cmp} />
                           <span className="fl-rf-lineage-card-title" title={cmp.title}>
                             {cmp.title}
                           </span>
@@ -678,10 +708,12 @@ export function BottomLineagePanel({
                       <button
                         type="button"
                         className="fl-rf-dirpair-file"
+                        onPointerDown={(event) => dragFile(event, items.get(pair.sourceId))}
                         onClick={() => onLocateItem(pair.sourceId)}
                         title="点击定位源文件"
                       >
-                        {pair.sourceTitle}
+                        <LineageThumb ctx={ctx} item={items.get(pair.sourceId)} />
+                        <span className="fl-rf-lineage-card-title">{pair.sourceTitle}</span>
                       </button>
                       <span
                         className="fl-rf-dirpair-badge"
@@ -692,10 +724,12 @@ export function BottomLineagePanel({
                       <button
                         type="button"
                         className="fl-rf-dirpair-file"
+                        onPointerDown={(event) => dragFile(event, items.get(pair.targetId))}
                         onClick={() => onLocateItem(pair.targetId)}
                         title="点击定位目标文件"
                       >
-                        {pair.targetTitle}
+                        <LineageThumb ctx={ctx} item={items.get(pair.targetId)} />
+                        <span className="fl-rf-lineage-card-title">{pair.targetTitle}</span>
                       </button>
                       <button
                         type="button"

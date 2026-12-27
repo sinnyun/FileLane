@@ -17,6 +17,19 @@
   font-size: 12px;
 }
 
+.fl-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fl-brand button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  cursor: pointer;
+}
 .fl-titlebar strong {
   font-weight: 600;
 }

@@ -780,6 +780,7 @@ export class StateService extends Service {
 
   loadWorkspaceDocument(doc: WorkspaceDocument): void {
     this.buffer.clearPending();
+    const previousIds = Array.from(this.store.getState().items.keys());
     const nextItems = new Map<string, CanvasItem>();
     const cleanItems: CanvasItem[] = [];
     for (const item of doc.items) {
@@ -823,6 +824,9 @@ export class StateService extends Service {
     }
     temporalState.clear();
     this.emitHistoryState();
+    if (previousIds.length > 0) {
+      this.ctx.emit('canvas:items-removed', { ids: previousIds });
+    }
     this.ctx.emit('canvas:items-added', { items: cleanItems });
     this.ctx.emit('canvas:relations-changed', { relations: cleanRelations });
     this.ctx.emit('viewport:changed', { viewport: doc.viewport });

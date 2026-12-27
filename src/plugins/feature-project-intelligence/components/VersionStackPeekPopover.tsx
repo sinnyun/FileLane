@@ -1,29 +1,16 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { FileCoverFlow } from '@shared/FileCoverFlow';
 import type { Context } from 'cordis';
 import type { IntelligenceSnapshot, ThumbTaskDescriptor } from '@shared/domain';
 
 type IntelligenceFileEntry = IntelligenceSnapshot['files'][number];
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { ProjectIntelligenceApi } from '../types';
+import type { CanvasFileActions } from './ProjectCanvasLayer';
 import './MaterialTrackBoard.css';
 
-const POPOVER_WIDTH = 344;
-const POPOVER_HEIGHT = 420;
-
-const EXT_COLORS: Record<string, string> = {
-  cdr: '#15803d',
-  psd: '#0369a1',
-  psb: '#075985',
-  ai: '#c2410c',
-  pdf: '#b91c1c',
-  tif: '#4f46e5',
-  tiff: '#4f46e5',
-  jpg: '#a16207',
-  jpeg: '#a16207',
-  png: '#0f766e',
-  blend: '#ea580c',
-  zip: '#6b21a8',
-};
+const POPOVER_WIDTH = 680;
+const POPOVER_HEIGHT = 520;
 
 function joinRootRel(rootPath: string, relPath: string): string {
   const sep = rootPath.includes('\\') && !rootPath.startsWith('/') ? '\\' : '/';
@@ -92,9 +79,14 @@ function classifyMemberRole(
   const ext = (info?.ext ?? extOf(name)).toLowerCase();
   const isImageExport = ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'webp'].includes(ext);
   const primaryExt = (primaryInfo?.ext ?? extOf(leafName(primaryRelPath))).toLowerCase();
-  const primaryFolder = primaryInfo?.folderRelPath ?? primaryRelPath.split('/').slice(0, -1).join('/');
+  const primaryFolder =
+    primaryInfo?.folderRelPath ?? primaryRelPath.split('/').slice(0, -1).join('/');
   const memberFolder = info?.folderRelPath ?? relPath.split('/').slice(0, -1).join('/');
-  if (isImageExport && primaryExt !== ext && memberFolder.toLowerCase() === primaryFolder.toLowerCase()) {
+  if (
+    isImageExport &&
+    primaryExt !== ext &&
+    memberFolder.toLowerCase() === primaryFolder.toLowerCase()
+  ) {
     return { label: '同名导出', kind: 'export' };
   }
   return { label: '旧版本', kind: 'old' };
@@ -102,9 +94,11 @@ function classifyMemberRole(
 
 export interface VersionStackPeekPopoverProps {
   ctx: Context;
+  files?: CanvasFileActions;
+  dragging?: boolean;
 }
 
-export function VersionStackPeekPopover({ ctx }: VersionStackPeekPopoverProps) {
+export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPeekPopoverProps) {
   const api = (() => {
     try {
       return ctx.get('projectIntelligence') as ProjectIntelligenceApi | undefined;
@@ -120,10 +114,18 @@ export function VersionStackPeekPopover({ ctx }: VersionStackPeekPopoverProps) {
 
   const target = api?.getVersionPeekTarget() ?? null;
   const snapshot = api?.getSnapshot() ?? null;
-  const inspectedRel = api?.getInspectedFileRelPath() ?? null;
 
   const [thumbMap, setThumbMap] = useState<Map<string, string>>(() => new Map());
   const requestedIdsRef = useRef<Set<string>>(new Set());
+  const popover = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!target) return;
+    const close = (e: PointerEvent) => {
+      if (!popover.current?.contains(e.target as Node)) api?.closeVersionPeek();
+    };
+    window.addEventListener('pointerdown', close, true);
+    return () => window.removeEventListener('pointerdown', close, true);
+  }, [api, target]);
 
   // Listen for lazily generated thumbnails.
   useEffect(() => {
@@ -138,6 +140,7 @@ export function VersionStackPeekPopover({ ctx }: VersionStackPeekPopoverProps) {
         const next = new Map(prev);
         let changed = false;
         for (const item of items) {
+          if (item.lodLevel !== 'lod1' || !requestedIdsRef.current.has(item.id)) continue;
           const url = item.cachePath
             ? ctx.bridge.toAssetUrl(item.cachePath)
             : (item.assetUrl ?? '');
@@ -160,12 +163,10 @@ export function VersionStackPeekPopover({ ctx }: VersionStackPeekPopoverProps) {
     }
     const fileByRel = new Map((snapshot?.files ?? []).map((f) => [f.relPath, f]));
     const primaryInfo = fileByRel.get(target.primaryRelPath);
-    const orderedRels: string[] = [target.primaryRelPath];
-    for (const rel of target.memberRelPaths) {
-      if (rel !== target.primaryRelPath && !orderedRels.includes(rel)) {
-        orderedRels.push(rel);
-      }
-    }
+    const atlas = snapshot?.folderFolds
+      .flatMap((f) => f.atlasGroups)
+      .find((a) => a.coverRelPath === target.primaryRelPath);
+    const orderedRels = [...new Set([target.primaryRelPath, ...target.memberRelPaths])];
     const primaryRow = {
       relPath: target.primaryRelPath,
       info: primaryInfo,
@@ -177,7 +178,14 @@ export function VersionStackPeekPopover({ ctx }: VersionStackPeekPopoverProps) {
       delivered: primaryInfo?.delivered ?? false,
       needsReview: primaryInfo?.needsReview ?? false,
       isPackage: primaryInfo?.isPackage ?? false,
-      role: classifyMemberRole(target.primaryRelPath, target.primaryRelPath, primaryInfo, primaryInfo),
+      role: atlas
+        ? { label: '图集封面', kind: 'latest' }
+        : classifyMemberRole(
+            target.primaryRelPath,
+            target.primaryRelPath,
+            primaryInfo,
+            primaryInfo,
+          ),
     };
     const memberRows = orderedRels.slice(1).map((rel) => {
       const info = fileByRel.get(rel);
@@ -193,41 +201,51 @@ export function VersionStackPeekPopover({ ctx }: VersionStackPeekPopoverProps) {
         delivered: info?.delivered ?? false,
         needsReview: info?.needsReview ?? false,
         isPackage: info?.isPackage ?? false,
-        role: classifyMemberRole(rel, target.primaryRelPath, primaryInfo, info),
+        role: atlas?.memberRelPaths.includes(rel)
+          ? { label: '图集成员', kind: 'export' }
+          : classifyMemberRole(rel, target.primaryRelPath, primaryInfo, info),
       };
     });
-    memberRows.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    if (!atlas) memberRows.sort((a, b) => b.mtimeMs - a.mtimeMs);
     return [primaryRow, ...memberRows];
   }, [snapshot, target]);
 
-  // Queue thumbnail requests for visible stack members.
-  useEffect(() => {
-    if (!target || !snapshot || rows.length === 0) {
-      return;
-    }
-    const batch: ThumbTaskDescriptor[] = [];
-    for (const row of rows) {
-      if (row.isPackage || requestedIdsRef.current.has(row.id) || thumbMap.has(row.id)) {
-        continue;
+  // Only queue the visible covers. Larger stacks load as the user browses.
+  const requestCovers = useCallback(
+    (visible: readonly (typeof rows)[number][]) => {
+      if (!snapshot) return;
+      const batch: ThumbTaskDescriptor[] = [];
+      for (const row of visible) {
+        if (row.isPackage || requestedIdsRef.current.has(row.id) || thumbMap.has(row.id)) {
+          continue;
+        }
+        requestedIdsRef.current.add(row.id);
+        batch.push({
+          id: row.id,
+          sourcePath: joinRootRel(snapshot.rootPath, row.relPath),
+          archiveSource: null,
+          mtimeMs: row.mtimeMs,
+          targetLod: 'lod1',
+        });
       }
-      requestedIdsRef.current.add(row.id);
-      batch.push({
-        id: row.id,
-        sourcePath: joinRootRel(snapshot.rootPath, row.relPath),
-        archiveSource: null,
-        mtimeMs: row.mtimeMs,
-        targetLod: 'lod1',
-      });
-    }
-    if (batch.length > 0) {
-      void ctx.bridge.invoke(IPC_COMMANDS.THUMB_REQUEST_BATCH, { items: batch.slice(0, 40) });
-    }
-  }, [ctx, rows, snapshot, target, thumbMap]);
+      if (batch.length) {
+        void ctx.bridge.invoke(IPC_COMMANDS.THUMB_REQUEST_BATCH, { items: batch });
+      }
+    },
+    [ctx, snapshot, thumbMap],
+  );
 
   if (!api || !target) {
     return null;
   }
 
+  const looseFile = (row: (typeof rows)[number]) => ({
+    relPath: row.relPath,
+    name: row.name,
+    thumbUrl: thumbMap.get(row.id),
+    role: row.role.label,
+    sourceId: target.sourceId,
+  });
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
   const left = Math.max(12, Math.min(target.anchorX + 10, vw - POPOVER_WIDTH - 12));
@@ -236,16 +254,22 @@ export function VersionStackPeekPopover({ ctx }: VersionStackPeekPopoverProps) {
 
   return (
     <div
-      className="fl-vpeek-backdrop"
+      className={dragging ? 'fl-vpeek-backdrop is-dragging' : 'fl-vpeek-backdrop'}
       data-testid="version-stack-peek-backdrop"
       onClick={() => api.closeVersionPeek()}
     >
       <div
+        data-canvas-drag-source=""
+        ref={popover}
         className="fl-vpeek-popover"
         data-testid="version-stack-peek"
         role="dialog"
         aria-label={`${target.title} 版本速览`}
-        style={{ left: `${left}px`, top: `${top}px`, width: `${POPOVER_WIDTH}px` }}
+        style={{
+          left: `min(${left}px, max(12px, 100vw - ${POPOVER_WIDTH + 12}px))`,
+          top: `min(${top}px, max(12px, 100vh - ${POPOVER_HEIGHT + 12}px))`,
+          width: POPOVER_WIDTH,
+        }}
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -254,7 +278,9 @@ export function VersionStackPeekPopover({ ctx }: VersionStackPeekPopoverProps) {
             <span className="fl-vpeek-title" title={target.title}>
               {target.title}
             </span>
-            <span className="fl-vpeek-count">{rows.length} 个版本/关联</span>
+            <span className="fl-vpeek-count">
+              {rows.length} 个文件 · 拖到画布临时展开 · 双击打开
+            </span>
           </div>
           <button
             type="button"
@@ -266,90 +292,112 @@ export function VersionStackPeekPopover({ ctx }: VersionStackPeekPopoverProps) {
           </button>
         </div>
 
-        <div className="fl-vpeek-list">
-          {rows.map((row) => {
-            const thumbUrl = thumbMap.get(row.id);
-            const badgeColor = EXT_COLORS[row.ext] ?? '#475569';
-            const isSelected = inspectedRel === row.relPath;
+        <FileCoverFlow
+          key={target.primaryRelPath}
+          items={rows}
+          onVisible={requestCovers}
+          cover={(row) => ({
+            id: row.relPath,
+            name: row.name,
+            format: row.ext,
+            url: thumbMap.get(row.id),
+            caption: row.name.replace(/\.[^.]+$/, ''),
+          })}
+          onChoose={(row) => api.inspectFile(row.relPath)}
+          onOpen={(row) => void api.openFileInSystemApp(row.relPath)}
+          onDragFile={(row, event) => files?.drag(event, looseFile(row))}
+          renderDetails={(row) => (
+            <div className="fl-vpeek-meta">
+              <span className={`fl-vpeek-role fl-vpeek-role--${row.role.kind}`}>
+                {row.role.label}
+              </span>
+              {row.needsReview ? (
+                <span className="fl-vpeek-status fl-vpeek-status--review">复核</span>
+              ) : row.delivered ? (
+                <span className="fl-vpeek-status fl-vpeek-status--delivered">已发</span>
+              ) : null}
+              <span>{formatTime(row.mtimeMs)}</span> · <span>{formatSize(row.size)}</span>
+            </div>
+          )}
+          renderActions={(row) => {
+            const loose = files?.has(row.relPath);
+            const separate = api.getSeparateMembers().has(row.relPath);
             return (
-              <div
-                key={row.relPath}
-                className={isSelected ? 'fl-vpeek-row is-selected' : 'fl-vpeek-row'}
-                data-vpeek-file={row.relPath}
-                title="单击在下方查看演化链 · 双击用系统软件打开"
-                onClick={() => {
-                  api.inspectFile(row.relPath);
-                  openBottomLineageIfAvailable(ctx);
-                }}
-                onDoubleClick={() => {
-                  void api.openFileInSystemApp(row.relPath);
-                }}
-              >
-                <div className="fl-vpeek-thumb">
-                  {thumbUrl ? (
-                    <img src={thumbUrl} alt={row.name} loading="lazy" draggable={false} />
-                  ) : (
-                    <span className="fl-track-file-ext" style={{ background: badgeColor }}>
-                      {(row.ext || 'FILE').toUpperCase()}
-                    </span>
-                  )}
-                </div>
-                <div className="fl-vpeek-info">
-                  <div className="fl-vpeek-name" title={row.name}>
-                    {row.name}
-                  </div>
-                  <div className="fl-vpeek-badges">
-                    <span className={`fl-vpeek-role fl-vpeek-role--${row.role.kind}`}>
-                      {row.role.label}
-                    </span>
-                    {row.needsReview ? (
-                      <span className="fl-vpeek-status fl-vpeek-status--review">复核</span>
-                    ) : row.delivered ? (
-                      <span className="fl-vpeek-status fl-vpeek-status--delivered">已发</span>
-                    ) : null}
-                  </div>
-                  <div className="fl-vpeek-meta">
-                    <span>{formatTime(row.mtimeMs)}</span>
-                    <span>·</span>
-                    <span>{formatSize(row.size)}</span>
-                  </div>
-                </div>
-                <div className="fl-vpeek-ops">
+              <div className="fl-vpeek-ops">
+                {files && (
                   <button
                     type="button"
-                    className="fl-track-mini-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void api.openFileInSystemApp(row.relPath);
+                    className="fl-toolbar-btn is-active"
+                    onClick={() => {
+                      if (loose) files.remove(row.relPath);
+                      else if (popover.current)
+                        files.place(looseFile(row), popover.current.getBoundingClientRect());
                     }}
                   >
-                    打开
+                    {loose ? '从画布收回' : '放到画布'}
                   </button>
+                )}
+                {row.relPath !== target.primaryRelPath && (
                   <button
                     type="button"
-                    className="fl-track-mini-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      api.openDeliveryModal([row.relPath], row.name);
-                    }}
+                    className="fl-toolbar-btn"
+                    aria-pressed={separate}
+                    title="精简模式下，在原文件夹单独显示此文件"
+                    onClick={() => api.toggleSeparateMember(row.relPath)}
                   >
-                    发出
+                    {separate ? '跟随折叠' : '单独显示'}
                   </button>
-                </div>
+                )}
+                <button
+                  type="button"
+                  className="fl-toolbar-btn"
+                  onClick={() => void api.openFileInSystemApp(row.relPath)}
+                >
+                  打开
+                </button>
+                <button
+                  type="button"
+                  className="fl-toolbar-btn"
+                  onClick={() => {
+                    api.inspectFile(row.relPath);
+                    openBottomLineageIfAvailable(ctx);
+                  }}
+                >
+                  演化链
+                </button>
+                <button
+                  type="button"
+                  className="fl-toolbar-btn"
+                  onClick={() => {
+                    api.closeVersionPeek();
+                    api.openDeliveryModal([row.relPath], row.name);
+                  }}
+                >
+                  发出
+                </button>
               </div>
             );
-          })}
-        </div>
+          }}
+        />
 
         <div className="fl-vpeek-footer">
+          <span>{api.getFoldMode() ? '精简模式' : '全部文件模式'}</span>
           <button
             type="button"
             className="fl-toolbar-btn"
             onClick={() => {
-              api.toggleFoldGroup(target.primaryRelPath);
+              if (!api.getFoldMode()) {
+                api.setFoldMode(true);
+                if (api.isFoldGroupExpanded(target.primaryRelPath))
+                  api.toggleFoldGroup(target.primaryRelPath);
+              } else api.toggleFoldGroup(target.primaryRelPath);
             }}
           >
-            {isExpandedInFolder ? '在目录中收起全部' : '在目录中展开全部'}
+            {!api.getFoldMode()
+              ? '恢复精简模式'
+              : isExpandedInFolder
+                ? '在目录中收起全部'
+                : '在目录中展开全部'}
           </button>
         </div>
       </div>

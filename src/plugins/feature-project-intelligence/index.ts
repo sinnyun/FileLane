@@ -1,15 +1,23 @@
 import { createElement } from 'react';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
-import type { DeliveryRecord, EvolutionKind, FolderRule, IntelligenceSnapshot } from '@shared/domain';
+import type {
+  DeliveryRecord,
+  EvolutionKind,
+  FolderRule,
+  IntelligenceSnapshot,
+  ProjectIntelligenceConfig,
+} from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { DeliveryModal } from './components/DeliveryModal';
 import { FoldModeToolbarButton } from './components/FoldModeToolbarButton';
 import { FolderRuleModal } from './components/FolderRuleModal';
-import { MaterialTrackBoard } from './components/MaterialTrackBoard';
-import { VersionStackPeekPopover } from './components/VersionStackPeekPopover';
+import { IntelligenceResultsPanel } from './components/IntelligenceResultsPanel';
+import { ProjectCanvasLayer } from './components/ProjectCanvasLayer';
 import {
   computeFolderView,
+  createEmptyIntelligenceConfig,
   createIntelligenceStore,
+  fileStatuses,
   normalizePath,
   removeFolderRule,
   toProjectRelPath,
@@ -25,9 +33,15 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
   apply(ctx) {
     ctx.effect(() => {
       const store = createIntelligenceStore();
+      const applyConfigUiState = (cfg: ProjectIntelligenceConfig) => {
+        store.config = cfg;
+        store.foldMode = cfg.foldMode ?? true;
+        store.expandedFoldKeys = new Set(cfg.expandedFoldKeys ?? []);
+        store.separateMembers = new Set(cfg.separateMembers ?? []);
+      };
       const persistedInit = ctx.canvasState.getState().intelligence;
       if (persistedInit) {
-        store.config = persistedInit;
+        applyConfigUiState(persistedInit);
       }
       let debounceTimer: ReturnType<typeof setTimeout> | null = null;
       let disposed = false;
@@ -38,12 +52,52 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         ctx.canvasState.setIntelligenceConfig(store.config);
       };
 
+      const persistUiLayoutState = () => {
+        store.config = {
+          ...store.config,
+          foldMode: store.foldMode,
+          expandedFoldKeys: Array.from(store.expandedFoldKeys),
+          separateMembers: Array.from(store.separateMembers),
+        };
+        syncConfigToDocument();
+      };
+
       const pullPersistedConfigIfChanged = () => {
         const persisted = ctx.canvasState.getState().intelligence;
         if (persisted && persisted !== store.config) {
-          store.config = persisted;
+          applyConfigUiState(persisted);
+          store.notify();
+        } else if (!persisted && store.config.enabled !== undefined) {
+          applyConfigUiState(createEmptyIntelligenceConfig());
           store.notify();
         }
+      };
+
+      const loadOrAnalyze = async (overrideRootPath?: string): Promise<IntelligenceSnapshot | null> => {
+        const rootPath = overrideRootPath ?? ctx.canvasState.getState().rootPath;
+        if (!rootPath) {
+          return null;
+        }
+        const seq = ++analyzeSeq;
+        lastAnalyzedRootKey = normalizePath(rootPath).toLowerCase();
+        try {
+          const cached = await ctx.bridge.invoke(IPC_COMMANDS.INTEL_GET_SNAPSHOT, { rootPath });
+          if (disposed || seq !== analyzeSeq) {
+            return null;
+          }
+          if (cached) {
+            store.snapshot = cached;
+            store.analyzing = false;
+            store.notify();
+            return cached;
+          }
+        } catch {
+          // fall back to full analysis
+        }
+        if (disposed || seq !== analyzeSeq) {
+          return null;
+        }
+        return analyzeNow(rootPath);
       };
 
       const analyzeNow = async (overrideRootPath?: string): Promise<IntelligenceSnapshot | null> => {
@@ -74,8 +128,42 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         }
       };
 
+      const folderViews = new Map<string, ReturnType<typeof computeFolderView>>();
+      let folderRevision = -1;
       const api: ProjectIntelligenceApi = {
-        getSnapshot: () => store.snapshot,
+        getSnapshot: () => (store.config.enabled === true ? store.snapshot : null),
+        isEnabled: () => store.config.enabled === true,
+        setEnabled: async (enabled: boolean) => {
+          const nextEnabled = Boolean(enabled);
+          if ((store.config.enabled === true) === nextEnabled) {
+            return;
+          }
+          store.config = {
+            ...store.config,
+            enabled: nextEnabled,
+          };
+          syncConfigToDocument();
+          if (!nextEnabled) {
+            if (debounceTimer !== null) {
+              clearTimeout(debounceTimer);
+              debounceTimer = null;
+            }
+            analyzeSeq++;
+            store.analyzing = false;
+            store.canvasDisplayMode = 'spatial';
+            store.activeMaterialLens = null;
+            store.notify();
+            return;
+          }
+          store.notify();
+          const activeRoot = ctx.canvasState.getState().rootPath;
+          if (activeRoot) {
+            await loadOrAnalyze(activeRoot);
+          }
+        },
+        toggleEnabled: async () => {
+          await api.setEnabled(!api.isEnabled());
+        },
         isAnalyzing: () => store.analyzing,
         getConfig: () => store.config,
         getDefaultRules: () => store.defaultRules,
@@ -83,31 +171,40 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         setFoldMode: (enabled) => {
           if (store.foldMode !== enabled) {
             store.foldMode = enabled;
+            persistUiLayoutState();
             store.notify();
           }
         },
         toggleFoldMode: () => {
           store.foldMode = !store.foldMode;
+          persistUiLayoutState();
           store.notify();
         },
         getCanvasDisplayMode: () => store.canvasDisplayMode,
         setCanvasDisplayMode: (mode) => {
           if (store.canvasDisplayMode !== mode) {
             store.canvasDisplayMode = mode;
+            if (mode === 'spatial') store.activeMaterialLens = null;
             store.notify();
           }
           if (mode === 'tracks') {
             const activeRoot = ctx.canvasState.getState().rootPath;
             if (!activeRoot && !store.snapshot) {
               ctx.ui.pushToast('请先打开一个项目或本地文件夹，再查看「物料轨道」', 'info', 2400);
-            } else if (
-              activeRoot &&
-              (!store.snapshot ||
+            } else if (activeRoot) {
+              if (store.config.enabled !== true) {
+                store.config = { ...store.config, enabled: true };
+                syncConfigToDocument();
+                store.notify();
+                void loadOrAnalyze(activeRoot);
+              } else if (
+                !store.snapshot ||
                 normalizePath(store.snapshot.rootPath).toLowerCase() !==
                   normalizePath(activeRoot).toLowerCase() ||
-                store.snapshot.totalFiles === 0)
-            ) {
-              void analyzeNow(activeRoot);
+                store.snapshot.totalFiles === 0
+              ) {
+                void loadOrAnalyze(activeRoot);
+              }
             }
           }
         },
@@ -121,21 +218,47 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
             store.listeners.delete(listener);
           };
         },
-        getFolderView: (folderAbsPath) =>
-          computeFolderView(
+        getFileStatus: (path) => store.snapshot
+          ? fileStatuses(store.snapshot).get(toProjectRelPath(store.snapshot.rootPath, path)) ?? null
+          : null,
+        getFolderView: (folderAbsPath) => {
+          if (!folderAbsPath || store.config.enabled !== true) return null;
+          if (folderRevision !== store.revision) {
+            folderViews.clear();
+            folderRevision = store.revision;
+          }
+          if (folderViews.has(folderAbsPath)) return folderViews.get(folderAbsPath)!;
+          const view = computeFolderView(
             store.snapshot,
             folderAbsPath,
             store.foldMode,
             store.expandedFoldKeys,
             store.activeMaterialLens,
-          ),
-        isFoldGroupExpanded: (key) => store.expandedFoldKeys.has(key),
+            store.separateMembers,
+            store.inspectedFileRelPath,
+          );
+          folderViews.set(folderAbsPath, view);
+          return view;
+        },
+        isFoldGroupExpanded: (key) => !store.foldMode || store.expandedFoldKeys.has(key),
+        getExpandedFoldKeys: () => store.expandedFoldKeys,
+        getSeparateMembers: () => store.separateMembers,
+        toggleSeparateMember: (key) => {
+          const next = new Set(store.separateMembers);
+          if (next.has(key)) next.delete(key);
+          else next.add(key);
+          store.separateMembers = next;
+          persistUiLayoutState();
+          store.notify();
+        },
         toggleFoldGroup: (key) => {
+          store.expandedFoldKeys = new Set(store.expandedFoldKeys);
           if (store.expandedFoldKeys.has(key)) {
             store.expandedFoldKeys.delete(key);
           } else {
             store.expandedFoldKeys.add(key);
           }
+          persistUiLayoutState();
           store.notify();
         },
         getActiveMaterialLens: () => store.activeMaterialLens,
@@ -325,6 +448,9 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         },
         setSnapshot: (snapshot) => {
           store.snapshot = snapshot;
+          if (snapshot !== null && store.config.enabled !== true) {
+            store.config = { ...store.config, enabled: true };
+          }
           store.notify();
         },
         setDefaultRules: (rules) => {
@@ -506,19 +632,16 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           const activeRoot = ctx.canvasState.getState().rootPath;
           if (!activeRoot || normalizePath(activeRoot).toLowerCase() === normalizePath(rootPath).toLowerCase()) {
             store.snapshot = snapshot;
+            if (store.config.enabled !== true) {
+              store.config = { ...store.config, enabled: true };
+            }
             store.notify();
           }
         }),
-        ctx.on('fs:scan-complete', ({ rootPath, cancelled }) => {
-          if (cancelled) {
+        ctx.on('fs:items-changed', ({ rootPath }) => {
+          if (store.config.enabled !== true) {
             return;
           }
-          const activeRoot = ctx.canvasState.getState().rootPath;
-          if (activeRoot && normalizePath(activeRoot).toLowerCase() === normalizePath(rootPath).toLowerCase()) {
-            void analyzeNow(rootPath);
-          }
-        }),
-        ctx.on('fs:items-changed', ({ rootPath }) => {
           const activeRoot = ctx.canvasState.getState().rootPath;
           if (!activeRoot || normalizePath(activeRoot).toLowerCase() !== normalizePath(rootPath).toLowerCase()) {
             return;
@@ -528,7 +651,7 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           }
           debounceTimer = setTimeout(() => {
             debounceTimer = null;
-            if (!disposed) {
+            if (!disposed && store.config.enabled === true) {
               void analyzeNow(rootPath);
             }
           }, CHANGE_DEBOUNCE_MS);
@@ -536,13 +659,20 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         ctx.ui.registerCanvasOverlay({
           id: `${featureProjectIntelligenceManifest.id}-track-board`,
           order: 30,
-          component: MaterialTrackBoard,
+          space: 'world',
+          component: ProjectCanvasLayer,
         }),
         ctx.ui.registerToolbarAction({
           id: `${featureProjectIntelligenceManifest.id}-fold-mode`,
           label: '精简',
           order: 35,
           render: () => createElement(FoldModeToolbarButton, { api }),
+        }),
+        ctx.ui.registerSidebarPanel({
+          id: `${featureProjectIntelligenceManifest.id}-results`,
+          title: '分析结果',
+          order: 20,
+          component: IntelligenceResultsPanel,
         }),
         ctx.ui.registerOmniModal({
           id: `${featureProjectIntelligenceManifest.id}-folder-rule-modal`,
@@ -560,12 +690,16 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           const activeRoot = ctx.canvasState.getState().rootPath;
           const nextKey = activeRoot ? normalizePath(activeRoot).toLowerCase() : null;
           if (nextKey !== lastAnalyzedRootKey) {
+            if (debounceTimer !== null) {
+              clearTimeout(debounceTimer);
+              debounceTimer = null;
+            }
+            analyzeSeq++;
+            store.analyzing = false;
             lastAnalyzedRootKey = nextKey;
             if (nextKey === null) {
-              if (store.snapshot !== null) {
-                store.snapshot = null;
-                store.notify();
-              }
+              store.snapshot = null;
+              store.notify();
             } else {
               if (
                 store.snapshot &&
@@ -574,7 +708,9 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
                 store.snapshot = null;
                 store.notify();
               }
-              void analyzeNow(activeRoot!);
+              if (store.config.enabled === true) {
+                void loadOrAnalyze(activeRoot!);
+              }
             }
           }
         }),
@@ -582,11 +718,6 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           id: `${featureProjectIntelligenceManifest.id}-delivery-modal`,
           order: 41,
           component: DeliveryModal,
-        }),
-        ctx.ui.registerOmniModal({
-          id: `${featureProjectIntelligenceManifest.id}-version-peek-popover`,
-          order: 42,
-          component: VersionStackPeekPopover,
         }),
         ctx.ui.registerContextMenuItem({
           id: 'intel-record-delivery',
@@ -663,8 +794,8 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         window.addEventListener('keydown', handleKeyDown);
       }
 
-      if (ctx.canvasState.getState().rootPath) {
-        void analyzeNow();
+      if (ctx.canvasState.getState().rootPath && store.config.enabled === true) {
+        void loadOrAnalyze();
       }
 
       return () => {
@@ -704,6 +835,7 @@ export {
 export { DeliveryModal } from './components/DeliveryModal';
 export { FoldModeToolbarButton } from './components/FoldModeToolbarButton';
 export { FolderRuleModal } from './components/FolderRuleModal';
+export { IntelligenceResultsPanel } from './components/IntelligenceResultsPanel';
 export { MaterialProgressList } from './components/MaterialProgressList';
 export { MaterialTrackBoard } from './components/MaterialTrackBoard';
 export { VersionStackPeekPopover } from './components/VersionStackPeekPopover';

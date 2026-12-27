@@ -10,7 +10,16 @@ export interface FileBrowserThumbProps {
   bridge?: BridgeService;
   item?: Pick<
     FileBrowserItem,
-    'isDir' | 'name' | 'path' | 'ext' | 'category' | 'mtimeMs' | 'offline' | 'thumbPath' | 'cachedThumbUrls' | 'blob'
+    | 'isDir'
+    | 'name'
+    | 'path'
+    | 'ext'
+    | 'category'
+    | 'mtimeMs'
+    | 'offline'
+    | 'thumbPath'
+    | 'cachedThumbUrls'
+    | 'blob'
   >;
   className?: string;
 }
@@ -40,41 +49,68 @@ export function FolderGlyph({ size = 44 }: { size?: number }) {
   );
 }
 
-export function FileBrowserThumb({ ctx, bridge, item, className }: FileBrowserThumbProps) {
-  const candidates = item?.cachedThumbUrls ?? [];
-  const resolvedBridge = bridge ?? ctx?.bridge;
+// Keep a bounded set of loaded resources across view unmounts. Never retain
+// React-owned DOM nodes or temporary object URLs from the web file picker.
+const recentThumbs = new Map<string, HTMLImageElement>();
 
-  if (candidates.length > 0 && resolvedBridge) {
-    return (
-      <CachedThumb
-        key={`${item?.path ?? ''}:${candidates[0]}`}
-        candidates={candidates}
-        bridge={resolvedBridge}
-        ctx={ctx}
-        item={item}
-        className={className}
-      />
-    );
-  }
-
-  return (
-    <LazyThumb
-      key={`${item?.path ?? ''}:${item?.mtimeMs ?? 0}`}
-      ctx={ctx}
-      bridge={resolvedBridge}
-      item={item}
-      className={className}
-    />
-  );
+function rememberThumb(key: string, url: string) {
+  if (!key || url.startsWith('blob:')) return;
+  const image = recentThumbs.get(key) ?? new Image();
+  recentThumbs.delete(key);
+  if (image.getAttribute('src') !== url) image.src = url;
+  recentThumbs.set(key, image);
+  if (recentThumbs.size > 256) recentThumbs.delete(recentThumbs.keys().next().value!);
 }
 
+export function FileBrowserThumb(props: FileBrowserThumbProps) {
+  const { item } = props;
+  const identity = JSON.stringify([
+    item?.path,
+    item?.thumbPath,
+    item?.mtimeMs,
+    item?.offline,
+    item?.cachedThumbUrls,
+  ]);
+  const cacheKey = item?.path && !item.blob ? identity : '';
+  return <ResolvedThumb key={identity} {...props} cacheKey={cacheKey} />;
+}
+
+type ResolvedProps = FileBrowserThumbProps & { cacheKey: string };
+
+function ResolvedThumb({ cacheKey, ctx, bridge, item, className }: ResolvedProps) {
+  const [warm, setWarm] = useState(() => recentThumbs.get(cacheKey)?.getAttribute('src'));
+  const candidates = item?.cachedThumbUrls ?? [];
+  const resolvedBridge = bridge ?? ctx?.bridge;
+  if (warm) {
+    return (
+      <div className={className ? `fl-fb-thumb ${className}` : 'fl-fb-thumb'}>
+        <img
+          alt=""
+          src={warm}
+          onLoad={() => rememberThumb(cacheKey, warm)}
+          onError={() => {
+            recentThumbs.delete(cacheKey);
+            setWarm(null);
+          }}
+        />
+      </div>
+    );
+  }
+  const props = { cacheKey, ctx, item, className };
+  if (candidates.length && resolvedBridge) {
+    return <CachedThumb {...props} candidates={candidates} bridge={resolvedBridge} />;
+  }
+  return <LazyThumb {...props} bridge={resolvedBridge} />;
+}
 function CachedThumb({
+  cacheKey,
   candidates,
   bridge,
   ctx,
   item,
   className,
 }: {
+  cacheKey: string;
   candidates: readonly string[];
   bridge: BridgeService;
   ctx?: Context;
@@ -83,17 +119,25 @@ function CachedThumb({
 }) {
   const [idx, setIdx] = useState(0);
   if (idx >= candidates.length) {
-    return <LazyThumb ctx={ctx} bridge={bridge} item={item} className={className} />;
+    return (
+      <LazyThumb cacheKey={cacheKey} ctx={ctx} bridge={bridge} item={item} className={className} />
+    );
   }
   const url = candidates[idx]!;
   return (
     <div className={className ? `fl-fb-thumb ${className}` : 'fl-fb-thumb'}>
-      <img loading="lazy" alt="" src={url} onError={() => setIdx((n) => n + 1)} />
+      <img
+        loading="lazy"
+        alt=""
+        src={url}
+        onLoad={() => rememberThumb(cacheKey, url)}
+        onError={() => setIdx((n) => n + 1)}
+      />
     </div>
   );
 }
 
-function LazyThumb({ ctx, bridge, item, className }: FileBrowserThumbProps) {
+function LazyThumb({ cacheKey, ctx, bridge, item, className }: ResolvedProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState('');
 
@@ -129,7 +173,7 @@ function LazyThumb({ ctx, bridge, item, className }: FileBrowserThumbProps) {
       }
       const id = `fb-${crypto.randomUUID()}`;
       const dispose = ctx.on('thumb:batch-ready', ({ items }) => {
-        const ready = items.find((entry) => entry.id === id);
+        const ready = items.find((entry) => entry.id === id && entry.lodLevel === 'lod1');
         if (ready) {
           setSrc(ready.cachePath ? bridge.toAssetUrl(ready.cachePath) : (ready.assetUrl ?? ''));
           dispose();
@@ -180,13 +224,20 @@ function LazyThumb({ ctx, bridge, item, className }: FileBrowserThumbProps) {
 
   const extLabel =
     item?.ext?.toUpperCase() ||
-    normalizeMediaExtension(item?.name || item?.path).slice(1).toUpperCase() ||
+    normalizeMediaExtension(item?.name || item?.path)
+      .slice(1)
+      .toUpperCase() ||
     'FILE';
 
   return (
     <div className={className ? `fl-fb-thumb ${className}` : 'fl-fb-thumb'} ref={ref}>
       {src ? (
-        <img src={src} alt="" onError={() => setSrc('')} />
+        <img
+          src={src}
+          onLoad={() => rememberThumb(cacheKey, src)}
+          alt=""
+          onError={() => setSrc('')}
+        />
       ) : !item || item.isDir ? (
         <FolderGlyph />
       ) : item.offline ? (

@@ -1,3 +1,4 @@
+import * as prefs from '../settings';
 import {
   useCallback,
   useEffect,
@@ -14,6 +15,7 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
+  ViewportPortal,
   useReactFlow,
   useUpdateNodeInternals,
   type EdgeMouseHandler,
@@ -59,8 +61,7 @@ import { visibleGraphsEqual } from '../logic/visibility';
 import {
   INTERACTION_PROFILES,
   getInteractionProfile,
-  loadSavedProfileId,
-  saveProfileId,
+
   type InteractionProfileId,
 } from '../logic/profile';
 import type { CanvasFlowEdge, CanvasFlowNode } from '../types';
@@ -112,6 +113,14 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const { fitView, fitBounds, screenToFlowPosition } = useReactFlow<CanvasFlowNode, CanvasFlowEdge>();
   const updateNodeInternals = useUpdateNodeInternals();
+  const ui = useSyncExternalStore(
+    (listener) => ctx.ui.subscribe(listener),
+    () => ctx.ui.getSnapshot(),
+  );
+  const canvas = useMemo(() => ({
+    bounds: () => containerRef.current?.getBoundingClientRect() ?? null,
+    toWorld: screenToFlowPosition,
+  }), [screenToFlowPosition]);
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => ctx.canvasState.subscribeNonViewport(onStoreChange),
@@ -137,6 +146,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         sourcePath?: string | null;
       }> = [];
       for (const ready of items) {
+        // Folder and panel previews must never adopt a zoomed canvas variant.
+        if (ready.lodLevel !== 'lod1') continue;
         const url = ready.cachePath
           ? ctx.bridge.toAssetUrl(ready.cachePath)
           : (ready.assetUrl ?? '');
@@ -255,11 +266,11 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   const [guides, setGuides] = useState<AssistGuide[]>([]);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [profileId, setProfileId] = useState<InteractionProfileId>(() => loadSavedProfileId());
+  const [profileId] = prefs.profile.useValue();
   const activeProfile = useMemo(() => getInteractionProfile(profileId), [profileId]);
-  const [smartRouting, setSmartRouting] = useState(() => getInteractionProfile(loadSavedProfileId()).smartRoutingDefault);
-  const [showEdges, setShowEdges] = useState(() => getInteractionProfile(loadSavedProfileId()).showEdgesDefault);
-  const [trackConstraint, setTrackConstraint] = useState(false);
+  const [smartRouting, setSmartRouting] = prefs.routing.useValue();
+  const [showEdges, setShowEdges] = prefs.edges.useValue();
+  const [trackConstraint, setTrackConstraint] = prefs.constraint.useValue();
   const connectingStartRef = useRef<{
     nodeId: string;
     handleId: string | null;
@@ -290,6 +301,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   );
   useSyncExternalStore(subscribeIntel, getIntelRevision, getIntelRevision);
   const intelDisplayMode = intelApi?.getCanvasDisplayMode() ?? 'spatial';
+  const [legendOpen, setLegendOpen] = useState(false);
   const [showSwimlanes, setShowSwimlanes] = useState(false);
   const [swimlaneColumns, setSwimlaneColumns] = useState<Record<string, 1 | 2>>({});
   const [focusedSwimlaneStage, setFocusedSwimlaneStage] = useState<string | null>(null);
@@ -340,12 +352,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const handleSelectProfile = useCallback(
     (nextId: InteractionProfileId) => {
       const next = getInteractionProfile(nextId);
-      setProfileId(nextId);
-      saveProfileId(nextId);
-      getCanvasProfileService(ctx)?.setProfileId(nextId);
-      setSmartRouting(next.smartRoutingDefault);
-      setShowEdges(next.showEdgesDefault);
-      ctx.canvasState.setDefaultRelationKind(next.defaultRelationKind);
+      prefs.selectProfile(ctx,nextId);
       ctx.ui.pushToast(`已切换交互预设：${next.label}（默认连线 ${next.defaultRelationKind}）`, 'info', 1800);
     },
     [ctx],
@@ -476,8 +483,13 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const handleLayoutKey = useMemo(() => {
     const hidden = Array.from(overlays.visible.hiddenIds).sort().join(',');
     const collapsed = Array.from(overlays.visible.collapsed.keys()).sort().join(',');
-    return `${overlays.schemaMode ? 'schema' : 'plain'}|${hidden}|${collapsed}`;
-  }, [overlays.schemaMode, overlays.visible]);
+    const capsules = Array.from(state.items.values())
+      .filter((item) => item.metadata.folderCapsule === true)
+      .map((item) => item.id)
+      .sort()
+      .join(',');
+    return `${overlays.schemaMode ? 'schema' : 'plain'}|${hidden}|${collapsed}|${capsules}`;
+  }, [overlays.schemaMode, overlays.visible, state.items]);
   const prevLayoutKeyRef = useRef<string>(handleLayoutKey);
   useEffect(() => {
     if (prevLayoutKeyRef.current === handleLayoutKey) {
@@ -803,6 +815,9 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   const focusedContainerIdRef = useRef<string | null>(focusedContainerId);
   const actionsRef = useRef(actions);
+  useEffect(() => ctx.ui.registerCanvasFileDrag((event, { item, sourceId, onPlaced }) => {
+    actionsRef.current.startChildDrag(sourceId ?? '', item, event, onPlaced);
+  }), [ctx]);
   useEffect(() => {
     focusedContainerIdRef.current = focusedContainerId;
     actionsRef.current = actions;
@@ -810,8 +825,9 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   // Subfolder expand/collapse intents emitted by the left canvas directory tree.
   useEffect(() => {
-    const disposeOpen = ctx.on('intent:open-subfolder', ({ parentFolderId, subFolder }) => {
-      actionsRef.current.openSubFolderNode(parentFolderId, subFolder);
+    const disposeOpen = ctx.on('intent:open-subfolder', ({ parentFolderId, subFolder, path }) => {
+      if (path) actionsRef.current.openSubFolderPath(path);
+      else actionsRef.current.openSubFolderNode(parentFolderId, subFolder);
     });
     const disposeCollapse = ctx.on('intent:collapse-subfolder', ({ subFolderId }) => {
       actionsRef.current.collapseSubFolderNode(subFolderId);
@@ -922,7 +938,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         dispose();
       }
     };
-  }, [ctx, fitView]);
+  }, [ctx, fitView, setLightboxItem]);
 
   const handleToggleCanvasTracks = useCallback(() => {
     if (showSwimlanes) {
@@ -1096,6 +1112,11 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             maskColor="color-mix(in srgb, var(--background, #0c0d10) 72%, transparent)"
           />
           <HelperLines guides={guides} />
+          <ViewportPortal>
+            {ui.canvasOverlays.map(({ id, space, component: Layer }) =>
+              space === 'world' ? <Layer key={id} ctx={ctx} canvas={canvas} /> : null,
+            )}
+          </ViewportPortal>
           {swimlaneFrame ? (
             <CanvasSwimlaneLayer
               frame={swimlaneFrame}
@@ -1131,7 +1152,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 className={
                   intelDisplayMode === 'tracks' ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'
                 }
-                title="切换到「物料 × 阶段」轨道视图，在画布内平铺全部物料与版本卡片"
+                aria-pressed={intelDisplayMode === 'tracks'}
+                title="显示或隐藏画布上的物料轨道"
                 onClick={() => intelApi.toggleCanvasDisplayMode()}
               >
                 物料轨道
@@ -1189,7 +1211,12 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             </Panel>
           ) : null}
           <Panel position="top-right" className="fl-rf-legend nodrag nopan">
-            <div className="fl-rf-legend-title">连线</div>
+            {intelDisplayMode === 'tracks' ? (
+              <button type="button" aria-expanded={legendOpen} onClick={() => setLegendOpen((v) => !v)}>
+                连线与交互预设 {legendOpen ? '▴' : '▾'}
+              </button>
+            ) : <div className="fl-rf-legend-title">连线</div>}
+            {intelDisplayMode !== 'tracks' || legendOpen ? <>
             {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
               <div key={kind} className="fl-rf-legend-row" data-relation-kind={kind}>
                 <span
@@ -1232,10 +1259,11 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 ))}
               </div>
             </div>
+            </> : null}
           </Panel>
         </ReactFlow>
       </WorkspaceActionsContext.Provider>
-      {state.items.size === 0 && !showSwimlanes ? (
+      {state.items.size === 0 && !showSwimlanes && intelDisplayMode !== 'tracks' ? (
         <div
           className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6"
           data-testid="canvas-empty-guide"
@@ -1290,6 +1318,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             actions.updateItemMetadata(itemId, { activeVersionId: versionId });
             ctx.ui.pushToast(`已切换封面版本：${versionId}`, 'success', 1600);
           }}
+          onDragFile={actions.startChildDrag}
           onPinRef={(sourceFolderId, child) => actions.pinRefCard(sourceFolderId, child)}
           onOpenLightbox={(child) => setLightboxItem(child)}
         />
@@ -1304,6 +1333,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           getLazyThumbMap={actions.getLazyThumbMap}
           subscribeLazyThumbs={actions.subscribeLazyThumbs}
           onClose={() => setSideExpandFolderId(null)}
+          onDragFile={actions.startChildDrag}
           onPinRef={(sourceFolderId, child) => actions.pinRefCard(sourceFolderId, child)}
           onOpenLightbox={(child) => setLightboxItem(child)}
         />
@@ -1334,7 +1364,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             <span className="fl-rf-child-drag-ghost-hint">
               {childDragGhost.workingTarget
                 ? childDragGhost.canDrop ? '松开加入修改中' : '仅限本文件夹的文件'
-                : childDragGhost.canDrop ? '松开创建独立节点' : '拖出文件夹外'}
+                : childDragGhost.canDrop ? '松开创建独立节点' : '拖到画布空白处'}
             </span>
           </div>
         </div>

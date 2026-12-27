@@ -1,3 +1,4 @@
+import { projectTree, projectSidebar } from './projectSettings';
 import { TitleBar } from './TitleBar';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
 import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
@@ -78,9 +79,10 @@ export function AppShell({
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [projectManagerOpen, setProjectManagerOpen] = useState(false);
   const [addItemMode, setAddItemMode] = useState<AddItemMode | null>(null);
-  const [leftTreeOpen, setLeftTreeOpen] = useState(true);
+  const [leftTreeOpen, setLeftTreeOpen] = projectTree.useValue();
   const [leftTreeTab, setLeftTreeTab] = useState<LeftTreeTab>('canvas');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarVisible, setSidebarVisible] = projectSidebar.useValue();
+  const sidebarCollapsed = !sidebarVisible;
   const [activePanelId, setActivePanelId] = useState<string | null>(null);
 
   // ── Project Mode state ──
@@ -165,9 +167,11 @@ export function AppShell({
   );
 
   const syncThumbProjectRoot = useCallback(
-    (rootPath: string | null) => {
-      void kernel.bridge.invoke(IPC_COMMANDS.THUMB_SET_PROJECT_ROOT, { rootPath });
-    },
+    (rootPath: string | null): Promise<void> =>
+      kernel.bridge
+        .invoke(IPC_COMMANDS.THUMB_SET_PROJECT_ROOT, { rootPath })
+        .then(() => undefined)
+        .catch(() => undefined),
     [kernel],
   );
 
@@ -302,7 +306,7 @@ export function AppShell({
       setShowProjectHome(false);
       setLeftTreeTab('canvas');
       setProjectSaveState('saved');
-      syncThumbProjectRoot(updatedProject.rootPath);
+      await syncThumbProjectRoot(updatedProject.rootPath);
       loadDocumentSilently(loadedDoc);
       window.setTimeout(() => {
         kernel.ctx.emit('intent:fit-view', { padding: 0.22 });
@@ -449,8 +453,12 @@ export function AppShell({
   );
 
   const handleExpandSubFolder = useCallback(
-    (parentFolderId: string, subFolder: CanvasItem) => {
-      kernel.ctx.emit('intent:open-subfolder', { parentFolderId, subFolder });
+    (parentFolderId: string, subFolder: CanvasItem, path?: CanvasItem[]) => {
+      const parent = kernel.state.getState().items.get(parentFolderId);
+      const canvasPath = path ?? (parent ? [parent, subFolder] : undefined);
+      kernel.ctx.emit('intent:open-subfolder', {
+        parentFolderId, subFolder, ...(canvasPath ? { path: canvasPath } : {}),
+      });
     },
     [kernel],
   );
@@ -718,7 +726,7 @@ export function AppShell({
             <button
               type="button"
               className="fl-btn"
-              onClick={() => setSidebarCollapsed((prev) => !prev)}
+              onClick={() => setSidebarVisible((prev) => !prev)}
               title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
               aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
             >
@@ -788,7 +796,7 @@ export function AppShell({
                 </div>
                 {uiSnapshot.canvasOverlays.length > 0 && (
                   <div className="fl-overlays-layer">
-                    {uiSnapshot.canvasOverlays.map((overlay) => {
+                    {uiSnapshot.canvasOverlays.filter((overlay) => overlay.space !== 'world').map((overlay) => {
                       const Overlay = overlay.component;
                       return <Overlay key={overlay.id} ctx={kernel.ctx} />;
                     })}
@@ -822,7 +830,7 @@ export function AppShell({
                 className="fl-sidebar-collapse-btn"
                 title="收起侧边栏"
                 aria-label="收起侧边栏"
-                onClick={() => setSidebarCollapsed(true)}
+                onClick={() => setSidebarVisible(false)}
               >
                 <PanelRightCloseIcon size={14} />
               </button>
@@ -905,6 +913,7 @@ export function AppShell({
     <>
       {onLibrary && !hideTitleBar && (
         <TitleBar
+          kernel={kernel}
           active={library ? '项目库' : '项目'}
           onChange={(name) => {
             onLibrary(name === '项目库');

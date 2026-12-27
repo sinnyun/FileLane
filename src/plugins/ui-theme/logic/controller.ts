@@ -1,5 +1,12 @@
 import type { Context } from 'cordis';
-import type { ThemeConfig, ThemePresetId, ThemeRadius, ThemeServiceApi } from '../types';
+import type {
+  CategoryRadius,
+  RadiusCategory,
+  ThemeConfig,
+  ThemePresetId,
+  ThemeRadius,
+  ThemeServiceApi,
+} from '../types';
 import {
   DEFAULT_THEME_CONFIG,
   THEME_PRESETS,
@@ -9,6 +16,8 @@ import {
   getThemePreset,
   isValidPresetId,
   isValidRadius,
+  isValidCategoryRadius,
+  RADIUS_CATEGORIES,
 } from './presets';
 
 interface ThemeRecord {
@@ -33,15 +42,19 @@ function loadStoredConfig(): ThemeConfig {
       return { ...DEFAULT_THEME_CONFIG };
     }
     const parsed = JSON.parse(raw) as Partial<ThemeConfig>;
+    const radiusOverrides = { ...DEFAULT_THEME_CONFIG.radiusOverrides };
+    for (const category of RADIUS_CATEGORIES) {
+      const radius = parsed.radiusOverrides?.[category];
+      if (isValidCategoryRadius(radius)) radiusOverrides[category] = radius;
+    }
     return {
-      presetId: isValidPresetId(parsed.presetId)
-        ? parsed.presetId
-        : DEFAULT_THEME_CONFIG.presetId,
+      presetId: isValidPresetId(parsed.presetId) ? parsed.presetId : DEFAULT_THEME_CONFIG.presetId,
       accentOverride:
         typeof parsed.accentOverride === 'string' && parsed.accentOverride.trim().length > 0
           ? parsed.accentOverride.trim()
           : null,
       radius: isValidRadius(parsed.radius) ? parsed.radius : DEFAULT_THEME_CONFIG.radius,
+      radiusOverrides,
     };
   } catch {
     return { ...DEFAULT_THEME_CONFIG };
@@ -118,6 +131,18 @@ export function createThemeController(ctx: Context): ThemeServiceApi {
       }
       commit({ ...record.config, radius });
     },
+    setCategoryRadius: (category: RadiusCategory, radius: CategoryRadius) => {
+      if (
+        !RADIUS_CATEGORIES.includes(category) ||
+        !isValidCategoryRadius(radius) ||
+        record.config.radiusOverrides[category] === radius
+      )
+        return;
+      commit({
+        ...record.config,
+        radiusOverrides: { ...record.config.radiusOverrides, [category]: radius },
+      });
+    },
     reset: () => {
       commit({ ...DEFAULT_THEME_CONFIG });
     },
@@ -136,7 +161,10 @@ export function createThemeController(ctx: Context): ThemeServiceApi {
 }
 
 export function getThemeController(ctx: Context): ThemeServiceApi | undefined {
-  return records.get(resolveKey(ctx))?.api;
+  // The service survives Vite replacing this module during development.
+  return (
+    (ctx.get('theme') as ThemeServiceApi | null | undefined) ?? records.get(resolveKey(ctx))?.api
+  );
 }
 
 export function disposeThemeController(ctx: Context): void {

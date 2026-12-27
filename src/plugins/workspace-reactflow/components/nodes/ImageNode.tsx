@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type SyntheticEvent } from 'react';
 import { NodeResizer } from '@xyflow/react';
 import ImageIcon from 'kubai-icons-react/line/icons/image';
 import type { CanvasItem, LODLevel } from '@shared/domain';
@@ -39,6 +39,12 @@ export interface ImageNodeProps {
  */
 export function ImageNode({ item, selected, lineageRole }: ImageNodeProps) {
   const actions = useWorkspaceActions();
+  const fallbackThumbUrl = useSyncExternalStore(
+    (listener) => (!item.displayUrl ? actions.subscribeLazyThumbs(listener) : () => {}),
+    () => (!item.displayUrl ? actions.getLazyThumbUrl(item.id, item.sourcePath) : undefined),
+    () => undefined,
+  );
+  const resolvedDisplayUrl = item.displayUrl || fallbackThumbUrl || null;
   const [naturalRatio, setNaturalRatio] = useState<number | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const fittedKeyRef = useRef<string>('');
@@ -80,10 +86,10 @@ export function ImageNode({ item, selected, lineageRole }: ImageNodeProps) {
   // Handle already-cached images where `onLoad` may have fired before mount.
   useEffect(() => {
     const img = imgRef.current;
-    if (item.displayUrl && img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    if (resolvedDisplayUrl && img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
       applyNaturalDimensions(img.naturalWidth, img.naturalHeight);
     }
-  }, [applyNaturalDimensions, item.displayUrl]);
+  }, [applyNaturalDimensions, resolvedDisplayUrl]);
 
   const handleImageLoad = (event: SyntheticEvent<HTMLImageElement>): void => {
     const img = event.currentTarget;
@@ -104,58 +110,58 @@ export function ImageNode({ item, selected, lineageRole }: ImageNodeProps) {
       : DEFAULT_MIN_IMAGE_SIZE;
 
   return (
-    <>
-      <NodeResizer
-        nodeId={item.id}
-        isVisible={Boolean(selected) && !isItemLocked(item)}
-        keepAspectRatio
-        minWidth={minWidth}
-        minHeight={minHeight}
-        lineClassName="fl-rf-folder-resizer-line"
-        handleClassName="fl-rf-folder-resizer-handle"
-        onResizeEnd={(_event, params) => {
-          actions.resizeItem(
-            item.id,
-            { x: params.x, y: params.y },
-            { width: params.width, height: params.height },
-          );
-        }}
-      />
-      <BaseCanvasNode
-        item={item}
-        selected={selected}
-        lineageRole={lineageRole}
-        floatingLabel={item.title}
-      >
-        <div
-          className="fl-rf-image-body"
-          onDoubleClick={(event) => {
-            event.stopPropagation();
-            actions.openLightbox(item);
+    <BaseCanvasNode
+      item={item}
+      selected={selected}
+      lineageRole={lineageRole}
+      floatingLabel={item.title}
+      resizer={
+        <NodeResizer
+          nodeId={item.id}
+          isVisible={Boolean(selected) && !isItemLocked(item)}
+          keepAspectRatio
+          minWidth={minWidth}
+          minHeight={minHeight}
+          lineClassName="fl-rf-folder-resizer-line"
+          handleClassName="fl-rf-folder-resizer-handle"
+          onResizeEnd={(_event, params) => {
+            actions.resizeItem(
+              item.id,
+              { x: params.x, y: params.y },
+              { width: params.width, height: params.height },
+            );
           }}
-        >
-          <div className="fl-rf-image-frame">
-            {item.displayUrl ? (
-              <img
-                ref={imgRef}
-                className="fl-rf-image-thumb"
-                src={item.displayUrl}
-                alt={item.title}
-                loading="lazy"
-                draggable={false}
-                onLoad={handleImageLoad}
-              />
-            ) : (
-              <div className="fl-rf-image-placeholder">
-                <ImageIcon size={24} />
-              </div>
-            )}
-            <span className={`fl-rf-lod-badge fl-rf-lod-badge--${item.loadedLod}`}>
-              {formatLodBadge(item.loadedLod)}
-            </span>
-          </div>
+        />
+      }
+    >
+      <div
+        className="fl-rf-image-body"
+        onDoubleClick={(event) => {
+          event.stopPropagation();
+          actions.openLightbox(item);
+        }}
+      >
+        <div className="fl-rf-image-frame">
+          {resolvedDisplayUrl ? (
+            <img
+              ref={imgRef}
+              className="fl-rf-image-thumb"
+              src={resolvedDisplayUrl}
+              alt={item.title}
+              loading="lazy"
+              draggable={false}
+              onLoad={handleImageLoad}
+            />
+          ) : (
+            <div className="fl-rf-image-placeholder">
+              <ImageIcon size={24} />
+            </div>
+          )}
+          <span className={`fl-rf-lod-badge fl-rf-lod-badge--${item.loadedLod}`}>
+            {formatLodBadge(item.loadedLod)}
+          </span>
         </div>
-      </BaseCanvasNode>
-    </>
+      </div>
+    </BaseCanvasNode>
   );
 }

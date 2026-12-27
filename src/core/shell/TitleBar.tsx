@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import type { FrontendKernel } from '../kernel/kernel';
+import { useEffect, useState, useSyncExternalStore, Fragment } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './TitleBar.css';
@@ -8,12 +9,18 @@ const appWindow = isTauri() ? getCurrentWindow() : null;
 
 type Workspace = (typeof workspaces)[number];
 export function TitleBar({
+  kernel,
   active,
   onChange,
 }: {
+  kernel?: FrontendKernel;
   active?: Workspace;
   onChange?: (name: Workspace) => void;
 }) {
+  const actions = useSyncExternalStore(
+    (cb) => kernel?.ui.subscribe(cb) ?? (() => {}),
+    () => kernel?.ui.getSnapshot().titleActions,
+  );
   const [selected, setSelected] = useState<(typeof workspaces)[number]>('浏览');
   const [maximized, setMaximized] = useState(false);
 
@@ -28,7 +35,12 @@ export function TitleBar({
   const sizeLabel = maximized ? '还原' : '最大化';
   return (
     <header className="fl-titlebar" data-tauri-drag-region>
-      <strong data-tauri-drag-region>FileLane</strong>
+      <div className="fl-brand" data-tauri-drag-region>
+        <strong data-tauri-drag-region>FileLane</strong>
+        {actions?.map((action) => (
+          <Fragment key={action.id}>{action.render()}</Fragment>
+        ))}
+      </div>
       <div className="fl-workspace-switch" role="group" aria-label="工作空间">
         {workspaces.map((name) => (
           <button

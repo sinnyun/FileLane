@@ -542,8 +542,10 @@
 .fl-bw-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 170px;
+  gap: 12px;
+  flex: 0 0 188px;
+  width: 188px;
+  min-width: 0;
   height: 26px;
   padding: 0 8px;
   border: 1px solid transparent;
@@ -552,6 +554,18 @@
   color: var(--fl-text-muted);
   font-size: 12px;
   cursor: pointer;
+}
+
+.fl-bw-tab > .truncate {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl-bw-tab-close,
+.fl-bw-tab-add {
   flex-shrink: 0;
 }
 

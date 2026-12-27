@@ -288,7 +288,7 @@ export const AUTO_FIT_GRID_METRICS = {
   bodyPadX: 24,
   /** Header + modes bar + gaps estimate subtracted from total card height. */
   chromeHeight: 82,
-  gap: 8,
+  gap: 12,
   tileSize: 84,
   tileRowHeight: 101,
 } as const;

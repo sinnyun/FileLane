@@ -55,11 +55,11 @@ function targetMaxDimForLod(lod: LODLevel): number {
     case 'lod0':
       return 96;
     case 'lod1':
-      return 180;
+      return 256;
     case 'lod2':
-      return 380;
+      return 1024;
     case 'original':
-      return 0;
+      return 2048;
   }
 }
 
@@ -270,6 +270,9 @@ export function createWebHostBridgeController(ctx: Context): WebHostBridgeContro
     }
   };
 
+  const previewKey = (id: string, lod: LODLevel) =>
+    lod === 'lod1' ? id : `canvas:${lod}:${id}`;
+
   const scheduleLazyThumbnails = (
     generation: number | undefined,
     tasks: readonly ThumbTaskDescriptor[],
@@ -285,12 +288,12 @@ export function createWebHostBridgeController(ctx: Context): WebHostBridgeContro
     for (const task of tasks) {
       const pathKey = toPathKey(task.sourcePath, task.mtimeMs);
       const canonicalId =
-        previewById.has(task.id)
+        previewById.has(previewKey(task.id, task.targetLod))
           ? task.id
           : pathKey
             ? idByPathKey.get(pathKey)
             : undefined;
-      const existing = canonicalId ? previewById.get(canonicalId) : undefined;
+      const existing = canonicalId ? previewById.get(previewKey(canonicalId, task.targetLod)) : undefined;
       if (existing) {
         immediate.push({
           id: task.id,
@@ -356,7 +359,7 @@ export function createWebHostBridgeController(ctx: Context): WebHostBridgeContro
             }
             const url = await generateWebThumbnailUrl(file, targetMaxDimForLod(task.targetLod));
             if (url) {
-              rememberPreviewUrl(resolvedId, url);
+              rememberPreviewUrl(previewKey(resolvedId, task.targetLod), url);
               if (pathKey) {
                 idByPathKey.set(pathKey, resolvedId);
               }

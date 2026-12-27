@@ -7,6 +7,7 @@ import { uiThemeManifest } from './manifest';
 
 export const uiThemePlugin: FrontendPluginDefinition = {
   manifest: uiThemeManifest,
+  settings: { title: '外观', order: 10, component: ThemeSettingsPanel },
   apply(ctx) {
     ctx.effect(() => {
       const api = createThemeController(ctx);
@@ -19,12 +20,6 @@ export const uiThemePlugin: FrontendPluginDefinition = {
           label: '主题',
           order: 85,
           render: () => createElement(ThemeQuickToggle, { ctx }),
-        }),
-        ctx.ui.registerSidebarPanel({
-          id: `${uiThemeManifest.id}-panel`,
-          title: '主题',
-          order: 90,
-          component: ThemeSettingsPanel,
         }),
       ];
 
@@ -59,6 +54,8 @@ export {
   isValidRadius,
 } from './logic/presets';
 export type {
+  CategoryRadius,
+  RadiusCategory,
   ThemeConfig,
   ThemePreset,
   ThemePresetId,

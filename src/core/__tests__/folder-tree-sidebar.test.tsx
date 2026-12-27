@@ -53,6 +53,49 @@ describe('FolderTreeSidebar', () => {
     cleanup();
   });
 
+  it('passes the full path when opening a nested lazy folder on the canvas', async () => {
+    const root = makeFolder('root', '项目', 'D:\\项目');
+    const entry = (name: string, path: string): IndexedEntrySummary => ({
+      id: path,
+      name,
+      path,
+      kind: 'folder',
+      size: 0,
+      mtimeMs: 1,
+      mimeType: null,
+    });
+    const middlePath = 'D:\\项目\\设计';
+    const leafPath = `${middlePath}\\制作`;
+    const bridge = createMockBridge({
+      'D:\\项目': [entry('设计', middlePath)],
+      [middlePath]: [entry('制作', leafPath)],
+    });
+    const onExpandSubFolder = vi.fn();
+    render(
+      <FolderTreeSidebar
+        bridge={bridge}
+        items={new Map([[root.id, root]])}
+        relations={new Map()}
+        selection={new Set()}
+        onSelectFolder={vi.fn()}
+        onExpandSubFolder={onExpandSubFolder}
+        onCollapseSubFolder={vi.fn()}
+      />,
+    );
+    await screen.findByText('设计');
+    const middleRow = screen.getByText('设计').closest('.fl-tree-row') as HTMLElement;
+    fireEvent.click(middleRow.querySelector('button[aria-label="展开目录"]')!);
+    expect(onExpandSubFolder).toHaveBeenCalledWith(
+      'root',
+      expect.objectContaining({ sourcePath: middlePath }),
+    );
+    await screen.findByText('制作');
+    fireEvent.click(screen.getByRole('button', { name: '展开 制作' }));
+    const path = onExpandSubFolder.mock.lastCall?.[2] as CanvasItem[];
+    expect(path.map((item) => item.sourcePath)).toEqual(['D:\\项目', middlePath, leafPath]);
+    expect(new Set(path.map((item) => item.id)).size).toBe(3);
+  });
+
   it('lists canvas folders by default without a browser tab and expands a selected subfolder', async () => {
     const rootFolder = makeFolder('root-1', '设计稿', 'D:\\Designs');
     const childFolder = makeFolder('child-1', '海报', 'D:\\Designs\\Posters', 'root-1');
@@ -92,7 +135,10 @@ describe('FolderTreeSidebar', () => {
     );
 
     expect(screen.queryByRole('tab', { name: /浏览视图/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /画布目录树/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /画布目录树/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     expect(screen.getByText('设计稿')).toBeInTheDocument();
     expect(screen.getByText('海报')).toBeInTheDocument();
 

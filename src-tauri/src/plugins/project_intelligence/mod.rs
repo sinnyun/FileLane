@@ -172,6 +172,38 @@ pub fn analyze_entries(
     }
 }
 
+fn snapshot_file_path(root_path: &str) -> std::path::PathBuf {
+    std::path::Path::new(root_path)
+        .join(".filelane")
+        .join("intelligence-snapshot.json")
+}
+
+fn load_persisted_snapshot(root_path: &str) -> Option<IntelligenceSnapshot> {
+    let path = snapshot_file_path(root_path);
+    let raw = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str::<IntelligenceSnapshot>(&raw).ok()
+}
+
+fn save_persisted_snapshot(root_path: &str, snapshot: &IntelligenceSnapshot) {
+    let root = std::path::Path::new(root_path);
+    if !root.is_dir() {
+        return;
+    }
+    let path = snapshot_file_path(root_path);
+    if let Some(parent) = path.parent() {
+        if std::fs::create_dir_all(parent).is_err() {
+            return;
+        }
+    }
+    let Ok(json) = serde_json::to_string(snapshot) else {
+        return;
+    };
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, json).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
 #[derive(Default)]
 pub struct ProjectIntelligencePlugin;
 
@@ -240,7 +272,7 @@ impl Plugin for ProjectIntelligencePlugin {
             },
         );
 
-        // intel:get-snapshot
+        // intel:get-snapshot (checks memory first, then <project>/.filelane/intelligence-snapshot.json)
         let get_snap_state = Arc::clone(&state);
         let dispose_get_snap = bridge.register_typed(
             commands::INTEL_GET_SNAPSHOT,
@@ -248,10 +280,23 @@ impl Plugin for ProjectIntelligencePlugin {
                 let state = Arc::clone(&get_snap_state);
                 async move {
                     let key = normalize_key(&req.root_path);
-                    let guard = state
-                        .read()
-                        .map_err(|_| "Intelligence state lock poisoned".to_string())?;
-                    Ok::<Option<IntelligenceSnapshot>, String>(guard.snapshots.get(&key).cloned())
+                    if let Ok(guard) = state.read() {
+                        if let Some(cached) = guard.snapshots.get(&key) {
+                            return Ok::<Option<IntelligenceSnapshot>, String>(Some(cached.clone()));
+                        }
+                    }
+                    let root_path = req.root_path.clone();
+                    let persisted = tokio::task::spawn_blocking(move || {
+                        load_persisted_snapshot(&root_path)
+                    })
+                    .await
+                    .map_err(|err| format!("intel:get-snapshot join error: {err}"))?;
+                    if let Some(ref snap) = persisted {
+                        if let Ok(mut guard) = state.write() {
+                            guard.snapshots.insert(key, snap.clone());
+                        }
+                    }
+                    Ok::<Option<IntelligenceSnapshot>, String>(persisted)
                 }
             },
         );
@@ -295,7 +340,9 @@ impl Plugin for ProjectIntelligencePlugin {
                             entries
                         };
                         let defaults = load_default_folder_rules(&config_dir);
-                        analyze_entries(&root_path, &resolved_entries, &defaults, &config)
+                        let snap = analyze_entries(&root_path, &resolved_entries, &defaults, &config);
+                        save_persisted_snapshot(&root_path, &snap);
+                        snap
                     })
                     .await
                     .map_err(|err| format!("intel:analyze-project join error: {err}"))?;
@@ -347,7 +394,9 @@ impl Plugin for ProjectIntelligencePlugin {
                             entries
                         };
                         let defaults = load_default_folder_rules(&config_dir);
-                        analyze_entries(&root_path, &resolved_entries, &defaults, &config)
+                        let snap = analyze_entries(&root_path, &resolved_entries, &defaults, &config);
+                        save_persisted_snapshot(&root_path, &snap);
+                        snap
                     })
                     .await
                     .map_err(|err| format!("intel:set-config join error: {err}"))?;
@@ -581,6 +630,7 @@ mod tests {
                 }],
             }],
             planned_materials: None,
+            ..Default::default()
         };
 
         let snap = analyze_entries("P:/Huawei", &entries, &defaults, &cfg);

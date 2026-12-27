@@ -51,13 +51,28 @@ function callTools(
   kernel: Context,
   request: Record<string, unknown>,
 ): Promise<ToolsStatusSnapshot> {
-  return kernel.bridge.invoke(
-    IPC_COMMANDS.LIBRARY_TOOLS,
-    request,
-  ) as Promise<ToolsStatusSnapshot>;
+  return kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_TOOLS, request) as Promise<ToolsStatusSnapshot>;
 }
 
-export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) => void) {
+export function LibraryToolsSettings({ ctx }: { ctx: Context }) {
+  const [status, setStatus] = useState('');
+  const { open, dialog } = useToolsManager(ctx, setStatus, true);
+  useEffect(() => {
+    open();
+  }, [open]);
+  return (
+    <div className="fl-library fl-settings-tools">
+      {status && <p role="status">{status}</p>}
+      {dialog}
+    </div>
+  );
+}
+
+export function useToolsManager(
+  kernel: Context,
+  onStatusMessage: (msg: string) => void,
+  embedded = false,
+) {
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ToolsStatusSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
@@ -176,7 +191,7 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
     <div
       className="lib-overlay"
       onClick={() => {
-        if (!isBusy) setOpen(false);
+        if (!isBusy && !embedded) setOpen(false);
       }}
     >
       <div
@@ -190,9 +205,11 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
           <button disabled={isBusy || loading} onClick={() => void refresh()}>
             {loading ? '检测中…' : '重新检测'}
           </button>
-          <button disabled={isBusy} onClick={() => setOpen(false)}>
-            关闭
-          </button>
+          {!embedded && (
+            <button disabled={isBusy} onClick={() => setOpen(false)}>
+              关闭
+            </button>
+          )}
         </div>
 
         <small>
@@ -246,11 +263,7 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
                 )
               }
             >
-              {busyTool === 'zpaq'
-                ? '处理中…'
-                : zpaq?.installed
-                  ? '升级 / 重装'
-                  : '一键下载安装'}
+              {busyTool === 'zpaq' ? '处理中…' : zpaq?.installed ? '升级 / 重装' : '一键下载安装'}
             </button>
             <button
               disabled={isBusy}
@@ -318,7 +331,8 @@ export function useToolsManager(kernel: Context, onStatusMessage: (msg: string) 
             <div>
               <b>WinFsp（只读虚拟盘挂载驱动）</b>
               <small className="lib-tool-desc">
-                为 zpaqfranz-full.exe 提供 Windows 用户态文件系统驱动，启用 `.zpaq` 只读挂载与历史版本浏览。
+                为 zpaqfranz-full.exe 提供 Windows 用户态文件系统驱动，启用 `.zpaq`
+                只读挂载与历史版本浏览。
               </small>
             </div>
             <span className={`lib-tool-badge ${winfsp?.installed ? 'is-ok' : 'is-missing'}`}>

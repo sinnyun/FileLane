@@ -150,6 +150,7 @@ describe('projectBackgroundSync', () => {
           targetLod: 'lod1',
         },
       ],
+      silent: true,
     });
 
     // Scan complete marks task done.
@@ -193,6 +194,7 @@ describe('projectBackgroundSync', () => {
           targetLod: 'lod1',
         },
       ],
+      silent: true,
     });
 
     // Dispose unwatches directory.

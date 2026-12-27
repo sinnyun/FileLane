@@ -13,30 +13,41 @@ export const DEFAULT_LOD_SCHEDULER_CONFIG: LodSchedulerConfig = {
   viewportThrottleMs: 50,
 };
 
-export function computeTargetLod(zoom: number): LODLevel {
-  if (zoom < 0.35) {
-    return 'lod0';
-  }
-  if (zoom < 0.9) {
-    return 'lod1';
-  }
-  if (zoom < 2.0) {
+const REQUEST_TIMEOUT_MS = 60_000;
+const LEVELS = ['lod1', 'lod2', 'original'] as const;
+type ImageLod = (typeof LEVELS)[number];
+const variantKey = (id: string, lod: LODLevel) => `${lod}:${id}`;
+
+// Different up/down thresholds keep small wheel movements from flipping tiers.
+// The desktop generator caps "original" at 2048px.
+export function computeTargetLod(pixels: number, previous?: LODLevel): ImageLod {
+  if (pixels >= 1280 || (previous === 'original' && pixels > 960)) return 'original';
+  if (pixels >= 384 || ((previous === 'lod2' || previous === 'original') && pixels > 288))
     return 'lod2';
+  return 'lod1';
+}
+
+function sourceKey(item: CanvasItem): string {
+  return JSON.stringify([item.sourcePath, item.archiveSource, getMtimeMs(item)]);
+}
+
+function insideFolder(item: CanvasItem, items: ReadonlyMap<string, CanvasItem>): boolean {
+  if (!item.parentGroupId) return false;
+  const seen = new Set<string>();
+  let parent: string | null = item.parentGroupId;
+  while (parent && !seen.has(parent)) {
+    seen.add(parent);
+    const container = items.get(parent);
+    if (container?.kind === 'folder') return true;
+    parent = container?.parentGroupId ?? null;
   }
-  return 'original';
+  return false;
 }
 
 function getMtimeMs(item: CanvasItem): number {
   const raw = item.metadata.mtimeMs;
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
 }
-
-const LOD_RANK: Record<LODLevel, number> = {
-  lod0: 0,
-  lod1: 1,
-  lod2: 2,
-  original: 3,
-};
 
 interface FolderContainerHiddenProvider {
   getHiddenIds?: () => ReadonlySet<string>;
@@ -85,12 +96,14 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
       }
     };
 
-    const lruPool = new LodLruPool(config.maxCacheEntries, (id) => {
-      if (disposed) {
-        return;
-      }
-      ctx.canvasState.enqueueTransientPatches([{ id, loadedLod: 'lod0' }]);
-    });
+    // Each variant has its own LRU entry. Eviction drops a URL reference,
+    // never the currently displayed image or a different tier of that node.
+    const lruPool = new LodLruPool(config.maxCacheEntries);
+
+    const remember = (id: string, lod: LODLevel, url: string) => {
+      // Blob URLs belong to the web bridge, which can revoke them on eviction.
+      if (!url.startsWith('blob:')) lruPool.record(variantKey(id, lod), lod, url);
+    };
 
     const updateStats = (patch: Partial<LodSchedulerStats>): void => {
       stats = {
@@ -106,18 +119,39 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
     updateStats({});
 
     let throttleTimer: ReturnType<typeof setTimeout> | null = null;
-    let pendingViewport: Viewport | null = null;
-    let lastRunMs = 0;
+    let latestViewport: Viewport | undefined;
+    let targets = new Map<string, ImageLod>();
+    const pending = new Map<string, number>();
+    const sources = new Map<string, string>();
+    let staleGenRetries = 0;
+
+    const forget = (id: string) => {
+      for (const lod of LEVELS) {
+        const key = variantKey(id, lod);
+        pending.delete(key);
+        lruPool.remove(key);
+      }
+      targets.delete(id);
+      sources.delete(id);
+    };
 
     const processViewport = (viewport: Viewport): void => {
       if (disposed) {
         return;
       }
       const visibleIds = rtree.queryBounds(viewport.bounds);
-      const targetLod = computeTargetLod(viewport.zoom);
+      const now = Date.now();
+      for (const [id, started] of pending) {
+        if (now - started >= REQUEST_TIMEOUT_MS) pending.delete(id);
+      }
       const itemsMap = ctx.canvasState.getState().items;
       const hiddenIds = getHiddenItemIds(ctx as unknown as { get?: (name: string) => unknown });
       const tasks: ThumbTaskDescriptor[] = [];
+      let hasPendingVisible = false;
+      const nextTargets = new Map<string, ImageLod>();
+      const patches: Array<Pick<CanvasItem, 'id' | 'displayUrl' | 'loadedLod'>> = [];
+      let highest: ImageLod = 'lod1';
+      const pixelRatio = globalThis.devicePixelRatio || 1;
 
       for (const id of visibleIds) {
         if (hiddenIds?.has(id)) {
@@ -136,7 +170,31 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
         if (isNonRasterImage(item)) {
           continue;
         }
-        if (item.displayUrl && LOD_RANK[item.loadedLod] >= LOD_RANK[targetLod]) {
+        const source = sourceKey(item);
+        const changed = sources.has(id) && sources.get(id) !== source;
+        if (changed) {
+          forget(id);
+          patches.push({ id, displayUrl: null, loadedLod: 'lod0' });
+        }
+        sources.set(id, source);
+        const pixels = Math.max(item.size.width, item.size.height) * viewport.zoom * pixelRatio;
+        const targetLod = insideFolder(item, itemsMap)
+          ? 'lod1'
+          : computeTargetLod(pixels, targets.get(id) ?? item.loadedLod);
+        nextTargets.set(id, targetLod);
+        if (LEVELS.indexOf(targetLod) > LEVELS.indexOf(highest)) highest = targetLod;
+        const key = variantKey(id, targetLod);
+        if (!changed && item.displayUrl && item.loadedLod !== 'lod0') {
+          if (item.loadedLod === targetLod) continue;
+          remember(id, item.loadedLod, item.displayUrl);
+        }
+        const cached = lruPool.get(key);
+        if (cached) {
+          patches.push({ id, displayUrl: cached.url, loadedLod: targetLod });
+          continue;
+        }
+        if (pending.has(key)) {
+          hasPendingVisible = true;
           continue;
         }
         tasks.push({
@@ -148,64 +206,73 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
         });
       }
 
-      viewportGeneration += 1;
+      targets = nextTargets;
+      if (patches.length) ctx.canvasState.enqueueTransientPatches(patches);
+      if (!tasks.length) {
+        if (
+          visibleIds.length !== stats.lastVisibleCount ||
+          highest !== stats.lastTargetLod ||
+          patches.length
+        ) {
+          updateStats({ lastVisibleCount: visibleIds.length, lastTargetLod: highest });
+        }
+        return;
+      }
+      // Keep outstanding nodes alive. Advancing the generation cancels
+      // all previous viewport jobs, even those still visible.
+      if (!hasPendingVisible) {
+        pending.clear();
+        viewportGeneration += 1;
+      }
       const generation = viewportGeneration;
-
-      updateStats({
-        generation,
-        lastVisibleCount: visibleIds.length,
-        lastTargetLod: targetLod,
-      });
-
-      const thumbTaskId =
-        tasks.length > 0
-          ? ctx.tasks.registerThumbnailBatch(
-              tasks.map((t) => t.id),
-              '视口缩略图',
-            )
-          : null;
+      for (const task of tasks) pending.set(variantKey(task.id, task.targetLod), now);
+      updateStats({ generation, lastVisibleCount: visibleIds.length, lastTargetLod: highest });
 
       void ctx.bridge
         .invoke(IPC_COMMANDS.THUMB_SET_PRIORITY_VIEWPORT, {
           generation,
           items: tasks,
         })
-        .catch((err: unknown) => {
-          if (thumbTaskId) {
-            ctx.tasks.failTask(
-              thumbTaskId,
-              err instanceof Error ? err.message : String(err),
-            );
+        .then((res) => {
+          if (disposed) {
+            return;
           }
+          if (res.accepted > 0) {
+            staleGenRetries = 0;
+            return;
+          }
+          for (const task of tasks) {
+            const key = variantKey(task.id, task.targetLod);
+            if (pending.get(key) === now) pending.delete(key);
+          }
+          if (tasks.length === 0 || generation !== viewportGeneration || staleGenRetries >= 2) {
+            return;
+          }
+          // Backend PriorityThumbQueue keeps a monotonic generation across frontend reloads.
+          // When accepted === 0, our local counter is behind the backend's; jump ahead with
+          // a monotonic timestamp and retry the current viewport without weakening backend LIFO.
+          staleGenRetries += 1;
+          viewportGeneration = Math.max(viewportGeneration + 1, res.generation + 1, Date.now());
+          if (latestViewport) {
+            scheduleViewport(latestViewport);
+          }
+        })
+        .catch((err: unknown) => {
+          for (const task of tasks) {
+            const key = variantKey(task.id, task.targetLod);
+            if (pending.get(key) === now) pending.delete(key);
+          }
+          console.warn('[feature-lod-scheduler] Viewport thumbnail request failed:', err);
         });
     };
 
     const scheduleViewport = (viewport: Viewport): void => {
-      const now = Date.now();
-      const elapsed = now - lastRunMs;
-
-      if (elapsed >= config.viewportThrottleMs && throttleTimer === null) {
-        lastRunMs = now;
-        pendingViewport = null;
-        processViewport(viewport);
-        return;
-      }
-
-      pendingViewport = viewport;
-      if (throttleTimer !== null) {
-        return;
-      }
-
-      const delay = Math.max(0, config.viewportThrottleMs - elapsed);
+      latestViewport = viewport;
+      if (throttleTimer !== null) clearTimeout(throttleTimer);
       throttleTimer = setTimeout(() => {
         throttleTimer = null;
-        if (pendingViewport) {
-          const next = pendingViewport;
-          pendingViewport = null;
-          lastRunMs = Date.now();
-          processViewport(next);
-        }
-      }, delay);
+        processViewport(viewport);
+      }, config.viewportThrottleMs);
     };
 
     function LodOverlay() {
@@ -225,45 +292,57 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
     ctx.effect(() => {
       const disposers = [
         ctx.on('canvas:items-added', ({ items }) => {
+          if (latestViewport) scheduleViewport(latestViewport);
           for (const item of items) {
             rtree.upsert(item);
           }
           updateStats({});
         }),
         ctx.on('canvas:items-updated', ({ items }) => {
+          let dirty = false;
           for (const item of items) {
-            rtree.upsert(item);
+            const moved = rtree.upsert(item);
+            const changed = sources.has(item.id) && sources.get(item.id) !== sourceKey(item);
+            if (moved || changed || item.kind === 'folder' || item.kind === 'group') dirty = true;
           }
+          if (dirty && latestViewport) scheduleViewport(latestViewport);
           updateStats({});
         }),
         ctx.on('canvas:items-removed', ({ ids }) => {
           for (const id of ids) {
+            forget(id);
             rtree.remove(id);
-            lruPool.remove(id);
           }
           updateStats({});
         }),
         ctx.on('viewport:changed', ({ viewport }) => {
           scheduleViewport(viewport);
         }),
-        ctx.on('thumb:batch-ready', ({ items }) => {
+        ctx.on('thumb:batch-ready', ({ items, generation }) => {
           if (items.length === 0) {
             return;
           }
           const currentItems = ctx.canvasState.getState().items;
           const patches: Array<{ id: string } & Partial<CanvasItem>> = [];
           for (const ready of items) {
-            // Lazy folder preview thumbnails are consumed directly by the workspace
-            // preview cache and do not belong to CanvasState.items.
-            if (!currentItems.has(ready.id)) {
+            const key = variantKey(ready.id, ready.lodLevel);
+            const item = currentItems.get(ready.id);
+            if (
+              generation !== viewportGeneration ||
+              !pending.has(key) ||
+              !item ||
+              sources.get(ready.id) !== sourceKey(item)
+            ) {
               continue;
             }
             const url = ready.cachePath
               ? ctx.bridge.toAssetUrl(ready.cachePath)
               : (ready.assetUrl ?? '');
-            if (ready.lodLevel !== 'lod0' && url) {
-              lruPool.record(ready.id, ready.lodLevel, url);
-            }
+            if (!url) continue;
+            pending.delete(key);
+            remember(ready.id, ready.lodLevel, url);
+            // Late results can warm the cache but must not replace the chosen tier.
+            if (targets.get(ready.id) !== ready.lodLevel) continue;
             patches.push({
               id: ready.id,
               displayUrl: url || null,
@@ -288,7 +367,9 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
           clearTimeout(throttleTimer);
           throttleTimer = null;
         }
-        pendingViewport = null;
+        pending.clear();
+        sources.clear();
+        targets.clear();
         for (const dispose of disposers) {
           dispose();
         }

@@ -1,18 +1,37 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 
-use crate::shared::domain::ThumbTaskDescriptor;
+use crate::shared::domain::{LodLevel, ThumbTaskDescriptor};
+
+type BgDedupKey = (Option<String>, Option<(String, String)>, u64, LodLevel, bool);
+
+fn bg_dedup_key(task: &ThumbTaskDescriptor, silent: bool) -> BgDedupKey {
+    let source = task
+        .source_path
+        .as_deref()
+        .map(|p| p.replace('\\', "/").to_lowercase());
+    let archive = task
+        .archive_source
+        .as_ref()
+        .map(|a| (a.archive_path.clone(), a.entry_path.clone()));
+    (source, archive, task.mtime_ms, task.target_lod, silent)
+}
 
 #[derive(Debug, Clone)]
 pub struct ThumbJob {
     pub generation: u64,
     pub background: bool,
+    pub silent: bool,
+    pub project_root: Option<PathBuf>,
+    pub project_epoch: u64,
     pub task: ThumbTaskDescriptor,
 }
 
 struct QueueState {
     items: VecDeque<ThumbJob>,
+    queued_bg_keys: HashSet<BgDedupKey>,
     shutdown: bool,
 }
 
@@ -39,6 +58,7 @@ impl PriorityThumbQueue {
             current_generation: AtomicU64::new(0),
             inner: Mutex::new(QueueState {
                 items: VecDeque::new(),
+                queued_bg_keys: HashSet::new(),
                 shutdown: false,
             }),
             condvar: Condvar::new(),
@@ -67,6 +87,16 @@ impl PriorityThumbQueue {
         generation: u64,
         items: Vec<ThumbTaskDescriptor>,
     ) -> usize {
+        self.set_priority_viewport_with_context(generation, items, None, 0)
+    }
+
+    pub fn set_priority_viewport_with_context(
+        &self,
+        generation: u64,
+        items: Vec<ThumbTaskDescriptor>,
+        project_root: Option<PathBuf>,
+        project_epoch: u64,
+    ) -> usize {
         let mut state = match self.inner.lock() {
             Ok(guard) => guard,
             Err(_) => return 0,
@@ -89,6 +119,9 @@ impl PriorityThumbQueue {
             state.items.push_front(ThumbJob {
                 generation,
                 background: false,
+                silent: false,
+                project_root: project_root.clone(),
+                project_epoch,
                 task,
             });
         }
@@ -104,6 +137,17 @@ impl PriorityThumbQueue {
         &self,
         generation: Option<u64>,
         items: Vec<ThumbTaskDescriptor>,
+    ) -> usize {
+        self.enqueue_batch_with_context(generation, items, false, None, 0)
+    }
+
+    pub fn enqueue_batch_with_context(
+        &self,
+        generation: Option<u64>,
+        items: Vec<ThumbTaskDescriptor>,
+        silent: bool,
+        project_root: Option<PathBuf>,
+        project_epoch: u64,
     ) -> usize {
         let mut state = match self.inner.lock() {
             Ok(guard) => guard,
@@ -128,19 +172,37 @@ impl PriorityThumbQueue {
                 .retain(|job| job.background || job.generation >= target_gen);
         }
 
-        let queued = items.len();
+        let mut queued = 0usize;
         for task in items {
+            if is_background {
+                let key = bg_dedup_key(&task, silent);
+                if !state.queued_bg_keys.insert(key) {
+                    continue;
+                }
+            }
             state.items.push_back(ThumbJob {
                 generation: target_gen,
                 background: is_background,
+                silent: is_background && silent,
+                project_root: project_root.clone(),
+                project_epoch,
                 task,
             });
+            queued += 1;
         }
 
         if queued > 0 {
             self.condvar.notify_all();
         }
         queued
+    }
+
+    /// Purge all queued background jobs (e.g. when switching or exiting a project).
+    pub fn clear_background(&self) {
+        if let Ok(mut state) = self.inner.lock() {
+            state.items.retain(|job| !job.background);
+            state.queued_bg_keys.clear();
+        }
     }
 
     /// Block until the next non-stale job is available or the queue is shut down.
@@ -154,6 +216,11 @@ impl PriorityThumbQueue {
                 return None;
             }
             if let Some(job) = state.items.pop_front() {
+                if job.background {
+                    state
+                        .queued_bg_keys
+                        .remove(&bg_dedup_key(&job.task, job.silent));
+                }
                 if !job.background && job.generation < self.current_generation.load(Ordering::Acquire)
                 {
                     continue;
@@ -168,6 +235,7 @@ impl PriorityThumbQueue {
         if let Ok(mut state) = self.inner.lock() {
             state.shutdown = true;
             state.items.clear();
+            state.queued_bg_keys.clear();
             self.condvar.notify_all();
         }
     }

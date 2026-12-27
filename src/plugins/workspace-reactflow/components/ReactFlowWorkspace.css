@@ -404,6 +404,11 @@
   box-shadow: 0 0 0 2px var(--primary, #004369), var(--fl-shadow-elevated);
 }
 
+[data-theme='lattice-light'] .fl-rf-node--selected:has(.fl-rf-folder-resizer-line),
+[data-theme='lattice-dark'] .fl-rf-node--selected:has(.fl-rf-folder-resizer-line) {
+  box-shadow: var(--fl-shadow-elevated);
+}
+
 /* Focus Mode & Receded Context */
 .fl-rf-node--focused {
   z-index: 30;
@@ -579,8 +584,8 @@
 .fl-rf-folder-free {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px;
+  gap: 12px;
+  padding: 6px;
 }
 
 .fl-rf-folder-tile--free-tilt-a {
@@ -594,7 +599,7 @@
 .fl-rf-folder-equal {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 10px;
 }
 
 .fl-rf-folder-tile--equal {
@@ -604,12 +609,12 @@
 
 .fl-rf-folder-masonry {
   column-count: 2;
-  column-gap: 5px;
+  column-gap: 10px;
 }
 
 .fl-rf-folder-masonry .fl-rf-folder-tile {
   break-inside: avoid;
-  margin-bottom: 5px;
+  margin-bottom: 10px;
 }
 
 .fl-rf-folder-tile--tall .fl-rf-folder-tile-thumb {
@@ -621,16 +626,17 @@
 }
 
 .fl-rf-folder-stack-hint {
-  position: absolute;
-  bottom: 2px;
-  right: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--primary, #004369);
-  color: var(--primary-foreground, #ffffff);
-  font-size: 9px;
-  font-weight: 600;
-  pointer-events: none;
+  position:absolute;
+  top:0;
+  right:0;
+  z-index:6;
+  color:var(--fl-text);
+  background:var(--fl-surface-elevated);
+  border:1px solid var(--fl-border);
+  border-radius:6px;
+  padding:1px 5px;
+  font-size:10px;
+  cursor:pointer;
 }
 
 .fl-rf-folder-tile.is-expanded .fl-rf-folder-tile-thumb {
@@ -723,107 +729,11 @@
   color: var(--primary, #5b9dff);
 }
 
-/* VersionStackCard (3-layer vertical deck) */
-.fl-rf-node--version-stack {
-  background: transparent;
-  box-shadow: none !important;
-  border: none;
-}
-
 .fl-rf-vstack {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  padding-top: 14px;
-  cursor: grab;
-}
-
-.fl-rf-vstack:active {
-  cursor: grabbing;
-}
-
-.fl-rf-vstack-layer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 14px;
-  bottom: 0;
-  border-radius: 12px;
-  background: var(--card);
-  box-shadow: var(--fl-shadow-soft);
-  transition: transform var(--fl-dur-enter) var(--fl-ease-enter);
-}
-
-.fl-rf-vstack-layer--back {
-  transform: translateY(-14px) scale(0.9);
-  opacity: 0.72;
-}
-
-.fl-rf-vstack-layer--mid {
-  transform: translateY(-7px) scale(0.95);
-  opacity: 0.88;
-}
-
-.fl-rf-vstack:hover .fl-rf-vstack-layer--back {
-  transform: translateY(-19px) scale(0.91);
-}
-
-.fl-rf-vstack:hover .fl-rf-vstack-layer--mid {
-  transform: translateY(-10px) scale(0.96);
-}
-
-.fl-rf-vstack-front {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--card);
-  box-shadow: var(--fl-shadow-soft);
-  display: flex;
-  flex-direction: column;
-}
-
-.fl-rf-vstack-img {
-  width: 100%;
-  flex: 1 1 auto;
-  min-height: 0;
-  object-fit: cover;
-}
-
-.fl-rf-vstack-cover-placeholder {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-}
-
-.fl-rf-vstack-cover-ver {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.fl-rf-vstack-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 5px 8px;
-  font-size: 10px;
-  background: var(--card);
-}
-
-.fl-rf-vstack-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--muted-foreground);
-}
-
-.fl-rf-vstack-active {
-  font-weight: 700;
-  color: var(--primary, #004369);
+  width:100%;
+  height:100%;
+  padding:5px;
+  cursor:grab;
 }
 
 /* ColorSwatchCard */

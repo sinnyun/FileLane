@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QuickLookWindow } from '@core/shell';
 import { App } from './App';
 import './index.css';
+import './plugins/ui-theme/theme-radius.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

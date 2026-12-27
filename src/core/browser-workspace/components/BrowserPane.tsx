@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import PlusIcon from 'kubai-icons-react/line/icons/plus';
 import XIcon from 'kubai-icons-react/line/icons/x';
-import type { IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import {
   FileBrowserView,
@@ -19,6 +18,7 @@ import type { FrontendKernel } from '../../kernel/kernel';
 import { getParentPath, splitPathBreadcrumbs } from '../../shell/projectStore';
 import type { BrowserPaneState, BrowserTabState, PaneId } from '../types';
 import { getActiveTab } from '../logic/store';
+import { listFolderGroups, type FolderListingEntry } from '../logic/folderListing';
 import {
   BrowserContextMenu,
   openClassicNativeMenu,
@@ -70,7 +70,7 @@ export interface BrowserPaneProps {
   onPendingSelectConsumed?: () => void;
 }
 
-function entryToBrowserItem(entry: IndexedEntrySummary): FileBrowserItem {
+function entryToBrowserItem(entry: FolderListingEntry): FileBrowserItem {
   const isDir = entry.kind === 'folder';
   return {
     id: entry.path,
@@ -82,6 +82,7 @@ function entryToBrowserItem(entry: IndexedEntrySummary): FileBrowserItem {
     ext: isDir ? '' : getFileExtension(entry.name),
     category: isDir ? 'folder' : mediaCategoryOf(entry.name),
     hidden: entry.name.startsWith('.'),
+    folderDisplayPath: entry.folderDisplayPath,
     raw: entry,
   };
 }
@@ -131,12 +132,13 @@ export const BrowserPane = memo(function BrowserPane({
 }: BrowserPaneProps) {
   const activeTab = getActiveTab(paneState);
   const currentPath = activeTab.path;
+  const folderGrouped = activeTab.groupBy === 'folder';
 
   const completePath = useCallback(async (query:string) => {
     if(!kernel.bridge.isTauri?.())return [];
     return (await kernel.bridge.invoke(IPC_COMMANDS.FS_TOOLS,{op:'complete',query,hidden:showHidden})).paths ?? [];
   },[kernel.bridge,showHidden]);
-  const [entries, setEntries] = useState<IndexedEntrySummary[]>([]);
+  const [entries, setEntries] = useState<FolderListingEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<BrowserContextMenuRequest | null>(null);
@@ -144,9 +146,11 @@ export const BrowserPane = memo(function BrowserPane({
   const requestId = useRef(0);
   const [total,setTotal]=useState(0);
   const [loadingMore,setLoadingMore]=useState(false);
+  const [loadingFolders, setLoadingFolders] = useState(false);
   const loadDirectory = useCallback(async (offset=0) => {
     const id=++requestId.current;
     setLoadingMore(offset>0);
+    setLoadingFolders(false);
     if(!offset)setTotal(0);
     if (!currentPath) {
       setLoading(false);
@@ -157,6 +161,23 @@ export const BrowserPane = memo(function BrowserPane({
     setLoading(offset===0);
     setError(null);
     try {
+      if (folderGrouped) {
+        setEntries([]);
+        setLoadingFolders(true);
+        await listFolderGroups(
+          currentPath,
+          (parentPath, pageOffset) => kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
+            parentPath, offset: pageOffset, limit: 500, includeHidden: showHidden,
+          }),
+          () => id !== requestId.current,
+          (batch) => {
+            if (id !== requestId.current) return;
+            setEntries((prev) => [...prev, ...batch]);
+            setLoading(false);
+          },
+        );
+        return;
+      }
       const res = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
         parentPath: currentPath,
         offset,
@@ -171,12 +192,13 @@ export const BrowserPane = memo(function BrowserPane({
       setEntries([]);
       setError(err instanceof Error ? err.message : '读取目录失败');
     } finally {
-      if(id===requestId.current){setLoading(false);setLoadingMore(false); }
+      if(id===requestId.current){setLoading(false);setLoadingMore(false);setLoadingFolders(false); }
     }
-  }, [kernel.bridge, currentPath, showHidden]);
+  }, [kernel.bridge, currentPath, showHidden, folderGrouped]);
 
   useEffect(() => {
     void loadDirectory();
+    return () => { requestId.current += 1; };
   }, [loadDirectory, refreshTick]);
 
   // Auto-refresh on fs watcher changes matching this pane's path
@@ -184,14 +206,16 @@ export const BrowserPane = memo(function BrowserPane({
     if (!currentPath) return;
     const normCurrent = defaultNormalizePath(currentPath);
     const dispose = kernel.ctx.on('fs:items-changed', ({ rootPath }) => {
-      if (defaultNormalizePath(rootPath) === normCurrent) {
+      const changed = defaultNormalizePath(rootPath);
+      const prefix = normCurrent.endsWith('/') ? normCurrent : `${normCurrent}/`;
+      if (changed === normCurrent || (folderGrouped && changed.startsWith(prefix))) {
         void loadDirectory();
       }
     });
     return () => {
       dispose();
     };
-  }, [kernel.ctx, currentPath, loadDirectory]);
+  }, [kernel.ctx, currentPath, loadDirectory, folderGrouped]);
 
   const items = useMemo(() => entries.map(entryToBrowserItem), [entries]);
   const summary = useMemo(() => {
@@ -362,7 +386,7 @@ export const BrowserPane = memo(function BrowserPane({
           emptyDescription={currentPath ? undefined : '从左侧选择驱动器、收藏夹，或在地址栏输入路径'}
           navigation={{
             completePath,
-            trailingSlot: entries.length<total ? <button type="button" className="fl-bw-btn" disabled={loadingMore} onClick={()=>void loadDirectory(entries.length)}>加载更多 {entries.length}/{total}</button> : undefined,
+            trailingSlot: loadingFolders && folderGrouped ? <span>正在读取子文件夹…</span> : entries.length<total ? <button type="button" className="fl-bw-btn" disabled={loadingMore} onClick={()=>void loadDirectory(entries.length)}>加载更多 {entries.length}/{total}</button> : undefined,
             currentPath,
             breadcrumbs,
             canGoBack: canNavigateBack(activeTab.history),
@@ -394,7 +418,7 @@ export const BrowserPane = memo(function BrowserPane({
           onSortDirChange={(sortDir) => onUpdateTab((t) => ({ ...t, sortDir }))}
           groupBy={activeTab.groupBy}
           onGroupByChange={(groupBy) => onUpdateTab((t) => ({ ...t, groupBy }))}
-          availableGroups={['none', 'type', 'time', 'name']}
+          availableGroups={['none', 'folder', 'type', 'time', 'name']}
           query={activeTab.query}
           onQueryChange={(query) => onUpdateTab((t) => ({ ...t, query }))}
           zoom={activeTab.zoom}

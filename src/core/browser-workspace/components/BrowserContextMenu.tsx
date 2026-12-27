@@ -642,7 +642,8 @@ export function BrowserContextMenu({
         if (cancelled) return;
         setShellState({
           status: 'error',
-          message: err instanceof Error ? err.message : '加载系统菜单失败',
+          message: err instanceof Error ? err.message :
+            typeof err === 'string' && err.trim() ? '加载系统菜单失败 · ' + err : '加载系统菜单失败',
         });
       });
 

@@ -31,7 +31,7 @@ const THUMB_DESIGN_EXTENSIONS = new Set([
 ]);
 
 const PREWARM_BATCH_SIZE = 32;
-const PREWARM_IDLE_DELAY_MS = 600;
+const PREWARM_IDLE_DELAY_MS = 1500;
 
 export function isThumbPrewarmCandidate(entry: IndexedEntrySummary): boolean {
   if (entry.kind === 'folder' || entry.kind === 'group') {
@@ -118,10 +118,12 @@ export function startProjectBackgroundSync({
         entryToThumbDescriptor(entry, 'lod1'),
       );
       queuedCount += batch.length;
-      // generation: undefined places jobs strictly in the background idle queue
-      // so active canvas viewport thumbnails always run first.
+      // generation: undefined + silent: true places jobs in the single-threaded
+      // low-impact background prewarm worker so foreground viewport/folder thumbnails
+      // always run first without IPC chatter or lazyThumbStore eviction.
       void bridge.invoke(IPC_COMMANDS.THUMB_REQUEST_BATCH, {
         items: batch,
+        silent: true,
       });
     }
     if (uiTaskId) {

@@ -19,8 +19,10 @@ export interface PluginManifest {
   defaultEnabled?: boolean;
 }
 
+type PluginSettings = Omit<import('../services/ui.service').SettingsSection, 'id'>;
 export interface FrontendPluginDefinition {
   manifest: PluginManifest;
+  settings?: PluginSettings | ((ctx: Context) => PluginSettings);
   apply: (ctx: Context) => void | (() => void);
 }
 
@@ -80,16 +82,12 @@ declare module 'cordis' {
     'intent:toggle-folder-collapse': (
       payload: FrontendEventMap['intent:toggle-folder-collapse'],
     ) => void;
-    'intent:set-folder-collapse': (
-      payload: FrontendEventMap['intent:set-folder-collapse'],
-    ) => void;
+    'intent:set-folder-collapse': (payload: FrontendEventMap['intent:set-folder-collapse']) => void;
     'lineage:changed': (payload: FrontendEventMap['lineage:changed']) => void;
     'folder-container:changed': (payload: FrontendEventMap['folder-container:changed']) => void;
     'intent:apply-swimlanes': (payload: FrontendEventMap['intent:apply-swimlanes']) => void;
     'canvas:history-changed': (payload: FrontendEventMap['canvas:history-changed']) => void;
-    'canvas:connection-rejected': (
-      payload: FrontendEventMap['canvas:connection-rejected'],
-    ) => void;
+    'canvas:connection-rejected': (payload: FrontendEventMap['canvas:connection-rejected']) => void;
     'ui:open-rename-dialog': (payload: { itemId: string }) => void;
     'ui:close-rename-dialog': () => void;
     'ui:open-edge-label-dialog': (payload: { relationId: string }) => void;

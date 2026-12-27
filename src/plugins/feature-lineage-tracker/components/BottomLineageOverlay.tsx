@@ -155,6 +155,7 @@ export function BottomLineageOverlay({ ctx }: { ctx: Context }) {
 
   return (
     <BottomLineagePanel
+      ctx={ctx}
       items={merged.items}
       relations={merged.relations}
       selectedIds={merged.resolvedSelectedIds}

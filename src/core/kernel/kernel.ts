@@ -238,6 +238,14 @@ export class FrontendKernel {
         inject: ['bridge', 'assist', 'canvasState', 'tasks', 'workspace', 'ui'],
         apply: (pluginCtx: Context) => {
           const result = record.definition.apply(pluginCtx);
+          const { settings, manifest } = record.definition;
+          if (settings)
+            pluginCtx.effect(() =>
+              pluginCtx.ui.registerSettings({
+                ...(typeof settings === 'function' ? settings(pluginCtx) : settings),
+                id: manifest.id,
+              }),
+            );
           if (typeof result === 'function') {
             returnedDisposer = result;
           }

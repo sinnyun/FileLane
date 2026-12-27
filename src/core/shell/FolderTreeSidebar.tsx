@@ -23,7 +23,7 @@ export interface FolderTreeSidebarProps {
   extraTabs?: readonly LeftTreeTabSlot[];
   pluginCtx?: Context;
   onSelectFolder: (folderId: string) => void;
-  onExpandSubFolder: (parentFolderId: string, subFolder: CanvasItem) => void;
+  onExpandSubFolder: (parentFolderId: string, subFolder: CanvasItem, path?: CanvasItem[]) => void;
   onCollapseSubFolder: (subFolderId: string) => void;
 }
 
@@ -52,7 +52,7 @@ function isFolderLike(item: CanvasItem | undefined): item is CanvasItem {
 
 function entryToSubFolderItem(entry: IndexedEntrySummary): CanvasItem {
   return {
-    id: `lazy-sub-${normalizePathKey(entry.path).replace(/[^a-z0-9]+/g, '-')}`,
+    id: `lazy-sub-${Array.from(normalizePathKey(entry.path), (char) => char.codePointAt(0)!.toString(16)).join('-')}`,
     kind: 'folder',
     title: entry.name,
     sourcePath: entry.path,
@@ -196,168 +196,169 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
   }, [items]);
 
   // ── Build Canvas Directory Tree graph ──
-  const { canvasRoots, canvasChildrenByParent, countByFolder, expandedByParentPath } = useMemo(() => {
-    const folders: CanvasItem[] = [];
-    const childFolders = new Map<string, CanvasTreeNode[]>();
-    const childSeenByParent = new Map<string, Set<string>>();
-    const counts = new Map<string, number>();
-    const parentOfNode = new Map<string, string>();
-    const expandedPaths = new Map<string, Set<string>>();
+  const { canvasRoots, canvasChildrenByParent, countByFolder, expandedByParentPath } =
+    useMemo(() => {
+      const folders: CanvasItem[] = [];
+      const childFolders = new Map<string, CanvasTreeNode[]>();
+      const childSeenByParent = new Map<string, Set<string>>();
+      const counts = new Map<string, number>();
+      const parentOfNode = new Map<string, string>();
+      const expandedPaths = new Map<string, Set<string>>();
 
-    for (const item of items.values()) {
-      if (item.parentGroupId) {
-        counts.set(item.parentGroupId, (counts.get(item.parentGroupId) ?? 0) + 1);
-      }
-      if (isFolderLike(item)) {
-        folders.push(item);
-      }
-    }
-
-    const pushChild = (parentId: string, node: CanvasTreeNode) => {
-      let seen = childSeenByParent.get(parentId);
-      if (!seen) {
-        seen = new Set();
-        childSeenByParent.set(parentId, seen);
-      }
-      if (seen.has(node.id)) {
-        return;
-      }
-      seen.add(node.id);
-      const list = childFolders.get(parentId) ?? [];
-      list.push(node);
-      childFolders.set(parentId, list);
-    };
-
-    const findNearestPathAncestor = (folder: CanvasItem): string | null => {
-      if (!folder.sourcePath) {
-        return null;
-      }
-      const key = normalizePathKey(folder.sourcePath);
-      let bestParentId: string | null = null;
-      let bestLen = -1;
-      for (const candidate of folders) {
-        if (candidate.id === folder.id || !candidate.sourcePath) {
-          continue;
+      for (const item of items.values()) {
+        if (item.parentGroupId) {
+          counts.set(item.parentGroupId, (counts.get(item.parentGroupId) ?? 0) + 1);
         }
-        const candKey = normalizePathKey(candidate.sourcePath);
-        if (candKey && key.startsWith(`${candKey}/`) && candKey.length > bestLen) {
-          bestLen = candKey.length;
-          bestParentId = candidate.id;
+        if (isFolderLike(item)) {
+          folders.push(item);
         }
       }
-      return bestParentId;
-    };
 
-    const wouldCreateCycle = (childId: string, candidateParentId: string): boolean => {
-      let cur: string | undefined = candidateParentId;
-      const visited = new Set<string>([childId]);
-      let guard = 0;
-      while (cur && guard < 128) {
-        guard += 1;
-        if (visited.has(cur)) {
-          return true;
+      const pushChild = (parentId: string, node: CanvasTreeNode) => {
+        let seen = childSeenByParent.get(parentId);
+        if (!seen) {
+          seen = new Set();
+          childSeenByParent.set(parentId, seen);
         }
-        visited.add(cur);
-        cur = parentOfNode.get(cur);
-      }
-      return false;
-    };
-
-    const linkChild = (parentId: string, folder: CanvasItem, expanded: boolean) => {
-      if (parentId === folder.id || parentOfNode.has(folder.id)) {
-        return;
-      }
-      if (wouldCreateCycle(folder.id, parentId)) {
-        return;
-      }
-      parentOfNode.set(folder.id, parentId);
-      if (expanded && folder.sourcePath) {
-        let pathSet = expandedPaths.get(parentId);
-        if (!pathSet) {
-          pathSet = new Set();
-          expandedPaths.set(parentId, pathSet);
+        if (seen.has(node.id)) {
+          return;
         }
-        pathSet.add(normalizePathKey(folder.sourcePath));
-      }
-      pushChild(parentId, {
-        id: folder.id,
-        key: `node:${folder.id}`,
-        title: folder.title,
-        parentFolderId: parentId,
-        item: folder,
-        isExpandedOnCanvas: expanded || folder.metadata.expandedSubfolder === true,
-        isLazySubfolder: false,
-        childCount: counts.get(folder.id) ?? 0,
-      });
-    };
+        seen.add(node.id);
+        const list = childFolders.get(parentId) ?? [];
+        list.push(node);
+        childFolders.set(parentId, list);
+      };
 
-    // 1. Materialized parentGroupId hierarchy
-    for (const folder of folders) {
-      if (folder.parentGroupId && isFolderLike(items.get(folder.parentGroupId))) {
-        linkChild(folder.parentGroupId, folder, folder.metadata.expandedSubfolder === true);
-      }
-    }
+      const findNearestPathAncestor = (folder: CanvasItem): string | null => {
+        if (!folder.sourcePath) {
+          return null;
+        }
+        const key = normalizePathKey(folder.sourcePath);
+        let bestParentId: string | null = null;
+        let bestLen = -1;
+        for (const candidate of folders) {
+          if (candidate.id === folder.id || !candidate.sourcePath) {
+            continue;
+          }
+          const candKey = normalizePathKey(candidate.sourcePath);
+          if (candKey && key.startsWith(`${candKey}/`) && candKey.length > bestLen) {
+            bestLen = candKey.length;
+            bestParentId = candidate.id;
+          }
+        }
+        return bestParentId;
+      };
 
-    // 2. Explicit expandedFromFolderId metadata link
-    for (const folder of folders) {
-      const origin = folder.metadata.expandedFromFolderId;
-      if (typeof origin === 'string' && origin.length > 0 && isFolderLike(items.get(origin))) {
-        linkChild(origin, folder, true);
-      }
-    }
+      const wouldCreateCycle = (childId: string, candidateParentId: string): boolean => {
+        let cur: string | undefined = candidateParentId;
+        const visited = new Set<string>([childId]);
+        let guard = 0;
+        while (cur && guard < 128) {
+          guard += 1;
+          if (visited.has(cur)) {
+            return true;
+          }
+          visited.add(cur);
+          cur = parentOfNode.get(cur);
+        }
+        return false;
+      };
 
-    // 3. Canvas `contains` relations between folders
-    for (const rel of relations.values()) {
-      if (rel.kind !== 'contains' || rel.sourceId === rel.targetId) {
-        continue;
-      }
-      const source = items.get(rel.sourceId);
-      const target = items.get(rel.targetId);
-      if (!isFolderLike(source) || !isFolderLike(target)) {
-        continue;
-      }
-      linkChild(source.id, target, target.metadata.expandedSubfolder === true);
-    }
-
-    // 4. Filesystem sourcePath ancestor nesting (handles separately added subfolders)
-    for (const folder of folders) {
-      if (parentOfNode.has(folder.id)) {
-        continue;
-      }
-      const ancestorId = findNearestPathAncestor(folder);
-      if (ancestorId) {
-        linkChild(ancestorId, folder, folder.metadata.expandedSubfolder === true);
-      }
-    }
-
-    const roots: CanvasTreeNode[] = [];
-    for (const folder of folders) {
-      if (!parentOfNode.has(folder.id)) {
-        roots.push({
+      const linkChild = (parentId: string, folder: CanvasItem, expanded: boolean) => {
+        if (parentId === folder.id || parentOfNode.has(folder.id)) {
+          return;
+        }
+        if (wouldCreateCycle(folder.id, parentId)) {
+          return;
+        }
+        parentOfNode.set(folder.id, parentId);
+        if (expanded && folder.sourcePath) {
+          let pathSet = expandedPaths.get(parentId);
+          if (!pathSet) {
+            pathSet = new Set();
+            expandedPaths.set(parentId, pathSet);
+          }
+          pathSet.add(normalizePathKey(folder.sourcePath));
+        }
+        pushChild(parentId, {
           id: folder.id,
           key: `node:${folder.id}`,
           title: folder.title,
-          parentFolderId: null,
+          parentFolderId: parentId,
           item: folder,
-          isExpandedOnCanvas: folder.metadata.expandedSubfolder === true,
+          isExpandedOnCanvas: expanded || folder.metadata.expandedSubfolder === true,
           isLazySubfolder: false,
           childCount: counts.get(folder.id) ?? 0,
         });
+      };
+
+      // 1. Materialized parentGroupId hierarchy
+      for (const folder of folders) {
+        if (folder.parentGroupId && isFolderLike(items.get(folder.parentGroupId))) {
+          linkChild(folder.parentGroupId, folder, folder.metadata.expandedSubfolder === true);
+        }
       }
-    }
 
-    roots.sort((a, b) => a.title.localeCompare(b.title));
-    for (const list of childFolders.values()) {
-      list.sort((a, b) => a.title.localeCompare(b.title));
-    }
+      // 2. Explicit expandedFromFolderId metadata link
+      for (const folder of folders) {
+        const origin = folder.metadata.expandedFromFolderId;
+        if (typeof origin === 'string' && origin.length > 0 && isFolderLike(items.get(origin))) {
+          linkChild(origin, folder, true);
+        }
+      }
 
-    return {
-      canvasRoots: roots,
-      canvasChildrenByParent: childFolders,
-      countByFolder: counts,
-      expandedByParentPath: expandedPaths,
-    };
-  }, [items, relations]);
+      // 3. Canvas `contains` relations between folders
+      for (const rel of relations.values()) {
+        if (rel.kind !== 'contains' || rel.sourceId === rel.targetId) {
+          continue;
+        }
+        const source = items.get(rel.sourceId);
+        const target = items.get(rel.targetId);
+        if (!isFolderLike(source) || !isFolderLike(target)) {
+          continue;
+        }
+        linkChild(source.id, target, target.metadata.expandedSubfolder === true);
+      }
+
+      // 4. Filesystem sourcePath ancestor nesting (handles separately added subfolders)
+      for (const folder of folders) {
+        if (parentOfNode.has(folder.id)) {
+          continue;
+        }
+        const ancestorId = findNearestPathAncestor(folder);
+        if (ancestorId) {
+          linkChild(ancestorId, folder, folder.metadata.expandedSubfolder === true);
+        }
+      }
+
+      const roots: CanvasTreeNode[] = [];
+      for (const folder of folders) {
+        if (!parentOfNode.has(folder.id)) {
+          roots.push({
+            id: folder.id,
+            key: `node:${folder.id}`,
+            title: folder.title,
+            parentFolderId: null,
+            item: folder,
+            isExpandedOnCanvas: folder.metadata.expandedSubfolder === true,
+            isLazySubfolder: false,
+            childCount: counts.get(folder.id) ?? 0,
+          });
+        }
+      }
+
+      roots.sort((a, b) => a.title.localeCompare(b.title));
+      for (const list of childFolders.values()) {
+        list.sort((a, b) => a.title.localeCompare(b.title));
+      }
+
+      return {
+        canvasRoots: roots,
+        canvasChildrenByParent: childFolders,
+        countByFolder: counts,
+        expandedByParentPath: expandedPaths,
+      };
+    }, [items, relations]);
 
   // Auto-load direct subfolders for root canvas folders when viewing the canvas tree tab
   // so users immediately see the nested parent -> child directory structure.
@@ -412,7 +413,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
   );
 
   // ── Render Canvas Directory Tree Node ──
-  const renderCanvasNode = (node: CanvasTreeNode, depth: number) => {
+  const renderCanvasNode = (node: CanvasTreeNode, depth: number, ancestors: CanvasItem[] = []) => {
     const materializedChildren = canvasChildrenByParent.get(node.id) ?? [];
     const sourcePath = node.item.sourcePath;
     const sourceKey = sourcePath ? normalizePathKey(sourcePath) : null;
@@ -455,10 +456,22 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
     const isCollapsed = canvasCollapsedIds.has(node.id);
     // Root folders and folders with materialized/expanded canvas children default open.
     const defaultOpen = depth === 0 || materializedChildren.length > 0;
-    const isOpen =
-      !isCollapsed && (defaultOpen ? true : canvasExpandedIds.has(node.id));
+    const isOpen = !isCollapsed && (defaultOpen ? true : canvasExpandedIds.has(node.id));
     const isSelected = selection.has(node.id) || canvasSelectedKey === node.key;
     const isSubfolder = node.parentFolderId !== null;
+    const expandOnCanvas = () => {
+      if (!node.parentFolderId) return;
+      const path = [...ancestors, node.item];
+      if (path.length > 2) onExpandSubFolder(node.parentFolderId, node.item, path);
+      else onExpandSubFolder(node.parentFolderId, node.item);
+      setCanvasCollapsedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(node.id);
+        return next;
+      });
+      setCanvasExpandedIds((prev) => new Set(prev).add(node.id));
+      if (sourcePath && !dirCache.has(normalizePathKey(sourcePath))) void loadDirectory(sourcePath);
+    };
 
     return (
       <div key={node.key} className="fl-tree-group">
@@ -476,7 +489,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
             setCanvasSelectedKey(node.key);
             if (isSubfolder && node.parentFolderId) {
               // Selecting a subfolder directly expands it on the canvas (or focuses if already expanded).
-              onExpandSubFolder(node.parentFolderId, node.item);
+              expandOnCanvas();
             } else {
               onSelectFolder(node.id);
             }
@@ -490,6 +503,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
               onClick={(e) => {
                 e.stopPropagation();
                 toggleCanvasExpand(node, isOpen);
+                if (!isOpen && isSubfolder) expandOnCanvas();
               }}
             >
               {isOpen ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
@@ -529,7 +543,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
                 onClick={(e) => {
                   e.stopPropagation();
                   setCanvasSelectedKey(node.key);
-                  onExpandSubFolder(node.parentFolderId!, node.item);
+                  expandOnCanvas();
                 }}
               >
                 <CornerDownRightIcon size={11} />
@@ -543,11 +557,10 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
               加载子文件夹…
             </div>
           ) : allChildren.length > 0 ? (
-            <div
-              className="fl-tree-children"
-              style={{ ['--tree-depth' as string]: depth }}
-            >
-              {allChildren.map((child) => renderCanvasNode(child, depth + 1))}
+            <div className="fl-tree-children" style={{ ['--tree-depth' as string]: depth }}>
+              {allChildren.map((child) =>
+                renderCanvasNode(child, depth + 1, [...ancestors, node.item]),
+              )}
             </div>
           ) : cachedDir && !cachedDir.loading ? (
             <div className="fl-tree-status" style={{ paddingLeft: `${12 + (depth + 1) * 14}px` }}>
@@ -596,13 +609,14 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
             return <ExtraComponent ctx={pluginCtx} />;
           }
           return null;
-        })() ?? (canvasRoots.length === 0 ? (
-          <div className="fl-left-sidebar-empty">
-            暂无画布文件夹，可在项目管理中打开项目，或点击「新建文件夹」
-          </div>
-        ) : (
-          canvasRoots.map((root) => renderCanvasNode(root, 0))
-        ))}
+        })() ??
+          (canvasRoots.length === 0 ? (
+            <div className="fl-left-sidebar-empty">
+              暂无画布文件夹，可在项目管理中打开项目，或点击「新建文件夹」
+            </div>
+          ) : (
+            canvasRoots.map((root) => renderCanvasNode(root, 0))
+          ))}
       </div>
 
       <div className="fl-left-sidebar-legend" aria-label="格式色标图例">

@@ -1,4 +1,11 @@
-import type { ThemeConfig, ThemePreset, ThemePresetId, ThemeRadius } from '../types';
+import type {
+  CategoryRadius,
+  RadiusCategory,
+  ThemeConfig,
+  ThemePreset,
+  ThemePresetId,
+  ThemeRadius,
+} from '../types';
 
 export const THEME_STORAGE_KEY = 'filelane:ui-theme:v1';
 
@@ -8,6 +15,19 @@ export const THEME_RADIUS_VALUES: Record<ThemeRadius, string> = {
   md: '0.5rem',
   lg: '0.75rem',
 };
+
+export const CATEGORY_RADIUS_VALUES: Record<ThemeRadius, string> = {
+  none: '0px',
+  sm: '4px',
+  md: '8px',
+  lg: '16px',
+};
+
+export const RADIUS_CATEGORIES: readonly RadiusCategory[] = ['card', 'node', 'button'];
+
+export function isValidCategoryRadius(value: unknown): value is CategoryRadius {
+  return value === 'default' || isValidRadius(value);
+}
 
 export const THEME_ACCENT_SWATCHES: readonly { label: string; value: string }[] = [
   { label: '钴蓝', value: '#5b8cff' },
@@ -211,6 +231,7 @@ export const DEFAULT_THEME_CONFIG: ThemeConfig = {
   presetId: 'obsidian-dark',
   accentOverride: null,
   radius: 'md',
+  radiusOverrides: { card: 'default', node: 'default', button: 'default' },
 };
 
 const CSS_VAR_NAMES = [
@@ -234,6 +255,9 @@ const CSS_VAR_NAMES = [
   '--input',
   '--ring',
   '--radius',
+  '--fl-card-radius',
+  '--fl-node-radius',
+  '--fl-button-radius',
   '--fl-canvas-bg',
   '--fl-canvas-dot',
   '--fl-node-bg',
@@ -249,7 +273,7 @@ export function isValidPresetId(value: unknown): value is ThemePresetId {
 }
 
 export function isValidRadius(value: unknown): value is ThemeRadius {
-  return typeof value === 'string' && value in THEME_RADIUS_VALUES;
+  return typeof value === 'string' && Object.hasOwn(THEME_RADIUS_VALUES, value);
 }
 
 export function applyThemeToElement(element: HTMLElement, config: ThemeConfig): void {
@@ -283,6 +307,21 @@ export function applyThemeToElement(element: HTMLElement, config: ThemeConfig): 
   element.style.setProperty('--input', tokens.input);
   element.style.setProperty('--ring', ring);
   element.style.setProperty('--radius', THEME_RADIUS_VALUES[config.radius]);
+  for (const category of RADIUS_CATEGORIES) {
+    const override = config.radiusOverrides[category];
+    // Keep the original component styles at the default global setting.
+    const radius =
+      override === 'default' ? (config.radius === 'md' ? 'default' : config.radius) : override;
+    const attribute = `data-radius-${category}`;
+    const variable = `--fl-${category}-radius`;
+    if (radius === 'default') {
+      element.removeAttribute(attribute);
+      element.style.removeProperty(variable);
+    } else {
+      element.setAttribute(attribute, radius);
+      element.style.setProperty(variable, CATEGORY_RADIUS_VALUES[radius]);
+    }
+  }
   element.style.setProperty('--fl-canvas-bg', tokens.canvasBg);
   element.style.setProperty('--fl-canvas-dot', tokens.canvasDot);
   element.style.setProperty('--fl-node-bg', tokens.nodeBg);
@@ -292,6 +331,9 @@ export function applyThemeToElement(element: HTMLElement, config: ThemeConfig): 
 export function clearThemeFromElement(element: HTMLElement): void {
   delete element.dataset.theme;
   delete element.dataset.colorScheme;
+  for (const category of RADIUS_CATEGORIES) {
+    element.removeAttribute(`data-radius-${category}`);
+  }
   element.classList.remove('dark');
   element.style.removeProperty('color-scheme');
   for (const name of CSS_VAR_NAMES) {

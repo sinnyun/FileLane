@@ -96,6 +96,57 @@ export function BrowserWorkspace({
   const draggingSplitRef = useRef(false);
   const lastExtNonceRef = useRef<number | null>(null);
 
+  const layoutButtons: Array<{ mode: BrowserLayoutMode; label: string }> = useMemo(
+    () => [
+      { mode: 'single', label: '单栏' },
+      { mode: 'dual', label: '双栏' },
+      { mode: 'columns', label: '分栏列' },
+    ],
+    [],
+  );
+
+  const { layoutMode, showHidden, sidebarOpen, previewOpen } = ws;
+  useEffect(
+    () =>
+      kernel.ui.registerSettings({
+        id: 'browser',
+        title: '文件浏览',
+        order: 20,
+        fields: [
+          {
+            type: 'select',
+            label: '浏览布局',
+            value: layoutMode,
+            options: layoutButtons.map(({ mode, label }) => ({ id: mode, label })),
+            change: (value) =>
+              setWs((prev) => ({
+                ...prev,
+                layoutMode: layoutButtons.find((b) => b.mode === value)?.mode ?? prev.layoutMode,
+              })),
+          },
+          {
+            type: 'toggle',
+            label: '显示隐藏文件',
+            value: showHidden,
+            change: (value) => setWs((prev) => ({ ...prev, showHidden: value })),
+          },
+          {
+            type: 'toggle',
+            label: '显示导航栏',
+            value: sidebarOpen,
+            change: (value) => setWs((prev) => ({ ...prev, sidebarOpen: value })),
+          },
+          {
+            type: 'toggle',
+            label: '显示预览面板',
+            value: previewOpen,
+            change: (value) => setWs((prev) => ({ ...prev, previewOpen: value })),
+          },
+        ],
+      }),
+    [kernel, layoutButtons, layoutMode, showHidden, sidebarOpen, previewOpen],
+  );
+
   // Persist workspace state to localStorage
   useEffect(() => {
     saveBrowserWorkspaceState(ws);
@@ -578,15 +629,6 @@ export function BrowserWorkspace({
   }, [kernel.bridge]);
 
   const isDual = ws.layoutMode === 'dual';
-
-  const layoutButtons: Array<{ mode: BrowserLayoutMode; label: string }> = useMemo(
-    () => [
-      { mode: 'single', label: '单栏' },
-      { mode: 'dual', label: '双栏' },
-      { mode: 'columns', label: '分栏列' },
-    ],
-    [],
-  );
 
   const renderPane = (paneId: PaneId) => {
     const opp: PaneId = paneId === 'left' ? 'right' : 'left';

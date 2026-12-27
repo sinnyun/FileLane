@@ -1,3 +1,4 @@
+import { analyzedFileItem } from '@shared/analyzedFileItem';
 import type { Context } from 'cordis';
 import type {
   CanvasItem,
@@ -30,8 +31,6 @@ const EVOLUTION_KIND_LABELS: Record<EvolutionKind, string> = {
   split: '拆分',
   export: '导出',
 };
-
-const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'tif', 'tiff', 'webp', 'bmp', 'gif']);
 
 function normalizePathKey(raw: string): string {
   return raw.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -109,27 +108,7 @@ export function buildMergedLineageGraph(
     const virtualId = `intel-file:${file.relPath}`;
     nodeIdByRel.set(file.relPath, virtualId);
     relPathByNodeId.set(virtualId, file.relPath);
-    items.set(virtualId, {
-      id: virtualId,
-      kind: IMAGE_EXTS.has(file.ext) ? 'image' : file.isPackage ? 'archive' : 'file',
-      title: file.name,
-      sourcePath: absPath,
-      archiveSource: null,
-      mimeType: null,
-      position: { x: 0, y: 0 },
-      size: { width: 160, height: 100 },
-      rotation: 0,
-      zIndex: 0,
-      parentGroupId: null,
-      displayUrl: null,
-      loadedLod: 'lod0',
-      metadata: {
-        virtualIntelNode: true,
-        stage: file.stage,
-        delivered: file.delivered,
-        needsReview: file.needsReview,
-      },
-    });
+    items.set(virtualId, analyzedFileItem(file, absPath));
   }
 
   for (const edge of snapshot.edges) {

@@ -7,6 +7,7 @@ pub mod preview;
 pub mod services;
 pub mod shell_menu;
 pub mod transfer;
+pub mod win_path;
 #[cfg(windows)]
 pub mod file_tools;
 

@@ -1,9 +1,11 @@
+import {canvasSettings} from './settings';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { ReactFlowWorkspace } from './components/ReactFlowWorkspace';
 import { workspaceReactFlowManifest } from './manifest';
 
 export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
   manifest: workspaceReactFlowManifest,
+  settings:canvasSettings,
   apply(ctx) {
     ctx.effect(() => {
       const disposeWorkspace = ctx.workspace.registerWorkspace(workspaceReactFlowManifest.id, {

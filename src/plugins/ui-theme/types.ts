@@ -7,6 +7,8 @@ export type ThemePresetId =
   | 'nordic-forest';
 
 export type ThemeRadius = 'none' | 'sm' | 'md' | 'lg';
+export type RadiusCategory = 'card' | 'node' | 'button';
+export type CategoryRadius = ThemeRadius | 'default';
 
 export interface ThemeTokens {
   colorScheme: 'dark' | 'light';
@@ -46,6 +48,7 @@ export interface ThemeConfig {
   presetId: ThemePresetId;
   accentOverride: string | null;
   radius: ThemeRadius;
+  radiusOverrides: Record<RadiusCategory, CategoryRadius>;
 }
 
 export interface ThemeServiceApi {
@@ -57,6 +60,7 @@ export interface ThemeServiceApi {
   toggleColorScheme(): ThemePresetId;
   setAccentOverride(color: string | null): void;
   setRadius(radius: ThemeRadius): void;
+  setCategoryRadius(category: RadiusCategory, radius: CategoryRadius): void;
   reset(): void;
   subscribe(listener: () => void): () => void;
 }

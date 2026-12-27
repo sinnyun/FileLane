@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 export interface VirtualViewportStats {
   columns: number;
@@ -19,6 +19,10 @@ export interface VirtualScrollGridProps<T> {
    * tiles fit per row based on the container's measured width (`ResizeObserver`).
    */
   fixedItemWidth?: number;
+  /** Fit as many flexible columns as possible while keeping this minimum width. */
+  minItemWidth?: number;
+  /** Reveal the selected row on selection or layout changes, without locking scrolling. */
+  revealIndex?: number;
   className?: string;
   getKey: (item: T, index: number) => string;
   renderItem: (item: T, index: number) => ReactNode;
@@ -39,6 +43,8 @@ export function VirtualScrollGrid<T>({
   gap = 8,
   overscanRows = 2,
   fixedItemWidth,
+  minItemWidth,
+  revealIndex,
   className,
   getKey,
   renderItem,
@@ -78,18 +84,29 @@ export function VirtualScrollGrid<T>({
   }, [items.length]);
 
   const safeCols = useMemo(() => {
-    if (fixedItemWidth && fixedItemWidth > 0) {
+    const width = fixedItemWidth ?? minItemWidth;
+    if (width && width > 0) {
       if (viewportWidth <= 0) {
         return Math.max(1, Math.floor(columns));
       }
-      return Math.max(1, Math.floor((viewportWidth + gap) / (fixedItemWidth + gap)));
+      return Math.max(1, Math.floor((viewportWidth + gap) / (width + gap)));
     }
     return Math.max(1, Math.floor(columns));
-  }, [columns, fixedItemWidth, gap, viewportWidth]);
+  }, [columns, fixedItemWidth, minItemWidth, gap, viewportWidth]);
 
   const rowStride = rowHeight + gap;
   const totalRows = Math.ceil(items.length / safeCols);
   const totalHeight = totalRows > 0 ? totalRows * rowStride - gap : 0;
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el || revealIndex == null || revealIndex < 0 || revealIndex >= items.length) return;
+    const top = Math.floor(revealIndex / safeCols) * rowStride;
+    const height = viewportHeight || rowStride * 6;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + rowHeight > el.scrollTop + height) el.scrollTop = top + rowHeight - height;
+    setScrollTop(el.scrollTop);
+  }, [items.length, revealIndex, rowHeight, rowStride, safeCols, viewportHeight]);
 
   const handleScroll = useCallback(() => {
     const el = containerRef.current;

@@ -98,12 +98,27 @@ export function isColorSwatchItem(item: Pick<CanvasItem, 'title' | 'sourcePath' 
 }
 
 export interface VersionEntry {
+  sourcePath?: string;
   id: string;
   label: string;
   timestamp: string;
   ext: string;
   color: string;
   url?: string;
+}
+
+export function versionFile(stack: CanvasItem, version: VersionEntry): CanvasItem {
+  const displayUrl = version.url ?? null;
+  return {
+    ...stack,
+    id: stack.id + ':version:' + version.id,
+    title: version.label,
+    kind: displayUrl ? 'image' : 'file',
+    sourcePath: version.sourcePath ?? stack.sourcePath,
+    displayUrl,
+    loadedLod: displayUrl ? 'lod1' : 'lod0',
+    metadata: { versionId: version.id },
+  };
 }
 
 export function parseVersionEntries(item: CanvasItem): VersionEntry[] {
