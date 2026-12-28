@@ -51,6 +51,10 @@ if ($NativeOnly -and -not $Build) {
 }
 if ($FixtureOnly -and $Build) { throw '-FixtureOnly and -Build cannot be combined.' }
 $exe = Join-Path $root "src-tauri\target\debug\filelane-p6-$Variant.exe"
+if ($Build -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
+    throw "Isolated variant '$Variant' already exists. Use a new -Variant when building changed source; do not overwrite the frozen reference."
+}
+
 if ($PlanOnly) {
     Write-Host "Profile: $Profile; Variant: $Variant; Build: $Build; NativeOnly: $NativeOnly; FixtureOnly: $FixtureOnly"
     Write-Host "Expected isolated executable: $exe"
@@ -84,6 +88,27 @@ $manifest = [ordered]@{
     protocol = 'V5 nonblocking observer + same model-target physical hover'; status = 'running'; steps = @()
 }
 function Save-Manifest { [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 12), $encoding) }
+function Get-TextHash([string]$Value) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($encoding.GetBytes($Value))) -replace '-','').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+function Get-SourceState {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return @{available=$false} }
+    $head = ((& git -C $root rev-parse HEAD 2>$null) -join '')
+    if ($LASTEXITCODE -ne 0) { return @{available=$false} }
+    $branch = ((& git -C $root rev-parse --abbrev-ref HEAD 2>$null) -join '')
+    $status = @(& git -C $root status --porcelain=v1 --untracked-files=normal)
+    $trackedDiff = @(& git -C $root diff HEAD --no-ext-diff --binary)
+    return [ordered]@{
+        available=$true;head=$head;branch=$branch;dirty=($status.Count -gt 0)
+        changedStatusEntries=$status.Count;untrackedStatusEntries=@($status | Where-Object { $_ -match '^\?\? ' }).Count
+        status_sha256=(Get-TextHash ([string]::Join([Environment]::NewLine,$status)))
+        tracked_diff_output_sha256=(Get-TextHash ([string]::Join([Environment]::NewLine,$trackedDiff)))
+        note='Run-time fingerprint; untracked file contents are not included. The selected historical executable may not correspond to this working tree.'
+    }
+}
+
 try {
     [IO.Directory]::CreateDirectory($runDir) | Out-Null
     Save-Manifest
@@ -94,6 +119,9 @@ try {
     $versions = (& $PythonCommand -c "import json,importlib.metadata as m; print(json.dumps({x:m.version(x) for x in ('playwright','psutil')}))")
     if ($LASTEXITCODE -ne 0) { throw 'Missing Python dependencies. See docs/CANVAS_PERFORMANCE_TESTING.md.' }
     $manifest.dependencyVersions = $versions | ConvertFrom-Json
+    $manifest.sourceStateAtStart = Get-SourceState
+    $manifest.sourceBinaryRelation = if ($FixtureOnly) { 'no binary' } elseif ($Build) { 'built by this run from current working tree' } else { 'existing isolated executable; source relation not certified by this run' }
+
     if ($Build) {
         $realApp = @(Get-Process -Name 'filelane' -ErrorAction SilentlyContinue)
         if ($realApp.Count -gt 0) { throw 'A normal FileLane window is running. Save your work and close it yourself before compiling; this script never kills it.' }
@@ -103,6 +131,8 @@ try {
         [Environment]::SetEnvironmentVariable('FILELANE_HYBRID',$(if($NativeOnly){'0'}else{$null}),'Process')
         & (Join-Path $PSScriptRoot 'build-canvas-p6.ps1') -Variant $Variant
         if ($LASTEXITCODE -ne 0) { throw "Isolated build failed: exit $LASTEXITCODE" }
+        $manifest.sourceStateAfterBuild = Get-SourceState
+
     }
     if (-not $FixtureOnly) {
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {

@@ -1,5 +1,7 @@
 # FileLane 大画布混合渲染：正式合并记录
 
+
+> 日常开发及未来性能复测，请先看 [画布性能测试使用说明（快速入口、数据、原始结果及验收标准）](CANVAS_PERFORMANCE_TESTING.md)。
 本次是用户明确批准在独立 V4b 原型之后启用到正常 FileLane 工作区。此前的历史实验数据与未通过项见 [空间原型记录](CANVAS_P6_SPATIAL_PROTOTYPE.md)，基础 P6 验收见 [CANVAS_P6.md](CANVAS_P6.md)。这些历史独立包仍可供对照，不代表当前正式路径。
 
 ## 启用与回滚
