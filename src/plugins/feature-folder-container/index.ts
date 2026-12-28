@@ -104,6 +104,7 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
           api.setCollapsed(itemId, collapsed);
         }),
         ctx.on('intent:apply-swimlanes', (payload) => {
+          if (payload.canvasLayer) return;
           if (payload.clear) {
             clearSwimlanes();
             return;
@@ -160,22 +161,7 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
           group: 'container',
           when: ({ targetIds }) => targetIds.length === 0,
           onSelect: () => {
-            applySwimlanes({
-              orientation: 'vertical',
-              includeEmptyLanes: true,
-              includeFolders: true,
-              minLaneWidth: 252,
-              minLaneHeight: 540,
-              laneGap: 24,
-              laneOrder: [
-                '00 默认空白',
-                '01 设计主题',
-                '02 延展设计',
-                '03 制作文件',
-                '04 下单文件',
-                '05 归档打包',
-              ],
-            });
+            ctx.emit('intent:apply-swimlanes', { canvasLayer: true });
           },
         }),
         ctx.ui.registerContextMenuItem({
@@ -224,7 +210,7 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
                 DEFAULT_COLLISION_GAP,
               );
               for (const p of avoidance) {
-                if (!patchedIds.has(p.id)) {
+                if (!patchedIds.has(p.id) && ctx.canvasState.sharesLayoutGroup(folder, stateSnap.items.get(p.id)!)) {
                   patches.push(p);
                   patchedIds.add(p.id);
                 }

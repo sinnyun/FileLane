@@ -873,7 +873,13 @@ describe('feature-project-intelligence', () => {
     drag(card, 160, 160);
     expect(card).toHaveStyle({ left: '140px', top: '109px' });
     act(() => api.setCanvasDisplayMode('tracks'));
-    expect(screen.getByTestId('material-track-board')).toBeInTheDocument();
+    const board = screen.getByTestId('material-track-board');
+    expect(board).not.toHaveClass('nowheel');
+    expect(board.querySelector('[data-track-file]')).toHaveAttribute('data-canvas-drag-source');
+    const anchor = board.closest('.fl-track-anchor')!;
+    expect(anchor).toHaveStyle({ left: '-80px', top: '0px' });
+    drag(board.querySelector('.fl-track-title')!, 300, 300);
+    expect(anchor).toHaveStyle({ left: '-80px', top: '0px' });
     expect(card).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '收回' }));
     expect(container.querySelector('[data-loose-file]')).toBeNull();

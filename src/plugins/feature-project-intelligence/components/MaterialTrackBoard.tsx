@@ -2,7 +2,7 @@ import { MaterialDetails } from './MaterialDetails';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FileCoverFlow } from '@shared/FileCoverFlow';
 import { createPortal } from 'react-dom';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { CSSProperties } from 'react';
 import type { CanvasFileActions } from './ProjectCanvasLayer';
 import { WORK_STAGE_LABELS } from '../types';
 import type { Context } from 'cordis';
@@ -56,10 +56,9 @@ interface CardContextMenuState {
 export interface MaterialTrackBoardProps {
   ctx: Context;
   files?: CanvasFileActions;
-  onMove?: (event: ReactPointerEvent) => void;
 }
 
-export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardProps) {
+export function MaterialTrackBoard({ ctx, files }: MaterialTrackBoardProps) {
   const api = (() => {
     try {
       return ctx.get('projectIntelligence') as ProjectIntelligenceApi | undefined;
@@ -298,7 +297,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
     }
 
     const cardClass = [
-      'fl-track-file-card',
+      'fl-track-file-card nodrag nopan',
       isSelected ? 'is-selected' : '',
       isStacked ? 'is-stacked' : '',
       isHighlighted ? 'is-highlighted' : '',
@@ -312,6 +311,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
       <div
         key={file.relPath}
         className={cardClass}
+        data-canvas-drag-source=""
         data-track-file={file.relPath}
         onPointerDown={(e) =>
           files?.drag(e, {
@@ -396,8 +396,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
 
   return (
     <section
-      data-canvas-drag-source=""
-      className="fl-track-board nodrag nopan nowheel"
+      className="fl-track-board"
       onContextMenu={(e) => e.stopPropagation()}
       data-testid="material-track-board"
       aria-label="画布物料看板"
@@ -407,9 +406,9 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
         }
       }}
     >
-      <div className="fl-track-toolbar">
-        <div className="fl-track-handle" onPointerDown={onMove} title="拖动以移动轨道">
-          <span aria-hidden="true">⠿</span> 物料看板
+      <div className="fl-track-toolbar nodrag nopan">
+        <div className="fl-track-title">
+          物料看板
           <small>
             {materialRows.length} 行 · {shownFiles.length} 个文件
           </small>
@@ -445,7 +444,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
       </div>
 
       {snapshot?.aliasSuggestions && snapshot.aliasSuggestions.length > 0 ? (
-        <div className="fl-track-alias-bar" data-testid="alias-suggestions-box">
+        <div className="fl-track-alias-bar nopan nodrag" data-testid="alias-suggestions-box">
           <strong>合并建议 ({snapshot.aliasSuggestions.length})：</strong>
           {snapshot.aliasSuggestions.slice(0, 4).map((sug) => (
             <span
@@ -502,7 +501,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
           <div
             className="fl-track-matrix"
             style={{
-              gridTemplateColumns: '120px repeat(' + columns.length + ', minmax(160px, 1fr))',
+              gridTemplateColumns: '132px repeat(' + columns.length + ', 208px)',
             }}
           >
             <div className="fl-swim-col-header fl-track-corner">物料 / 进度</div>
@@ -511,7 +510,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
                 key={col.stage}
                 className="fl-swim-col-header"
                 data-track-stage={col.stage}
-                style={{ borderTopColor: col.accent }}
+                style={{ '--lane-accent': col.accent } as CSSProperties}
               >
                 <span className="fl-swim-label">
                   {col.label}
@@ -527,7 +526,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
             ))}
             {materialRows.map(({ name, status, cells }) => (
               <div key={name} className="fl-material-row" data-track-material={name}>
-                <div className="fl-material-name">
+                <div className="fl-material-name nopan nodrag">
                   {name ? (
                     <button
                       type="button"
@@ -544,7 +543,11 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
                   {status && <small data-status={status}>{status}</small>}
                 </div>
                 {cells.map((cell, i) => (
-                  <div key={columns[i]!.stage} className="fl-track-cell">
+                  <div
+                    key={columns[i]!.stage}
+                    className="fl-track-cell"
+                    style={{ '--lane-accent': columns[i]!.accent } as CSSProperties}
+                  >
                     {cell.length ? (
                       cell.map(renderFileCard)
                     ) : (

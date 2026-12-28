@@ -35,50 +35,45 @@
 
 .fl-track-anchor {
   position: absolute;
-  transform-origin: 0 0;
-  z-index: 10;
-  width: 760px;
+  transform: translateX(-100%);
+  z-index: -1;
+  width: min-content;
+  pointer-events: none;
 }
 
 .fl-track-board {
-  width: 100%;
-  max-height: 430px;
-  border-radius: 14px;
-  border: 1px solid var(--fl-border-strong, #475569);
-  box-shadow: 0 10px 32px rgb(0 0 0 / 18%);
   display: flex;
   flex-direction: column;
-  background: var(--fl-bg, #0f1115);
-  color: var(--fl-text, #e6e9ef);
+  gap: 12px;
+  min-width: 580px;
+  color: var(--foreground, #e6e9ef);
+  pointer-events: none;
+}
+
+.fl-track-board :is(button, input, details, .fl-track-file-card) {
   pointer-events: auto;
-  overflow: hidden;
 }
 
 .fl-track-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 8px 14px;
-  background: var(--fl-surface, #171a21);
-  border-bottom: 1px solid var(--fl-border, #2a3140);
-  flex-shrink: 0;
 }
 
-.fl-track-handle {
+.fl-track-title {
   flex: 1;
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
-  cursor: grab;
-  touch-action: none;
-  padding-block: 4px;
+  white-space: nowrap;
 }
 
-.fl-track-handle small {
+.fl-track-title small {
   font-weight: 400;
-  color: var(--fl-text-muted, #98a2b3);
+  color: var(--muted-foreground);
 }
 
 .fl-track-toolbar-right {
@@ -94,7 +89,7 @@
   padding: 0 8px;
   font-size: 12px;
   border-radius: 5px;
-  background: rgba(15, 23, 42, 0.55);
+  background: var(--popover);
   color: inherit;
   border: 1px solid var(--fl-border, #2a3140);
 }
@@ -136,14 +131,9 @@
   color: #bfdbfe;
 }
 
-.fl-swim-lanes {
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
 .fl-track-matrix {
   display: grid;
+  column-gap: 24px;
   align-items: stretch;
   font-size: 13px;
 }
@@ -153,21 +143,35 @@
 }
 
 .fl-material-name, .fl-track-cell {
-  padding: 10px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 8px;
-  border-bottom: 1px solid var(--fl-border, #2a3140);
-  border-right: 1px solid var(--fl-border, #2a3140);
+  gap: 10px;
   min-width: 0;
 }
 
+.fl-track-cell {
+  border-inline: 1px solid color-mix(in srgb, var(--lane-accent) 78%, transparent);
+  background: color-mix(in srgb, var(--lane-accent) 7%, transparent);
+}
+
+.fl-swim-col-header + .fl-material-row .fl-track-cell {
+  border-top: 1px solid color-mix(in srgb, var(--lane-accent) 78%, transparent);
+  border-radius: 5px 5px 0 0;
+}
+
+.fl-material-row:last-child .fl-track-cell {
+  border-bottom: 1px solid color-mix(in srgb, var(--lane-accent) 78%, transparent);
+  border-bottom-left-radius: 5px;
+  border-bottom-right-radius: 5px;
+}
+
+.fl-material-row + .fl-material-row .fl-track-cell {
+  border-top: 1px dashed color-mix(in srgb, var(--lane-accent) 24%, transparent);
+}
+
 .fl-material-name {
-  position: sticky;
-  left: 0;
-  z-index: 3;
-  background: var(--fl-surface, #171a21);
   align-items: flex-start;
 }
 
@@ -194,34 +198,26 @@
 .fl-track-gap { align-self: center; color: var(--fl-text-muted, #98a2b3); }
 
 .fl-swim-col-header {
-  display: flex;
-  position: sticky;
-  top: 0;
-  z-index: 4;
+  display: inline-flex;
+  justify-self: start;
   align-items: center;
-  height: 36px;
-  padding: 0 12px;
-  border-top: 3px solid transparent;
-  border-bottom: 1px solid var(--fl-border, #2a3140);
-  background: var(--fl-surface, #171a21);
-}
-
-.fl-track-corner { left: 0; z-index: 5; }
-
-.fl-swim-label {
-  font-size: 13px;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--lane-accent, transparent);
+  color: white;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
-  color: var(--fl-text, #e6e9ef);
 }
+
+.fl-track-corner { color: var(--muted-foreground); }
 
 .fl-swim-count {
-  margin-left: auto;
-  font-family: var(--fl-mono, ui-monospace, monospace);
-  font-size: 10.5px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.14);
-  color: var(--fl-text-muted, #98a2b3);
+  padding-left: 8px;
+  border-left: 1px solid #ffffff66;
+  font: 12px ui-monospace, monospace;
 }
 
 /* Minimal stacked file cards */
@@ -234,6 +230,7 @@
 
 .fl-track-file-card-front {
   position: relative;
+  color: var(--fl-text, #e6e9ef);
   z-index: 2;
   border-radius: 8px;
   overflow: hidden;

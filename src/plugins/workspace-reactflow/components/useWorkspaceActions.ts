@@ -29,6 +29,7 @@ import {
 import { getLineagePanelService, getProjectIntelligenceService } from '../logic/services';
 import {
   computeNextLaneSlot,
+  findSwimlaneAtPoint,
   type SwimlaneFrameLayout,
 } from '../logic/swimlanes';
 import type { QuickPeekRequest, WorkspaceActions } from '../types/workspaceActions';
@@ -145,7 +146,7 @@ export function useWorkspaceActions({
           DEFAULT_COLLISION_GAP,
         );
         for (const patch of avoidance) {
-          if (!patchedIds.has(patch.id)) {
+          if (!patchedIds.has(patch.id) && ctx.canvasState.sharesLayoutGroup(existing, nextItems.get(patch.id)!)) {
             patches.push(patch);
           }
         }
@@ -193,14 +194,23 @@ export function useWorkspaceActions({
       null;
     const metadata = { ...childItem.metadata };
     delete metadata.virtualIntelNode;
+    const size = isFolder
+      ? { width: 320, height: 210 }
+      : { width: 176, height: childItem.kind === 'image' ? 124 : 78 };
+    const frame = swimlaneFrameRef.current;
+    if (frame && worldPos) {
+      const lane = findSwimlaneAtPoint({
+        x: worldPos.x + size.width / 2,
+        y: worldPos.y + size.height / 2,
+      }, frame);
+      if (lane) metadata.stage = lane.stage;
+    }
     const refItem: CanvasItem = {
       ...childItem,
       id: refId,
       parentGroupId: null,
       position,
-      size: isFolder
-        ? { width: 320, height: 210 }
-        : { width: 176, height: childItem.kind === 'image' ? 124 : 78 },
+      size,
       zIndex: sourceFolder.zIndex + 2,
       displayUrl: sharedUrl,
       loadedLod: sharedUrl ? (childItem.displayUrl ? childItem.loadedLod : 'lod1') : childItem.loadedLod,
@@ -235,7 +245,7 @@ export function useWorkspaceActions({
     ctx.tasks.completeTask(refTaskId, '已钉到画布（保留原文件）');
     ctx.ui.pushToast(`已创建「${childItem.title}」独立引用卡（保留原文件）`, 'success', 2400);
     return true;
-  }, [ctx, lazyThumbStore]);
+  }, [ctx, lazyThumbStore, swimlaneFrameRef]);
 
   const actions = useMemo<WorkspaceActions>(
     () => ({
@@ -670,7 +680,7 @@ export function useWorkspaceActions({
           DEFAULT_COLLISION_GAP,
         );
         for (const patch of avoidance) {
-          if (!patchedIds.has(patch.id)) {
+          if (!patchedIds.has(patch.id) && ctx.canvasState.sharesLayoutGroup(existing, nextItems.get(patch.id)!)) {
             patches.push(patch);
           }
         }
@@ -701,7 +711,9 @@ export function useWorkspaceActions({
         );
         ctx.canvasState.enqueueTransientPatches([
           { id: itemId, size: targetSize },
-          ...avoidance,
+          ...avoidance.filter(({ id }) =>
+            ctx.canvasState.sharesLayoutGroup(existing, stateSnap.items.get(id)!),
+          ),
         ]);
         ctx.canvasState.flush();
       },
@@ -1178,11 +1190,14 @@ export function useWorkspaceActions({
         label: null,
       });
 
+      const frame = swimlaneFrameRef.current;
+      const lane = frame && findSwimlaneAtPoint(worldPos, frame);
       ctx.canvasState.commitGraph({
         patches: [
           {
             id: child.id,
             position: dropPos,
+            ...(lane ? { metadata: { ...child.metadata, stage: lane.stage } } : {}),
             parentGroupId: null,
             zIndex: Math.max(child.zIndex, sourceFolder.zIndex + 1),
           },
@@ -1192,7 +1207,7 @@ export function useWorkspaceActions({
       ctx.canvasState.setSelection([child.id], false);
       ctx.ui.pushToast(`已将「${child.title}」拖出到画布并连接「${sourceFolder.title}」`, 'success', 2400);
     },
-    [actions, ctx, focusedContainerId, screenToFlowPosition, setFocusedContainerId],
+    [actions, ctx, focusedContainerId, screenToFlowPosition, setFocusedContainerId, swimlaneFrameRef],
   );
 
   return {

@@ -3,16 +3,16 @@ import { LATTICE_STAGE_TRACKS } from './stages';
 
 export const SWIMLANE_ORIGIN_X = 0;
 export const SWIMLANE_ORIGIN_Y = 0;
-export const SWIMLANE_HEADER_HEIGHT = 44;
+export const SWIMLANE_HEADER_HEIGHT = 34;
 export const SWIMLANE_SINGLE_COL_WIDTH = 280;
 export const SWIMLANE_DOUBLE_COL_WIDTH = 520;
-export const SWIMLANE_GAP = 16;
-export const SWIMLANE_MIN_HEIGHT = 680;
+export const SWIMLANE_GAP = 36;
+export const SWIMLANE_MIN_HEIGHT = 200;
 export const SWIMLANE_PADDING_X = 20;
-export const SWIMLANE_PADDING_TOP = 20;
-export const SWIMLANE_PADDING_BOTTOM = 120;
+export const SWIMLANE_PADDING_TOP = 64;
+export const SWIMLANE_PADDING_BOTTOM = 20;
 export const SWIMLANE_ITEM_GAP_X = 18;
-export const SWIMLANE_ITEM_GAP_Y = 18;
+export const SWIMLANE_ITEM_GAP_Y = 34;
 
 export interface SwimlaneColumnRect {
   stage: string;
@@ -66,34 +66,31 @@ export function isSwimlaneStageableItem(
 }
 
 /**
- * Computes the unified canvas swimlane framework geometry.
- *
- * Lanes sit flush edge-to-edge inside a single architectural frame and share a
- * uniform height that expands smoothly to enclose all staged items.
+ * Measure cards relative to their previous column, then pack the resulting
+ * widths from left to right. All headers share the highest required top.
  */
 export function computeCanvasSwimlaneFrame(
   items: ReadonlyMap<string, CanvasItem>,
   columnsByStage: Readonly<Record<string, 1 | 2>> = {},
+  origins: 'arrange' | readonly number[] = [],
 ): SwimlaneFrameLayout {
   const itemIdsByStage = new Map<string, string[]>();
   for (const stage of LATTICE_STAGE_TRACKS) {
     itemIdsByStage.set(stage, []);
   }
 
-  let maxBottom = SWIMLANE_ORIGIN_Y + SWIMLANE_MIN_HEIGHT;
+  let y = SWIMLANE_ORIGIN_Y;
   for (const item of items.values()) {
     if (!isSwimlaneStageableItem(item, items)) {
       continue;
     }
     const stage = resolveItemStage(item);
     itemIdsByStage.get(stage)?.push(item.id);
-    const itemBottom = item.position.y + item.size.height + SWIMLANE_PADDING_BOTTOM;
-    if (itemBottom > maxBottom) {
-      maxBottom = itemBottom;
+    if (origins !== 'arrange') {
+      y = Math.min(y, item.position.y - SWIMLANE_HEADER_HEIGHT - SWIMLANE_PADDING_TOP);
     }
   }
 
-  const height = Math.max(SWIMLANE_MIN_HEIGHT, Math.ceil(maxBottom - SWIMLANE_ORIGIN_Y));
   const lanes: SwimlaneColumnRect[] = [];
   let cursorX = SWIMLANE_ORIGIN_X;
 
@@ -102,35 +99,22 @@ export function computeCanvasSwimlaneFrame(
     const cols: 1 | 2 = columnsByStage[stage] === 2 ? 2 : 1;
     const itemIds = itemIdsByStage.get(stage) ?? [];
 
-    let requiredWidth = cols === 2 ? SWIMLANE_DOUBLE_COL_WIDTH : SWIMLANE_SINGLE_COL_WIDTH;
-    if (cols === 1) {
-      for (const id of itemIds) {
-        const item = items.get(id);
-        if (item) {
-          requiredWidth = Math.max(requiredWidth, item.size.width + SWIMLANE_PADDING_X * 2);
-        }
-      }
-    } else {
-      let leftMax = 0;
-      let rightMax = 0;
-      for (let i = 0; i < itemIds.length; i += 1) {
-        const item = items.get(itemIds[i]!);
-        if (!item) {
-          continue;
-        }
-        if (i % 2 === 0) {
-          leftMax = Math.max(leftMax, item.size.width);
-        } else {
-          rightMax = Math.max(rightMax, item.size.width);
-        }
-      }
-      if (leftMax > 0 || rightMax > 0) {
-        const colW = Math.max(leftMax, rightMax, 200);
-        requiredWidth = Math.max(
-          requiredWidth,
-          SWIMLANE_PADDING_X * 2 + colW * 2 + SWIMLANE_ITEM_GAP_X,
-        );
-      }
+    const originX = origins === 'arrange' ? cursorX : origins[index] ?? cursorX;
+    const minWidth = cols === 2 ? SWIMLANE_DOUBLE_COL_WIDTH : SWIMLANE_SINGLE_COL_WIDTH;
+    let x = cursorX;
+    let width = minWidth;
+    let bottom = y + SWIMLANE_MIN_HEIGHT;
+    for (const id of itemIds) {
+      const { position, size } = items.get(id)!;
+      width = Math.max(
+        width,
+        SWIMLANE_PADDING_X * 2 + size.width * cols + (cols - 1) * SWIMLANE_ITEM_GAP_X,
+      );
+      if (origins === 'arrange') continue;
+      if (index === 0) x = Math.min(x, position.x - SWIMLANE_PADDING_X);
+      const offset = position.x - originX;
+      width = Math.max(width, offset + size.width + SWIMLANE_PADDING_X);
+      bottom = Math.max(bottom, position.y + size.height + SWIMLANE_PADDING_BOTTOM);
     }
 
     const match = stage.match(/^(\d{2})\s+(.+)$/);
@@ -142,25 +126,49 @@ export function computeCanvasSwimlaneFrame(
       index,
       num,
       label,
-      x: cursorX,
-      y: SWIMLANE_ORIGIN_Y,
-      width: requiredWidth,
-      height,
+      x,
+      y,
+      width: width + cursorX - x,
+      height: bottom - y,
       columns: cols,
       itemIds,
     });
-    cursorX += requiredWidth + SWIMLANE_GAP;
+    cursorX += width + SWIMLANE_GAP;
   }
 
+  const x = lanes[0]!.x;
   return {
-    x: SWIMLANE_ORIGIN_X,
-    y: SWIMLANE_ORIGIN_Y,
-    width: lanes.length > 0 ? cursorX - SWIMLANE_GAP - SWIMLANE_ORIGIN_X : 0,
-    height,
+    x,
+    y,
+    width: cursorX - SWIMLANE_GAP - x,
+    height: Math.max(...lanes.map((lane) => lane.y + lane.height)) - y,
     headerHeight: SWIMLANE_HEADER_HEIGHT,
     gap: SWIMLANE_GAP,
     lanes,
   };
+}
+
+/** Move downstream cards with their regions without re-sorting the contents. */
+export function computeSwimlaneReflow(
+  previous: ReadonlyMap<string, CanvasItem>,
+  items: ReadonlyMap<string, CanvasItem>,
+  columns: Readonly<Record<string, 1 | 2>>,
+): Map<string, Point2D> {
+  const before = computeCanvasSwimlaneFrame(previous, columns);
+  const origins = before.lanes.map((lane) => lane.x);
+  origins[0] = SWIMLANE_ORIGIN_X;
+  const frame = computeCanvasSwimlaneFrame(items, columns, origins);
+  const moves = new Map<string, Point2D>();
+  for (const lane of frame.lanes) {
+    if (lane.index === 0) continue;
+    const dx = lane.x - origins[lane.index]!;
+    for (const id of lane.itemIds) {
+      const position = items.get(id)!.position;
+      const x = Math.max(lane.x + SWIMLANE_PADDING_X, position.x + dx);
+      if (Math.abs(x - position.x) > 0.001) moves.set(id, { x, y: position.y });
+    }
+  }
+  return moves;
 }
 
 /**
@@ -216,6 +224,33 @@ export function computeSwimlaneArrangePatches(
   return patches;
 }
 
+/** Only the column being switched needs to be tiled again. */
+export function computeLaneColumnPatches(
+  items: ReadonlyMap<string, CanvasItem>,
+  frame: SwimlaneFrameLayout,
+  stage: string,
+  columns: 1 | 2,
+): Array<{ id: string; position: Point2D }> {
+  const lane = frame.lanes.find((candidate) => candidate.stage === stage);
+  if (!lane || lane.columns === columns) return [];
+  const plan = computeCanvasSwimlaneFrame(items, { [stage]: columns }, 'arrange');
+  const width = plan.lanes[lane.index]!.width;
+  const patches = computeSwimlaneArrangePatches(items, {
+    ...frame,
+    lanes: [{ ...lane, width, columns }],
+  });
+  const dx = width - lane.width;
+  if (dx) {
+    for (const next of frame.lanes.slice(lane.index + 1)) {
+      for (const id of next.itemIds) {
+        const { x, y } = items.get(id)!.position;
+        patches.push({ id, position: { x: x + dx, y } });
+      }
+    }
+  }
+  return patches;
+}
+
 /** Computes the next available drop/insert position at the bottom of a lane. */
 export function computeNextLaneSlot(
   lane: SwimlaneColumnRect,
@@ -236,16 +271,16 @@ export function computeNextLaneSlot(
   };
 }
 
-/** Hit-tests which swimlane column contains `point` (by X band within the frame). */
+/** Only the visible body accepts drops, including when a lane has shrunk. */
 export function findSwimlaneAtPoint(
   point: Point2D,
   frame: SwimlaneFrameLayout,
 ): SwimlaneColumnRect | null {
-  if (point.y < frame.y) {
-    return null;
-  }
   for (const lane of frame.lanes) {
-    if (point.x >= lane.x && point.x < lane.x + lane.width) {
+    if (
+      point.x >= lane.x && point.x < lane.x + lane.width &&
+      point.y >= lane.y + frame.headerHeight && point.y < lane.y + lane.height
+    ) {
       return lane;
     }
   }

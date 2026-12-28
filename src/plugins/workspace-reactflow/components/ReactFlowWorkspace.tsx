@@ -51,8 +51,11 @@ import {
 } from '../logic/services';
 import {
   computeCanvasSwimlaneFrame,
+  computeLaneColumnPatches,
   computeNextLaneSlot,
   computeSwimlaneArrangePatches,
+  computeSwimlaneReflow,
+  resolveItemStage,
   type SwimlaneColumnRect,
   type SwimlaneFrameLayout,
 } from '../logic/swimlanes';
@@ -125,12 +128,28 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     (listener) => ctx.ui.subscribe(listener),
     () => ctx.ui.getSnapshot(),
   );
+  const beforeRegion = useRef<Parameters<typeof fitBounds>[0] | null>(null);
   const canvas = useMemo(
     () => ({
       bounds: () => containerRef.current?.getBoundingClientRect() ?? null,
       toWorld: screenToFlowPosition,
+      fitRegion: (region: Parameters<typeof fitBounds>[0]) => {
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (!rect?.width || !rect.height) return;
+        if (!beforeRegion.current) {
+          const start = screenToFlowPosition({ x: rect.left, y: rect.top });
+          const end = screenToFlowPosition({ x: rect.right, y: rect.bottom });
+          beforeRegion.current = { ...start, width: end.x - start.x, height: end.y - start.y };
+        }
+        // Leave canvas space around the material cards for dragging out references.
+        const margin = Math.max(0, (rect.width - region.width) / 2);
+        void fitBounds(
+          { ...region, x: region.x - margin, width: region.width + 2 * margin },
+          { padding: '8%', duration: 240 },
+        );
+      },
     }),
-    [screenToFlowPosition],
+    [screenToFlowPosition, fitBounds],
   );
 
   const subscribe = useCallback(
@@ -329,9 +348,18 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const getIntelRevision = useCallback(() => (intelApi ? intelApi.getRevision() : 0), [intelApi]);
   useSyncExternalStore(subscribeIntel, getIntelRevision, getIntelRevision);
   const intelDisplayMode = intelApi?.getCanvasDisplayMode() ?? 'spatial';
+  useEffect(() => {
+    if (intelDisplayMode === 'spatial' && beforeRegion.current) {
+      void fitBounds(beforeRegion.current, { padding: 0, duration: 240 });
+      beforeRegion.current = null;
+    }
+  }, [intelDisplayMode, fitBounds]);
   const [legendOpen, setLegendOpen] = useState(false);
   const [showSwimlanes, setShowSwimlanes] = useState(false);
   const [swimlaneColumns, setSwimlaneColumns] = useState<Record<string, 1 | 2>>({});
+  const [columnsByItems] = useState(
+    () => new WeakMap<ReadonlyMap<string, CanvasItem>, Record<string, 1 | 2>>(),
+  );
   const [focusedContainerId, setFocusedContainerId] = useState<string | null>(null);
   const [focusedSwimlaneStage, setFocusedSwimlaneStage] = useState<string | null>(null);
   useEffect(() => {
@@ -377,6 +405,25 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     () => (showSwimlanes ? computeCanvasSwimlaneFrame(state.items, swimlaneColumns) : null),
     [showSwimlanes, state.items, swimlaneColumns],
   );
+  useEffect(() => {
+    if (!showSwimlanes) return;
+    const unregister = ctx.canvasState.registerItemLayout({
+      group: resolveItemStage,
+      reflow: (previous, next) => computeSwimlaneReflow(previous, next, swimlaneColumns),
+    });
+    // Undo/redo restores the original item map. Retain its column configuration
+    // only as long as that snapshot is still reachable in history.
+    const unsubscribe = ctx.canvasState.subscribeNonViewport((next, prev) => {
+      if (next.items === prev.items) return;
+      columnsByItems.set(prev.items, swimlaneColumns);
+      const restored = columnsByItems.get(next.items);
+      if (restored) setSwimlaneColumns(restored);
+    });
+    return () => {
+      unsubscribe();
+      unregister();
+    };
+  }, [ctx, columnsByItems, showSwimlanes, swimlaneColumns]);
   const swimlaneFrameRef = useRef<SwimlaneFrameLayout | null>(swimlaneFrame);
   useEffect(() => {
     swimlaneFrameRef.current = swimlaneFrame;
@@ -653,7 +700,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       handleId: params.handleId ?? null,
       handleType: params.handleType === 'target' ? 'target' : 'source',
     };
-  }, []);
+  }, [noteOverview]);
 
   const handleConnectEnd: OnConnectEnd = useCallback(
     (event, connectionState) => {
@@ -693,7 +740,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           : null,
       });
     },
-    [activeProfile.wireDropMenuEnabled, ctx, screenToFlowPosition],
+    [activeProfile.wireDropMenuEnabled, ctx, noteOverview, screenToFlowPosition],
   );
 
   const handleSelectionChange = useCallback(
@@ -847,7 +894,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         Math.max(0, 120 - elapsed),
       );
     },
-    [emitViewportChanged],
+    [emitViewportChanged, noteOverview],
   );
 
   const handleMoveEnd = useCallback(
@@ -862,7 +909,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       lastMoveCommitMsRef.current = Date.now();
       emitViewportChanged(rfViewport);
     },
-    [emitViewportChanged],
+    [emitViewportChanged, noteOverview],
   );
 
   const { actions, handleLoadDemo, handleQuickAdd, handleWorkspaceDragOver, handleWorkspaceDrop } =
@@ -1003,46 +1050,65 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     };
   }, [ctx, fitView, setLightboxItem]);
 
-  const handleToggleCanvasTracks = useCallback(() => {
-    if (showSwimlanes) {
-      setShowSwimlanes(false);
-      setFocusedSwimlaneStage(null);
-      setHoveredSwimlaneStage(null);
-      ctx.ui.pushToast('已隐藏画布泳道框架', 'info', 1600);
-      return;
+  const arrangeTracks = useCallback((columns: Record<string, 1 | 2>) => {
+    const { items, relations } = ctx.canvasState.getState();
+    const plan = computeCanvasSwimlaneFrame(items, columns, 'arrange');
+    const patches = computeSwimlaneArrangePatches(items, plan);
+    // Retire generated groups in the same undo step. Preserve any group
+    // that has become an endpoint of a user-created connection.
+    const legacy = new Set<string>();
+    for (const item of items.values()) {
+      if (item.kind === 'group' && item.metadata.swimlane === true && item.id.startsWith('swimlane:')) {
+        legacy.add(item.id);
+      }
     }
-    const currentItems = ctx.canvasState.getState().items;
-    const frame = computeCanvasSwimlaneFrame(currentItems, swimlaneColumns);
-    const patches = computeSwimlaneArrangePatches(currentItems, frame);
-    if (patches.length > 0) {
-      ctx.canvasState.commitGraph({ patches });
+    if (legacy.size) {
+      for (const relation of relations.values()) {
+        legacy.delete(relation.sourceId);
+        legacy.delete(relation.targetId);
+      }
+    }
+    if (patches.length || legacy.size) {
+      ctx.canvasState.commitGraph({
+        layoutApplied: true,
+        deletes: [...legacy],
+        patches: legacy.size
+          ? patches.map((patch) =>
+              legacy.has(items.get(patch.id)?.parentGroupId ?? '')
+                ? { ...patch, parentGroupId: null }
+                : patch,
+            )
+          : patches,
+      });
     }
     setShowSwimlanes(true);
-    const rafId = window.requestAnimationFrame(() => {
+  }, [ctx]);
+
+  const showTracks = useCallback(() => {
+    arrangeTracks(swimlaneColumns);
+    setFocusedSwimlaneStage(null);
+    setHoveredSwimlaneStage(null);
+    window.requestAnimationFrame(() => {
       const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect || rect.width <= 0 || rect.height <= 0) {
-        return;
-      }
-      const latestFrame = computeCanvasSwimlaneFrame(
-        ctx.canvasState.getState().items,
-        swimlaneColumns,
-      );
-      if (latestFrame.width <= 0 || latestFrame.height <= 0) {
-        return;
-      }
-      void fitBounds(
-        {
-          x: latestFrame.x,
-          y: latestFrame.y,
-          width: latestFrame.width,
-          height: latestFrame.height,
-        },
-        { padding: 0.08, duration: 260 },
-      );
+      if (!rect?.width || !rect.height) return;
+      const frame = computeCanvasSwimlaneFrame(ctx.canvasState.getState().items, swimlaneColumns);
+      void fitBounds(frame, { padding: '5%', duration: 260 });
     });
-    void rafId;
-    ctx.ui.pushToast('已在画布中显示 6 阶段泳道框架', 'success', 1800);
-  }, [ctx, fitBounds, showSwimlanes, swimlaneColumns]);
+  }, [arrangeTracks, ctx, fitBounds, swimlaneColumns]);
+
+  const hideTracks = useCallback(() => {
+    setShowSwimlanes(false);
+    setFocusedSwimlaneStage(null);
+    setHoveredSwimlaneStage(null);
+  }, []);
+
+  useEffect(() => {
+    const dispose = ctx.on('intent:apply-swimlanes', ({ canvasLayer, clear }) => {
+      if (clear) hideTracks();
+      else if (canvasLayer) showTracks();
+    });
+    return () => { dispose(); };
+  }, [ctx, hideTracks, showTracks]);
 
   const handleAddToSwimlane = useCallback(
     (lane: SwimlaneColumnRect) => {
@@ -1075,21 +1141,15 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   const handleToggleSwimlaneColumns = useCallback(
     (stage: string) => {
-      setSwimlaneColumns((prev) => {
-        const nextCols: Record<string, 1 | 2> = {
-          ...prev,
-          [stage]: prev[stage] === 2 ? 1 : 2,
-        };
-        const currentItems = ctx.canvasState.getState().items;
-        const nextFrame = computeCanvasSwimlaneFrame(currentItems, nextCols);
-        const patches = computeSwimlaneArrangePatches(currentItems, nextFrame);
-        if (patches.length > 0) {
-          ctx.canvasState.commitGraph({ patches });
-        }
-        return nextCols;
-      });
+      if (!swimlaneFrame) return;
+      const count = swimlaneColumns[stage] === 2 ? 1 : 2;
+      const patches = computeLaneColumnPatches(
+        ctx.canvasState.getState().items, swimlaneFrame, stage, count,
+      );
+      setSwimlaneColumns({ ...swimlaneColumns, [stage]: count });
+      if (patches.length) ctx.canvasState.commitGraph({ patches, layoutApplied: true });
     },
-    [ctx],
+    [ctx, swimlaneColumns, swimlaneFrame],
   );
 
   const handleToggleFocusSwimlane = useCallback(
@@ -1100,7 +1160,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           const f = swimlaneFrameRef.current;
           void fitBounds(
             { x: f.x, y: f.y, width: f.width, height: f.height },
-            { padding: 0.08, duration: 220 },
+            { padding: '5%', duration: 220 },
           );
         }
         return;
@@ -1109,7 +1169,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       setFocusedSwimlaneStage(lane.stage);
       void fitBounds(
         { x: lane.x, y: lane.y, width: lane.width, height: lane.height },
-        { padding: 0.16, duration: 240 },
+        { padding: '12%', duration: 240 },
       );
     },
     [fitBounds, focusedSwimlaneStage],
@@ -1254,7 +1314,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                     type="button"
                     className={showSwimlanes ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
                     title={showSwimlanes ? '隐藏画布泳道框架' : '在画布中显示 6 阶段泳道框架'}
-                    onClick={handleToggleCanvasTracks}
+                    aria-pressed={showSwimlanes}
+                    onClick={showSwimlanes ? hideTracks : showTracks}
                   >
                     阶段泳道
                   </button>

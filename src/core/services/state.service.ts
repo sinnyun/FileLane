@@ -8,6 +8,7 @@ import type {
   CanvasRelationKind,
   FsChangeEvent,
   IndexedEntrySummary,
+  Point2D,
   ProjectIntelligenceConfig,
   Viewport,
   WorkspaceDocument,
@@ -75,6 +76,12 @@ const STEADY_DEBOUNCE_MS = 750;
 export const HISTORY_LIMIT = 100;
 
 export interface BatchDiffFlushCallbacks {
+  beforeCommit?: (
+    previous: ReadonlyMap<string, CanvasItem>,
+    next: Map<string, CanvasItem>,
+    added: CanvasItem[],
+    updated: CanvasItem[],
+  ) => void;
   onCommit: (
     added: CanvasItem[],
     updated: CanvasItem[],
@@ -379,6 +386,7 @@ export class BatchDiffBuffer {
       return;
     }
 
+    this.callbacks.beforeCommit?.(state.items, nextItems, added, updated);
     this.onBeforeStateWrite?.(transientOnly);
     try {
       this.store.setState({
@@ -455,11 +463,21 @@ export class BatchDiffBuffer {
 }
 
 export interface GraphCommit {
+  /** Positions already include the active workspace layout. */
+  layoutApplied?: boolean;
   objectGraph?: WorkspaceDocument['objectGraph'];
   upserts?: CanvasItem[];
   patches?: Array<{ id: string } & Partial<CanvasItem>>;
   deletes?: string[];
   relations?: Map<string, CanvasRelation>;
+}
+
+interface ItemLayout {
+  group: (item: CanvasItem) => string;
+  reflow: (
+    previous: ReadonlyMap<string, CanvasItem>,
+    next: ReadonlyMap<string, CanvasItem>,
+  ) => ReadonlyMap<string, Point2D>;
 }
 
 export class StateService extends Service {
@@ -469,6 +487,7 @@ export class StateService extends Service {
   private relationCounter = 0;
   private duplicateCounter = 0;
   private replayingHistory = false;
+  private itemLayout?: ItemLayout;
   private nonViewportSnapshot: CanvasState;
   private readonly nonViewportListeners: Set<(state: CanvasState, prevState: CanvasState) => void> =
     new Set();
@@ -493,6 +512,8 @@ export class StateService extends Service {
     this.buffer = new BatchDiffBuffer(
       this.store,
       {
+        beforeCommit: (previous, next, added, updated) =>
+          this.applyItemLayout(previous, next, added, updated),
         onCommit: (added, updated, removedIds) => {
           if (added.length > 0) {
             this.ctx.emit('canvas:items-added', { items: added });
@@ -867,9 +888,47 @@ export class StateService extends Service {
     this.ctx.emit('canvas:selection-changed', { selectedIds: [] });
   }
 
-  /**
-   * Applies a batch of item and relation mutations as a single undoable commit.
-   */
+  /** Apply workspace positioning before publishing a change, in the same undo step. */
+  registerItemLayout(layout: ItemLayout): () => void {
+    this.itemLayout = layout;
+    return () => {
+      if (this.itemLayout === layout) this.itemLayout = undefined;
+    };
+  }
+
+  /** Cross-region spacing is handled by the layout, not individual card collisions. */
+  sharesLayoutGroup(a: CanvasItem, b: CanvasItem): boolean {
+    return !this.itemLayout || this.itemLayout.group(a) === this.itemLayout.group(b);
+  }
+
+  private applyItemLayout(
+    previous: ReadonlyMap<string, CanvasItem>,
+    next: Map<string, CanvasItem>,
+    added: CanvasItem[],
+    updated: CanvasItem[],
+  ): void {
+    if (!this.itemLayout) return;
+    if (!added.length && previous.size === next.size && updated.every((item) => {
+      const old = previous.get(item.id);
+      return old && old.position === item.position && old.size === item.size &&
+        old.parentGroupId === item.parentGroupId && old.metadata === item.metadata;
+    })) return;
+    const moves = this.itemLayout.reflow(previous, next);
+    if (!moves.size) return;
+    const changed = new Set([...added, ...updated].map((item) => item.id));
+    for (const [id, position] of moves) {
+      const item = next.get(id);
+      if (!item) continue;
+      const moved = { ...item, position };
+      next.set(id, moved);
+      if (!changed.has(id)) updated.push(moved);
+    }
+    for (const list of [added, updated]) {
+      for (let i = 0; i < list.length; i++) list[i] = next.get(list[i]!.id)!;
+    }
+  }
+
+  /** Applies a batch of item and relation mutations as a single undoable commit. */
   commitGraph(change: GraphCommit): { added: CanvasItem[]; updated: CanvasItem[]; removedIds: string[] } {
     const state = this.store.getState();
     const nextItems = new Map(state.items);
@@ -919,6 +978,9 @@ export class StateService extends Service {
     const relationsChanged = change.relations !== undefined && change.relations !== state.relations;
     const nextRelations = change.relations ?? state.relations;
     const itemsChanged = added.length > 0 || updated.length > 0 || removedIds.length > 0;
+    if (itemsChanged && !change.layoutApplied) {
+      this.applyItemLayout(state.items, nextItems, added, updated);
+    }
 
     if (!itemsChanged && !relationsChanged && !change.objectGraph) {
       return { added, updated, removedIds };
@@ -1137,27 +1199,11 @@ export class StateService extends Service {
           if (reparents.length === 0) {
             return;
           }
-          const state = this.store.getState();
-          const nextItems = new Map(state.items);
-          const updated: CanvasItem[] = [];
-          for (const reparent of reparents) {
-            const existing = nextItems.get(reparent.id);
-            if (!existing) {
-              continue;
-            }
-            const merged: CanvasItem = {
-              ...existing,
-              parentGroupId: reparent.parentGroupId,
-              position: { ...reparent.position },
-            };
-            nextItems.set(reparent.id, merged);
-            updated.push(merged);
-          }
-          if (updated.length === 0) {
-            return;
-          }
-          this.store.setState({ items: nextItems });
-          this.ctx.emit('canvas:items-updated', { items: updated });
+          this.commitGraph({
+            patches: reparents.map(({ id, parentGroupId, position }) => ({
+              id, parentGroupId, position: { ...position },
+            })),
+          });
         }),
         this.ctx.on('intent:insert-on-relation', ({ relationId, item }) => {
           const state = this.store.getState();

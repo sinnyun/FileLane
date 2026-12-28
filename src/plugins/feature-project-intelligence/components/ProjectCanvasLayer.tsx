@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -53,22 +52,9 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
   const [cards, setCards] = useState<Card[]>([]);
 
   const [ghost, setGhost] = useState<(Point2D & { name: string; valid: boolean }) | null>(null);
-  const [board, setBoard] = useState<(Point2D & { scale: number }) | null>(null);
   const cleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => cleanup.current?.(), []);
   const showTracks = api.getCanvasDisplayMode() === 'tracks';
-  const positionBoard = useCallback(
-    (element: HTMLDivElement | null) => {
-      if (!element) return;
-      const rect = canvas.bounds();
-      if (!rect) return;
-      const size = Math.min(760, rect.width * 0.72, rect.height * 1.3);
-      const p = canvas.toWorld({ x: rect.right - size - 24, y: rect.top + 64 });
-      const end = canvas.toWorld({ x: rect.right - 24, y: rect.top + 64 });
-      setBoard({ ...p, scale: (end.x - p.x) / 760 });
-    },
-    [canvas],
-  );
 
   // Keep temporary references outside the saved graph and its undo history.
   const put = (file: LooseFile, point: Point2D) => {
@@ -76,17 +62,17 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
     api.closeVersionPeek();
     api.inspectFile(file.relPath);
   };
-  const drag = (event: ReactPointerEvent, file?: LooseFile) => {
+  const drag = (event: ReactPointerEvent, file: LooseFile) => {
     if (event.button !== 0 || (event.target as Element).closest('button:not([data-vpeek-file]),input')) return;
     event.stopPropagation();
     cleanup.current?.();
     const start = { x: event.clientX, y: event.clientY };
     const origin = canvas.toWorld(start);
     const pointerId = event.pointerId;
-    const existing = cards.find((card) => card.relPath === file?.relPath);
+    const existing = cards.find((card) => card.relPath === file.relPath);
     const moving = event.currentTarget.hasAttribute('data-loose-file') ? existing : undefined;
     const source = event.currentTarget
-      .closest('.fl-vpeek-popover, .fl-track-board')
+      .closest('.fl-vpeek-popover, .fl-track-file-card')
       ?.getBoundingClientRect();
     let active = false;
     const inside = (e: PointerEvent, rect?: DOMRect | null) =>
@@ -98,9 +84,8 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
     const valid = (e: PointerEvent) => inside(e, canvas.bounds()) && !inside(e, source);
     const position = (e: PointerEvent) => {
       const point = canvas.toWorld({ x: e.clientX, y: e.clientY });
-      const anchor = moving ?? (file ? null : board);
-      return anchor
-        ? { x: anchor.x + point.x - origin.x, y: anchor.y + point.y - origin.y }
+      return moving
+        ? { x: moving.x + point.x - origin.x, y: moving.y + point.y - origin.y }
         : { x: point.x - width / 2, y: point.y - height / 2 };
     };
     const move = (e: PointerEvent) => {
@@ -108,11 +93,9 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
       if (!active && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return;
       active = true;
       e.preventDefault();
-      if (!file && board) {
-        if (inside(e, canvas.bounds())) setBoard({ ...board, ...position(e) });
-      } else if (moving) {
+      if (moving) {
         if (valid(e)) setCards(cards.map((c) => (c === moving ? { ...c, ...position(e) } : c)));
-      } else if (file) {
+      } else {
         setGhost({ x: e.clientX, y: e.clientY, name: file.name, valid: valid(e) });
       }
     };
@@ -129,7 +112,6 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
     const cancel = () => {
       end();
       if (moving) setCards(cards);
-      if (!file) setBoard(board);
     };
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -141,7 +123,7 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
       if (e.pointerId !== pointerId) return;
       end();
       if (!active) return;
-      if (file && valid(e)) put(file, position(e));
+      if (valid(e)) put(file, position(e));
       else if (moving) setCards(cards);
       const suppress = (click: MouseEvent) => {
         if (click.detail && click.clientX === e.clientX && click.clientY === e.clientY) {
@@ -201,19 +183,7 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
   };
   return (
     <>
-      {showTracks && (
-        <div
-          ref={positionBoard}
-          className="fl-track-anchor"
-          style={
-            board
-              ? { left: board.x, top: board.y, transform: 'scale(' + board.scale + ')' }
-              : { visibility: 'hidden' }
-          }
-        >
-          <MaterialTrackBoard ctx={ctx} files={files} onMove={drag} />
-        </div>
-      )}
+      {showTracks && <MaterialRegion ctx={ctx} canvas={canvas} files={files} />}
       {cards.map((card) => {
         const info = api.getFileStatus(card.relPath);
         return (
@@ -267,5 +237,35 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
           document.body,
         )}
     </>
+  );
+}
+
+function MaterialRegion({ ctx, canvas, files }: Required<Props> & { files: CanvasFileActions }) {
+  // Reserve a world-space area to the left of the workspace, clear of stage lanes.
+  const [right] = useState(() => {
+    let left = 0;
+    for (const item of ctx.canvasState.getState().items.values()) {
+      left = Math.min(left, item.position.x);
+    }
+    return left - 80;
+  });
+  const region = useRef<HTMLDivElement>(null);
+  const fitted = useRef(false);
+  useEffect(() => {
+    const el = region.current;
+    if (fitted.current || !el?.offsetWidth || !el.offsetHeight) return;
+    fitted.current = true;
+    // Keep the top rows readable even for very long projects.
+    canvas.fitRegion?.({
+      x: right - el.offsetWidth,
+      y: 0,
+      width: el.offsetWidth,
+      height: Math.min(el.offsetHeight, 800),
+    });
+  }, [canvas, right]);
+  return (
+    <div ref={region} className="fl-track-anchor" style={{ left: right, top: 0 }}>
+      <MaterialTrackBoard ctx={ctx} files={files} />
+    </div>
   );
 }

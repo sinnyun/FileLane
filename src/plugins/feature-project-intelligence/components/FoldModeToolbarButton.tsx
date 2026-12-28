@@ -73,7 +73,7 @@ export function FoldModeToolbarButton({ api }: FoldModeToolbarButtonProps) {
             data-testid="canvas-mode-tracks"
             aria-pressed={displayMode === 'tracks'}
             onClick={() => api.toggleCanvasDisplayMode()}
-            title="显示或隐藏物料看板，拖动标题可移动轨道"
+            title="在画布中显示或隐藏物料轨道"
           >
             {trackCount > 0 ? `物料看板 (${trackCount})` : '物料看板'}
           </button>

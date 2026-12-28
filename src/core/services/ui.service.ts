@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Service, type Context } from 'cordis';
-import type { CanvasItem, CanvasRelation, Point2D } from '@shared/domain';
+import type { CanvasItem, CanvasRelation, Point2D, Size2D } from '@shared/domain';
 
 export interface SettingsSection {
   id: string;
@@ -86,6 +86,7 @@ export interface ContextMenuItemSlot {
 export interface CanvasCoordinates {
   bounds(): DOMRect | null;
   toWorld(point: Point2D): Point2D;
+  fitRegion?(region: Point2D & Size2D): void;
 }
 
 export interface CanvasOverlaySlot {

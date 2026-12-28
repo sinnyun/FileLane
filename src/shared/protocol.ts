@@ -440,6 +440,7 @@ export interface FrontendEventMap {
   };
   'folder-container:changed': { collapsedIds: string[]; changedId: string | null };
   'intent:apply-swimlanes': {
+    canvasLayer?: boolean;
     orientation?: 'horizontal' | 'vertical';
     laneKey?: string;
     laneOrder?: string[];

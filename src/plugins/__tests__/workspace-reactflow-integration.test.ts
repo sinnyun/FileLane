@@ -38,6 +38,8 @@ import { featureFolderContainerPlugin } from '@plugins/feature-folder-container'
 import {
   computeCanvasSwimlaneFrame,
   computeSwimlaneArrangePatches,
+  findSwimlaneAtPoint,
+  SWIMLANE_GAP,
 } from '@plugins/workspace-reactflow/logic/swimlanes';
 import { featureFileRelationCardPlugin } from '@plugins/feature-file-relation-card';
 import { featureLineageTrackerPlugin } from '@plugins/feature-lineage-tracker';
@@ -681,6 +683,161 @@ describe('workspace-reactflow schema cards', () => {
     expect(elapsed).toBeLessThan(100);
   });
 
+  it('measures each track independently and only accepts drops inside its body', () => {
+    const item = makeItem('brief', {
+      position: { x: -40, y: -60 },
+      size: { width: 390, height: 510 },
+    });
+    const nested = makeItem('nested', {
+      parentGroupId: item.id,
+      position: { x: 5000, y: 5000 },
+    });
+    const items = new Map([[item.id, item], [nested.id, nested]]);
+    const plan = computeCanvasSwimlaneFrame(items, {}, 'arrange');
+    const origins = plan.lanes.map((lane) => lane.x);
+    const frame = computeCanvasSwimlaneFrame(items, {}, origins);
+    const first = frame.lanes[0]!;
+    const second = frame.lanes[1]!;
+    expect(first.x).toBeLessThan(item.position.x);
+    expect(first.y + frame.headerHeight).toBeLessThan(item.position.y);
+    expect(first.x + first.width).toBeGreaterThan(item.position.x + item.size.width);
+    expect(first.y + first.height).toBeGreaterThan(item.position.y + item.size.height);
+    expect(first.height).toBeLessThan(700);
+    expect(first.itemIds).toEqual(['brief']);
+    expect(first.height).toBeGreaterThan(second.height);
+    const x = second.x + 10;
+    expect(findSwimlaneAtPoint({ x, y: second.y + 1 }, frame)).toBeNull();
+    expect(findSwimlaneAtPoint({ x, y: second.y + frame.headerHeight + 1 }, frame)).toBe(second);
+    expect(findSwimlaneAtPoint({ x, y: second.y + second.height + 1 }, frame)).toBeNull();
+    const cleared = computeCanvasSwimlaneFrame(new Map(), {}, origins);
+    expect(cleared.lanes[0]!.height).toBeLessThan(first.height);
+    expect(cleared.lanes[0]!.width).toBeLessThan(first.width);
+    expect(cleared.lanes[1]!.x).toBeLessThan(second.x);
+    expect(cleared.lanes[1]!.height).toEqual(second.height);
+  });
+
+  it('aligns headers and shifts the following lanes and their cards in one undo step', async () => {
+    const kernel = new FrontendKernel();
+    await kernel.boot({ loadConfig: false });
+    kernel.state.commitGraph({
+      upserts: [
+        makeItem('folder', { kind: 'folder' }),
+        makeItem('design', { metadata: { stage: '01 设计主题' } }),
+        makeItem('other', { metadata: { stage: '01 设计主题' } }),
+        makeItem('print', { metadata: { stage: '03 制作文件' } }),
+      ],
+    });
+    const { container } = render(createElement(ReactFlowWorkspace, { ctx: kernel.ctx }));
+    const toggle = within(container).getByRole('button', { name: '阶段泳道' });
+    fireEvent.click(toggle);
+    const item = (id: string) => kernel.state.getState().items.get(id)!;
+    const lanes = container.querySelectorAll<HTMLElement>('[data-swimlane-stage]');
+    const checkLayout = () => {
+      const frame = computeCanvasSwimlaneFrame(kernel.state.getState().items, {
+        '00 默认空白': lanes[0]!.dataset.swimlaneColumns === '2' ? 2 : 1,
+      });
+      for (const lane of frame.lanes) {
+        const el = lanes[lane.index]!;
+        expect(el.style.top).toBe('0px');
+        expect(parseFloat(el.style.left)).toBe(lane.x - frame.x);
+        if (lane.index) {
+          const prev = frame.lanes[lane.index - 1]!;
+          expect(lane.x - (prev.x + prev.width)).toBe(SWIMLANE_GAP);
+        }
+        for (const id of lane.itemIds) {
+          const card = item(id);
+          expect(card.position.x).toBeGreaterThanOrEqual(lane.x);
+          expect(card.position.x + card.size.width).toBeLessThanOrEqual(lane.x + lane.width);
+          expect(card.position.y).toBeGreaterThanOrEqual(lane.y + frame.headerHeight);
+        }
+      }
+    };
+    // A manually offset card must retain its relative position across reflows.
+    act(() => {
+      const { x, y } = item('other').position;
+      kernel.ctx.emit('intent:move-items', { moves: [{ id: 'other', position: { x: x + 36, y: y + 23 } }] });
+    });
+    const ids = ['design', 'other', 'print'];
+    const before = ids.map((id) => item(id).position);
+    const firstWidth = parseFloat(lanes[0]!.style.width);
+    const expectShift = (dx: number) => {
+      checkLayout();
+      expect(ids.map((id) => item(id).position)).toEqual(before.map(({ x, y }) => ({ x: x + dx, y })));
+    };
+    kernel.state.clearHistory();
+    act(() => {
+      kernel.state.commitGraph({ patches: [{
+        id: 'folder', position: { x: 20, y: -40 }, size: { width: 810, height: 380 },
+      }] });
+    });
+    const delta = parseFloat(lanes[0]!.style.width) - firstWidth;
+    expect(delta).toBeGreaterThan(500);
+    expectShift(delta);
+    expect(kernel.state.getHistoryState().pastCount).toBe(1);
+    act(() => { kernel.state.undo(); });
+    expectShift(0);
+    act(() => { kernel.state.redo(); });
+    expectShift(delta);
+    act(() => {
+      kernel.state.enqueueTransientPatches([{ id: 'folder', size: { width: 160, height: 120 } }]);
+      kernel.state.flush();
+    });
+    expectShift(0);
+    expect(kernel.state.getHistoryState().pastCount).toBe(1);
+    const columnsButton = within(lanes[0]!).getByRole('button', { name: /列数/ });
+    fireEvent.click(columnsButton);
+    const doubleDelta = parseFloat(lanes[0]!.style.width) - firstWidth;
+    expect(doubleDelta).toBeGreaterThan(0);
+    expectShift(doubleDelta);
+    act(() => { kernel.state.undo(); });
+    expectShift(0);
+    act(() => { kernel.state.redo(); });
+    expectShift(doubleDelta);
+    fireEvent.click(columnsButton);
+    expectShift(0);
+    act(() => {
+      kernel.ctx.emit('intent:resize-items', {
+        resizes: [{ id: 'design', size: { width: 500, height: 180 } }],
+      });
+    });
+    checkLayout();
+    expect(item('design').position).toEqual(before[0]);
+    expect(item('print').position.x).toBeGreaterThan(before[2]!.x);
+    act(() => { kernel.state.commitGraph({ deletes: ['design'] }); });
+    checkLayout();
+    expect(item('print').position).toEqual(before[2]);
+    fireEvent.click(toggle);
+    act(() => {
+      kernel.state.commitGraph({ patches: [{ id: 'folder', size: { width: 900, height: 80 } }] });
+    });
+    expect(item('other').position).toEqual(before[1]);
+    kernel.dispose();
+  });
+
+  it('replaces generated stage groups without deleting linked groups or nesting cards', async () => {
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureFolderContainerPlugin);
+    await kernel.boot({ loadConfig: false });
+    const group = makeItem('swimlane:01', { kind: 'group', metadata: { swimlane: true } });
+    const linked = { ...group, id: 'swimlane:02' };
+    const card = makeItem('card', { parentGroupId: group.id });
+    const relation = makeRelation('edge', linked.id, card.id, 'link');
+    kernel.state.commitGraph({
+      upserts: [group, linked, card],
+      relations: new Map([[relation.id, relation]]),
+    });
+    render(createElement(ReactFlowWorkspace, { ctx: kernel.ctx }));
+    act(() => {
+      kernel.ctx.emit('intent:apply-swimlanes', { canvasLayer: true });
+    });
+    const state = kernel.state.getState();
+    expect(state.items.has(group.id)).toBe(false);
+    expect(state.items.get(card.id)?.parentGroupId).toBeNull();
+    expect(state.items.has(linked.id)).toBe(true);
+    expect(state.relations.get(relation.id)).toEqual(relation);
+    kernel.dispose();
+  });
+
   it('renders 6-stage tracks as a dedicated canvas swimlane framework layer outside the node system', async () => {
     const kernel = new FrontendKernel();
     kernel.registerPlugin(featureFolderContainerPlugin);
@@ -758,6 +915,27 @@ describe('workspace-reactflow schema cards', () => {
     expect(container.querySelector('[data-testid="canvas-swimlane-layer"]')).toBeNull();
     expect(kernel.state.getState().items.size).toBe(3);
     expect(kernel.state.getState().items.get('brief')?.metadata.stage).toBe('01 设计主题');
+
+    const arrange = kernel.ui.getSnapshot().contextMenuItems.find(
+      (slot) => slot.id === 'folder-container-apply-swimlanes',
+    )!;
+    act(() => arrange.onSelect([]));
+    expect(kernel.state.getState().items.size).toBe(3);
+    const liveLanes = container.querySelectorAll<HTMLElement>('[data-swimlane-stage]');
+    expect(liveLanes).toHaveLength(6);
+    expect(liveLanes[1]!.closest('.react-flow__viewport-portal')).not.toBeNull();
+    const original = liveLanes[1]!.style.height;
+    const neighbor = liveLanes[2]!.style.height;
+    act(() => {
+      fireEvent.click(within(liveLanes[1]!).getByRole('button', { name: /新建文件到/ }));
+    });
+    expect(parseFloat(liveLanes[1]!.style.height)).toBeGreaterThan(parseFloat(original));
+    expect(liveLanes[2]!.style.height).toBe(neighbor);
+    const added = Array.from(kernel.state.getState().selection)[0]!;
+    act(() => {
+      kernel.state.commitGraph({ deletes: [added] });
+    });
+    expect(liveLanes[1]!.style.height).toBe(original);
 
     kernel.dispose();
   });
