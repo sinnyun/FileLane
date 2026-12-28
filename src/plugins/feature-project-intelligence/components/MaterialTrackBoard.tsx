@@ -1,3 +1,4 @@
+import { MaterialDetails } from './MaterialDetails';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FileCoverFlow } from '@shared/FileCoverFlow';
 import { createPortal } from 'react-dom';
@@ -347,7 +348,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
               <button
                 type="button"
                 className="fl-track-badge fl-track-badge--fold fl-track-badge-btn"
-                title={`点击展开速览 ${file.foldedCount + 1} 个版本/关联文件`}
+                title={`查看成员 · ${file.groupLabel ?? '相关文件'} ${file.foldedCount + 1}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   setCtxMenu(null);
@@ -361,7 +362,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
                   });
                 }}
               >
-                {isStacked ? '版本 ' + (file.foldedCount + 1) : '已展开'}
+                {(file.groupLabel ?? '相关文件') + ' ' + (file.foldedCount + 1) + (isStacked ? '' : ' · 已展开')}
               </button>
             ) : null}
             {isStacked ? (
@@ -399,7 +400,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
       className="fl-track-board nodrag nopan nowheel"
       onContextMenu={(e) => e.stopPropagation()}
       data-testid="material-track-board"
-      aria-label="画布物料轨道"
+      aria-label="画布物料看板"
       onClick={() => {
         if (ctxMenu) {
           setCtxMenu(null);
@@ -408,7 +409,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
     >
       <div className="fl-track-toolbar">
         <div className="fl-track-handle" onPointerDown={onMove} title="拖动以移动轨道">
-          <span aria-hidden="true">⠿</span> 物料轨道
+          <span aria-hidden="true">⠿</span> 物料看板
           <small>
             {materialRows.length} 行 · {shownFiles.length} 个文件
           </small>
@@ -422,6 +423,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
             清除高亮 ×
           </button>
         )}
+        {snapshot && <MaterialDetails key={snapshot.rootPath} api={api} snapshot={snapshot} floating />}
         <div className="fl-track-toolbar-right">
           <input
             type="search"
@@ -430,19 +432,11 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
             onChange={(e) => setQuery(e.target.value)}
             placeholder="筛选文件或物料…"
           />
+          {analyzing && <span>分析中…</span>}
           <button
             type="button"
             className="fl-toolbar-btn"
-            disabled={analyzing}
-            onClick={() => void api.analyzeNow()}
-            title="重新扫描并分析当前目录"
-          >
-            {analyzing ? '分析中…' : '刷新'}
-          </button>
-          <button
-            type="button"
-            className="fl-toolbar-btn"
-            aria-label="隐藏物料轨道"
+            aria-label="隐藏物料看板"
             onClick={() => api.setCanvasDisplayMode('spatial')}
           >
             ×
@@ -620,7 +614,7 @@ export function MaterialTrackBoard({ ctx, files, onMove }: MaterialTrackBoardPro
                     });
                   }}
                 >
-                  查看版本速览 (×{ctxMenu.file.foldedCount + 1})
+                  查看成员 (×{ctxMenu.file.foldedCount + 1})
                 </button>
               ) : null}
               <button

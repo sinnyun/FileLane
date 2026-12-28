@@ -215,25 +215,7 @@ export function getFormatBadge(item: Pick<CanvasItem, 'title' | 'sourcePath' | '
 }
 
 /** Fixed canonical 6-stage Lattice workflow tracks. */
-export const LATTICE_STAGE_TRACKS: readonly string[] = [
-  '00 默认空白',
-  '01 设计主题',
-  '02 延展设计',
-  '03 制作文件',
-  '04 下单文件',
-  '05 归档打包',
-];
-
-export function getNextLatticeStage(current: string | undefined): string {
-  if (!current) {
-    return LATTICE_STAGE_TRACKS[1]!;
-  }
-  const index = LATTICE_STAGE_TRACKS.indexOf(current);
-  if (index >= 0 && index < LATTICE_STAGE_TRACKS.length - 1) {
-    return LATTICE_STAGE_TRACKS[index + 1]!;
-  }
-  return LATTICE_STAGE_TRACKS[LATTICE_STAGE_TRACKS.length - 1]!;
-}
+export { LATTICE_STAGE_TRACKS, getNextLatticeStage } from '@shared/stages';
 
 /**
  * Computes a balanced bounding box matching a thumbnail's natural aspect ratio

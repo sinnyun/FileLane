@@ -437,10 +437,16 @@ pub fn run_inference(
     }
 
     // 6. Infer evolution edges.
-    let rejected: HashSet<(&str, &str)> = overrides
+    let rejected: HashSet<(&str, &str, Option<EvolutionKind>)> = overrides
         .rejected_edges
         .iter()
-        .map(|e| (e.source_rel_path.as_str(), e.target_rel_path.as_str()))
+        .map(|e| {
+            (
+                e.source_rel_path.as_str(),
+                e.target_rel_path.as_str(),
+                e.kind,
+            )
+        })
         .collect();
 
     let live_indices: Vec<usize> = items
@@ -704,7 +710,9 @@ pub fn run_inference(
         if let Some((src_idx, kind, confidence, evidence)) = chosen {
             let src_rel = items[src_idx].file.rel_path.clone();
             let dst_rel = items[dst_idx].file.rel_path.clone();
-            if rejected.contains(&(src_rel.as_str(), dst_rel.as_str())) {
+            if rejected.contains(&(src_rel.as_str(), dst_rel.as_str(), None))
+                || rejected.contains(&(src_rel.as_str(), dst_rel.as_str(), Some(kind)))
+            {
                 continue;
             }
             if edge_seen.insert((src_rel.clone(), dst_rel.clone())) {
@@ -727,10 +735,11 @@ pub fn run_inference(
     // 7. Merge user-confirmed overrides (always highest priority).
     for ov in &overrides.confirmed_edges {
         let key = (ov.source_rel_path.clone(), ov.target_rel_path.clone());
-        if let Some(existing) = edges
-            .iter_mut()
-            .find(|e| e.source_rel_path == key.0 && e.target_rel_path == key.1)
-        {
+        if let Some(existing) = edges.iter_mut().find(|e| {
+            e.source_rel_path == key.0
+                && e.target_rel_path == key.1
+                && ov.kind.is_none_or(|k| k == e.kind)
+        }) {
             existing.confidence = EdgeConfidence::Confirmed;
             if let Some(k) = ov.kind {
                 existing.kind = k;

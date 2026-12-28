@@ -1,3 +1,4 @@
+import {syncDisk} from '@core/file-tools/sync';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CanvasItem, CanvasRelation } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -88,9 +89,7 @@ export function RenameModal({ kernel, item, onClose }: RenameModalProps) {
           sourcePath: item.sourcePath,
           newName: trimmed,
         });
-        kernel.state.commitGraph({
-          patches: [{ id: item.id, title: trimmed, sourcePath: res.newPath }],
-        });
+        syncDisk(kernel.state,[{from:item.sourcePath,to:res.newPath}]);
         kernel.ui.pushToast(`已重命名文件：${trimmed}`, 'success', 2000);
         onClose();
       } catch (err) {

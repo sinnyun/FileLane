@@ -1,0 +1,626 @@
+{
+  "variant": "round13",
+  "target": "n527",
+  "static_cold": false,
+  "before_native": 1000,
+  "after_native": 1000,
+  "selected": [
+    "n527"
+  ],
+  "orig_box": {
+    "x": 598.5283650000001,
+    "y": 513.8975477529298,
+    "width": 17.30818,
+    "height": 10.384908000000001
+  },
+  "held_box": {
+    "x": 642.5283203125,
+    "y": 547.8974609375,
+    "width": 17.30816650390625,
+    "height": 10.38494873046875
+  },
+  "final_box": {
+    "x": 642.5283203125,
+    "y": 547.8974609375,
+    "width": 17.30816650390625,
+    "height": 10.38494873046875
+  },
+  "orig_model": {
+    "x": 3850,
+    "y": 2640
+  },
+  "after_model": {
+    "x": 4358.430232558139,
+    "y": 3032.877906976744
+  },
+  "model_moved": true,
+  "viewport_before": {
+    "x": 29.3459,
+    "y": 74.7629,
+    "zoom": 0.0865409
+  },
+  "viewport_after": {
+    "x": 29.3459,
+    "y": 74.7629,
+    "zoom": 0.0865409
+  },
+  "disk_unchanged_during_drag": true,
+  "event_counts": {
+    "pointerup": 1,
+    "pointerdown": 1,
+    "mousemove": 30,
+    "pointermove": 30,
+    "mousedown": 1
+  },
+  "events": [
+    {
+      "t": "pointerdown",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 606.3170166015625,
+      "y": 517.0130615234375
+    },
+    {
+      "t": "mousedown",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 606,
+      "y": 517
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 607.8170166015625,
+      "y": 518.1796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 607,
+      "y": 518
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 609.3170166015625,
+      "y": 519.3463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 609,
+      "y": 519
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 610.8170166015625,
+      "y": 520.5130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 610,
+      "y": 520
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 612.3170166015625,
+      "y": 521.6796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 612,
+      "y": 521
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 613.8170166015625,
+      "y": 522.8463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 613,
+      "y": 522
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 615.3170166015625,
+      "y": 524.0130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 615,
+      "y": 524
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 616.8170166015625,
+      "y": 525.1796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 616,
+      "y": 525
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 618.3170166015625,
+      "y": 526.3463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 618,
+      "y": 526
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 619.8170166015625,
+      "y": 527.5130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 619,
+      "y": 527
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 621.3170166015625,
+      "y": 528.6796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 621,
+      "y": 528
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 622.8170166015625,
+      "y": 529.8463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 622,
+      "y": 529
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 624.3170166015625,
+      "y": 531.0130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 624,
+      "y": 531
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 625.8170166015625,
+      "y": 532.1796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 625,
+      "y": 532
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 627.3170166015625,
+      "y": 533.3463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 627,
+      "y": 533
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 628.8170166015625,
+      "y": 534.5130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 628,
+      "y": 534
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 630.3170166015625,
+      "y": 535.6796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 630,
+      "y": 535
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 631.8170166015625,
+      "y": 536.8463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 631,
+      "y": 536
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 633.3170166015625,
+      "y": 538.0130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 633,
+      "y": 538
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 634.8170166015625,
+      "y": 539.1796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 634,
+      "y": 539
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 636.3170166015625,
+      "y": 540.3463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 636,
+      "y": 540
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 637.8170166015625,
+      "y": 541.5130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 637,
+      "y": 541
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 639.3170166015625,
+      "y": 542.6796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 639,
+      "y": 542
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 640.8170166015625,
+      "y": 543.8463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 640,
+      "y": 543
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 642.3170166015625,
+      "y": 545.0130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 642,
+      "y": 545
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 643.8170166015625,
+      "y": 546.1796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 643,
+      "y": 546
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 645.3170166015625,
+      "y": 547.3463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 645,
+      "y": 547
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 646.8170166015625,
+      "y": 548.5130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 646,
+      "y": 548
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 648.3170166015625,
+      "y": 549.6796875
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 648,
+      "y": 549
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 649.8170166015625,
+      "y": 550.8463745117188
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 649,
+      "y": 550
+    },
+    {
+      "t": "pointermove",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 1,
+      "id": "n527",
+      "x": 651.3170166015625,
+      "y": 552.0130615234375
+    },
+    {
+      "t": "mousemove",
+      "trusted": true,
+      "pointer": null,
+      "buttons": 1,
+      "id": "n527",
+      "x": 651,
+      "y": 552
+    },
+    {
+      "t": "pointerup",
+      "trusted": true,
+      "pointer": "pen",
+      "buttons": 0,
+      "id": "n527",
+      "x": 651.3170166015625,
+      "y": 552.0130615234375
+    }
+  ],
+  "actual_position_changes": 30,
+  "frame_count": 73
+}

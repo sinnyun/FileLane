@@ -5,8 +5,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::core::kernel::BackendKernel;
 use crate::shared::domain::{
-    CanvasItem, HostInfo, PluginToggleState, PluginsConfigFile,
-    WorkspaceDocument,
+    CanvasItem, HostInfo, PluginToggleState, PluginsConfigFile, WorkspaceDocument,
 };
 use crate::shared::protocol::{
     ClipboardSetFilesRequest, CloseQuickLookResponse, CreateDirRequest, CreateDirResponse,
@@ -193,12 +192,88 @@ pub fn register_host_commands(
         });
     }
 
+    #[derive(serde::Deserialize)]
+    struct FileIdentityRequest {
+        paths: Vec<String>,
+    }
+    let _ = bridge.register_typed(
+        commands::HOST_FILE_IDENTITIES,
+        |req: FileIdentityRequest| async move {
+            tokio::task::spawn_blocking(move || {
+                req.paths
+                    .into_iter()
+                    .map(|path| {
+                        let meta = match std::fs::metadata(&path) {
+                            Ok(m) if m.is_file() => m,
+                            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                                return Some(String::new());
+                            }
+                            _ => return None,
+                        };
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::MetadataExt;
+                            Some(format!("{}:{}", meta.dev(), meta.ino()))
+                        }
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+                            use windows_sys::Win32::Storage::FileSystem::{
+                                FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx,
+                            };
+                            let _ = meta;
+                            let Ok(file) = std::fs::OpenOptions::new().access_mode(0).open(&path)
+                            else {
+                                return Some(String::new());
+                            };
+                            let mut info = std::mem::MaybeUninit::<FILE_ID_INFO>::uninit();
+                            // SAFETY: the borrowed handle remains live and the buffer is exactly FILE_ID_INFO.
+                            let ok = unsafe {
+                                GetFileInformationByHandleEx(
+                                    file.as_raw_handle(),
+                                    FileIdInfo,
+                                    info.as_mut_ptr().cast(),
+                                    std::mem::size_of::<FILE_ID_INFO>() as u32,
+                                )
+                            };
+                            if ok == 0 {
+                                return Some(String::new());
+                            }
+                            // SAFETY: the successful call initialized the entire output structure.
+                            let info = unsafe { info.assume_init() };
+                            Some(format!(
+                                "{:x}:{:032x}",
+                                info.VolumeSerialNumber,
+                                u128::from_le_bytes(info.FileId.Identifier)
+                            ))
+                        }
+                        #[cfg(not(any(unix, windows)))]
+                        {
+                            Some(
+                                meta.created()
+                                    .ok()
+                                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                    .map(|d| d.as_nanos().to_string())
+                                    .unwrap_or_default(),
+                            )
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .map_err(|e| e.to_string())
+        },
+    );
+
     // host:open-workspace
     {
         let _ = bridge.register_typed(
             commands::HOST_OPEN_WORKSPACE,
             move |req: OpenWorkspaceRequest| async move {
                 let raw = tokio::fs::read_to_string(&req.path).await.map_err(|err| {
+                    if err.kind() == std::io::ErrorKind::NotFound {
+                        return "WORKSPACE_NOT_FOUND".to_string();
+                    }
                     format!("Failed to read workspace file '{}': {err}", req.path)
                 })?;
                 let doc: WorkspaceDocument = serde_json::from_str(&raw).map_err(|err| {
@@ -225,11 +300,60 @@ pub fn register_host_commands(
                         )
                     })?;
                 }
+                // Serialize cooperating writers across windows and application processes.
+                let version_guard = req.expected.as_ref().map(|expected| {
+                    let base = if req.document.version == 2 {
+                        req.path.strip_suffix(".v2").ok_or("Invalid v2 workspace path")?
+                    } else {
+                        &req.path
+                    };
+                    Ok::<_, &str>((base, expected))
+                }).transpose()?;
+                let _guard = if let Some((base, expected)) = version_guard {
+                    let lock = std::fs::OpenOptions::new()
+                        .create(true)
+                        .truncate(false)
+                        .read(true)
+                        .write(true)
+                        .open(format!("{base}.lock"))
+                        .map_err(|e| e.to_string())?;
+                    lock.try_lock().map_err(|_| "WORKSPACE_CONFLICT")?;
+                    super::workspace_publish::check_versions(base, expected).await?;
+                    Some(lock)
+                } else {
+                    None
+                };
                 let encoded = serde_json::to_string_pretty(&req.document)
                     .map_err(|err| format!("Failed to serialize workspace document: {err}"))?;
-                tokio::fs::write(&path, encoded).await.map_err(|err| {
-                    format!("Failed to write workspace file '{}': {err}", path.display())
-                })?;
+                let mut tmp = path.as_os_str().to_owned();
+                static NEXT_TMP: std::sync::atomic::AtomicU64 =
+                    std::sync::atomic::AtomicU64::new(0);
+                tmp.push(format!(
+                    ".{}.{}.tmp",
+                    std::process::id(),
+                    NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                ));
+                let tmp = PathBuf::from(tmp);
+                let result = async {
+                    tokio::fs::write(&tmp, &encoded)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let bytes = tokio::fs::read(&tmp).await.map_err(|e| e.to_string())?;
+                    let _: WorkspaceDocument =
+                        serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                    if bytes != encoded.as_bytes() {
+                        return Err("Workspace verification failed".to_string());
+                    }
+                    super::workspace_publish::publish(&tmp, &path, version_guard).await
+                }
+                .await;
+                if let Err(error) = result {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Err(format!(
+                        "Failed to save workspace '{}': {error}",
+                        path.display()
+                    ));
+                }
                 Ok(SaveWorkspaceResponse {
                     saved: true,
                     path: req.path,
@@ -289,8 +413,7 @@ pub fn register_host_commands(
                     let k_cfg = Arc::clone(&k);
                     tokio::task::spawn_blocking(move || {
                         let mut cfg = k_cfg.read_plugins_config();
-                        cfg.backend
-                            .insert(plugin_id, PluginToggleState { enabled });
+                        cfg.backend.insert(plugin_id, PluginToggleState { enabled });
                         k_cfg.write_plugins_config(&cfg)
                     })
                     .await
@@ -350,20 +473,23 @@ pub fn register_host_commands(
     {
         let ql = Arc::clone(&quicklook);
         let events_bus = Arc::clone(kernel.events());
-        let _ = bridge.register_typed(commands::HOST_CLOSE_QUICKLOOK, move |_: serde_json::Value| {
-            let target = Arc::clone(&target);
-            let ql = Arc::clone(&ql);
-            let events_bus = Arc::clone(&events_bus);
-            async move {
-                let closed = ql.close()?;
-                *target.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                events_bus.emit(
-                    events::QUICKLOOK_TARGET_CHANGED,
-                    &QuickLookTargetChangedPayload { item: None },
-                );
-                Ok(CloseQuickLookResponse { closed })
-            }
-        });
+        let _ = bridge.register_typed(
+            commands::HOST_CLOSE_QUICKLOOK,
+            move |_: serde_json::Value| {
+                let target = Arc::clone(&target);
+                let ql = Arc::clone(&ql);
+                let events_bus = Arc::clone(&events_bus);
+                async move {
+                    let closed = ql.close()?;
+                    *target.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    events_bus.emit(
+                        events::QUICKLOOK_TARGET_CHANGED,
+                        &QuickLookTargetChangedPayload { item: None },
+                    );
+                    Ok(CloseQuickLookResponse { closed })
+                }
+            },
+        );
     }
 
     // host:pick-directory (native OS folder dialog)
@@ -405,23 +531,29 @@ pub fn register_host_commands(
         );
     }
 
-    for (command, copy) in [(commands::FS_MOVE_ENTRY, false), (commands::FS_COPY_ENTRY, true)] {
+    for (command, copy) in [
+        (commands::FS_MOVE_ENTRY, false),
+        (commands::FS_COPY_ENTRY, true),
+    ] {
         let host = Arc::clone(&kernel);
         let _ = bridge.register_typed(command, move |req: MoveEntryRequest| {
             let host = Arc::clone(&host);
             async move {
                 let old_path = req.source_path.clone();
-                let new_path = tokio::task::spawn_blocking(move || {
-                    super::transfer::run(&host, &req, copy)
-                })
-                .await
-                .map_err(|err| err.to_string())??;
+                let new_path =
+                    tokio::task::spawn_blocking(move || super::transfer::run(&host, &req, copy))
+                        .await
+                        .map_err(|err| err.to_string())??;
                 if copy {
                     Ok(serde_json::json!({ "newPath": new_path }))
                 } else {
                     serde_json::to_value(MoveEntryResponse {
-                        moved: true, old_path, new_path, simulated: false,
-                    }).map_err(|err| err.to_string())
+                        moved: true,
+                        old_path,
+                        new_path,
+                        simulated: false,
+                    })
+                    .map_err(|err| err.to_string())
                 }
             }
         });
@@ -434,11 +566,10 @@ pub fn register_host_commands(
             let host = Arc::clone(&host);
             async move {
                 let old_path = req.source_path.clone();
-                let new_path = tokio::task::spawn_blocking(move || {
-                    super::transfer::rename(&host, &req)
-                })
-                .await
-                .map_err(|err| err.to_string())??;
+                let new_path =
+                    tokio::task::spawn_blocking(move || super::transfer::rename(&host, &req))
+                        .await
+                        .map_err(|err| err.to_string())??;
                 Ok(RenameEntryResponse {
                     renamed: true,
                     old_path,
@@ -454,11 +585,10 @@ pub fn register_host_commands(
         let _ = bridge.register_typed(commands::FS_CREATE_DIR, move |req: CreateDirRequest| {
             let host = Arc::clone(&host);
             async move {
-                let path = tokio::task::spawn_blocking(move || {
-                    super::transfer::create_dir(&host, &req)
-                })
-                .await
-                .map_err(|err| err.to_string())??;
+                let path =
+                    tokio::task::spawn_blocking(move || super::transfer::create_dir(&host, &req))
+                        .await
+                        .map_err(|err| err.to_string())??;
                 Ok(CreateDirResponse {
                     created: true,
                     path,
@@ -474,11 +604,10 @@ pub fn register_host_commands(
             let host = Arc::clone(&host);
             async move {
                 let permanent = req.permanent;
-                let deleted_paths = tokio::task::spawn_blocking(move || {
-                    super::transfer::delete(&host, &req)
-                })
-                .await
-                .map_err(|err| err.to_string())??;
+                let deleted_paths =
+                    tokio::task::spawn_blocking(move || super::transfer::delete(&host, &req))
+                        .await
+                        .map_err(|err| err.to_string())??;
                 Ok(DeleteEntryResponse {
                     deleted: true,
                     paths: deleted_paths,
@@ -490,8 +619,9 @@ pub fn register_host_commands(
 
     // fs:reveal-entry (open folder or select file in OS file manager)
     {
-        let _ = bridge.register_typed(commands::FS_REVEAL_ENTRY, move |req: RevealEntryRequest| {
-            async move {
+        let _ = bridge.register_typed(
+            commands::FS_REVEAL_ENTRY,
+            move |req: RevealEntryRequest| async move {
                 let path = req.path.clone();
                 tokio::task::spawn_blocking(move || super::transfer::reveal(&req))
                     .await
@@ -500,24 +630,22 @@ pub fn register_host_commands(
                     revealed: true,
                     path,
                 })
-            }
-        });
+            },
+        );
     }
 
     // fs:open-entry (launch file with OS default application)
     {
-        let _ = bridge.register_typed(commands::FS_OPEN_ENTRY, move |req: OpenEntryRequest| {
-            async move {
+        let _ = bridge.register_typed(
+            commands::FS_OPEN_ENTRY,
+            move |req: OpenEntryRequest| async move {
                 let path = req.path.clone();
                 tokio::task::spawn_blocking(move || super::transfer::open_entry(&req))
                     .await
                     .map_err(|err| err.to_string())??;
-                Ok(OpenEntryResponse {
-                    opened: true,
-                    path,
-                })
-            }
-        });
+                Ok(OpenEntryResponse { opened: true, path })
+            },
+        );
     }
 
     // shell:build-menu (build Windows native IContextMenu session on STA thread)

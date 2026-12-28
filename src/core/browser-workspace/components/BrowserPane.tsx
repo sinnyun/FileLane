@@ -1,3 +1,4 @@
+import {openClassicNativeMenu,toPhysicalScreenPos} from './nativeMenu';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import PlusIcon from 'kubai-icons-react/line/icons/plus';
 import XIcon from 'kubai-icons-react/line/icons/x';
@@ -21,8 +22,6 @@ import { getActiveTab } from '../logic/store';
 import { listFolderGroups, type FolderListingEntry } from '../logic/folderListing';
 import {
   BrowserContextMenu,
-  openClassicNativeMenu,
-  toPhysicalScreenPos,
   type BrowserContextMenuRequest,
 } from './BrowserContextMenu';
 
@@ -131,7 +130,7 @@ export const BrowserPane = memo(function BrowserPane({
   onPendingSelectConsumed,
 }: BrowserPaneProps) {
   const activeTab = getActiveTab(paneState);
-  const currentPath = activeTab.path;
+  const currentPath = String(activeTab.path ?? "");
   const folderGrouped = activeTab.groupBy === 'folder';
 
   const completePath = useCallback(async (query:string) => {
@@ -139,6 +138,12 @@ export const BrowserPane = memo(function BrowserPane({
     return (await kernel.bridge.invoke(IPC_COMMANDS.FS_TOOLS,{op:'complete',query,hidden:showHidden})).paths ?? [];
   },[kernel.bridge,showHidden]);
   const [entries, setEntries] = useState<FolderListingEntry[]>([]);
+  const listingKey=JSON.stringify([currentPath,folderGrouped,showHidden]);
+  const [shownListing,setShownListing]=useState(listingKey);
+  if(shownListing!==listingKey){
+    setShownListing(listingKey);
+    setEntries([]);
+  }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<BrowserContextMenuRequest | null>(null);
@@ -194,11 +199,12 @@ export const BrowserPane = memo(function BrowserPane({
     } finally {
       if(id===requestId.current){setLoading(false);setLoadingMore(false);setLoadingFolders(false); }
     }
-  }, [kernel.bridge, currentPath, showHidden, folderGrouped]);
+  }, [kernel, currentPath, showHidden, folderGrouped]);
 
   useEffect(() => {
-    void loadDirectory();
-    return () => { requestId.current += 1; };
+    const id=++requestId.current;
+    const timer=window.setTimeout(()=>{if(requestId.current===id)void loadDirectory();},refreshTick ? 16 : 0);
+    return () => {window.clearTimeout(timer);requestId.current += 1;};
   }, [loadDirectory, refreshTick]);
 
   // Auto-refresh on fs watcher changes matching this pane's path

@@ -139,13 +139,19 @@ pub fn analyze_entries(
         .overrides
         .rejected_edges
         .iter()
+        .filter(|e| e.kind.is_none())
         .map(|e| (e.source_rel_path.clone(), e.target_rel_path.clone()))
         .collect();
     let visual_edges =
         infer_visual_candidate_edges(root_path, &inf.items, &inf.edges, &rejected_set);
-    inf.edges.extend(visual_edges);
-    let stale_alerts =
-        compute_deliveries_and_stale(&mut inf.items, &inf.edges, &config.deliveries);
+    inf.edges.extend(visual_edges.into_iter().filter(|edge| {
+        !config.overrides.rejected_edges.iter().any(|r| {
+            r.kind == Some(edge.kind)
+                && r.source_rel_path == edge.source_rel_path
+                && r.target_rel_path == edge.target_rel_path
+        })
+    }));
+    let stale_alerts = compute_deliveries_and_stale(&mut inf.items, &inf.edges, &config.deliveries);
     let folder_folds = build_folder_folds(&inf.items, &inf.edges);
     let materials = build_material_summaries(
         &inf.items,
@@ -596,6 +602,24 @@ mod tests {
                 .iter()
                 .any(|a| a.source_rel_path.ends_with("601-麦标手卡.cdr"))
         );
+    }
+
+    #[test]
+    fn confirmations_keep_distinct_meanings_for_one_pair() {
+        use crate::shared::domain::EvolutionKind;
+        let entries = vec![entry("设计/a.cdr", 100, 1), entry("设计/b.pdf", 101, 2)];
+        let mut cfg = ProjectIntelligenceConfig::default();
+        for kind in [EvolutionKind::Export, EvolutionKind::Derive] {
+            cfg.overrides.confirmed_edges.push(EdgeOverride {
+                source_rel_path: "设计/a.cdr".into(),
+                target_rel_path: "设计/b.pdf".into(),
+                kind: Some(kind),
+            });
+        }
+        let snap = analyze_entries("P:/demo", &entries, &[], &cfg);
+        for kind in [EvolutionKind::Export, EvolutionKind::Derive] {
+            assert!(snap.edges.iter().any(|e| e.kind == kind));
+        }
     }
 
     #[test]

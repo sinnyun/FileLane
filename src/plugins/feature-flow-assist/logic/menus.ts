@@ -1,6 +1,11 @@
 import type { Context } from 'cordis';
-import type { CanvasItem, CanvasRelationKind } from '@shared/domain';
+import type { CanvasItem, CanvasRelation, CanvasRelationKind } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
+
+function editableDirection(relation:CanvasRelation|null){
+  return !!relation && relation.kind!=='contains' &&
+    !relation.id.startsWith('rel-stage-') && !relation.id.startsWith('rel-branch-');
+}
 
 function readNoteContent(item: CanvasItem): string {
   for (const val of [item.metadata.content, item.metadata.summary, item.metadata.excerpt]) {
@@ -283,7 +288,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
       order: 21,
       scope: 'edge',
       group: 'edge-edit',
-      when: ({ relation }) => relation !== null,
+      when: ({ relation }) => editableDirection(relation) && relation?.kind!=='derived',
       onSelect: (_targetIds, menuCtx) => {
         const relId = menuCtx?.edgeId;
         if (!relId) {
@@ -315,7 +320,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
       order: 22,
       scope: 'edge',
       group: 'edge-edit',
-      when: ({ relation }) => relation !== null,
+      when: ({ relation }) => editableDirection(relation),
       onSelect: (_targetIds, menuCtx) => {
         const relId = menuCtx?.edgeId;
         if (!relId) {
@@ -323,7 +328,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
         }
         const stateSnap = ctx.canvasState.getState();
         const existing = stateSnap.relations.get(relId);
-        if (!existing) {
+        if (!existing || !editableDirection(existing)) {
           return;
         }
         const verdict = ctx.canvasState.validateConnection({
@@ -356,53 +361,6 @@ export function registerGraphContextMenus(ctx: Context): () => void {
         );
         ctx.emit('intent:set-relations', { relations: next });
         ctx.ui.pushToast('已反转连线方向', 'success', 1600);
-      },
-    }),
-    ctx.ui.registerContextMenuItem({
-      id: 'rf-folder-view-toggle',
-      label: '切换为列表视图',
-      order: 24,
-      group: 'container',
-      when: ({ items }) =>
-        items.length === 1 && (items[0]!.kind === 'folder' || items[0]!.kind === 'group'),
-      resolveLabel: ({ items }) =>
-        items[0]?.metadata.viewMode === 'list' ? '切换为网格视图' : '切换为列表视图',
-      onSelect: (targetIds) => {
-        const itemId = targetIds[0];
-        if (!itemId) {
-          return;
-        }
-        const item = ctx.canvasState.getState().items.get(itemId);
-        if (!item) {
-          return;
-        }
-        const nextMode = item.metadata.viewMode === 'list' ? 'grid' : 'list';
-        ctx.canvasState.commitGraph({
-          patches: [{ id: itemId, metadata: { ...item.metadata, viewMode: nextMode } }],
-        });
-      },
-    }),
-    ctx.ui.registerContextMenuItem({
-      id: 'rf-folder-view-stack',
-      label: '切换为堆叠视图',
-      order: 25,
-      group: 'container',
-      when: ({ items }) =>
-        items.length === 1 && (items[0]!.kind === 'folder' || items[0]!.kind === 'group'),
-      isChecked: ({ items }) => items[0]?.metadata.viewMode === 'stack',
-      onSelect: (targetIds) => {
-        const itemId = targetIds[0];
-        if (!itemId) {
-          return;
-        }
-        const item = ctx.canvasState.getState().items.get(itemId);
-        if (!item) {
-          return;
-        }
-        const nextMode = item.metadata.viewMode === 'stack' ? 'grid' : 'stack';
-        ctx.canvasState.commitGraph({
-          patches: [{ id: itemId, metadata: { ...item.metadata, viewMode: nextMode } }],
-        });
       },
     }),
     ctx.ui.registerContextMenuItem({

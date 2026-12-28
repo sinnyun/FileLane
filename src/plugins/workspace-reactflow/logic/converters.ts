@@ -1,3 +1,4 @@
+import { noteWrapperAttributes } from './notePreview';
 import { MarkerType } from '@xyflow/react';
 import type { CanvasItem, CanvasRelation, Viewport, ViewportBounds } from '@shared/domain';
 import { countChildrenByGroup } from './groups';
@@ -188,8 +189,22 @@ export function toFlowNodes(
   }
   for (const [groupId, list] of childPreviewsByGroup) {
     list.sort((a, b) => {
-      const aHasImg = a.kind === 'image' && Boolean(a.displayUrl) ? 0 : a.kind === 'image' ? 1 : a.kind === 'folder' ? 2 : 3;
-      const bHasImg = b.kind === 'image' && Boolean(b.displayUrl) ? 0 : b.kind === 'image' ? 1 : b.kind === 'folder' ? 2 : 3;
+      const aHasImg =
+        a.kind === 'image' && Boolean(a.displayUrl)
+          ? 0
+          : a.kind === 'image'
+            ? 1
+            : a.kind === 'folder'
+              ? 2
+              : 3;
+      const bHasImg =
+        b.kind === 'image' && Boolean(b.displayUrl)
+          ? 0
+          : b.kind === 'image'
+            ? 1
+            : b.kind === 'folder'
+              ? 2
+              : 3;
       return aHasImg - bHasImg;
     });
     if (list.length > MAX_FOLDER_CARD_PREVIEWS) {
@@ -245,6 +260,7 @@ export function toFlowNodes(
       draggable: !isLocked,
       deletable: !isLocked,
       zIndex: item.zIndex,
+      ...(item.kind === 'note' ? { ariaLabel: item.title, domAttributes: noteWrapperAttributes(item) } : {}),
       style: {
         width,
         height,
@@ -254,6 +270,21 @@ export function toFlowNodes(
     });
   }
   return nodes;
+}
+
+/** Selection-only changes must not reconstruct unrelated graph nodes. */
+export function withFlowSelection(
+  nodes: CanvasFlowNode[],
+  selection: ReadonlySet<string>,
+): CanvasFlowNode[] {
+  let changed = false;
+  const next = nodes.map((node) => {
+    const selected = selection.has(node.id);
+    if (Boolean(node.selected) === selected) return node;
+    changed = true;
+    return { ...node, selected };
+  });
+  return changed ? next : nodes;
 }
 
 function samePreviewList(a?: readonly CanvasItem[], b?: readonly CanvasItem[]): boolean {
@@ -328,6 +359,27 @@ export function withPreservedMeasured(
         (node.width !== undefined && node.width !== measured.width) ||
         (node.height !== undefined && node.height !== measured.height)
       );
+
+    // React Flow can retain its internal node and skip subscriptions only
+    // when the outer object also survives an unrelated selection or move.
+    if (
+      canReuseData &&
+      (keepMeasured || measured === undefined) &&
+      !prev.dragging &&
+      !prev.resizing &&
+      prev.selected === node.selected &&
+      prev.type === node.type &&
+      prev.width === node.width &&
+      prev.height === node.height &&
+      prev.draggable === node.draggable &&
+      prev.deletable === node.deletable &&
+      prev.zIndex === node.zIndex &&
+      prev.style?.opacity === node.style?.opacity &&
+      prev.position.x === node.position.x &&
+      prev.position.y === node.position.y
+    ) {
+      return prev;
+    }
 
     if (!canReuseData && !keepMeasured) {
       return node;

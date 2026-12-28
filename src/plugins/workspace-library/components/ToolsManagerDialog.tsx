@@ -54,20 +54,6 @@ function callTools(
   return kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_TOOLS, request) as Promise<ToolsStatusSnapshot>;
 }
 
-export function LibraryToolsSettings({ ctx }: { ctx: Context }) {
-  const [status, setStatus] = useState('');
-  const { open, dialog } = useToolsManager(ctx, setStatus, true);
-  useEffect(() => {
-    open();
-  }, [open]);
-  return (
-    <div className="fl-library fl-settings-tools">
-      {status && <p role="status">{status}</p>}
-      {dialog}
-    </div>
-  );
-}
-
 export function useToolsManager(
   kernel: Context,
   onStatusMessage: (msg: string) => void,

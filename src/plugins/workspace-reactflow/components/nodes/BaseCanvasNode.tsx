@@ -173,7 +173,8 @@ export function BaseCanvasNode({
 
   return (
     <>
-      {showToolbar ? (
+      {/* Hidden toolbars still subscribe to the entire node selection in XYFlow. */}
+      {showToolbar && selected ? (
         <NodeToolbar
           nodeId={item.id}
           isVisible={selected}
@@ -250,7 +251,7 @@ export function BaseCanvasNode({
       ) : null}
 
       <div className={rootClassName} data-item-id={item.id} data-item-kind={item.kind}>
-        {resizer ? <div className="fl-rf-resizer-anchor">{resizer}</div> : null}
+        {selected && !isLocked && resizer ? <div className="fl-rf-resizer-anchor">{resizer}</div> : null}
         {floatingLabel ? (
           <div className="fl-rf-floating-label" title={floatingLabel}>
             {isRefCard ? <span className="fl-rf-ref-pill">引用</span> : null}

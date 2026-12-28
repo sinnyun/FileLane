@@ -260,6 +260,10 @@ export function LayerGizmoOverlay({
   }
 
   const frameBox = isWorldSpace ? worldBounds : screenBounds;
+  // The world overlay lives next to the entire node scene. Move only its
+  // compositor transform during a drag instead of relaying out its handles.
+  // Idle and screen-space frames retain their original geometry.
+  const translateFrame = isWorldSpace && dragPositions.size > 0;
   const invZoom = isWorldSpace && viewport.zoom > 0 ? 1 / viewport.zoom : 1;
 
   return (
@@ -288,8 +292,11 @@ export function LayerGizmoOverlay({
         data-testid="layer-gizmo-frame"
         className="pointer-events-none absolute box-border rounded-[2px] border border-primary ring-1 ring-background/40"
         style={{
-          left: frameBox.x,
-          top: frameBox.y,
+          left: translateFrame ? 0 : frameBox.x,
+          top: translateFrame ? 0 : frameBox.y,
+          transform: translateFrame
+            ? `translate3d(${frameBox.x}px, ${frameBox.y}px, 0)`
+            : undefined,
           width: frameBox.width,
           height: frameBox.height,
         }}

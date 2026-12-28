@@ -1,0 +1,24 @@
+﻿file,bytes,sha256,fixture_evidence_source,scope
+hybrid3-compact-dark.png,436405,b323255fde18b9b121b91fd9091a8b55e571f8fd3e3d5c4012d5db8f9e1103ec,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+hybrid3-compact-light.png,416797,6fb780b624a00713a98b2419c7203e502824120f19377c2d3c478f7da82621f7,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+hybrid4b-file-drag.png,346881,f925bf3a9b7d096ebb956219d59701e70b5aaeb8a2ed737338ed1c5afef97f66,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+hybrid4b-file-right.png,373960,cfde7587494af7c152012ef182d0e77fef92089fdb130cdd8cb33e02ed85cff4,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+hybrid4b-folder-click.png,348801,df9fdd848f26187331bc77fa5a6a9229c9f453bdf72a66cd8885a6ad07479f32,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+hybrid4b-image-double.png,236059,a20f8ef8a437610082a0521d908e9dfddb7c710edf0790845efb882920922917,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+production-dev-isolated-canvas.png,374837,3deda74607b28bcf145f060c8f3529840c3f529dc8b986a490495611e0dcce31,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+production2-cluster-10000-fit.png,401380,e0daa998b17b0c15a86ef51fd65f134611f8f9d93069208f78c24cd69beb5c98,filelane-p6-hybrid-check-production2/evidence/1bf8b8c47b/10000-fit.png,isolated synthetic FileLane window; no user files
+production2-compact-10000-fit.png,384784,61f34572512e3ba9b083593fd282dc2394f6fa6804526b47bb25d770b2496020,filelane-p6-hybrid-check-production2/evidence/512a8e89f9/10000-fit.png,isolated synthetic FileLane window; no user files
+production2-file-drag.png,346872,45458c97836291c46eee57a5ebd88ffd1c2782e3532f31a03f4ce291499a7708,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+production2-file-right.png,373883,a734f3c3f4fad0e93dea62564d352638227811ff7a505cbca16c8c25963df284,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+production2-folder-click.png,348750,bd269fdbeb26603e0914df96f8d180647f1de10bbfd437bd97f472f6ed668ca1,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+production2-image-double.png,235713,0d30b94d857f9a08e48fcd67caf69a56fd824ac5c1e9cbfafba795bade556449,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+production2-interleaved-10000-fit.png,381434,1ba0aa938eb0f485866f2f7531766d376e47ea798f71c48f89a7b9d02812e0c2,filelane-p6-hybrid-check-production2/evidence/3b658eb0f2/10000-fit.png,isolated synthetic FileLane window; no user files
+production2-mixed-5000-fit-first.png,360174,10d2aebc54512c2fe4368cbad6e5f187b2607595083b7213065205cd4c819087,filelane-p6-hybrid-check-production2/evidence/2ee7bd327b/5000-fit.png,isolated synthetic FileLane window; no user files
+production2-mixed-5000-fit-repeat1.png,368518,15475c00552f30a045d3f30eaeda80e0baa75a888d745de095f248c357e4d87e,filelane-p6-hybrid-check-production2/evidence/5eacf3b0a5/5000-fit.png,isolated synthetic FileLane window; no user files
+production2-mixed-5000-fit-repeat2.png,368398,65dda7ee58530ba6168d20f61998b1c96b2b5552c8cce996fe639197c674d72d,filelane-p6-hybrid-check-production2/evidence/e49dfd19b2/5000-fit.png,isolated synthetic FileLane window; no user files
+production2-standard-1000-fit.png,375023,2c026039ea8313ef7976fa3559fec74c2d01fb0d5b603ba54f5c21b80d0cae62,filelane-p6-hybrid-check-production2/evidence/9b338ac4d0/1000-fit.png,isolated synthetic FileLane window; no user files
+production2-standard-5000-fit.png,356500,7867eee6bba67eda4f0586385da18d418863d0e6f080f6f585a6e90e7c0da9e7,filelane-p6-hybrid-check-production2/evidence/9b338ac4d0/5000-fit.png,isolated synthetic FileLane window; no user files
+production2-toggle-restored.png,424097,6fd28c3562f2ff45bc88135f60f52ec170b573cbbab8812448db83ffb3acec24,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+round13-compact-10000-fit.png,361494,379b94339bfd2efec1781e2380a8e44462e88f7484462ef75790fbd96c6eb4de,filelane-p6-hybrid-check-round13/evidence/9dab7c43a8/10000-fit.png,isolated synthetic FileLane window; no user files
+round13-edit.png,257295,82cd974007d670179dc906421b6ec2b5b94a2e4b3cac7e2d0ec1e3e716d85a0a,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files
+round13-fit.png,339425,97915e8ac41c22196cb86e7158b8aa32acaf231a441f271f4ffacd007037cef7,previously archived private synthetic screenshot,isolated synthetic FileLane window; no user files

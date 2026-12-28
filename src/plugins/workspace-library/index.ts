@@ -1,6 +1,6 @@
 import { librarySettings } from './settings';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
-import { LibraryToolsSettings } from './components/ToolsManagerDialog';
+import { LibraryToolsSettings } from './components/LibraryToolsSettings';
 import { LibraryWorkspace } from './components/LibraryWorkspace';
 import { libraryManifest } from './manifest';
 export { LibraryWorkspace };

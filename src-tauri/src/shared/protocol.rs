@@ -8,6 +8,7 @@ use crate::shared::domain::{
 
 pub mod commands {
     pub const HOST_GET_INFO: &str = "host:get-info";
+    pub const HOST_FILE_IDENTITIES: &str = "host:file-identities";
     pub const HOST_OPEN_WORKSPACE: &str = "host:open-workspace";
     pub const HOST_SAVE_WORKSPACE: &str = "host:save-workspace";
     pub const HOST_READ_PLUGINS_CONFIG: &str = "host:read-plugins-config";
@@ -97,7 +98,16 @@ pub struct OpenWorkspaceRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkspaceVersions {
+    pub v1: Option<String>,
+    pub v2: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SaveWorkspaceRequest {
+    #[serde(default)]
+    pub expected: Option<WorkspaceVersions>,
     pub path: String,
     pub document: WorkspaceDocument,
 }

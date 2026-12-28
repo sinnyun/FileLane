@@ -1,3 +1,5 @@
+import {ObjectLinks} from '../feature-lineage-tracker/components/ObjectLinks';
+import {syncDisk} from '@core/file-tools/sync';
 import { QuickPeekPopover } from '../workspace-reactflow/components/QuickPeekPopover';
 import { SideExpandFrame } from '../workspace-reactflow/components/SideExpandFrame';
 import { fireEvent, render, renderHook } from '@testing-library/react';
@@ -156,4 +158,29 @@ it.each(['quick', 'side'])('%s panel routes file presses but leaves pin buttons 
   } finally {
     view.unmount();
   }
+});
+
+it('edits a reverse reference, survives a folder rename and isolates the next project', async()=>{
+  const kernel=new FrontendKernel();
+  await kernel.boot({loadConfig:false});
+  const art={...child,id:'art',sourcePath:'C:/Root/kit/art.ai'};
+  const draft={...child,id:'draft',sourcePath:'C:/Root/box.psd'};
+  const items=new Map([[art.id,art],[draft.id,draft]]);
+  const view=render(<ObjectLinks ctx={kernel.ctx} path={art.sourcePath} items={items}/>);
+  try{
+    fireEvent.change(view.getByLabelText('文件关系'),{target:{value:'-uses'}});
+    fireEvent.change(view.getByLabelText('关联文件'),{target:{value:'c:/root/box.psd'}});
+    fireEvent.click(view.getByText('添加关联'));
+    const before=kernel.state.toWorkspaceDocument();
+    const link=before.objectGraph!.links[0]!;
+    expect(before.objectGraph!.paths[link.from]).toBe(draft.sourcePath);
+    expect(before.objectGraph!.paths[link.to]).toBe(art.sourcePath);
+    syncDisk(kernel.state,[{from:'C:/Root/kit',to:'C:/Root/new'}]);
+    expect(kernel.state.getState().objectGraph!.paths[link.to]).toBe('C:/Root/new/art.ai');
+    view.rerender(<ObjectLinks ctx={kernel.ctx} path={draft.sourcePath} items={items}/>);
+    fireEvent.click(view.getByText('解除'));
+    expect(kernel.state.getState().objectGraph!.links).toHaveLength(0);
+    kernel.state.clearWorkspace();
+    expect(kernel.state.getState().objectGraph).toBeUndefined();
+  } finally {view.unmount();kernel.dispose();}
 });

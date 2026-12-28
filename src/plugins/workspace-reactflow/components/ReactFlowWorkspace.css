@@ -292,11 +292,21 @@
 /* Lineage highlight (feature-lineage-tracker)                         */
 /* ------------------------------------------------------------------ */
 
+.fl-rf-stage[data-isolated-lineage] .react-flow__node:not(.selected) {
+  opacity: 0.25;
+}
+
+.fl-rf-stage[data-isolated-lineage] .react-flow__node:not(.selected) .fl-rf-node,
 .fl-rf-node--lineage-dimmed {
   filter: saturate(0.6);
   pointer-events: auto;
 }
 
+.fl-rf-stage[data-overview] .react-flow__node:not(.selected) .fl-rf-node {
+  filter: none;
+}
+
+.fl-rf-stage[data-isolated-lineage] .react-flow__node.selected .fl-rf-node,
 .fl-rf-node--lineage-selected {
   border-color: #c084fc;
   box-shadow: 0 0 0 2px rgba(192, 132, 252, 0.45);

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { FolderInferencePolicy, FolderRule, WorkStage } from '@shared/domain';
 import {
@@ -45,6 +45,12 @@ export function FolderRuleModal({ ctx }: FolderRuleModalProps) {
   );
 
   const target = api?.getRuleModalTarget() ?? null;
+  if(!api || !target)return null;
+  return <RuleForm key={target.folderAbsPath} api={api} target={target}/>;
+}
+
+function RuleForm({api,target}:{api:ProjectIntelligenceApi;target:NonNullable<ReturnType<ProjectIntelligenceApi['getRuleModalTarget']>>}){
+
   const currentView = target && api ? api.getFolderView(target.folderAbsPath) : null;
   const existingOverride =
     target && api
@@ -57,27 +63,9 @@ export function FolderRuleModal({ ctx }: FolderRuleModalProps) {
           )
       : undefined;
 
-  const [stage, setStage] = useState<WorkStage>('design');
-  const [inference, setInference] = useState<FolderInferencePolicy>('full');
-  const [collapseSequence, setCollapseSequence] = useState(false);
-
-  useEffect(() => {
-    if (!target) {
-      return;
-    }
-    setStage(existingOverride?.stage ?? currentView?.stage ?? 'other');
-    setInference(existingOverride?.inference ?? currentView?.policy ?? 'full');
-    setCollapseSequence(
-      existingOverride?.collapseSequence ??
-        (currentView?.stage === 'render' ||
-          currentView?.stage === '3d' ||
-          currentView?.stage === 'proposal'),
-    );
-  }, [target, existingOverride, currentView?.stage, currentView?.policy]);
-
-  if (!api || !target) {
-    return null;
-  }
+  const [stage, setStage] = useState<WorkStage>(existingOverride?.stage ?? currentView?.stage ?? 'other');
+  const [inference, setInference] = useState<FolderInferencePolicy>(existingOverride?.inference ?? currentView?.policy ?? 'full');
+  const [collapseSequence, setCollapseSequence] = useState(existingOverride?.collapseSequence ?? ['render','3d','proposal'].includes(currentView?.stage ?? ''));
 
   const pattern = target.folderRelPath || target.title;
   const draftRule: FolderRule = {

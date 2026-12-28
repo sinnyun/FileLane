@@ -1,0 +1,29 @@
+{
+  "initial": [
+    74,
+    926,
+    1,
+    1000,
+    [],
+    0.0865409
+  ],
+  "injected": [
+    1000,
+    0,
+    0,
+    1000,
+    [],
+    0.0865409
+  ],
+  "injected_before_wait": [
+    1000,
+    0,
+    0,
+    1000,
+    [],
+    0.0865409
+  ],
+  "actual_context_refusals": 1,
+  "model_count": 1000,
+  "files_unchanged": true
+}

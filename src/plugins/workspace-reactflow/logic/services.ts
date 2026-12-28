@@ -121,6 +121,7 @@ export interface LineagePanelStateLike {
 }
 
 export interface LineagePanelServiceLike {
+  showPairs?(folder:string):void;
   getState(): LineagePanelStateLike;
   subscribe(listener: () => void): () => void;
   setOpen(open: boolean): void;
@@ -231,6 +232,7 @@ export interface FolderFoldViewLike {
   visibleCount: number;
   hiddenCount: number;
   hiddenRelPaths: Set<string>;
+  groups?: Map<string,{members:string[]; label:string}>;
   foldHiddenByPrimary: Map<string, string[]>;
   atlasByCover: Map<string, { coverRelPath: string; count: number; prefix: string; memberRelPaths: string[] }>;
   activeMaterialLens: string | null;
@@ -241,6 +243,10 @@ export interface FolderFoldViewLike {
 }
 
 export interface ProjectIntelligenceServiceLike {
+  getActiveMaterialLens?():string|null;
+  setActiveMaterialLens?(name:string|null):void;
+  getVersionPeekTarget?():unknown;
+  appendMaterial?(path:string,name:string): Promise<void>;
   getSnapshot(): { rootPath: string } | null;
   getCanvasDisplayMode(): 'spatial' | 'tracks';
   toggleCanvasDisplayMode(): void;

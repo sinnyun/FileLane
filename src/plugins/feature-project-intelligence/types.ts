@@ -49,6 +49,7 @@ export interface FolderFoldView {
   /** Child relPaths hidden by folding (respects user-expanded keys). */
   hiddenRelPaths: Set<string>;
   /** Primary file relPath -> hidden member relPaths (always populated for `×N` badges). */
+  groups?: Map<string,{members:string[]; label:string}>;
   foldHiddenByPrimary: Map<string, string[]>;
   /** Cover file relPath -> sequence atlas group (always populated for `图集 N张` badges). */
   atlasByCover: Map<string, SequenceAtlasGroup>;
@@ -78,6 +79,7 @@ export interface TrackStageFile {
   needsReview: boolean;
   isPackage: boolean;
   /** How many hidden files (backups/old versions/exports) are folded under this file. */
+  groupLabel?: string;
   foldedCount: number;
   /** Relative paths of hidden files folded under this primary file. */
   foldedRelPaths: string[];
@@ -128,11 +130,14 @@ export interface RecordDeliveryInput {
 }
 
 export interface ProjectIntelligenceApi {
+  renderMaterialDetails?():import('react').ReactNode;
   getSnapshot(): IntelligenceSnapshot | null;
   isEnabled(): boolean;
   setEnabled(enabled: boolean): Promise<void>;
   toggleEnabled(): Promise<void>;
   isAnalyzing(): boolean;
+  removeMaterialMembership(relPath:string,name:string):Promise<void>;
+  appendMaterial(relPath:string,name:string):Promise<void>;
   getConfig(): ProjectIntelligenceConfig;
   getDefaultRules(): FolderRule[];
   getFoldMode(): boolean;
@@ -157,7 +162,7 @@ export interface ProjectIntelligenceApi {
   getInspectedFileRelPath(): string | null;
   inspectFile(absOrRelPath: string | null): void;
   confirmEdge(sourceRelPath: string, targetRelPath: string, kind?: EvolutionKind): Promise<void>;
-  rejectEdge(sourceRelPath: string, targetRelPath: string): Promise<void>;
+  rejectEdge(sourceRelPath: string, targetRelPath: string, kind?: EvolutionKind): Promise<void>;
   mergeMaterialAlias(sourceName: string, targetName: string): Promise<void>;
   dismissMaterialAlias(sourceName: string): Promise<void>;
   getRuleModalTarget(): RuleModalTarget | null;

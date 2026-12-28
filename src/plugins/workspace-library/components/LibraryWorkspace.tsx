@@ -153,17 +153,14 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
       }),
     [kernel.bridge, visible],
   );
-  const projectSelectedIds = useMemo(
-    () => (multi ? new Set(batch) : p ? new Set([p.path]) : new Set<string>()),
-    [batch, multi, p],
-  );
-  const libraryBreadcrumbs = useMemo<BreadcrumbSegment[]>(() => {
+  const projectSelectedIds = multi ? new Set(batch) : p ? new Set([p.path]) : new Set<string>();
+  const libraryBreadcrumbs = (() => {
     const segs: BreadcrumbSegment[] = [{ label: '全部项目', path: '' }];
     if (current) {
       segs.push({ label: current.name, path: current.path });
     }
     return segs;
-  }, [current]);
+  })();
   const owner = libs.find((l) => l.projects.some((item) => item.path === selected));
   const listExpression = useMemo(
     () => tryParseQueryExpression(projectQuery).expression,

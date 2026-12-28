@@ -21,6 +21,7 @@ export interface LooseFile {
   name: string;
   thumbUrl?: string;
   role: string;
+  temporary?: boolean;
   sourceId?: string;
 }
 
@@ -161,6 +162,7 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
   const files: CanvasFileActions = {
     drag: (event, file) => {
       if ((event.target as Element).closest('button:not([data-vpeek-file]),input')) return;
+      if(file.temporary){drag(event,file); return;}
       const snapshot = api.getSnapshot();
       const entry = snapshot?.files.find((candidate) => candidate.relPath === file.relPath);
       if (!entry || !snapshot) return;

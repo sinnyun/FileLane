@@ -18,6 +18,7 @@ export const routing = toggle(
   '智能布线',
   getInteractionProfile(profile.value).smartRoutingDefault,
 );
+export const hybridOverview = toggle('filelane.canvas.hybridOverview', '大画布混合渲染加速', true);
 export const edges = toggle('filelane.canvas.edges', '显示连线', true);
 export const constraint = toggle('filelane.canvas.constraint', '拖拽时吸附到泳道列', false);
 export function selectProfile(ctx: Context, id: InteractionProfileId) {
@@ -43,6 +44,7 @@ export function canvasSettings(ctx: Context) {
         subscribe: profile.subscribe,
         change: (id: string) => selectProfile(ctx, getInteractionProfile(id).id),
       },
+      hybridOverview,
       edges,
       routing,
       constraint,

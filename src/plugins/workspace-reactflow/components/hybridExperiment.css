@@ -1,0 +1,4 @@
+/* Only imported from the opt-in canvas painter, not stable application CSS. */
+.fl-rf-stage[data-isolated-lineage] canvas[data-filelane-hybrid][data-hybrid-group-opacity] {
+  opacity: .25;
+}

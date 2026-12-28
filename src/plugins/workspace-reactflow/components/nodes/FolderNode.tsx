@@ -610,7 +610,8 @@ export const FolderNode = memo(function FolderNode({
     if (!rel || !intelView) return {};
     const atlas = intelView.atlasByCover.get(rel);
     const versions = intelView.foldHiddenByPrimary.get(rel) ?? [];
-    const members = atlas ? [...new Set([...atlas.memberRelPaths, ...versions])] : versions;
+    const group = intelView.groups?.get(rel);
+    const members = group?.members ?? (atlas ? [...new Set([...atlas.memberRelPaths, ...versions])] : versions);
     const matching = (path: string) => intelView.activeMaterialLens
       ? intelView.lensMatchedRelPaths.has(path) : intelView.inspectedRelPath === path;
     const highlighted = matching(rel) || members.some((p) => intelView.hiddenRelPaths.has(p) && matching(p));
@@ -619,7 +620,7 @@ export const FolderNode = memo(function FolderNode({
     const count = members.filter((m) => m !== rel).length;
     const stacked = members.some((m) => intelView.hiddenRelPaths.has(m));
     const progress = <FileProgress status={status} stage={stage} />;
-    const groupName = atlas ? '图集' : '版本';
+    const groupName = group?.label ?? (atlas ? '图集' : '版本');
     const button = count > 0 && (
       <button type="button" className="fl-rf-folder-tile-fold-btn nodrag nopan"
         aria-label={`${child.title} · 查看${groupName}（${count + 1}）`}
@@ -631,7 +632,7 @@ export const FolderNode = memo(function FolderNode({
           const rect = e.currentTarget.getBoundingClientRect();
           actions.openVersionPeek(rel, members, atlas ? atlas.prefix + ' 图集' : child.title, rect.right, rect.top, item.id);
         }}>
-        {stacked ? groupName + ' ' + (count + 1) : '已展开'} ▾
+        {groupName + ' ' + (count + 1) + (stacked ? '' : ' · 已展开')} ▾
       </button>
     );
     const covers = stacked ? [rel, ...members.filter(path => intelView.hiddenRelPaths.has(path)).slice(0,4)] : [];
@@ -848,7 +849,7 @@ export const FolderNode = memo(function FolderNode({
             }}
           />
           <button type="button" className="fl-rf-folder-stack-hint" onClick={handleSideExpand}>
-            旁展 ({countForStack})
+            在右侧浏览 ({countForStack})
           </button>
         </div>
       );
@@ -940,29 +941,17 @@ export const FolderNode = memo(function FolderNode({
       }
       toolbarActions={
           <>
-            <button
-              type="button"
-              className="fl-rf-toolbar-btn"
-              title="将此文件夹缩为胶囊，保留后续节点和连线"
-              disabled={isItemLocked(item)}
-              onMouseDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                stopNodeEvent(event);
-                actions.toggleFolderCapsule(item.id);
-              }}
-            >
-              折叠为胶囊
-            </button>
-            <button
-              type="button"
-              className="fl-rf-toolbar-btn"
-              title={isFocused ? '退出聚焦' : '聚焦此文件夹（其余退后）'}
-              aria-label={isFocused ? `退出聚焦 ${item.title}` : `聚焦 ${item.title}`}
-              onMouseDown={(event) => event.stopPropagation()}
-              onClick={handleToggleFocus}
-            >
-              {isFocused ? '退出聚焦' : '聚焦'}
-            </button>
+            <select aria-label="显示方式" title="文件夹显示方式" value={viewMode}
+              className="fl-rf-toolbar-btn nodrag nopan" disabled={isItemLocked(item)}
+              onMouseDown={event=>event.stopPropagation()}
+              onChange={event=>actions.updateItemMetadata(item.id,{viewMode:event.target.value})}>
+              <option value="grid">网格</option>
+              <option value="list">列表</option>
+              <option value="stack">封面浏览</option>
+              <option value="equal">等宽</option>
+              <option value="masonry">瀑布流</option>
+              <option value="free">自由排列</option>
+            </select>
             <button
               type="button"
               className="fl-rf-toolbar-btn"
@@ -1017,11 +1006,11 @@ export const FolderNode = memo(function FolderNode({
               <button
                 type="button"
                 className="fl-rf-folder-pairs-pill nodrag nopan"
-                title={`与其它目录存在 ${intelView.crossDirPairCount} 对文件关联（点击打开下方演化面板）`}
+                title={`与其它目录存在 ${intelView.crossDirPairCount} 对文件关联（点击打开关联面板）`}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation();
-                  actions.openLineagePanel();
+                  actions.openLineagePanel(intelView.folderRelPath);
                 }}
               >
                 {intelView.crossDirPairCount}对
@@ -1112,11 +1101,11 @@ export const FolderNode = memo(function FolderNode({
               className="fl-rf-folder-more fl-rf-folder-more-btn nodrag nopan"
               onMouseDown={(event) => event.stopPropagation()}
               onClick={handleSideExpand}
-              title="在文件夹内滚动可查看全部内容，或点击旁展抽屉浏览"
+              title="在文件夹内滚动可查看全部内容，或在右侧浏览"
             >
               {loadingMore
                 ? '正在加载更多…'
-                : `当前视野外还有 ${notVisibleCount} 项 · 滚动或旁展浏览`}
+                : `当前视野外还有 ${notVisibleCount} 项 · 滚动或在右侧浏览`}
             </button>
           ) : (viewMode === 'grid' || viewMode === 'list') &&
             (activeTier.scrolls || viewportStats.atEnd) &&

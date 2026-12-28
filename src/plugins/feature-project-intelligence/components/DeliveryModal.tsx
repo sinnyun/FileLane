@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { DeliveryKind } from '@shared/domain';
 import type { ProjectIntelligenceApi } from '../types';
@@ -28,25 +28,17 @@ export function DeliveryModal({ ctx }: DeliveryModalProps) {
   );
 
   const target = api?.getDeliveryModalTarget() ?? null;
+  if(!api || !target)return null;
+  return <DeliveryForm key={JSON.stringify(target.relPaths)} api={api} target={target}/>;
+}
+
+function DeliveryForm({api,target}:{api:ProjectIntelligenceApi;target:NonNullable<ReturnType<ProjectIntelligenceApi['getDeliveryModalTarget']>>}){
+
   const recentRecipients = api?.getRecentRecipients() ?? [];
 
   const [kind, setKind] = useState<DeliveryKind>('factory_order');
-  const [recipient, setRecipient] = useState('');
+  const [recipient, setRecipient] = useState(recentRecipients[0] ?? '');
   const [note, setNote] = useState('');
-
-  useEffect(() => {
-    if (!target) {
-      return;
-    }
-    setKind('factory_order');
-    setRecipient(recentRecipients[0] ?? '');
-    setNote('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target]);
-
-  if (!api || !target) {
-    return null;
-  }
 
   const handleSubmit = async () => {
     const cleanRecipient = recipient.trim() || (kind === 'factory_order' ? '工厂' : '客户');

@@ -64,7 +64,7 @@ export function FoldModeToolbarButton({ api }: FoldModeToolbarButtonProps) {
               void api.analyzeNow();
             }}
           >
-            重析
+            重新分析
           </button>
 
           <button
@@ -73,9 +73,9 @@ export function FoldModeToolbarButton({ api }: FoldModeToolbarButtonProps) {
             data-testid="canvas-mode-tracks"
             aria-pressed={displayMode === 'tracks'}
             onClick={() => api.toggleCanvasDisplayMode()}
-            title="显示或隐藏物料轨道，拖动标题可移动轨道"
+            title="显示或隐藏物料看板，拖动标题可移动轨道"
           >
-            {trackCount > 0 ? `物料轨道 (${trackCount})` : '物料轨道'}
+            {trackCount > 0 ? `物料看板 (${trackCount})` : '物料看板'}
           </button>
 
           <button

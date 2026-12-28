@@ -80,7 +80,7 @@ export function VersionStackCard({ item, selected, lineageRole }: VersionStackCa
         <button
           type="button"
           className="fl-rf-toolbar-btn"
-          title="选择版本（打开版本速览）"
+          title="查看成员并选择封面"
           aria-label={`选择版本 ${item.title}`}
           onMouseDown={(event) => event.stopPropagation()}
           onClick={handleOpenPicker}
@@ -90,6 +90,8 @@ export function VersionStackCard({ item, selected, lineageRole }: VersionStackCa
       }
     >
       <div className="fl-rf-vstack" onDoubleClick={handleDoubleClick}>
+        {typeof item.metadata.activeVersionId==='string' && !versions.some(v=>v.id===activeVersionId) &&
+          <span role="status" title={item.metadata.activeVersionId}>原封面缺失，请重新选择</span>}
         <FileCoverFlow
           variant="compact"
           items={covers}

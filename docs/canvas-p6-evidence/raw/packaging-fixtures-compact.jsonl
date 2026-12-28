@@ -1,0 +1,1 @@
+{"fixture_only":true,"run":"c657a06dae","index":0,"variant":"fixture-check","size":10000,"fixture_sha256":"7a1e58d4b315a78c4f75f5bcbd637a9d67db2f3bcab0cf0dd87436e6b6993906","scenario":"compact","model_nodes":10000,"model_relations":0,"node_kinds":{"note":10000},"synthetic_asset_entries":0,"model_bounds":{"minX":100,"minY":80,"maxX":14084,"maxY":10662}}

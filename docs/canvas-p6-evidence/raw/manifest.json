@@ -1,0 +1,365 @@
+{
+  "format": "P6 selected archived native records; path literals normalized from synthetic TEMP/PROJECT; measurements and SHA untouched",
+  "entries": [
+    {
+      "file": "flp6-astra-round13-v4.jsonl",
+      "source": "flp6-astra-round13-v4.jsonl",
+      "source_sha256": "59fb47954fe7820caa3105e8bc862ac96ff3f4385afc7a00e908c865af907b75",
+      "archived_sha256": "769d0f24772194a907f8e11833b0cc4df6b65d3637ee8604af45cb5666bcd5a8",
+      "records": 8,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-astra-round13-v5-repeat.jsonl",
+      "source": "flp6-astra-round13-v5-repeat.jsonl",
+      "source_sha256": "c2a0e41017977717157a46f4b87d7517afada1c8a5a3aaa478ec30dd01d268fb",
+      "archived_sha256": "552f5c0b28c2b3f386a3c4d452c0295704e61694095899d8e5182f386e92516a",
+      "records": 5,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-astra-round13-legacy-observer.jsonl",
+      "source": "flp6-astra-round13-legacy-observer.jsonl",
+      "source_sha256": "34ef4ae8bd9c15377a942a3196bcf7fefdc5ee1cd29eae04ac223e8a176d7a09",
+      "archived_sha256": "763bd1d8718b36906b9006e5a7de9f433cbf4d751ba71bcc7c19e76bee41a8a0",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-hybrid-baseline-compact.jsonl",
+      "source": "flp6-hybrid-baseline-compact.jsonl",
+      "source_sha256": "1cb9a3c0460cfddebea5c995ee3c2722fdaec65db1069554231771eb3c4d99e4",
+      "archived_sha256": "74dfe0b3e689f9e7cd084d6a1badd20b9b43fa21e74a71ceba11b90b36a69b56",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-round13-mixed-empty.jsonl",
+      "source": "flp6-round13-mixed-empty.jsonl",
+      "source_sha256": "535bb354cb9b54e257722006370fe5d33355d87caaeddf432662e5212eafebc0",
+      "archived_sha256": "743bdb443a8a4d466852dfeb70cd0be1cdff8ec016c6a14d11c2af11d46795ba",
+      "records": 4,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-round13-mixed-interleaved.jsonl",
+      "source": "flp6-round13-mixed-interleaved.jsonl",
+      "source_sha256": "818c6196e4d022b4e0995e325349da6b53e972e09f9856b4a4232a083430f236",
+      "archived_sha256": "77e4bfab6b6022dd343ebe8b19929cbc9cc9755bb12f7aa6e63f204b5de5b8a2",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-round13-pen-control.jsonl",
+      "source": "flp6-round13-pen-control.jsonl",
+      "source_sha256": "80d58b937f9aba5f8031f4d3be3a49bdafad7620481cac785556d2d902ff056e",
+      "archived_sha256": "356f56f85db3253d4c6dd8bde0a6603ac1f73443077bf2cdfb29bb7fc9ca5257",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-round13-overlap.jsonl",
+      "source": "flp6-round13-overlap.jsonl",
+      "source_sha256": "a742269c17a32e5e098ce8d13b8f196d72e3af93b2d2250ab5ad489dfa1656f0",
+      "archived_sha256": "30fdd3ecb53f59c5ff48d0c424cabf593b9d1c1889e5af9559d6b86622851e5f",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-round13-keyboard-control.jsonl",
+      "source": "flp6-round13-keyboard-control.jsonl",
+      "source_sha256": "eb48a7c156908f4299d996910b13b43e43d6e989caa777bf5fd15d910102c3cb",
+      "archived_sha256": "7a883ccc9e45c7080985bf0dfddf801c324fc78051bb72e871fd7d12686106c2",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-hybrid4-mixed-interleaved.jsonl",
+      "source": "flp6-hybrid4-mixed-interleaved.jsonl",
+      "source_sha256": "897dd81aed79446f618cae84f1bf7289d04d2d81a9aeeb1ef8c79bfb2c378a24",
+      "archived_sha256": "c55ddbe4b837826b3eb2e88585d4e43546097a7dd095249f350b3649054cc49c",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-hybrid4b-mixed-interleaved.jsonl",
+      "source": "flp6-hybrid4b-mixed-interleaved.jsonl",
+      "source_sha256": "ad517073eee01bef424ee771f46b2e868a7af3160b6a64c6b7956aedc00f4ea2",
+      "archived_sha256": "f45f1778aae7907fc199c5caa2e88a273c5446c98828a9daf1831cf5565f2519",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-hybrid4b-mixed-empty.jsonl",
+      "source": "flp6-hybrid4b-mixed-empty.jsonl",
+      "source_sha256": "bd54aa713d3a950fce974e8276a3de2970ea5a75a88f1b0b2083bd9465257d36",
+      "archived_sha256": "8f8fabe62a323803f30ed72c43e2b6c15f900d951ff54934633220580fa17513",
+      "records": 4,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-hybrid4b-mixed-cluster.jsonl",
+      "source": "flp6-hybrid4b-mixed-cluster.jsonl",
+      "source_sha256": "523e2a4950f27df6f091e476370863301681da84349842bb78f666a4cdbc983a",
+      "archived_sha256": "7c7665066798d463f50ccfa921f06692b8596cfc7e77f316518aeff633e4bbae",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-hybrid4b-compact.jsonl",
+      "source": "flp6-hybrid4b-compact.jsonl",
+      "source_sha256": "386c879f508e6e57d3263a3d59f4ccbe9d96d45f7a59945e9a03ab58b9487d9f",
+      "archived_sha256": "32db9c2450b2cec00b94279688587d6e86621d016bf2b48a58caf014a178e337",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-hybrid4b-standard.jsonl",
+      "source": "flp6-hybrid4b-standard.jsonl",
+      "source_sha256": "d322548c1c462887eed17c60b7b477f175d9690c5e7ac0f2e07a290f6a9e26d0",
+      "archived_sha256": "bdff3ec143277e576611101a3fa10f94b9262f8b044bff3abe536152de68f7b6",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production-standard.jsonl",
+      "source": "flp6-production-standard.jsonl",
+      "source_sha256": "6c48c52601a2061bbc460e085b1bb6fce952b64f2ab617e0a44519d5af06fe23",
+      "archived_sha256": "472033c2b424fdc5ea860f54495a08c905769c51022906d7fd7ec3bbe4e0003d",
+      "records": 8,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production-compact.jsonl",
+      "source": "flp6-production-compact.jsonl",
+      "source_sha256": "245f648f565864fe0bf32dd40358bacdf054f0a256c65f921f404bc1ab412e9b",
+      "archived_sha256": "8d745af0c942192feeb7f7f408700bc123378078d8c110aace38221ed2f5db3c",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production-mixed-empty.jsonl",
+      "source": "flp6-production-mixed-empty.jsonl",
+      "source_sha256": "94f5b7cf2a2e3942c1472d8a71b249e028d15f5a0b11403c7183def237563682",
+      "archived_sha256": "3b84a91cc75c730e1569acd3a7b7b324d78d26c7893bf65a21790669a2f7143d",
+      "records": 2,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production-mixed-cluster.jsonl",
+      "source": "flp6-production-mixed-cluster.jsonl",
+      "source_sha256": "c0bb2c0d8b53e9157680911af19fe00a7fda12bb464ee74cb85a92fcedfbaa43",
+      "archived_sha256": "f4f61813b8c03ab1910a1b3f8ba4bf64d488b2d982f7252bba7ea12c31f26fe8",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production-mixed-interleaved.jsonl",
+      "source": "flp6-production-mixed-interleaved.jsonl",
+      "source_sha256": "f2cbd165377fe2d248fded0dcbb1a9a14a13760acbc2c039a5e3aa99485d7174",
+      "archived_sha256": "d59a8617bbd7628c01c0f645a78b18f870d78aa7f6d99b9f106db97897f96c79",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production-dense.jsonl",
+      "source": "flp6-production-dense.jsonl",
+      "source_sha256": "edab1b67ba54c6f0940f6d8b77df22288cf6bc10de8928f4fc2e3b49dd203bb8",
+      "archived_sha256": "d34ccf8897f85ce74fb78804c7fbdbe301769c61d1259dd16adcb62b85bd5fe3",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production-native-standard.jsonl",
+      "source": "flp6-production-native-standard.jsonl",
+      "source_sha256": "041c1dea20f846918e46bc9b37c1168b8dd5515854ca6784b43becaf2734bfeb",
+      "archived_sha256": "a73b970e8ea631d487f872be5c161bafa57cf255ce0f469aa1c849d7a3328f7f",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production-cold.jsonl",
+      "source": "flp6-production-cold.jsonl",
+      "source_sha256": "d22cbc4a78dd4761e67f0ab2da2f043a7edcf5ee591cee2366d4bcfb8d4ce912",
+      "archived_sha256": "8c2985fd13564b616bf1252e508c8903b2bdbbef914878f472c80d906c3b8887",
+      "records": 7,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production2-standard.jsonl",
+      "source": "flp6-production2-standard.jsonl",
+      "source_sha256": "a54c454e7c7de5da32d7d219da4be097c060950d366356f9eddff953fe16a0ec",
+      "archived_sha256": "c6f811a40ec8b1afcdc0f3febfe6c026ada2919ba9d1a07a065729552fff31c0",
+      "records": 2,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production2-compact.jsonl",
+      "source": "flp6-production2-compact.jsonl",
+      "source_sha256": "1ab46a3df7b3d98ddbc4d253015ab3e9b0ccbd6c69d33985f932a15034eb28f2",
+      "archived_sha256": "d09951c24083ebc77227460f27fc4eb7d4ab0d3a7313090102ae9ba50fd44053",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production2-mixed-empty.jsonl",
+      "source": "flp6-production2-mixed-empty.jsonl",
+      "source_sha256": "ff9b83fdf04d582997fbd983e8c6515cbc7b05100a4dcb901eabd1e97ac3db20",
+      "archived_sha256": "9495e471a80ae2b610a0d80a7f729242378ea3ecd1841f1e091846660cdde866",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production2-mixed-empty-repeat.jsonl",
+      "source": "flp6-production2-mixed-empty-repeat.jsonl",
+      "source_sha256": "c91ebedc58d66f3f18c53e868c8f31e28e9e60080b6e4f7b67470b50d916410b",
+      "archived_sha256": "b40992b9d413b6e0f62877768bc89635856d8268d4272f0e8585eaa2b078aa9b",
+      "records": 2,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production2-mixed-cluster.jsonl",
+      "source": "flp6-production2-mixed-cluster.jsonl",
+      "source_sha256": "d0b357a1cdeed15c34f91657c08d7d9ea4275b2598ebd4c235333728fa771362",
+      "archived_sha256": "2e8e05f6b8d037c8a5d0d978f70aea2a840de788ed1bf9e0ff349a3f0ea5c4c6",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production2-mixed-interleaved.jsonl",
+      "source": "flp6-production2-mixed-interleaved.jsonl",
+      "source_sha256": "871bc5bcff4335731ff4e85d15cd2f666b36fd40553a813c24a9a63f2486598d",
+      "archived_sha256": "4a31a77400d53ff059c13af5fa39b8f188d76d0ad2a21691ffee0de144f24f2f",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "flp6-production2-cold.jsonl",
+      "source": "flp6-production2-cold.jsonl",
+      "source_sha256": "9e1819399d907cd07e4690be1fc01a3bf81e25cf0e98afe0740ee7a72dd5c3d5",
+      "archived_sha256": "06eaf9f1e2f2d3385828914a5f238743fb415ca4c8363917aabdd87294bd15a9",
+      "records": 3,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "production2-camera.json",
+      "source": "filelane-p6-mixed-actions-production2/34a79417f4/results.json",
+      "source_sha256": "37f7b361148993a3653cc62bb010c6f5a43f0d24ffc440cfb69e157280e8d377",
+      "archived_sha256": "a509228a0ff50dfec68b7c2a2b0d74d705c6513a7c36f106cc65309190cde425",
+      "records": 3,
+      "temp_path_replacements": 3
+    },
+    {
+      "file": "production2-settings.json",
+      "source": "filelane-p6-mixed-actions-production2/f06bac7431/toggle.json",
+      "source_sha256": "74ff5d7ab4efa5f41e0c0876e7b6e71211f4a0155e513ac19066ad336d84125e",
+      "archived_sha256": "44f9f299bf9aa980333aaa71d15e59f5efbec049910ce4539e5a1b01474522b7",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "production2-file-actions.json",
+      "source": "filelane-p6-mixed-actions-production2/22f0226e6c/results.json",
+      "source_sha256": "d5e3ab9e63796c627157eaadc7ef44c8cc1fef0d92de4a222c5268f1e29cbd35",
+      "archived_sha256": "853af3f19c0f64ceecc7c55253a67497fe680c9730c1859283328f8b1e314f7a",
+      "records": 3,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "production2-pen-drag.json",
+      "source": "filelane-p6-pen-drag-production2/b2003225a8/result.json",
+      "source_sha256": "640c85dabb105a9e9ad38d1cb96c42c7c40aa52bfd7aca0fb41010276b9e96cc",
+      "archived_sha256": "d796eac3491428e6f84df518973232a0ff60898d7e747f688d6613e0f5dc83b6",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "round13-pen-drag.json",
+      "source": "filelane-p6-pen-drag-round13/0518757e66/result.json",
+      "source_sha256": "108daa00acb8471ac03c8b49f904b43663edae23ce8d328b6370b913faf9e12c",
+      "archived_sha256": "75e30812672c0bf4b8f1744bc151719a9c13110d178648f56c28d805fecd9002",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "production-graph-actions.json",
+      "source": "filelane-p6-final-actions-production/da30a039f4/results.json",
+      "source_sha256": "9b24a547520dbbe7a6901534db2d05c66f3b1ad5d1e3bfba0e103c1fb2b3c225",
+      "archived_sha256": "5323590559d52163555767c0a2bae9d2330e88efdf444ad94d7d80c4bfd7a0dd",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "production-2d-failure-diagnostic.json",
+      "source": "filelane-p6-mixed-actions-production/55d5dc2dca/toggle.json",
+      "source_sha256": "0a902c5d2d671f1d6d99c2e1a896655fa8b2f8c2029639cce30d0970842d8000",
+      "archived_sha256": "154e6db9ba65d6ee3b574b5dab7a4ea99ed7a6f505e2bfc5318e933db8fa2547",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "production-dev-smoke.json",
+      "source": "filelane-p6-dev-isolated-a0be370e90/result.json",
+      "source_sha256": "209f05f9986a5a6cc0a453dae132722bed6cb3eb2f9bfe25deb08b4cdf058694",
+      "archived_sha256": "3f75c2f4ad04e49d11ca9a4e774842076395625610c015efb65bf9173e01ce50",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "hybrid4-camera-regression.json",
+      "source": "filelane-p6-mixed-actions-hybrid4/14088133b3/results.json",
+      "source_sha256": "1b4411752dd32f2b2e0b51273fb5959ec8a2fd1bc433249caa6ecdfa20332eeb",
+      "archived_sha256": "ae0aa0f9f0c66a9b0c36984e99c39e5cf553504bc5e3fc472e5a718bbc41793a",
+      "records": 3,
+      "temp_path_replacements": 3
+    },
+    {
+      "file": "hybrid4b-camera-fixed.json",
+      "source": "filelane-p6-mixed-actions-hybrid4b/e470630eb2/results.json",
+      "source_sha256": "21a8684fe5c8d0da9530c2d300b7aa5b9c032fee172d7085fb2883cfd34de620",
+      "archived_sha256": "bdcd873b26efcb3d7dd506bb92c6966baea996a32799aede9e9441d4e88d8e85",
+      "records": 3,
+      "temp_path_replacements": 3
+    },
+    {
+      "file": "round13-file-actions.json",
+      "source": "filelane-p6-mixed-actions-round13/ae6468c1f2/results.json",
+      "source_sha256": "4129049e3be45dbaa438439b600c61e8299f5d40c4118bbea915543d0cdf8576",
+      "archived_sha256": "4e0b69545a98a1abebab31838e92ca96e042e1cf5be1ba22538e90ae61ba5eea",
+      "records": 6,
+      "temp_path_replacements": 2
+    },
+    {
+      "file": "round13-camera.json",
+      "source": "filelane-p6-mixed-actions-round13/2ffecb102b/results.json",
+      "source_sha256": "5cc402c242c2b7c5d6c199686208340bac0114824494b9b50d3e65bfbde9f793",
+      "archived_sha256": "7c01f8d4fcd99b64461981ec095457956520abfcd617f62ca268e5680ae0ef6a",
+      "records": 3,
+      "temp_path_replacements": 3
+    },
+    {
+      "file": "packaging-smoke-production2.jsonl",
+      "source": "performance-results/20261228-154530-production2-smoke-4276182b/01-standard-1000-fit.jsonl",
+      "source_sha256": "fbd27f6dac72910f9fe7515a4338784181839f15ddd96cfa1d5f3be446c59549",
+      "archived_sha256": "95e70658d1a512c105764bc4e8a817022c12875dbefafdd90c810ff600708f4a",
+      "records": 1,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "packaging-fixtures-standard.jsonl",
+      "source": "performance-results/20261228-154517-fixture-check-quick-98c2377f/01-standard-1000-5000-fit.jsonl",
+      "source_sha256": "9885bc283787ccde6d21c1ab9fa37c9e96d6f4dafca044dd05280b1337bd7e3a",
+      "archived_sha256": "86ab15eddc0c916839c5793a70fc0c407adc626de6c5a930bf738beb3762d137",
+      "records": 2,
+      "temp_path_replacements": 0
+    },
+    {
+      "file": "packaging-fixtures-compact.jsonl",
+      "source": "performance-results/20261228-154517-fixture-check-quick-98c2377f/02-compact-10000-fit.jsonl",
+      "source_sha256": "fa683ba91a32b3660868296e0b7d4510f04328be2b142e57007a4886146a0e65",
+      "archived_sha256": "75d504c4c3581d2a40bb825dca6279e7c2110dbc5a45a1ca1cc13e20f54173af",
+      "records": 1,
+      "temp_path_replacements": 0
+    }
+  ]
+}

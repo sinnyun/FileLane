@@ -8,6 +8,7 @@ pub mod services;
 pub mod shell_menu;
 pub mod transfer;
 pub mod win_path;
+mod workspace_publish;
 #[cfg(windows)]
 pub mod file_tools;
 

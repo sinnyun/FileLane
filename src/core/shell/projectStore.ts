@@ -256,14 +256,17 @@ export function saveProjects(projects: readonly ProjectRecord[]): void {
   }
 }
 
-export function saveWebProjectDoc(projectId: string, doc: WorkspaceDocument): void {
+export function saveWebProjectDoc(projectId: string, doc: WorkspaceDocument, required = false): void {
   if (typeof localStorage === 'undefined') {
     return;
   }
   try {
-    localStorage.setItem(`${PROJECT_DOC_STORAGE_PREFIX}${projectId}`, JSON.stringify(doc));
+    const key = `${PROJECT_DOC_STORAGE_PREFIX}${projectId}`;
+    const serialized=JSON.stringify(doc);
+    localStorage.setItem(key,serialized);
+    if(required && localStorage.getItem(key)!==serialized) throw new Error('校验失败');
   } catch {
-    // ignore quota errors
+    if (required) throw new Error("网页缓存写入失败");
   }
 }
 
@@ -280,9 +283,9 @@ export function loadWebProjectDoc(projectId: string): WorkspaceDocument | null {
     if (doc && Array.isArray(doc.items) && Array.isArray(doc.relations)) {
       return doc;
     }
-    return null;
+    throw new Error("工作区格式无效");
   } catch {
-    return null;
+    throw new Error("工作区缓存读取失败");
   }
 }
 
@@ -292,6 +295,7 @@ export function removeWebProjectDoc(projectId: string): void {
   }
   try {
     localStorage.removeItem(`${PROJECT_DOC_STORAGE_PREFIX}${projectId}`);
+    localStorage.removeItem(`${PROJECT_DOC_STORAGE_PREFIX}${projectId}:v2`);
   } catch {
     // ignore
   }

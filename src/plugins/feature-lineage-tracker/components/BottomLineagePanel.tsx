@@ -1,3 +1,5 @@
+import { getProjectIntelligenceLike } from '../logic/intelMerge';
+import { ObjectLinks } from './ObjectLinks';
 import type { Context } from 'cordis';
 import { FileBrowserThumb } from '@core/file-browser/components/FileBrowserThumb';
 import { mediaCategoryOf, normalizeMediaExtension } from '@core/file-browser/logic/media-formats';
@@ -68,9 +70,10 @@ function LineageThumb({ ctx, item }: { ctx?: Context; item?: CanvasItem }) {
   return <FileBrowserThumb ctx={ctx} item={file} className="fl-rf-lineage-thumb" />;
 }
 
-export type BottomLineageMode = 'chain' | 'pairs';
+export type BottomLineageMode = 'chain' | 'pairs' | 'objects' | 'materials';
 
 export interface BottomLineagePanelProps {
+  pairFolder?:string;
   ctx?: Context;
   items: ReadonlyMap<string, CanvasItem>;
   relations: ReadonlyMap<string, CanvasRelation>;
@@ -89,7 +92,7 @@ export interface BottomLineagePanelProps {
   onCreateRelation: (sourceId: string, targetId: string, kind: CanvasRelationKind) => void;
   intelEdgeMeta?: ReadonlyMap<string, IntelEdgeMeta>;
   onConfirmIntelEdge?: (sourceRelPath: string, targetRelPath: string, kind: EvolutionKind) => void;
-  onRejectIntelEdge?: (sourceRelPath: string, targetRelPath: string) => void;
+  onRejectIntelEdge?: (sourceRelPath: string, targetRelPath: string, kind: EvolutionKind) => void;
 }
 
 const MIN_PANEL_HEIGHT = 170;
@@ -101,6 +104,7 @@ export function BottomLineagePanel({
   relations,
   selectedIds,
   pinnedCenterId,
+  pairFolder,
   compareIds,
   height,
   onHeightChange,
@@ -116,7 +120,7 @@ export function BottomLineagePanel({
   onConfirmIntelEdge,
   onRejectIntelEdge,
 }: BottomLineagePanelProps) {
-  const [mode, setMode] = useState<BottomLineageMode>('chain');
+  const [mode, setMode] = useState<BottomLineageMode>(pairFolder===undefined?'chain':'pairs');
   const [showStructural, setShowStructural] = useState(false);
   const [expandAll, setExpandAll] = useState(false);
   const [expandedBranches, setExpandedBranches] = useState<Set<string>>(() => new Set());
@@ -128,6 +132,7 @@ export function BottomLineagePanel({
 
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
+  const materialDetails=ctx ? getProjectIntelligenceLike(ctx)?.renderMaterialDetails?.() : null;
   const followedId = selectedIds[0] ?? null;
   const activeCenterId =
     pinnedCenterId && items.has(pinnedCenterId) ? pinnedCenterId : followedId;
@@ -143,6 +148,10 @@ export function BottomLineagePanel({
     [activeCenterId, expandAll, expandedBranches, items, relations, showStructural],
   );
 
+  const [scoped, setScoped] = useState(pairFolder!==undefined);
+  const scopedPairs = scoped && ctx && pairFolder!==undefined ? getProjectIntelligenceLike(ctx)?.getSnapshot()?.directoryPairs.filter(
+    p=>[p.sourceFolder,p.targetFolder].some(folder=>folder.toLowerCase()===pairFolder.toLowerCase())
+  ) : undefined;
   const pairGroups = useMemo(
     () => deriveDirectoryPairs(items, relations),
     [items, relations],
@@ -324,13 +333,13 @@ export function BottomLineagePanel({
       onDragStart={(event) => event.preventDefault()}
       className="fl-rf-bottom-lineage nodrag nopan"
       data-testid="bottom-lineage-panel"
-      aria-label="底部关联画布面板"
+      aria-label="底部关联面板"
       style={{ height: `${height}px` }}
     >
       <div
         className="fl-rf-bottom-lineage-resizer"
         onPointerDown={handleResizeStart}
-        title="拖动调整关联画布高度"
+        title="拖动调整关联面板高度"
       />
       <header className="fl-rf-bottom-lineage-bar">
         <div className="fl-rf-bottom-lineage-left">
@@ -342,7 +351,7 @@ export function BottomLineagePanel({
               className={mode === 'chain' ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
               onClick={() => setMode('chain')}
             >
-              关联链
+              查看上下游
             </button>
             <button
               type="button"
@@ -351,10 +360,12 @@ export function BottomLineagePanel({
               className={mode === 'pairs' ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
               onClick={() => setMode('pairs')}
             >
-              目录配对 ({pairGroups.length})
+              目录配对 ({scopedPairs?.length ?? pairGroups.length})
             </button>
+            {materialDetails && <button type="button" role="tab" aria-selected={mode==='materials'} className="fl-rf-quick-pill" onClick={()=>setMode('materials')}>物料详情</button>}
+            {ctx && <button type="button" role="tab"  aria-selected={mode === 'objects'} className="fl-rf-quick-pill" onClick={()=>setMode('objects')}>文件关系</button>}
           </div>
-          <span className="fl-rf-bottom-lineage-center" title={centerItem?.title ?? '未选择对象'}>
+          <span className="fl-rf-bottom-lineage-center"  title={centerItem?.title ?? '未选择对象'}>
             {centerItem ? `中心：${centerItem.title}` : '未选择对象'}
           </span>
           <button
@@ -410,7 +421,7 @@ export function BottomLineagePanel({
             type="button"
             className="fl-rf-quick-pill"
             onClick={onClose}
-            aria-label="关闭关联画布"
+            aria-label="关闭关联面板"
           >
             关闭
           </button>
@@ -418,7 +429,15 @@ export function BottomLineagePanel({
       </header>
 
       <div className="fl-rf-bottom-lineage-body">
-        {mode === 'chain' ? (
+        {mode==='materials' ? <div style={{padding:12,overflow:'auto',width:'100%'}}>{materialDetails??'请先开启项目分析'}</div> : mode==='pairs' && scopedPairs ? <div style={{padding:16,overflow:'auto',height:'100%'}}>
+          <strong>{pairFolder || '根目录'} · 分析配对 {scopedPairs.reduce((n,g)=>n+g.count,0)}</strong>
+          <button className="fl-rf-quick-pill" onClick={()=>setScoped(false)}>查看全部目录</button>
+          {scopedPairs.flatMap(g=>g.pairs.map((edge,index)=><div key={JSON.stringify([g.sourceFolder,g.targetFolder,index])}>
+            {edge.sourceRelPath} → {edge.targetRelPath} · {edge.evidence}
+          </div>))}
+        </div> : mode === 'objects' ? (ctx && centerItem?.sourcePath && !centerItem.archiveSource && ['image','file'].includes(centerItem.kind)
+          ? <ObjectLinks key={centerItem.sourcePath} ctx={ctx} path={centerItem.sourcePath} items={items} onLocate={onLocateItem}/>
+          : <div className="fl-rf-lineage-empty">请选择一个文件</div>) : mode === 'chain' ? (
           <div className="fl-rf-lineage-chain-scroll">
             <div className="fl-rf-lineage-chain-main">
               {!activeCenterId ? (
@@ -501,7 +520,7 @@ export function BottomLineagePanel({
                               <span className="fl-rf-lineage-edge-names">
                                 {src?.title ?? edge.sourceId} → {dst?.title ?? edge.targetId}
                               </span>
-                              {intelMeta ? (
+                               {edge.id.startsWith('object-link:') ? <button className="fl-rf-lineage-mini-btn" onClick={()=>setMode('objects')}>{edge.label} · 文件关系</button> : intelMeta ? (
                                 <>
                                   <span style={{ fontSize: 10, opacity: 0.72 }}>
                                     {isInferred ? '推断' : '已确认'}
@@ -530,6 +549,7 @@ export function BottomLineagePanel({
                                         onRejectIntelEdge(
                                           intelMeta.sourceRelPath,
                                           intelMeta.targetRelPath,
+                                          intelMeta.evolutionKind,
                                         )
                                       }
                                       title="拒绝并永久屏蔽此推断关系"
@@ -734,6 +754,7 @@ export function BottomLineagePanel({
                       <button
                         type="button"
                         className="fl-rf-lineage-mini-btn is-danger"
+                        disabled={intelEdgeMeta?.has(pair.relationId)}
                         onClick={() => onRemoveRelation(pair.relationId)}
                         title="删除配对关系"
                       >

@@ -138,7 +138,7 @@ export interface WorkspaceActions {
   /** Focuses a file inside the bottom lineage panel without dragging it onto the canvas. */
   inspectFileInLineage: (absPath: string | null, openPanel?: boolean) => void;
   /** Opens the bottom lineage panel to inspect cross-directory pairs. */
-  openLineagePanel: () => void;
+  openLineagePanel: (folder?:string) => void;
 }
 
 export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {

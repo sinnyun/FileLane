@@ -33,6 +33,30 @@ describe('StateService history (zundo) and transactions', () => {
     activeKernel = null;
   });
 
+  it('persists v2 bindings through undo, redo and project changes without downgrading', async () => {
+    const kernel = new FrontendKernel();
+    activeKernel = kernel;
+    await kernel.boot({ loadConfig: false });
+    const original = kernel.state.toWorkspaceDocument();
+    const graph = {paths:{a:'a.psd',b:'b.pdf'},links:[{from:'a',to:'b',type:'spec'}]};
+    kernel.state.setObjectGraph(graph);
+    const copy = kernel.state.toWorkspaceDocument();
+    expect(copy.version).toBe(2);
+    expect(kernel.state.undo()).toBe(true);
+    expect(kernel.state.toWorkspaceDocument().objectGraph).toBeUndefined();
+    expect(kernel.state.toWorkspaceDocument().version).toBe(2);
+    expect(kernel.state.redo()).toBe(true);
+    expect(kernel.state.getState().objectGraph).toEqual(graph);
+    kernel.state.loadWorkspaceDocument(original);
+    expect(kernel.state.toWorkspaceDocument().version).toBe(1);
+    expect(kernel.state.getState().objectGraph).toBeUndefined();
+    kernel.state.loadWorkspaceDocument(copy);
+    expect(kernel.state.getState().objectGraph).toEqual(graph);
+    expect(()=>kernel.state.loadWorkspaceDocument({...copy,version:99})).toThrow();
+    expect(()=>kernel.state.loadWorkspaceDocument({...copy,objectGraph:{paths:{},links:graph.links}})).toThrow();
+    expect(kernel.state.getState().objectGraph).toEqual(graph);
+  });
+
   it('commitGraph applies item + relation changes as one undoable step and emits events', async () => {
     const kernel = new FrontendKernel();
     activeKernel = kernel;

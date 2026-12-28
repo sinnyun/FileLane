@@ -91,6 +91,30 @@ export function fileStatuses(snapshot: IntelligenceSnapshot) {
  * Compute per-folder folding, atlas grouping, role badge metadata, and file status
  * lookup from the current backend IntelligenceSnapshot.
  */
+const groupCache = new WeakMap<IntelligenceSnapshot,Map<string, {members:string[];label:string}>>();
+export function fileGroups(snapshot: IntelligenceSnapshot, folder: IntelligenceSnapshot['folderFolds'][number]) {
+  let groups = groupCache.get(snapshot);
+  if (!groups) {
+    groups = new Map();
+    const versions = new Set(snapshot.edges.filter(e=>e.kind==='version').map(e=>e.sourceRelPath));
+    const backups = new Set(snapshot.files.filter(f=>f.isBackup).map(f=>f.relPath));
+    for(const f of snapshot.folderFolds) {
+      for(const {primaryRelPath: primary,hiddenRelPaths} of f.foldedGroups) {
+        const members = [...new Set([...(groups.get(primary)?.members??[]),...hiddenRelPaths])].filter(m=>m!==primary);
+        groups.set(primary,{members,label:members.every(m=>versions.has(m)&&!backups.has(m))?'版本':'相关文件'});
+      }
+      for(const atlas of f.atlasGroups) {
+        const primary=atlas.coverRelPath;
+        const members=[...new Set([...atlas.memberRelPaths,...(groups.get(primary)?.members??[])])].filter(m=>m!==primary);
+        groups.set(primary,{members,label:'图集'});
+      }
+    }
+    groupCache.set(snapshot,groups);
+  }
+  const keys=new Set([...folder.foldedGroups.map(g=>g.primaryRelPath),...folder.atlasGroups.map(g=>g.coverRelPath)]);
+  return new Map([...keys].map(k=>[k,groups!.get(k)!]));
+}
+
 export function computeFolderView(
   snapshot: IntelligenceSnapshot | null,
   folderAbsPath: string | null,
@@ -179,6 +203,7 @@ export function computeFolderView(
     visibleCount: Math.max(0, foldSummary.totalCount - hiddenRelPaths.size),
     hiddenCount: hiddenRelPaths.size,
     hiddenRelPaths,
+    groups: fileGroups(snapshot,foldSummary),
     foldHiddenByPrimary,
     atlasByCover,
     fileStatusByRelPath,
@@ -229,13 +254,9 @@ export function groupMaterialStageFiles(
   const foldedByPrimary = new Map<string, string[]>();
 
   for (const ff of snapshot.folderFolds) {
-    for (const grp of ff.foldedGroups) {
-      foldedByPrimary.set(grp.primaryRelPath, grp.hiddenRelPaths);
-      if (foldMode) {
-        for (const h of grp.hiddenRelPaths) {
-          hiddenSet.add(h);
-        }
-      }
+    for (const [primary,group] of fileGroups(snapshot,ff)) {
+      foldedByPrimary.set(primary,group.members);
+      if(foldMode)for(const member of group.members)hiddenSet.add(member);
     }
   }
 
@@ -319,22 +340,13 @@ export function buildStageTrackColumns(
   const hiddenSet = new Set<string>();
   const foldedByPrimary = new Map<string, string[]>();
 
-  for (const ff of snapshot.folderFolds) {
-    for (const grp of ff.foldedGroups) {
-      foldedByPrimary.set(grp.primaryRelPath, grp.hiddenRelPaths);
-      if (foldMode && !expanded.has(grp.primaryRelPath)) {
-        for (const h of grp.hiddenRelPaths) {
-          hiddenSet.add(h);
-        }
-      }
-    }
-    for (const atlas of ff.atlasGroups) {
-      const members = atlas.memberRelPaths.filter((p) => p !== atlas.coverRelPath);
-      foldedByPrimary.set(atlas.coverRelPath, [...new Set([...(foldedByPrimary.get(atlas.coverRelPath) ?? []), ...members])]);
-      if (foldMode && !expanded.has(atlas.coverRelPath)) {
-        for (const h of members) {
-          hiddenSet.add(h);
-        }
+  const labels = new Map<string,string>();
+  for (const folder of snapshot.folderFolds) {
+    for (const [primary, group] of fileGroups(snapshot,folder)) {
+      foldedByPrimary.set(primary,group.members);
+      labels.set(primary,group.label);
+      if (foldMode && !expanded.has(primary)) {
+        for (const member of group.members) if (!separateMembers.has(member)) hiddenSet.add(member);
       }
     }
   }
@@ -380,6 +392,7 @@ export function buildStageTrackColumns(
       delivered: f.delivered,
       needsReview: f.needsReview,
       isPackage: f.isPackage,
+      groupLabel: labels.get(f.relPath),
       foldedCount: foldedRelPaths.length,
       foldedRelPaths,
       materials: statuses.get(f.relPath)!.materials,

@@ -1,3 +1,5 @@
+import { MaterialDetails } from './MaterialDetails';
+import {fileGroups} from '../logic/store';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { EdgeConfidence, EvolutionKind } from '@shared/domain';
@@ -63,46 +65,14 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
   const [edgeFilter, setEdgeFilter] = useState<EdgeFilter>('all');
   const [query, setQuery] = useState('');
 
-  if (!api) {
-    return (
-      <div className="p-3 text-xs text-muted-foreground">
-        项目智能分析插件未启用。
-      </div>
-    );
-  }
-
-  const enabled = api.isEnabled();
-  const analyzing = api.isAnalyzing();
-  const snapshot = api.getSnapshot();
-  const foldMode = api.getFoldMode();
+  const snapshot=api?.getSnapshot();
   const q = query.trim().toLowerCase();
 
   const foldedGroups = useMemo(() => {
     if (!snapshot) return [];
-    const rows: Array<{
-      folder: string;
-      primary: string;
-      members: string[];
-      kind: 'version' | 'atlas';
-    }> = [];
-    for (const folder of snapshot.folderFolds) {
-      for (const g of folder.foldedGroups) {
-        rows.push({
-          folder: folder.folderRelPath || '根目录',
-          primary: g.primaryRelPath,
-          members: g.hiddenRelPaths,
-          kind: 'version',
-        });
-      }
-      for (const a of folder.atlasGroups) {
-        rows.push({
-          folder: folder.folderRelPath || '根目录',
-          primary: a.coverRelPath,
-          members: a.memberRelPaths.filter((m) => m !== a.coverRelPath),
-          kind: 'atlas',
-        });
-      }
-    }
+    const rows = snapshot.folderFolds.flatMap(folder=>[...fileGroups(snapshot,folder)].map(([primary,group])=>({
+      folder:folder.folderRelPath || '根目录',primary,members:group.members,kind:group.label,
+    })));
     if (!q) return rows;
     return rows.filter(
       (r) =>
@@ -148,6 +118,17 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
     );
   }, [q, snapshot]);
 
+  if (!api) {
+    return (
+      <div className="p-3 text-xs text-muted-foreground">
+        项目智能分析插件未启用。
+      </div>
+    );
+  }
+
+  const enabled = api.isEnabled();
+  const analyzing = api.isAnalyzing();
+  const foldMode = api.getFoldMode();
   const foldedTotal = snapshot
     ? Math.max(0, snapshot.totalFiles - snapshot.visibleFilesAfterFold)
     : 0;
@@ -190,12 +171,13 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
               disabled={analyzing}
               onClick={() => void api.analyzeNow()}
             >
-              重析
+              重新分析
             </button>
           ) : null}
         </div>
       </div>
 
+      {enabled && api && snapshot && <MaterialDetails key={snapshot.rootPath} api={api} snapshot={snapshot} />}
       {!enabled || !snapshot ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border p-4 text-center text-muted-foreground">
           <p className="m-0 text-xs">
@@ -270,14 +252,14 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                             {baseName(group.primary)}
                           </div>
                           <div className="truncate text-[10px] text-muted-foreground">
-                            {group.folder} · {group.kind === 'atlas' ? '图集' : '版本/同图'} · 含{' '}
+                            {group.folder} · {group.kind} · 含{' '}
                             {group.members.length + 1} 项
                           </div>
                         </div>
                         <button
                           type="button"
                           className="fl-toolbar-btn shrink-0 text-[10px]"
-                          onClick={() => api.toggleFoldGroup(group.primary)}
+                          disabled={!foldMode} onClick={() => api.toggleFoldGroup(group.primary)}
                         >
                           {expanded ? '收起' : '展开'}
                         </button>
@@ -359,7 +341,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                             type="button"
                             className="text-rose-400 hover:underline"
                             onClick={() =>
-                              void api.rejectEdge(edge.sourceRelPath, edge.targetRelPath)
+                              void api.rejectEdge(edge.sourceRelPath, edge.targetRelPath, edge.kind)
                             }
                           >
                             拒绝

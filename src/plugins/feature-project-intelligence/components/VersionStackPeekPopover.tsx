@@ -244,6 +244,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
     name: row.name,
     thumbUrl: thumbMap.get(row.id),
     role: row.role.label,
+    temporary:true,
     sourceId: target.sourceId,
   });
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
@@ -264,7 +265,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
         className="fl-vpeek-popover"
         data-testid="version-stack-peek"
         role="dialog"
-        aria-label={`${target.title} 版本速览`}
+        aria-label={`${target.title} 文件组成员`}
         style={{
           left: `min(${left}px, max(12px, 100vw - ${POPOVER_WIDTH + 12}px))`,
           top: `min(${top}px, max(12px, 100vh - ${POPOVER_HEIGHT + 12}px))`,
@@ -285,7 +286,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
           <button
             type="button"
             className="fl-vpeek-close"
-            aria-label="关闭版本速览"
+            aria-label="关闭成员详情"
             onClick={() => api.closeVersionPeek()}
           >
             ×
@@ -363,7 +364,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
                     openBottomLineageIfAvailable(ctx);
                   }}
                 >
-                  演化链
+                  查看上下游
                 </button>
                 <button
                   type="button"
@@ -382,23 +383,10 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
 
         <div className="fl-vpeek-footer">
           <span>{api.getFoldMode() ? '精简模式' : '全部文件模式'}</span>
-          <button
-            type="button"
-            className="fl-toolbar-btn"
-            onClick={() => {
-              if (!api.getFoldMode()) {
-                api.setFoldMode(true);
-                if (api.isFoldGroupExpanded(target.primaryRelPath))
-                  api.toggleFoldGroup(target.primaryRelPath);
-              } else api.toggleFoldGroup(target.primaryRelPath);
-            }}
-          >
-            {!api.getFoldMode()
-              ? '恢复精简模式'
-              : isExpandedInFolder
-                ? '在目录中收起全部'
-                : '在目录中展开全部'}
-          </button>
+          {api.getFoldMode() && <button type="button" className="fl-toolbar-btn"
+            onClick={() => api.toggleFoldGroup(target.primaryRelPath)}>
+            {isExpandedInFolder ? '收起此组' : '展开此组'}
+          </button>}
         </div>
       </div>
     </div>

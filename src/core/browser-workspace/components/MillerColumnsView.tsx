@@ -1,3 +1,4 @@
+import {openClassicNativeMenu,toPhysicalScreenPos} from './nativeMenu';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
 import FileIcon from 'kubai-icons-react/line/icons/file';
@@ -21,8 +22,6 @@ import type { FrontendKernel } from '../../kernel/kernel';
 import { getParentPath, splitPathBreadcrumbs } from '../../shell/projectStore';
 import {
   BrowserContextMenu,
-  openClassicNativeMenu,
-  toPhysicalScreenPos,
   type BrowserContextMenuRequest,
 } from './BrowserContextMenu';
 
@@ -124,7 +123,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   const [loadingCols, setLoadingCols] = useState<Set<string>>(() => new Set());
   const [filterText, setFilterText] = useState('');
   const [menu, setMenu] = useState<BrowserContextMenuRequest | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
+  const [renameDraft, setRenameDraft] = useState<string|null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
@@ -207,13 +206,18 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     return allLoadedItems.find((it) => defaultNormalizePath(it.path) === norm) ?? null;
   }, [allLoadedItems, selectedPath]);
 
+  const [editingId,setEditingId]=useState(renamingItemId);
+  if(editingId!==renamingItemId){
+    setEditingId(renamingItemId);
+    setRenameDraft(null);
+  }
   // Focus & select stem when inline rename starts in Miller columns
   useEffect(() => {
     if (!renamingItemId) return;
     const norm = defaultNormalizePath(renamingItemId);
     const target = allLoadedItems.find((it) => defaultNormalizePath(it.path) === norm);
     if (!target) return;
-    setRenameDraft(target.name);
+
     window.setTimeout(() => {
       const input = renameInputRef.current;
       if (!input) return;
@@ -237,7 +241,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   }, [pendingSelectPath, allLoadedItems, onSelectItem, onRenamingChange, onPendingSelectConsumed]);
 
   const commitRename = async (item: FileBrowserItem) => {
-    const trimmed = renameDraft.trim();
+    const trimmed = (renameDraft??item.name).trim();
     onRenamingChange?.(null);
     if (!trimmed || trimmed === item.name || !onRenameItem) {
       return;
@@ -320,7 +324,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     for (const seg of breadcrumbs) {
       const key = `${defaultNormalizePath(seg.path)}#${refreshTick}#${showHidden}`;
       if (columnCache.has(key)) continue;
-      setLoadingCols((prev) => new Set(prev).add(key));
+
       void kernel.bridge
         .invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
           parentPath: seg.path,
@@ -344,14 +348,6 @@ export const MillerColumnsView = memo(function MillerColumnsView({
             next.set(key, []);
             return next;
           });
-        })
-        .finally(() => {
-          if (!alive) return;
-          setLoadingCols((prev) => {
-            const next = new Set(prev);
-            next.delete(key);
-            return next;
-          });
         });
     }
     return () => {
@@ -371,7 +367,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   // Auto-scroll right to reveal the newest column
   useEffect(() => {
     const el = scrollerRef.current;
-    if (el) {
+    if (el && breadcrumbs.length) {
       el.scrollLeft = el.scrollWidth;
     }
   }, [breadcrumbs.length]);
@@ -433,7 +429,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
           breadcrumbs.map((seg, colIdx) => {
             const key = `${defaultNormalizePath(seg.path)}#${refreshTick}#${showHidden}`;
             const rawEntries = columnCache.get(key) ?? [];
-            const isLoading = loadingCols.has(key);
+            const isLoading = !columnCache.has(key) || loadingCols.has(key);
             const isLastCol = colIdx === breadcrumbs.length - 1;
             const nextSegKey =
               colIdx < breadcrumbs.length - 1
@@ -493,7 +489,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                               type="text"
                               className="fl-fb-rename-input"
                               aria-label="重命名"
-                              value={renameDraft}
+                              value={renameDraft??item.name}
                               onClick={(e) => e.stopPropagation()}
                               onDoubleClick={(e) => e.stopPropagation()}
                               onChange={(e) => setRenameDraft(e.target.value)}

@@ -1,0 +1,173 @@
+[
+  {
+    "kind": "file",
+    "action": "right",
+    "id": "n501",
+    "before": [
+      74,
+      926,
+      1,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit": {
+      "id": "n501",
+      "classname": "fl-rf-card-header",
+      "title": null
+    },
+    "native_present": 1,
+    "hover": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit_after_hover": {
+      "id": "n501",
+      "classname": "fl-rf-card-header"
+    },
+    "after": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "menu": "文件\nsample-1.txt\n快速预览\nSpace\n定位到视图\n创建副本\nCtrl+D\n重命名\nF2\n在文件管理器中定位\n复制文件路径\n记录发出 / 客户确认…\n锁定\nLock\n删除\nDel",
+    "lightbox": null,
+    "image": [],
+    "paths_preserved": true,
+    "assets_unchanged": true
+  },
+  {
+    "kind": "image",
+    "action": "double",
+    "id": "n500",
+    "before": [
+      74,
+      926,
+      1,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit": {
+      "id": "n500",
+      "classname": "fl-rf-image-thumb",
+      "title": null
+    },
+    "native_present": 1,
+    "hover": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit_after_hover": {
+      "id": "n500",
+      "classname": "fl-rf-image-thumb"
+    },
+    "after": [
+      1000,
+      0,
+      0,
+      1000,
+      [
+        "n500"
+      ],
+      0.0865409
+    ],
+    "menu": null,
+    "lightbox": "sample-0.png\nPNG\nEsc 关闭",
+    "image": [
+      {
+        "alt": "sample-0.png",
+        "complete": true,
+        "w": 1,
+        "h": 1
+      }
+    ],
+    "paths_preserved": true,
+    "assets_unchanged": true
+  },
+  {
+    "kind": "file",
+    "action": "drag",
+    "id": "n501",
+    "before": [
+      74,
+      926,
+      1,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit": {
+      "id": "n501",
+      "classname": "fl-rf-card-header",
+      "title": null
+    },
+    "native_present": 1,
+    "hover": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit_after_hover": {
+      "id": "n501",
+      "classname": "fl-rf-card-header"
+    },
+    "after": [
+      1000,
+      0,
+      0,
+      1000,
+      [
+        "n501"
+      ],
+      0.0865409
+    ],
+    "menu": null,
+    "lightbox": null,
+    "image": [],
+    "paths_preserved": true,
+    "assets_unchanged": true,
+    "drag_before": {
+      "x": 728.339599609375,
+      "y": 500.05096435546875,
+      "width": 17.3082275390625,
+      "height": 10.384918212890625
+    },
+    "drag_mid": {
+      "x": 771.6100463867188,
+      "y": 529.0509643554688,
+      "width": 17.30816650390625,
+      "height": 10.38494873046875
+    },
+    "drag_end": {
+      "x": 771.6100463867188,
+      "y": 529.0509643554688,
+      "width": 17.30816650390625,
+      "height": 10.38494873046875
+    },
+    "expected": {
+      "x": 5849.999962761466,
+      "y": 2815.101668690758
+    },
+    "persisted": {
+      "x": 5850.0,
+      "y": 2815.1017441860467
+    },
+    "saved": true,
+    "quiet": true
+  }
+]

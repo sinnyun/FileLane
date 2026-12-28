@@ -169,7 +169,7 @@ export function FileBrowserView({
   const [innerZoom, setInnerZoom] = useState(150);
   const [innerSelected, setInnerSelected] = useState<Set<string>>(() => new Set());
   const [innerRenamingId, setInnerRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
+  const [renameDraft, setRenameDraft] = useState<string|null>(null);
   const [closedGroups, setClosedGroups] = useState<string[]>([]);
   const [limit, setLimit] = useState(180);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -226,11 +226,15 @@ export function FileBrowserView({
   );
 
   // Reset pagination & closed groups when resetKey changes
-  useEffect(() => {
+  const [previousKey,setPreviousKey]=useState(resetKey);
+  if(previousKey!==resetKey){
+    setPreviousKey(resetKey);
     setLimit(180);
     setClosedGroups([]);
-    anchorIdRef.current = null;
-  }, [resetKey]);
+  }
+  useEffect(()=>{
+    if(previousKey===resetKey)anchorIdRef.current=null;
+  },[previousKey,resetKey]);
 
   const { expression, error: queryError } = useMemo(
     () => (disableInternalQueryFilter ? { expression: null, error: null } : tryParseQueryExpression(query)),
@@ -323,17 +327,19 @@ export function FileBrowserView({
     [visibleItems, selectedIds],
   );
 
+  const [editingId,setEditingId]=useState(renamingId);
+  if(editingId!==renamingId){
+    setEditingId(renamingId);
+    setRenameDraft(null);
+  }
   // Focus & select stem when inline rename starts
   useEffect(() => {
     if (!renamingId) {
       return;
     }
     const target = items.find((it) => it.id === renamingId);
-    if (!target) {
-      setRenamingId(null);
-      return;
-    }
-    setRenameDraft(target.name);
+    if (!target) return;
+
     window.setTimeout(() => {
       const input = renameInputRef.current;
       if (!input) return;
@@ -341,10 +347,10 @@ export function FileBrowserView({
       const stem = getFileStem(target.name, target.isDir);
       input.setSelectionRange(0, stem.length);
     }, 0);
-  }, [renamingId, items, setRenamingId]);
+  }, [renamingId, items]);
 
   const commitRename = async (item: FileBrowserItem) => {
-    const trimmed = renameDraft.trim();
+    const trimmed = (renameDraft??item.name).trim();
     setRenamingId(null);
     if (!trimmed || trimmed === item.name || !onRenameItem) {
       return;
@@ -688,7 +694,7 @@ export function FileBrowserView({
           ref={renameInputRef}
           type="text"
           className="fl-fb-rename-input"
-          value={renameDraft}
+          value={renameDraft??item.name}
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
           onChange={(e) => setRenameDraft(e.target.value)}

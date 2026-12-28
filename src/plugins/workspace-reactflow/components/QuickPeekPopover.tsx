@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from 'react';
 import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
 import LayersIcon from 'kubai-icons-react/line/icons/layers';
 import XIcon from 'kubai-icons-react/line/icons/x';
@@ -10,6 +10,8 @@ import { VirtualScrollGrid } from '@shared/VirtualScrollGrid';
 import type { FolderChildrenPage, QuickPeekMode } from '../types/workspaceActions';
 
 export interface QuickPeekPopoverProps {
+  docked?:boolean;
+  onDockChange?:(value:boolean)=>void;
   item: CanvasItem;
   mode: QuickPeekMode;
   anchorX: number;
@@ -48,6 +50,7 @@ function leafName(path: string): string {
  * - Clamps position inside the viewport
  */
 export function QuickPeekPopover({
+  docked=false,onDockChange,
   item,
   mode,
   anchorX,
@@ -83,12 +86,17 @@ export function QuickPeekPopover({
     requestKey: string;
     entries: IndexedEntrySummary[];
     total: number;
+    failure?:string;
   }>({
     requestKey: '',
     entries: [],
     total: 0,
   });
+  const [retry,setRetry]=useState(0);
+  const pageRequest=useMemo(()=>({path:requestKey,attempt:retry}),[requestKey,retry]);
+  const [selectedPath,setSelectedPath]=useState<string|null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const firstPage=useEffectEvent((path:string)=>listFolderChildren!(path,0,LAZY_PAGE_SIZE));
 
   const handleClose = useCallback(() => {
     setClosing(true);
@@ -96,30 +104,31 @@ export function QuickPeekPopover({
   }, [onClose]);
 
   useEffect(() => {
-    if (!requestKey || !listFolderChildren) {
+    const path=pageRequest.path;
+    if (!path) {
       return;
     }
     let cancelled = false;
-    void listFolderChildren(requestKey, 0, LAZY_PAGE_SIZE)
+    void firstPage(path)
       .then((page) => {
         if (cancelled) {
           return;
         }
         setLazyState({
-          requestKey,
+          requestKey:path,
           entries: page.entries,
           total: page.totalCount,
         });
       })
       .catch(() => {
         if (!cancelled) {
-          setLazyState({ requestKey, entries: [], total: 0 });
+          setLazyState({ requestKey:path, entries: [], total: 0, failure:'目录读取失败，请检查访问权限。' });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [listFolderChildren, requestKey]);
+  }, [pageRequest]);
 
   const lazyMatched = Boolean(requestKey) && lazyState.requestKey === requestKey;
   const lazyEntries = useMemo(
@@ -150,17 +159,21 @@ export function QuickPeekPopover({
         });
         setLoadingMore(false);
       })
-      .catch(() => setLoadingMore(false));
+      .catch(() => {
+        setLazyState(prev=>prev.requestKey===requestKey?{...prev,failure:'下一页读取失败。'}:prev);
+        setLoadingMore(false);
+      });
   }, [lazyEntries.length, lazyMatched, lazyTotal, listFolderChildren, loadingMore, requestKey]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
         handleClose();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey,true);
+    return () => window.removeEventListener('keydown', onKey,true);
   }, [handleClose]);
 
   const lazyThumbMap = useSyncExternalStore(
@@ -225,6 +238,7 @@ export function QuickPeekPopover({
     [lazyEntryById, requestFolderThumbnails],
   );
 
+
   const panelWidth = mode === 'version' ? 620 : POPOVER_WIDTH;
   const panelHeight = mode === 'version' ? 510 : POPOVER_HEIGHT;
   const left =
@@ -247,8 +261,9 @@ export function QuickPeekPopover({
       data-canvas-drag-source=""
       className={closing ? 'fl-rf-quickpeek is-closing' : 'fl-rf-quickpeek'}
       style={{
-        left,
-        top,
+        left: docked ? undefined : left,
+        right: docked ? 12 : undefined,
+        top: docked ? 60 : top,
         width: panelWidth,
         maxWidth: 'calc(100vw - 24px)',
         maxHeight: `min(${panelHeight}px, calc(100vh - 24px))`,
@@ -271,6 +286,7 @@ export function QuickPeekPopover({
             </span>
           ) : null}
         </div>
+        {mode === 'folder' && onDockChange && <button type="button" className="fl-rf-folder-mode-pill" onClick={() => onDockChange?.(!docked)}>{docked ? '浮窗' : '固定到右侧'}</button>}
         <button
           type="button"
           className="fl-rf-icon-btn"
@@ -281,7 +297,7 @@ export function QuickPeekPopover({
         </button>
       </div>
 
-      <div className="fl-rf-quickpeek-tabs" role="tablist">
+      {item.kind === 'folder' && versions.length > 0 && <div className="fl-rf-quickpeek-tabs"  role="tablist">
         <button
           type="button"
           role="tab"
@@ -300,7 +316,7 @@ export function QuickPeekPopover({
         >
           版本封面
         </button>
-      </div>
+      </div>}
 
       {mode === 'folder' ? (
         <div className="fl-rf-quickpeek-body fl-rf-quickpeek-body--virtual">
@@ -322,7 +338,13 @@ export function QuickPeekPopover({
             </div>
           ) : null}
 
-          {effectiveItems.length === 0 ? (
+          {lazyMatched && lazyState.failure && <div role="alert">{lazyState.failure}
+            <button type="button" onClick={()=>{
+              if(lazyEntries.length)loadMore();
+              else {setLazyState({requestKey:'',entries:[],total:0});setRetry(n=>n+1);}
+            }}>重试</button>
+          </div>}
+          {effectiveItems.length === 0 && lazyMatched && lazyState.failure ? null : effectiveItems.length === 0 ? (
             <div className="fl-rf-quickpeek-empty">
               {isInitialLoading || loadingMore ? '正在读取目录…' : '当前项目暂无子文件'}
             </div>
@@ -335,13 +357,14 @@ export function QuickPeekPopover({
               className="fl-rf-quickpeek-virtual"
               getKey={(child) => child.id}
               onVisibleItemsChange={handleVisibleChange}
-              onEndReached={loadMore}
+              onEndReached={lazyState.failure ? undefined : loadMore}
               renderItem={(child) => {
                 const badge = getFormatBadge(child);
                 const isSubFolder = (child.kind === 'folder' || child.kind === 'group') && Boolean(child.sourcePath);
                 return (
                   <div
                     className="fl-rf-quickpeek-img-card"
+                    style={selectedPath && selectedPath===child.sourcePath?{outline:'2px solid var(--primary, #5794ed)',outlineOffset:-2}:undefined}
                     title={
                       isSubFolder
                         ? `点击进入「${child.title}」`
@@ -358,6 +381,7 @@ export function QuickPeekPopover({
                           stack: prev.rootKey === rootKey ? [...prev.stack, nextPath] : [nextPath],
                         }));
                       } else {
+                        setSelectedPath(child.sourcePath);
                         onOpenLightbox(child);
                       }
                     }}

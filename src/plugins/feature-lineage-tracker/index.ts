@@ -60,6 +60,12 @@ export const featureLineageTrackerPlugin: FrontendPluginDefinition = {
         ctx.on('canvas:items-added', rebuild),
         ctx.on('canvas:items-updated', rebuild),
         ctx.on('workspace:switched', rebuild),
+        ctx.canvasState.subscribeNonViewport((next,previous)=>{
+          if (next.rootPath===previous.rootPath) return;
+          panelApi.setOpen(false);
+          panelApi.pinCenter(null);
+          for (const id of panelApi.getState().compareIds) panelApi.removeCompare(id);
+        }),
       ];
 
       rebuild();

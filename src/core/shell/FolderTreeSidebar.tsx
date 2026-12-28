@@ -366,6 +366,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
     if (activeTab !== 'canvas') {
       return;
     }
+    const pending:string[]=[];
     for (const root of canvasRoots) {
       const sourcePath = root.item.sourcePath;
       if (!sourcePath) {
@@ -373,9 +374,12 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
       }
       const key = normalizePathKey(sourcePath);
       if (!dirCache.has(key)) {
-        void loadDirectory(sourcePath);
+        pending.push(sourcePath);
       }
     }
+    if (!pending.length)return;
+    const frame=requestAnimationFrame(()=>{for(const path of pending)void loadDirectory(path);});
+    return ()=>cancelAnimationFrame(frame);
   }, [activeTab, canvasRoots, dirCache, loadDirectory]);
 
   const toggleCanvasExpand = useCallback(

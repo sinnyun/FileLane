@@ -6,6 +6,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { stageCommands } from '@core/services/stageCommands';
 import { getWorkingToggleSize, markWorkingFile } from './workingFiles';
 import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, IndexedEntrySummary, Point2D } from '@shared/domain';
@@ -334,8 +335,6 @@ export function useWorkspaceActions({
           ctx.ui.pushToast(`已处于最终阶段「${nextStage}」`, 'info', 1800);
           return;
         }
-        const now = Date.now();
-        const nextId = `stage-${now}-${Math.floor(Math.random() * 1000)}`;
         const activeFrame = swimlaneFrameRef.current;
         const targetLane = activeFrame?.lanes.find((lane) => lane.stage === nextStage);
         const nextPos = targetLane
@@ -344,77 +343,9 @@ export function useWorkspaceActions({
               x: source.position.x + source.size.width + 90,
               y: source.position.y,
             };
-        const nextMeta: CanvasItem['metadata'] = {
-          ...source.metadata,
-          stage: nextStage,
-          promotedFrom: source.id,
-        };
-        delete nextMeta.locked;
-        const nextItem: CanvasItem = {
-          ...source,
-          id: nextId,
-          parentGroupId: null,
-          position: nextPos,
-          zIndex: Math.max(1, source.zIndex + 1),
-          metadata: nextMeta,
-        };
-        const nextRel: CanvasRelation = {
-          id: `rel-stage-${now}`,
-          sourceId: source.id,
-          targetId: nextId,
-          kind: source.kind === 'image' || source.kind === 'file' ? 'derived' : 'link',
-          label: nextStage,
-        };
-        const nextRelations = new Map(stateSnap.relations);
-        nextRelations.set(nextRel.id, nextRel);
-        ctx.canvasState.commitGraph({
-          upserts: [nextItem],
-          relations: nextRelations,
-        });
-        ctx.canvasState.setSelection([nextId], false);
-        ctx.ui.pushToast(`已推进至「${nextStage}」并建立连线`, 'success', 2200);
+        stageCommands(ctx).advanceItemStage(itemId,nextPos);
       },
-      branchItem: (itemId) => {
-        const stateSnap = ctx.canvasState.getState();
-        const source = stateSnap.items.get(itemId);
-        if (!source) {
-          return;
-        }
-        const now = Date.now();
-        const branchId = `branch-${now}-${Math.floor(Math.random() * 1000)}`;
-        const branchMeta: CanvasItem['metadata'] = { ...source.metadata, branchedFrom: source.id };
-        delete branchMeta.locked;
-        const branchItem: CanvasItem = {
-          ...source,
-          id: branchId,
-          title: `${source.title} (分支)`,
-          position: {
-            x: source.position.x + source.size.width + 90,
-            y: source.position.y + source.size.height + 40,
-          },
-          zIndex: source.zIndex + 1,
-          metadata: branchMeta,
-        };
-        const branchRel: CanvasRelation = {
-          id: `rel-branch-${now}`,
-          sourceId: source.id,
-          targetId: branchId,
-          kind: 'derived',
-          label: '分支',
-        };
-        const nextRelations = new Map(stateSnap.relations);
-        nextRelations.set(branchRel.id, branchRel);
-        ctx.canvasState.commitGraph({ upserts: [branchItem], relations: nextRelations });
-        ctx.canvasState.setSelection([branchId], false);
-        const branchTaskId = ctx.tasks.startTask({
-          category: 'copy',
-          title: `复制分支 · ${source.title}`,
-          total: 1,
-          completed: 1,
-        });
-        ctx.tasks.completeTask(branchTaskId, `已生成「${branchItem.title}」`);
-        ctx.ui.pushToast(`已从「${source.title}」创建分支并建立连线`, 'success', 2200);
-      },
+      branchItem: (itemId) => { stageCommands(ctx).branchItem(itemId); },
       focusContainer: (itemId) => {
         setFocusedContainerId(itemId);
         setQuickPeek(null);
@@ -430,7 +361,8 @@ export function useWorkspaceActions({
         setQuickPeek(request);
       },
       toggleSideExpand: (folderId) => {
-        setSideExpandFolderId((prev) => (prev === folderId ? null : folderId));
+        setSideExpandFolderId(folderId);
+        setQuickPeek({itemId:folderId,mode:'folder',anchorX:240,anchorY:160});
       },
       openLightbox: (item) => {
         setLightboxItem(item);
@@ -483,6 +415,8 @@ export function useWorkspaceActions({
           );
         };
 
+        const materialTarget = (e:PointerEvent) =>
+          document.elementFromPoint?.(e.clientX,e.clientY)?.closest<HTMLElement>('[data-material-chip]')?.dataset.materialChip;
         const workingTarget = (moveOrUp: PointerEvent) => {
           const panel = getWorkingTargetEl(moveOrUp);
           if (!panel) return null;
@@ -534,6 +468,7 @@ export function useWorkspaceActions({
             displayUrl: childItem.displayUrl,
             x: moveEvent.clientX,
             y: moveEvent.clientY,
+            materialTarget:materialTarget(moveEvent),
             workingTarget: working !== null,
             canDrop,
           });
@@ -549,6 +484,12 @@ export function useWorkspaceActions({
             };
             window.addEventListener('click', suppress, { capture: true, once: true });
             window.setTimeout(() => window.removeEventListener('click', suppress, true), 0);
+          }
+          const material = dragging && materialTarget(upEvent);
+          if(material){
+            cleanup();
+            if(childItem.sourcePath && !childItem.archiveSource) void getProjectIntelligenceService(ctx)?.appendMaterial?.(childItem.sourcePath,material);
+            return;
           }
           const working = dragging ? workingTarget(upEvent) : null;
           if (working !== null) {
@@ -863,8 +804,10 @@ export function useWorkspaceActions({
           getLineagePanelService(ctx)?.setOpen(true);
         }
       },
-      openLineagePanel: () => {
-        getLineagePanelService(ctx)?.setOpen(true);
+      openLineagePanel: (folder) => {
+        const panel = getLineagePanelService(ctx);
+        if(folder !== undefined && panel?.showPairs) panel.showPairs(folder);
+        else panel?.setOpen(true);
       },
     }),
     [

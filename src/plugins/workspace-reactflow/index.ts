@@ -1,3 +1,4 @@
+import {openQuickLook} from '@core/services/quickLook';
 import {canvasSettings} from './settings';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { ReactFlowWorkspace } from './components/ReactFlowWorkspace';
@@ -32,10 +33,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
           if (!item) {
             return;
           }
-          void ctx.bridge.invoke('host:open-quicklook', { item }).catch((err: unknown) => {
-            const msg = err instanceof Error ? err.message : String(err);
-            ctx.ui.pushToast(`无法打开预览：${msg}`, 'error', 2400);
-          });
+          void openQuickLook(ctx,item);
         },
       });
 

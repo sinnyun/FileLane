@@ -21,6 +21,7 @@ import type {
 
 export const IPC_COMMANDS = {
   HOST_GET_INFO: 'host:get-info',
+  HOST_FILE_IDENTITIES: 'host:file-identities',
   HOST_OPEN_WORKSPACE: 'host:open-workspace',
   HOST_SAVE_WORKSPACE: 'host:save-workspace',
   HOST_READ_PLUGINS_CONFIG: 'host:read-plugins-config',
@@ -97,12 +98,16 @@ export interface IpcCommandMap {
     request: EmptyRequest | void;
     response: HostInfo;
   };
+  [IPC_COMMANDS.HOST_FILE_IDENTITIES]: {
+    request: {paths: string[]};
+    response: (string|null)[];
+  };
   [IPC_COMMANDS.HOST_OPEN_WORKSPACE]: {
     request: { path: string };
     response: WorkspaceDocument;
   };
   [IPC_COMMANDS.HOST_SAVE_WORKSPACE]: {
-    request: { path: string; document: WorkspaceDocument };
+    request: { path: string; document: WorkspaceDocument; expected?: {v1:string|null;v2:string|null} };
     response: { saved: boolean; path: string };
   };
   [IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG]: {

@@ -8,6 +8,7 @@ import type {
   ProjectIntelligenceConfig,
 } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
+import { MaterialDetails } from './components/MaterialDetails';
 import { DeliveryModal } from './components/DeliveryModal';
 import { FoldModeToolbarButton } from './components/FoldModeToolbarButton';
 import { FolderRuleModal } from './components/FolderRuleModal';
@@ -131,6 +132,10 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
       const folderViews = new Map<string, ReturnType<typeof computeFolderView>>();
       let folderRevision = -1;
       const api: ProjectIntelligenceApi = {
+        renderMaterialDetails: () => {
+          const snapshot=api.getSnapshot();
+          return snapshot ? createElement(MaterialDetails,{api,snapshot,key:snapshot.rootPath,bottom:true}) : null;
+        },
         getSnapshot: () => (store.config.enabled === true ? store.snapshot : null),
         isEnabled: () => store.config.enabled === true,
         setEnabled: async (enabled: boolean) => {
@@ -166,6 +171,32 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         },
         isAnalyzing: () => store.analyzing,
         getConfig: () => store.config,
+        removeMaterialMembership: async (relPath, name) => {
+          const overrides = store.config.overrides;
+          const current = overrides.fileMaterials[relPath];
+          if (!current?.includes(name) || store.snapshot?.rootPath !== ctx.canvasState.getState().rootPath) return;
+          const fileMaterials = {...overrides.fileMaterials, [relPath]: current.filter(value=>value!==name)};
+          store.config = {...store.config,overrides:{...overrides,fileMaterials}};
+          syncConfigToDocument();
+          store.notify();
+          if(!await analyzeNow()) ctx.ui.pushToast('归属已移除，重新分析失败，请重试','warning',2400);
+        },
+        appendMaterial: async (path, name) => {
+          const relPath = toProjectRelPath(store.snapshot?.rootPath??null,path);
+          const file = store.snapshot?.files.find(f=>f.relPath===relPath);
+          if (!file || file.isBackup || file.isNoise || !name || store.snapshot?.rootPath !== ctx.canvasState.getState().rootPath){
+            ctx.ui.pushToast('此文件暂不可追加物料归属','info',2000); return;
+          }
+          const overrides = store.config.overrides;
+          const current = overrides.fileMaterials[relPath] ?? file.materials;
+          if (current.includes(name)){ctx.ui.pushToast('文件已属于该物料','info',1600);return;}
+          store.config = {...store.config, overrides: {...overrides, fileMaterials:{
+            ...overrides.fileMaterials, [relPath]: [...current,name],
+          }}};
+          syncConfigToDocument();
+          store.notify();
+          if(!await analyzeNow()) ctx.ui.pushToast('归属已记录，重新分析失败，请重试','warning',2400);
+        },
         getDefaultRules: () => store.defaultRules,
         getFoldMode: () => store.foldMode,
         setFoldMode: (enabled) => {
@@ -190,7 +221,7 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           if (mode === 'tracks') {
             const activeRoot = ctx.canvasState.getState().rootPath;
             if (!activeRoot && !store.snapshot) {
-              ctx.ui.pushToast('请先打开一个项目或本地文件夹，再查看「物料轨道」', 'info', 2400);
+              ctx.ui.pushToast('请先打开一个项目或本地文件夹，再查看「物料看板」', 'info', 2400);
             } else if (activeRoot) {
               if (store.config.enabled !== true) {
                 store.config = { ...store.config, enabled: true };
@@ -305,10 +336,10 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         confirmEdge: async (sourceRelPath, targetRelPath, kind?: EvolutionKind) => {
           const rootPath = store.snapshot?.rootPath ?? ctx.canvasState.getState().rootPath;
           const prevConfirmed = store.config.overrides.confirmedEdges.filter(
-            (e) => !(e.sourceRelPath === sourceRelPath && e.targetRelPath === targetRelPath),
+            (e) => !(e.sourceRelPath === sourceRelPath && e.targetRelPath === targetRelPath && (!kind || !e.kind || e.kind === kind)),
           );
           const prevRejected = store.config.overrides.rejectedEdges.filter(
-            (e) => !(e.sourceRelPath === sourceRelPath && e.targetRelPath === targetRelPath),
+            (e) => !(e.sourceRelPath === sourceRelPath && e.targetRelPath === targetRelPath && (!kind || !e.kind || e.kind === kind)),
           );
           store.config = {
             ...store.config,
@@ -323,12 +354,13 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
             store.notify();
             return;
           }
+          const request = store.config.overrides;
           try {
             const snapshot = await ctx.bridge.invoke(IPC_COMMANDS.INTEL_SET_CONFIG, {
               rootPath,
               config: store.config,
             });
-            if (!disposed) {
+            if (!disposed && rootPath === ctx.canvasState.getState().rootPath && store.config.overrides.confirmedEdges === request.confirmedEdges) {
               store.snapshot = snapshot;
               store.notify();
               ctx.ui.pushToast('已确认该演化关系', 'success', 1600);
@@ -337,20 +369,20 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
             store.notify();
           }
         },
-        rejectEdge: async (sourceRelPath, targetRelPath) => {
+        rejectEdge: async (sourceRelPath, targetRelPath, kind) => {
           const rootPath = store.snapshot?.rootPath ?? ctx.canvasState.getState().rootPath;
           const prevConfirmed = store.config.overrides.confirmedEdges.filter(
-            (e) => !(e.sourceRelPath === sourceRelPath && e.targetRelPath === targetRelPath),
+            (e) => !(e.sourceRelPath === sourceRelPath && e.targetRelPath === targetRelPath && (!kind || !e.kind || e.kind === kind)),
           );
           const prevRejected = store.config.overrides.rejectedEdges.filter(
-            (e) => !(e.sourceRelPath === sourceRelPath && e.targetRelPath === targetRelPath),
+            (e) => !(e.sourceRelPath === sourceRelPath && e.targetRelPath === targetRelPath && (!kind || !e.kind || e.kind === kind)),
           );
           store.config = {
             ...store.config,
             overrides: {
               ...store.config.overrides,
               confirmedEdges: prevConfirmed,
-              rejectedEdges: [...prevRejected, { sourceRelPath, targetRelPath }],
+              rejectedEdges: [...prevRejected, { sourceRelPath, targetRelPath, kind }],
             },
           };
           syncConfigToDocument();
@@ -358,12 +390,13 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
             store.notify();
             return;
           }
+          const request = store.config.overrides;
           try {
             const snapshot = await ctx.bridge.invoke(IPC_COMMANDS.INTEL_SET_CONFIG, {
               rootPath,
               config: store.config,
             });
-            if (!disposed) {
+            if (!disposed && rootPath === ctx.canvasState.getState().rootPath && store.config.overrides.confirmedEdges === request.confirmedEdges) {
               store.snapshot = snapshot;
               store.notify();
               ctx.ui.pushToast('已拒绝并永久屏蔽此推断关系', 'info', 1800);
@@ -685,10 +718,19 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         ctx.on('canvas:items-added', () => {
           pullPersistedConfigIfChanged();
         }),
-        ctx.canvasState.subscribeNonViewport(() => {
+        ctx.canvasState.subscribeNonViewport((next,prev) => {
+          const replay = next.rootPath===prev.rootPath && next.intelligence !== store.config &&
+            next.intelligence?.overrides !== prev.intelligence?.overrides;
           pullPersistedConfigIfChanged();
+          if (replay && store.config.enabled) void analyzeNow();
           const activeRoot = ctx.canvasState.getState().rootPath;
           const nextKey = activeRoot ? normalizePath(activeRoot).toLowerCase() : null;
+          if (next.rootPath !== prev.rootPath) {
+            store.activeMaterialLens=null;
+            store.inspectedFileRelPath=null;
+            store.canvasDisplayMode='spatial';
+            store.notify();
+          }
           if (nextKey !== lastAnalyzedRootKey) {
             if (debounceTimer !== null) {
               clearTimeout(debounceTimer);
@@ -718,6 +760,12 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           id: `${featureProjectIntelligenceManifest.id}-delivery-modal`,
           order: 41,
           component: DeliveryModal,
+        }),
+        ctx.ui.registerContextMenuItem({
+          id:'intel-show-tracks',label:'物料看板',order:27,group:'utility',
+          when:({targetIds})=>targetIds.length===0 && api.isEnabled(),
+          isChecked:()=>api.getCanvasDisplayMode()==='tracks',
+          onSelect:()=>api.toggleCanvasDisplayMode(),
         }),
         ctx.ui.registerContextMenuItem({
           id: 'intel-record-delivery',
@@ -778,13 +826,15 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
       ];
 
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !event.defaultPrevented) {
           if (store.versionPeekTarget !== null) {
+            event.preventDefault();
             store.versionPeekTarget = null;
             store.notify();
             return;
           }
           if (store.activeMaterialLens !== null) {
+            event.preventDefault();
             store.activeMaterialLens = null;
             store.notify();
           }

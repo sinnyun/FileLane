@@ -64,7 +64,15 @@ export interface CanvasRelation {
   targetHandle?: string | null;
 }
 
+export interface ObjectGraph {
+  identities?: Record<string,string>;
+  missing?: string[];
+  paths: Record<string, string>;
+  links: { id?:string; from: string; to: string; type: string; source?:'manual'; label?:string|null }[];
+}
 export interface WorkspaceDocument {
+  baseSavedAt?: string;
+  objectGraph?: ObjectGraph;
   version: number;
   name: string;
   rootPath: string | null;

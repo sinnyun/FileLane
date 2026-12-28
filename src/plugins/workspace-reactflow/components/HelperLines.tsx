@@ -1,6 +1,20 @@
-import type { CSSProperties } from 'react';
+import {
+  useState,
+  useImperativeHandle,
+  type Ref,
+  type Dispatch,
+  type SetStateAction,
+  type CSSProperties,
+} from 'react';
 import { ViewportPortal } from '@xyflow/react';
 import type { AssistGuide } from '@core/services/assist.service';
+
+export type GuideSetter = Dispatch<SetStateAction<AssistGuide[]>>;
+export function GuideLayer({ ref }: { ref: Ref<GuideSetter> }) {
+  const [guides, setGuides] = useState<AssistGuide[]>([]);
+  useImperativeHandle(ref, () => setGuides, []);
+  return <HelperLines guides={guides} />;
+}
 
 export function HelperLines({ guides }: { guides: readonly AssistGuide[] }) {
   if (guides.length === 0) {
@@ -10,19 +24,20 @@ export function HelperLines({ guides }: { guides: readonly AssistGuide[] }) {
     <ViewportPortal>
       {guides.map((guide, index) => {
         const length = Math.max(0, guide.to - guide.from);
-        const style: CSSProperties =
-          guide.axis === 'x'
-            ? { position: 'absolute', left: guide.value, top: guide.from, width: 1, height: length }
-            : {
-                position: 'absolute',
-                left: guide.from,
-                top: guide.value,
-                width: length,
-                height: 1,
-              };
+        const vertical = guide.axis === 'x';
+        const x = vertical ? guide.value : guide.from;
+        const y = vertical ? guide.from : guide.value;
+        const style: CSSProperties = {
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          width: vertical ? 1 : length,
+          height: vertical ? length : 1,
+          transform: `translate3d(${x}px, ${y}px, 0)`,
+        };
         return (
           <div
-            key={`${guide.axis}-${guide.value}-${index}`}
+            key={`${guide.axis}-${index}`}
             className={`fl-rf-guide fl-rf-guide--${guide.axis}`}
             style={style}
             data-guide-axis={guide.axis}

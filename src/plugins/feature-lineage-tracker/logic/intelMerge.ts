@@ -17,12 +17,13 @@ export interface IntelEdgeMeta {
 }
 
 export interface ProjectIntelligenceLike {
+  renderMaterialDetails?():import('react').ReactNode;
   getSnapshot(): IntelligenceSnapshot | null;
   getRevision(): number;
   subscribe(listener: () => void): () => void;
   getInspectedFileRelPath(): string | null;
   confirmEdge(sourceRelPath: string, targetRelPath: string, kind?: EvolutionKind): Promise<void>;
-  rejectEdge(sourceRelPath: string, targetRelPath: string): Promise<void>;
+  rejectEdge(sourceRelPath: string, targetRelPath: string, kind?: EvolutionKind): Promise<void>;
 }
 
 const EVOLUTION_KIND_LABELS: Record<EvolutionKind, string> = {
@@ -89,17 +90,23 @@ export function buildMergedLineageGraph(
   }
 
   // Map existing canvas items by normalized absolute path so we reuse real node IDs.
-  const nodeIdByAbsPath = new Map<string, string>();
+  const nodeIdByAbsPath = new Map<string, string[]>();
+  const selected = new Set(selectedIds);
   for (const [id, item] of canvasItems) {
     if (item.sourcePath) {
-      nodeIdByAbsPath.set(normalizePathKey(item.sourcePath), id);
+      const key = normalizePathKey(item.sourcePath);
+      const ids = nodeIdByAbsPath.get(key) ?? [];
+      ids.push(id);
+      nodeIdByAbsPath.set(key, ids);
     }
   }
 
   const nodeIdByRel = new Map<string, string>();
   for (const file of snapshot.files) {
     const absPath = joinRootRel(snapshot.rootPath, file.relPath);
-    const existingId = nodeIdByAbsPath.get(normalizePathKey(absPath));
+    const instances = nodeIdByAbsPath.get(normalizePathKey(absPath)) ?? [];
+    for (const id of instances) relPathByNodeId.set(id, file.relPath);
+    const existingId = instances.find(id => selected.has(id)) ?? instances[0];
     if (existingId) {
       nodeIdByRel.set(file.relPath, existingId);
       relPathByNodeId.set(existingId, file.relPath);
@@ -117,7 +124,7 @@ export function buildMergedLineageGraph(
     if (!sourceId || !targetId || sourceId === targetId) {
       continue;
     }
-    const relId = `intel-edge:${edge.sourceRelPath}→${edge.targetRelPath}`;
+    const relId = `intel-edge:${JSON.stringify([edge.kind, edge.sourceRelPath, edge.targetRelPath])}`;
     relations.set(relId, {
       id: relId,
       sourceId,

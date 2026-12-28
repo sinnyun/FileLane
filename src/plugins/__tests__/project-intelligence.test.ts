@@ -463,6 +463,35 @@ describe('feature-project-intelligence', () => {
     kernel.dispose();
   });
 
+  it('keeps separate decisions for each meaning of the same file pair',async()=>{
+    const kernel=new FrontendKernel();
+    kernel.registerPlugin(featureProjectIntelligencePlugin);
+    await kernel.boot({loadConfig:false});
+    try{
+      const api=kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
+      const snap=makeSnapshot();
+      kernel.state.setWorkspaceMeta('test',snap.rootPath);
+      api.setSnapshot(snap);
+      vi.spyOn(kernel.bridge,'invoke').mockResolvedValue(snap);
+      const dirty=vi.fn();
+      const unsubscribe=kernel.state.subscribeNonViewport(dirty);
+      await api.confirmEdge('draft','output','export');
+      await api.confirmEdge('draft','output','derive');
+      await api.rejectEdge('draft','output','derive');
+      expect(dirty).toHaveBeenCalled();
+      expect(api.getConfig().overrides.confirmedEdges.map(e=>e.kind)).toEqual(['export']);
+      expect(api.getConfig().overrides.rejectedEdges.map(e=>e.kind)).toEqual(['derive']);
+      expect(kernel.state.undo()).toBe(true);
+      expect(api.getConfig().overrides.confirmedEdges).toHaveLength(2);
+      const file=snap.files.find(f=>!f.isNoise&&!f.isBackup)!;
+      await api.appendMaterial(file.relPath,'新物料');
+      expect(api.getConfig().overrides.fileMaterials[file.relPath]).toEqual([...file.materials,'新物料']);
+      kernel.state.undo();
+      expect(api.getConfig().overrides.fileMaterials[file.relPath]).toBeUndefined();
+      unsubscribe();
+    }finally{kernel.dispose()}
+  });
+
   it('records delivery snapshots, persists config in WorkspaceDocument, and renders DeliveryModal', async () => {
     const kernel = new FrontendKernel();
     kernel.registerPlugin(featureProjectIntelligencePlugin);
@@ -761,7 +790,7 @@ describe('feature-project-intelligence', () => {
     expect(fileCard).toHaveClass('is-stacked');
     expect(fileCard).toHaveAttribute('data-stacked', 'true');
 
-    fireEvent.click(screen.getByRole('button', { name: '版本 3' }));
+    fireEvent.click(screen.getByRole('button', { name: '相关文件 3' }));
     const popover = screen.getByTestId('version-stack-peek');
     expect(popover).toBeInTheDocument();
     expect(screen.getByText('当前最新')).toBeInTheDocument();
@@ -786,9 +815,9 @@ describe('feature-project-intelligence', () => {
     });
 
     // Footer button toggles fold group expansion in directory
-    fireEvent.click(screen.getByRole('button', { name: '在目录中展开全部' }));
+    fireEvent.click(screen.getByRole('button', { name: '展开此组' }));
     expect(api.isFoldGroupExpanded('平面设计文件/制作文件/101-拱门-制作文件.cdr')).toBe(true);
-    expect(screen.getByRole('button', { name: '在目录中收起全部' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '收起此组' })).toBeInTheDocument();
 
     // Escape closes the popover
     act(() => {

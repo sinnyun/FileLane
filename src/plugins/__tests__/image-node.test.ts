@@ -301,6 +301,22 @@ describe('ImageNode proportional aspect-ratio display & resizing', () => {
     expect(frame.style.width).toBe('340px');
     expect(frame.style.height).toBe('100px');
 
+    act(() => {
+      kernel.ctx.emit('canvas:drag-positions', {
+        positions: [
+          { id: img.id, position: { x: -20, y: 70 } },
+          { id: note.id, position: { x: 180, y: 70 } },
+        ],
+      });
+    });
+    expect(frame.style.left).toBe('0px');
+    expect(frame.style.top).toBe('0px');
+    expect(frame.style.transform).toBe('translate3d(-20px, 70px, 0px)');
+    expect(frame.style.width).toBe('340px');
+    act(() => { kernel.ctx.emit('canvas:drag-positions', { positions: [] }); });
+    expect(frame.style.transform).toBe('');
+    expect(frame.style.left).toBe('100px');
+
     kernel.dispose();
   });
 });

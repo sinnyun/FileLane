@@ -33,6 +33,7 @@ import type {
   RelationCardModelLike,
 } from '@plugins/workspace-reactflow';
 import { ReactFlowWorkspace } from '@plugins/workspace-reactflow/components/ReactFlowWorkspace';
+import { withFlowSelection } from '@plugins/workspace-reactflow/logic/converters';
 import { featureFolderContainerPlugin } from '@plugins/feature-folder-container';
 import {
   computeCanvasSwimlaneFrame,
@@ -588,6 +589,23 @@ describe('workspace-reactflow schema cards', () => {
     // Rebuilding with identical inputs preserves `data` identity via withPreservedMeasured.
     const second = withPreservedMeasured(first, toFlowNodes(items, new Set(), expand));
     expect(second.find((n) => n.id === 'big-folder')?.data).toBe(folderNode?.data);
+    expect(second.find((n) => n.id === 'big-folder')).toBe(folderNode);
+  });
+
+  it('reconciles selection without replacing unmeasured unchanged node objects or transient positions', () => {
+    const expand = () => {};
+    const items = new Map(['a', 'b', 'c'].map((id) => [id, makeItem(id)]));
+    const initial = toFlowNodes(items, new Set(['a']), expand);
+    const moved = { ...initial[0]!, position: { x: 300, y: 500 }, dragging: true };
+    const duringDrag = [moved, ...initial.slice(1)];
+    const next = withFlowSelection(duringDrag, new Set(['a', 'b']));
+    expect(next[0]).toBe(moved);
+    expect(next[1]?.selected).toBe(true);
+    expect(next[2]).toBe(duringDrag[2]);
+    expect(withFlowSelection(next, new Set(['a', 'b']))).toBe(next);
+
+    const rebuilt = withPreservedMeasured(initial, toFlowNodes(items, new Set(['b']), expand));
+    expect(rebuilt[2]).toBe(initial[2]);
   });
 
   it('isolates viewport updates from non-viewport state subscribers', async () => {
@@ -637,7 +655,11 @@ describe('workspace-reactflow schema cards', () => {
       measured: { width: 120, height: 100 },
     };
     const corridor = computeEdgeCorridor(0, 100, 500, 100, 80);
-    const rects = collectObstacleRects([...distantNodes, nearNode], new Set(['src', 'dst']), corridor);
+    const rects = collectObstacleRects(
+      [...distantNodes, nearNode],
+      new Set(['src', 'dst']),
+      corridor,
+    );
     expect(rects).toHaveLength(1);
     expect(rects[0]).toEqual({ x: 200, y: 50, width: 120, height: 100 });
 
@@ -649,7 +671,10 @@ describe('workspace-reactflow schema cards', () => {
       targetX: 500,
       targetY: 100,
       targetSide: 'left',
-      obstacles: [...distantNodes.map((n) => ({ x: n.position.x, y: n.position.y, width: 160, height: 120 })), rects[0]!],
+      obstacles: [
+        ...distantNodes.map((n) => ({ x: n.position.x, y: n.position.y, width: 160, height: 120 })),
+        rects[0]!,
+      ],
     });
     const elapsed = performance.now() - start;
     expect(routed.waypoints.length).toBeGreaterThanOrEqual(2);
@@ -685,7 +710,7 @@ describe('workspace-reactflow schema cards', () => {
     expect(container.querySelector('[data-testid="track-board-overlay"]')).toBeNull();
     expect(container.querySelector('[data-testid="canvas-swimlane-layer"]')).toBeNull();
 
-    const toggleBtn = within(container).getByRole('button', { name: '6 阶段轨道' });
+    const toggleBtn = within(container).getByRole('button', { name: '阶段泳道' });
     act(() => {
       fireEvent.click(toggleBtn);
     });

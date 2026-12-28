@@ -1,3 +1,4 @@
+import {openClassicNativeMenu,toPhysicalScreenPos} from './nativeMenu';
 import { FileTools } from '../../file-tools/FileTools';
 import { syncDisk } from '../../file-tools/sync';
 import { useTransfer } from '../../file-tools/useTransfer';
@@ -42,8 +43,6 @@ import {
 } from '../logic/store';
 import {
   BrowserContextMenu,
-  openClassicNativeMenu,
-  toPhysicalScreenPos,
   type BrowserContextMenuRequest,
 } from './BrowserContextMenu';
 import { BrowserPane } from './BrowserPane';
@@ -201,9 +200,7 @@ export function BrowserWorkspace({
     return () => {
       alive = false;
     };
-    // Only run bootstrap on mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [kernel.bridge, ws.panes.left, ws.panes.right]);
 
   // Handle external navigation requests (e.g., "Browse Project Root" from AppShell)
   useEffect(() => {
@@ -320,7 +317,7 @@ export function BrowserWorkspace({
         kernel.ui.pushToast(err instanceof Error ? err.message : '重命名失败', 'error');
       }
     },
-    [kernel.bridge, kernel.ui, bumpRefresh],
+    [kernel.bridge, kernel.ui, kernel.state, bumpRefresh],
   );
 
   const handleDeleteItems = useCallback(
@@ -351,7 +348,7 @@ export function BrowserWorkspace({
           kernel.ui.pushToast(err instanceof Error ? err.message : '删除失败', 'error');
         });
     },
-    [kernel.bridge, kernel.ui, activePaneId, bumpRefresh],
+    [kernel.bridge, kernel.ui, kernel.state, activePaneId, bumpRefresh],
   );
 
   const handleCopyItems = useCallback(

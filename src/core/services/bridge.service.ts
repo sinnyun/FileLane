@@ -205,6 +205,8 @@ export class BridgeService extends Service {
           active: payload.enabled,
         } as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.HOST_FILE_IDENTITIES:
+        return (request as {paths:string[]}).paths.map(()=>'') as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.HOST_OPEN_WORKSPACE: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.HOST_OPEN_WORKSPACE]['request'];
         const existing = this.mockWorkspaces.get(payload.path);

@@ -36,6 +36,7 @@ export interface ChildDragGhostState {
   x: number;
   y: number;
   canDrop: boolean;
+  materialTarget?: string;
   workingTarget?: boolean;
 }
 
@@ -121,7 +122,9 @@ export function buildNodeOverlays(
   relations?: ReadonlyMap<string, CanvasRelation>,
 ): FlowNodeRenderOptions {
   return {
-    lineage: overlays.lineage,
+    // Without edges all non-selected nodes share the same dimming.
+    // Style them at the stage so selection doesn't invalidate every card.
+    lineage: relations?.size === 0 ? undefined : overlays.lineage,
     hiddenIds: overlays.visible.hiddenIds,
     collapsed: overlays.visible.collapsed,
     schemaCards: overlays.schemaMode ? overlays.schemaModels : undefined,

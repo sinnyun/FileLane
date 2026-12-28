@@ -1,3 +1,4 @@
+import { canOpenWorkspace } from '@shared/workspaceValidation';
 import { Service, type Context } from 'cordis';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { temporal, type TemporalState } from 'zundo';
@@ -13,6 +14,7 @@ import type {
 } from '@shared/domain';
 
 export interface CanvasState {
+  objectGraph: WorkspaceDocument['objectGraph'];
   items: Map<string, CanvasItem>;
   relations: Map<string, CanvasRelation>;
   selection: Set<string>;
@@ -57,7 +59,7 @@ export type ConnectionValidator = (
   snapshot: ConnectionValidationSnapshot,
 ) => true | string;
 
-export type HistorySlice = Pick<CanvasState, 'items' | 'relations'>;
+export type HistorySlice = Pick<CanvasState, 'items' | 'relations' | 'objectGraph' | 'intelligence'>;
 
 const DEFAULT_VIEWPORT: Viewport = {
   x: 0,
@@ -130,6 +132,7 @@ function createInitialCanvasState(): CanvasState {
     activeScanTaskId: null,
     isScanning: false,
     defaultRelationKind: 'link',
+    objectGraph: undefined,
     intelligence: null,
   };
 }
@@ -234,12 +237,14 @@ export class BatchDiffBuffer {
     };
 
     const items = this.store.getState().items;
-    const itemsByPath = new Map<string, string>();
+    const itemsByPath = new Map<string, string[]>();
     const lazyFolderIdsByPath = new Map<string, string[]>();
     for (const [id, item] of items) {
       if (item.sourcePath) {
         const key = normalizePath(item.sourcePath);
-        itemsByPath.set(key, id);
+        const ids=itemsByPath.get(key)??[];
+        ids.push(id);
+        itemsByPath.set(key,ids);
         if (
           (item.kind === 'folder' || item.kind === 'group') &&
           item.metadata.lazyDirectory === true
@@ -263,45 +268,22 @@ export class BatchDiffBuffer {
         touchedFolderIds.add(folderId);
       }
 
-      if (change.kind === 'removed') {
-        const existingId =
-          itemsByPath.get(pathKey) ??
-          (change.entry && items.has(change.entry.id) ? change.entry.id : undefined);
-        if (existingId) {
-          this.pendingUpserts.delete(existingId);
-          this.pendingPatches.delete(existingId);
-          this.pendingDeletes.add(existingId);
+      const instances=itemsByPath.get(pathKey)??(change.entry && items.has(change.entry.id)?[change.entry.id]:[]);
+      if(!instances.length)continue;
+      const incoming=change.entry?entryToItem(change.entry):null;
+      for(const existingId of instances){
+        const existing=items.get(existingId);
+        if(!existing || existing.archiveSource)continue;
+        if(change.kind==='removed'){
+          this.enqueuePatches([{id:existingId,metadata:{...existing.metadata,diskMissing:true}}],{transient:true});
+        } else if(change.entry && incoming){
+          this.enqueuePatches([{
+            id:existingId,
+            title:existing.title===existing.sourcePath?.split(/[\\/]/).pop()?incoming.title:existing.title,
+            mimeType:incoming.mimeType,
+            metadata:{...existing.metadata,diskMissing:false,size:change.entry.size,mtimeMs:change.entry.mtimeMs},
+          }],{transient:true});
         }
-      } else if (change.entry) {
-        // Shallow-lazy architecture: live watcher events MUST NOT blindly spawn
-        // arbitrary nested files onto the canvas. Only update items already on
-        // the canvas; lazy folder nodes refresh in-place via scanRevision.
-        const existingId =
-          itemsByPath.get(pathKey) ?? (items.has(change.entry.id) ? change.entry.id : undefined);
-        if (!existingId) {
-          continue;
-        }
-        const existingItem = items.get(existingId);
-        if (!existingItem) {
-          continue;
-        }
-        const incoming = entryToItem(change.entry);
-        this.pendingDeletes.delete(existingId);
-        this.enqueuePatches(
-          [
-            {
-              id: existingId,
-              title: incoming.title,
-              mimeType: incoming.mimeType,
-              metadata: {
-                ...existingItem.metadata,
-                size: change.entry.size,
-                mtimeMs: change.entry.mtimeMs,
-              },
-            },
-          ],
-          { transient: true },
-        );
       }
     }
 
@@ -473,6 +455,7 @@ export class BatchDiffBuffer {
 }
 
 export interface GraphCommit {
+  objectGraph?: WorkspaceDocument['objectGraph'];
   upserts?: CanvasItem[];
   patches?: Array<{ id: string } & Partial<CanvasItem>>;
   deletes?: string[];
@@ -496,8 +479,8 @@ export class StateService extends Service {
     super(ctx, 'canvasState', true);
 
     const creator = temporal<CanvasState, [], [], HistorySlice>(() => createInitialCanvasState(), {
-      partialize: (state) => ({ items: state.items, relations: state.relations }),
-      equality: (past, current) => past.items === current.items && past.relations === current.relations,
+      partialize: (state) => ({ items: state.items, relations: state.relations, objectGraph: state.objectGraph, intelligence: state.intelligence }),
+      equality: (past, current) => past.intelligence === current.intelligence && past.objectGraph === current.objectGraph && past.items === current.items && past.relations === current.relations,
       limit: HISTORY_LIMIT,
     });
     const store = createStore<CanvasState>()(creator) as unknown as StoreApi<CanvasState> & {
@@ -546,6 +529,8 @@ export class StateService extends Service {
         next.indexedTotalCount !== prev.indexedTotalCount ||
         next.activeScanTaskId !== prev.activeScanTaskId ||
         next.isScanning !== prev.isScanning ||
+        next.objectGraph !== prev.objectGraph ||
+        next.intelligence !== prev.intelligence ||
         next.defaultRelationKind !== prev.defaultRelationKind;
 
       if (nonViewportChanged) {
@@ -701,8 +686,7 @@ export class StateService extends Service {
     return this.registerConnectionValidator(validator);
   }
 
-  validateConnection(candidate: ConnectionCandidate): true | string {
-    const state = this.store.getState();
+  validateConnection(candidate: ConnectionCandidate,state:ConnectionValidationSnapshot=this.store.getState()): true | string {
     if (!state.items.has(candidate.sourceId) || !state.items.has(candidate.targetId)) {
       return '缺少节点';
     }
@@ -757,11 +741,27 @@ export class StateService extends Service {
     this.store.setState({ intelligence: config });
   }
 
+  private upgraded = false;
+
+  refreshObjectGraph(previous:CanvasState['objectGraph'],next:NonNullable<CanvasState['objectGraph']>):void {
+    if(previous===next || this.store.getState().objectGraph!==previous)return;
+    const history=this.temporal.getState();
+    const tracking=history.isTracking;
+    if(tracking)history.pause();
+    try { this.store.setState({objectGraph:next}); } finally { if(tracking)history.resume(); }
+  }
+
+  setObjectGraph(objectGraph: NonNullable<WorkspaceDocument['objectGraph']>): void {
+    this.upgraded = true;
+    this.store.setState({ objectGraph });
+  }
+
   toWorkspaceDocument(): WorkspaceDocument {
     this.buffer.flush();
     const state = this.store.getState();
     const doc: WorkspaceDocument = {
-      version: 1,
+      version: this.upgraded ? 2 : 1,
+      ...(state.objectGraph ? {objectGraph: state.objectGraph} : {}),
       name: state.workspaceName,
       rootPath: state.rootPath,
       viewport: {
@@ -779,6 +779,8 @@ export class StateService extends Service {
   }
 
   loadWorkspaceDocument(doc: WorkspaceDocument): void {
+    if (!canOpenWorkspace(doc)) throw new Error('不支持的工作区版本');
+    this.upgraded = doc.version === 2;
     this.buffer.clearPending();
     const previousIds = Array.from(this.store.getState().items.keys());
     const nextItems = new Map<string, CanvasItem>();
@@ -817,6 +819,7 @@ export class StateService extends Service {
         rootPath: doc.rootPath,
         workspaceName: doc.name,
         indexedTotalCount: cleanItems.length,
+        objectGraph: doc.objectGraph,
         intelligence: doc.intelligence ?? null,
       });
     } finally {
@@ -833,6 +836,7 @@ export class StateService extends Service {
   }
 
   clearWorkspace(): void {
+    this.upgraded = false;
     this.buffer.clearPending();
     const existingIds = Array.from(this.store.getState().items.keys());
     const temporalState = this.temporal.getState();
@@ -848,6 +852,7 @@ export class StateService extends Service {
         indexedTotalCount: 0,
         activeScanTaskId: null,
         isScanning: false,
+        objectGraph: undefined,
         intelligence: null,
       });
     } finally {
@@ -915,11 +920,12 @@ export class StateService extends Service {
     const nextRelations = change.relations ?? state.relations;
     const itemsChanged = added.length > 0 || updated.length > 0 || removedIds.length > 0;
 
-    if (!itemsChanged && !relationsChanged) {
+    if (!itemsChanged && !relationsChanged && !change.objectGraph) {
       return { added, updated, removedIds };
     }
 
     this.store.setState({
+      objectGraph: change.objectGraph ?? state.objectGraph,
       items: itemsChanged ? nextItems : state.items,
       relations: relationsChanged ? nextRelations : state.relations,
       selection: nextSelection ?? state.selection,
@@ -1156,7 +1162,8 @@ export class StateService extends Service {
         this.ctx.on('intent:insert-on-relation', ({ relationId, item }) => {
           const state = this.store.getState();
           const relation = state.relations.get(relationId);
-          if (!relation || state.items.has(item.id)) {
+          if (!relation || state.items.has(item.id) || relation.kind==='contains' || relation.kind==='derived' ||
+              relation.id.startsWith('rel-stage-') || relation.id.startsWith('rel-branch-')) {
             return;
           }
           this.relationCounter += 1;
@@ -1168,16 +1175,27 @@ export class StateService extends Service {
             id: headId,
             sourceId: relation.sourceId,
             targetId: item.id,
+            sourceHandle:relation.sourceHandle,
             kind: relation.kind,
-            label: null,
+            label: relation.label,
           });
           nextRelations.set(tailId, {
             id: tailId,
             sourceId: item.id,
             targetId: relation.targetId,
+            targetHandle:relation.targetHandle,
             kind: relation.kind,
             label: null,
           });
+          const items=new Map(state.items).set(item.id,item);
+          for(const id of [headId,tailId]){
+            const candidate=nextRelations.get(id)!;
+            const verdict=this.validateConnection({...candidate,excludeRelationId:id},{items,relations:nextRelations});
+            if(verdict!==true){
+              this.ctx.emit('canvas:connection-rejected',{sourceId:candidate.sourceId,targetId:candidate.targetId,reason:verdict});
+              return;
+            }
+          }
           this.commitGraph({ upserts: [item], relations: nextRelations });
           this.setSelection([item.id], false);
         }),
@@ -1196,7 +1214,9 @@ export class StateService extends Service {
           this.enqueueDeletes(unlockedIds);
           this.flush();
         }),
-        this.ctx.on('fs:items-changed', ({ changes }) => {
+        this.ctx.on('fs:items-changed', ({ rootPath, changes }) => {
+          const active = this.store.getState().rootPath;
+          if(active && rootPath && active.replaceAll('\\','/').toLowerCase()!==rootPath.replaceAll('\\','/').toLowerCase())return;
           this.buffer.enqueueChanges(changes, (entry) => this.indexedEntryToCanvasItem(entry));
         }),
       ];

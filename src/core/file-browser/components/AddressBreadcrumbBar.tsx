@@ -54,12 +54,13 @@ export const AddressBreadcrumbBar = memo(
       const [dropdownLoading, setDropdownLoading] = useState(false);
 
       const listId = useId();
-      const [suggestions,setSuggestions] = useState<string[]>([]);
+      const [completion,setCompletion] = useState<{query:string;paths:string[]}|null>(null);
+      const suggestions=editing && completion?.query===draft ? completion.paths : [];
       useEffect(()=>{
-        setSuggestions([]);
+
         if(!editing || !completePath || !draft.trim())return;
         let live=true;
-        const timer=setTimeout(()=>{void completePath(draft).then(paths=>{if(live)setSuggestions(paths)}).catch(()=>{});},180);
+        const timer=setTimeout(()=>{void completePath(draft).then(paths=>{if(live)setCompletion({query:draft,paths})}).catch(()=>{});},180);
         return ()=>{live=false;clearTimeout(timer)};
       },[editing,draft,completePath]);
       const inputRef = useRef<HTMLInputElement | null>(null);

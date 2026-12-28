@@ -1,0 +1,335 @@
+[
+  {
+    "kind": "folder",
+    "action": "click",
+    "id": "n502",
+    "before": {
+      "stage": [
+        74,
+        926,
+        1,
+        1000,
+        [],
+        0.0865409
+      ],
+      "matrix": {
+        "x": 29.3459,
+        "y": 74.7629,
+        "zoom": 0.0865409
+      },
+      "area": {
+        "x": 236,
+        "y": 210.6666717529297,
+        "width": 764,
+        "height": 603.3333740234375
+      },
+      "persistedViewport": {
+        "x": 0,
+        "y": 0,
+        "zoom": 1,
+        "width": 1280,
+        "height": 840,
+        "bounds": {
+          "minX": 0,
+          "minY": 0,
+          "maxX": 10000,
+          "maxY": 5000
+        }
+      }
+    },
+    "hit": {
+      "id": "n502",
+      "classname": "truncate",
+      "title": "<TEMP>\\filelane-p6-mixed-actions-production2\\fixtures\\34a79417f4\\1000\\synthetic-assets\\folder-2"
+    },
+    "native_present": 1,
+    "hover": {
+      "stage": [
+        1000,
+        0,
+        0,
+        1000,
+        [],
+        0.0865409
+      ],
+      "matrix": {
+        "x": 29.3459,
+        "y": 74.7629,
+        "zoom": 0.0865409
+      },
+      "area": {
+        "x": 236,
+        "y": 210.6666717529297,
+        "width": 764,
+        "height": 603.3333740234375
+      }
+    },
+    "hit_after_hover": {
+      "id": "n502",
+      "classname": "truncate"
+    },
+    "after": {
+      "stage": [
+        1000,
+        0,
+        0,
+        1000,
+        [
+          "n502"
+        ],
+        0.0865409
+      ],
+      "matrix": {
+        "x": 29.3459,
+        "y": 74.7629,
+        "zoom": 0.0865409
+      },
+      "area": {
+        "x": 236,
+        "y": 210.6666717529297,
+        "width": 764,
+        "height": 603.3333740234375
+      },
+      "persistedViewport": {
+        "x": 29.34591194968556,
+        "y": 74.762893081761,
+        "zoom": 0.08654088050314465,
+        "width": 764.0,
+        "height": 603.3333740234375,
+        "bounds": {
+          "minX": -339.0988372093026,
+          "minY": -863.9026162790698,
+          "maxX": 8489.098837209302,
+          "maxY": 6107.754830648732
+        }
+      }
+    },
+    "menu": null,
+    "lightbox": null,
+    "image": [],
+    "paths_preserved": true,
+    "assets_unchanged": true
+  },
+  {
+    "kind": "folder",
+    "action": "click",
+    "id": "n502",
+    "before": {
+      "stage": [
+        74,
+        926,
+        1,
+        1000,
+        [],
+        0.0865409
+      ],
+      "matrix": {
+        "x": 29.3459,
+        "y": 74.7629,
+        "zoom": 0.0865409
+      },
+      "area": {
+        "x": 236,
+        "y": 210.6666717529297,
+        "width": 764,
+        "height": 603.3333740234375
+      },
+      "persistedViewport": {
+        "x": 29.34591194968556,
+        "y": 74.762893081761,
+        "zoom": 0.08654088050314465,
+        "width": 764.0,
+        "height": 603.3333740234375,
+        "bounds": {
+          "minX": -339.0988372093026,
+          "minY": -863.9026162790698,
+          "maxX": 8489.098837209302,
+          "maxY": 6107.754830648732
+        }
+      }
+    },
+    "hit": {
+      "id": "n502",
+      "classname": "truncate",
+      "title": "<TEMP>\\filelane-p6-mixed-actions-production2\\fixtures\\34a79417f4\\1000\\synthetic-assets\\folder-2"
+    },
+    "native_present": 1,
+    "hover": {
+      "stage": [
+        1000,
+        0,
+        0,
+        1000,
+        [],
+        0.0865409
+      ],
+      "matrix": {
+        "x": 29.3459,
+        "y": 74.7629,
+        "zoom": 0.0865409
+      },
+      "area": {
+        "x": 236,
+        "y": 210.6666717529297,
+        "width": 764,
+        "height": 603.3333740234375
+      }
+    },
+    "hit_after_hover": {
+      "id": "n502",
+      "classname": "truncate"
+    },
+    "after": {
+      "stage": [
+        1000,
+        0,
+        0,
+        1000,
+        [
+          "n502"
+        ],
+        0.0865409
+      ],
+      "matrix": {
+        "x": 29.3459,
+        "y": 74.7629,
+        "zoom": 0.0865409
+      },
+      "area": {
+        "x": 236,
+        "y": 210.6666717529297,
+        "width": 764,
+        "height": 603.3333740234375
+      },
+      "persistedViewport": {
+        "x": 29.34591194968556,
+        "y": 74.762893081761,
+        "zoom": 0.08654088050314465,
+        "width": 764.0,
+        "height": 603.3333740234375,
+        "bounds": {
+          "minX": -339.0988372093026,
+          "minY": -863.9026162790698,
+          "maxX": 8489.098837209302,
+          "maxY": 6107.754830648732
+        }
+      }
+    },
+    "menu": null,
+    "lightbox": null,
+    "image": [],
+    "paths_preserved": true,
+    "assets_unchanged": true
+  },
+  {
+    "kind": "folder",
+    "action": "click",
+    "id": "n502",
+    "before": {
+      "stage": [
+        74,
+        926,
+        1,
+        1000,
+        [],
+        0.0865409
+      ],
+      "matrix": {
+        "x": 29.3459,
+        "y": 74.7629,
+        "zoom": 0.0865409
+      },
+      "area": {
+        "x": 236,
+        "y": 210.6666717529297,
+        "width": 764,
+        "height": 603.3333740234375
+      },
+      "persistedViewport": {
+        "x": 29.34591194968556,
+        "y": 74.762893081761,
+        "zoom": 0.08654088050314465,
+        "width": 764.0,
+        "height": 603.3333740234375,
+        "bounds": {
+          "minX": -339.0988372093026,
+          "minY": -863.9026162790698,
+          "maxX": 8489.098837209302,
+          "maxY": 6107.754830648732
+        }
+      }
+    },
+    "hit": {
+      "id": "n502",
+      "classname": "truncate",
+      "title": "<TEMP>\\filelane-p6-mixed-actions-production2\\fixtures\\34a79417f4\\1000\\synthetic-assets\\folder-2"
+    },
+    "native_present": 1,
+    "hover": {
+      "stage": [
+        1000,
+        0,
+        0,
+        1000,
+        [],
+        0.0865409
+      ],
+      "matrix": {
+        "x": 29.3459,
+        "y": 74.7629,
+        "zoom": 0.0865409
+      },
+      "area": {
+        "x": 236,
+        "y": 210.6666717529297,
+        "width": 764,
+        "height": 603.3333740234375
+      }
+    },
+    "hit_after_hover": {
+      "id": "n502",
+      "classname": "truncate"
+    },
+    "after": {
+      "stage": [
+        1000,
+        0,
+        0,
+        1000,
+        [
+          "n502"
+        ],
+        0.0865409
+      ],
+      "matrix": {
+        "x": 29.3459,
+        "y": 74.7629,
+        "zoom": 0.0865409
+      },
+      "area": {
+        "x": 236,
+        "y": 210.6666717529297,
+        "width": 764,
+        "height": 603.3333740234375
+      },
+      "persistedViewport": {
+        "x": 29.34591194968556,
+        "y": 74.762893081761,
+        "zoom": 0.08654088050314465,
+        "width": 764.0,
+        "height": 603.3333740234375,
+        "bounds": {
+          "minX": -339.0988372093026,
+          "minY": -863.9026162790698,
+          "maxX": 8489.098837209302,
+          "maxY": 6107.754830648732
+        }
+      }
+    },
+    "menu": null,
+    "lightbox": null,
+    "image": [],
+    "paths_preserved": true,
+    "assets_unchanged": true
+  }
+]

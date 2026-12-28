@@ -1,19 +1,12 @@
-import { useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { noteContent } from '../../logic/notePreview';
+import { NoteOverviewContext, useNoteOverview } from '../noteOverviewStore';
+import './OverviewNote.css';
+import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { CanvasItem } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
 import { BaseCanvasNode } from './BaseCanvasNode';
 import { isItemLocked, stopNodeEvent } from './helpers';
-
-function getNoteContent(item: CanvasItem): string {
-  const candidates = [item.metadata.content, item.metadata.summary, item.metadata.excerpt];
-  for (const val of candidates) {
-    if (typeof val === 'string' && val.trim().length > 0) {
-      return val;
-    }
-  }
-  return '';
-}
 
 export interface NoteNodeProps {
   item: CanvasItem;
@@ -29,7 +22,7 @@ export interface NoteNodeProps {
  */
 export function NoteNode({ item, selected, lineageRole }: NoteNodeProps) {
   const actions = useWorkspaceActions();
-  const content = getNoteContent(item);
+  const content = noteContent(item);
   const isLocked = isItemLocked(item);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(content);
@@ -73,6 +66,24 @@ export function NoteNode({ item, selected, lineageRole }: NoteNodeProps) {
     }
   };
 
+  // The component itself is never replaced: a draft remains live even if the
+  // camera moves while editing. The NodeWrapper above still owns native input.
+  const compact = useNoteOverview(item);
+  const showingCompact = compact && !selected && !editing && !lineageRole;
+  const wasCompact = useRef(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const overview = useContext(NoteOverviewContext);
+  useLayoutEffect(() => {
+    if (wasCompact.current && !showingCompact) {
+      const wrapper = bodyRef.current?.closest<HTMLDivElement>('.react-flow__node');
+      if (wrapper) overview?.restored(item.id,wrapper);
+    }
+    wasCompact.current = showingCompact;
+  },[showingCompact,overview,item.id]);
+  // XYFlow's actual wrapper paints the already-small paper card. No extra
+  // DOM, duplicate hit proxy, alternate graph or cached screenshot is needed.
+  if (showingCompact) return null;
+
   return (
     <BaseCanvasNode
       item={item}
@@ -95,6 +106,7 @@ export function NoteNode({ item, selected, lineageRole }: NoteNodeProps) {
       }
     >
       <div
+        ref={bodyRef}
         className="fl-rf-note-body"
         onDoubleClick={(event) => {
           event.stopPropagation();

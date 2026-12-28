@@ -1,3 +1,4 @@
+import {openQuickLook} from '@core/services/quickLook';
 import { createElement } from 'react';
 import type { Context } from 'cordis';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
@@ -19,7 +20,7 @@ export const uiQuicklookPlugin: FrontendPluginDefinition = {
     const openItem = (item: CanvasItem): void => {
       quickLookState.isOpen = true;
       quickLookState.activeItemId = item.id;
-      void ctx.bridge.invoke('host:open-quicklook', { item }).catch(() => {});
+      void openQuickLook(ctx,item);
     };
 
     ctx.effect(() => {

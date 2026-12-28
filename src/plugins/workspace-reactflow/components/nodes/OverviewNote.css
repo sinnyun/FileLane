@@ -1,0 +1,67 @@
+/* At <32 x 24 screen pixels the editing controls are smaller than one or two
+   pixels. This view uses the same card colors and dimensions; its XYFlow DOM
+   parent still owns identity, hit testing, keyboard navigation and stacking. */
+.react-flow__node[data-fl-note-title]:empty {
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: 1px solid var(--fl-node-border, var(--border, #2b2f3a));
+  color: var(--muted-foreground, #64748b);
+  background-color: var(--fl-node-bg, var(--card, #1a1d24));
+  --overview-line: color-mix(in srgb, var(--muted-foreground, #94a3b8) 18%, transparent);
+  --overview-fold: linear-gradient(
+    225deg,
+    var(--fl-canvas-bg, var(--background, #faf8ff)) 48%,
+    var(--border, #cbd5e1) 50%,
+    var(--card, #fff) 53%
+  );
+  background-image:
+    var(--overview-fold), linear-gradient(var(--overview-line), var(--overview-line)),
+    linear-gradient(var(--overview-line), var(--overview-line)),
+    linear-gradient(var(--overview-line), var(--overview-line));
+  background-size:
+    16px 16px,
+    calc(92% - 30px) 6px,
+    calc(78% - 25px) 6px,
+    calc(58% - 19px) 6px;
+  background-position:
+    top right,
+    16px 43px,
+    16px 56px,
+    16px 69px;
+  background-repeat: no-repeat;
+  font-size: 12px;
+  user-select: none;
+}
+.react-flow__node[data-fl-note-title]:empty[data-fl-note-text] {
+  background-image: var(--overview-fold);
+}
+/* The filename above the paper and its preview stay as actual CSS text,
+   but share a single paint object in the tiny overview. The accessible
+   node name and original editor never depend on this decorative label. */
+.react-flow__node[data-fl-note-title]:empty::before {
+  content: attr(data-fl-note-title) '\A' attr(data-fl-note-preview);
+  position: absolute;
+  top: -19px;
+  left: 4px;
+  right: 4px;
+  max-height: calc(100% + 14px);
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  font: 12px/26px var(--fl-mono, ui-monospace, monospace);
+}
+.react-flow__node[data-fl-note-title]:empty[data-fl-note-text]::before {
+  color: var(--card-foreground, #e6e9ef);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* One shared theme-coloured fold/ruling image, not four separately painted
+   gradients per tiny card. Title, excerpt, outline and hit target remain live. */
+.fl-rf-stage[data-note-paper-skin] .react-flow__node[data-fl-note-title]:empty {
+  background-image: var(--fl-note-skin-blank);
+  background-position: 0 0;
+  background-size: 100% 100%;
+}
+.fl-rf-stage[data-note-paper-skin] .react-flow__node[data-fl-note-title]:empty[data-fl-note-text] {
+  background-image: var(--fl-note-skin-written);
+}

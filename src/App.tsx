@@ -16,6 +16,12 @@ function createBootedKernel(): FrontendKernel {
   return kernel;
 }
 
+function pluginSettings(kernel:FrontendKernel) {
+  return function PluginSettings() {
+    return <PluginManagerModal kernel={kernel} open embedded onClose={()=>{}} />;
+  };
+}
+
 export function App() {
   const [kernel] = useState<FrontendKernel>(createBootedKernel);
 
@@ -35,7 +41,7 @@ export function App() {
         id: 'plugins',
         title: '插件管理',
         order: 90,
-        component: () => <PluginManagerModal kernel={kernel} open embedded onClose={() => {}} />,
+        component: pluginSettings(kernel),
       }),
     [kernel],
   );

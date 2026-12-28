@@ -1,12 +1,9 @@
+import { flushSync } from 'react-dom';
+import { watchNotePaperSkin } from './notePaperSkin';
+import { NoteOverviewContext, NoteOverviewStore, noteHitId } from './noteOverviewStore';
+import { mapNodeClass, settleIncidentPreview, type DragPreview } from './dragPreview';
 import * as prefs from '../settings';
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -17,6 +14,7 @@ import {
   ReactFlowProvider,
   ViewportPortal,
   useReactFlow,
+  useReactFlowStoreApi,
   useUpdateNodeInternals,
   type EdgeMouseHandler,
   type NodeMouseHandler,
@@ -32,13 +30,14 @@ import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
 import PlusIcon from 'kubai-icons-react/line/icons/plus';
 import SparklesIcon from 'kubai-icons-react/line/icons/sparkles';
 import type { Context } from 'cordis';
-import type { AssistGuide } from '@core/services/assist.service';
+
 import type { CanvasItem, LODLevel } from '@shared/domain';
 import type { WorkspaceComponentProps } from '@core/services/workspace.service';
 import {
   toFlowEdges,
   toFlowNodes,
   toViewport,
+  withFlowSelection,
   withPreservedMeasured,
 } from '../logic/converters';
 import { RELATION_KIND_COLORS } from '../logic/edgeMeta';
@@ -61,7 +60,6 @@ import { visibleGraphsEqual } from '../logic/visibility';
 import {
   INTERACTION_PROFILES,
   getInteractionProfile,
-
   type InteractionProfileId,
 } from '../logic/profile';
 import type { CanvasFlowEdge, CanvasFlowNode } from '../types';
@@ -73,7 +71,6 @@ import {
 import { NodeKindIcon } from './CanvasNodes';
 import { CanvasSwimlaneLayer } from './CanvasSwimlaneLayer';
 import { QuickPeekPopover } from './QuickPeekPopover';
-import { SideExpandFrame } from './SideExpandFrame';
 import './ReactFlowNodes.css';
 import './ReactFlowWorkspace.css';
 import './ReactFlowOverlays.css';
@@ -82,7 +79,7 @@ import { useCanvasDragSync, type DragSnapCache } from './useCanvasDragSync';
 import { createInsertedNoteItem } from '../logic/edgeMeta';
 import { FileTools } from '../../../core/file-tools/FileTools';
 import { useWorkspaceActions } from './useWorkspaceActions';
-import { HelperLines } from './HelperLines';
+import { GuideLayer, type GuideSetter } from './HelperLines';
 import {
   EDGE_TYPES,
   NODE_TYPES,
@@ -111,16 +108,30 @@ const EMPTY_LINEAGE_PANEL_SNAP = {
 
 function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const { fitView, fitBounds, screenToFlowPosition } = useReactFlow<CanvasFlowNode, CanvasFlowEdge>();
+  const [noteOverview] = useState(() => new NoteOverviewStore());
+  const { fitView, fitBounds, screenToFlowPosition, getZoom } = useReactFlow<
+    CanvasFlowNode,
+    CanvasFlowEdge
+  >();
   const updateNodeInternals = useUpdateNodeInternals();
+  const {optionsStore} = useReactFlowStoreApi();
+  useEffect(() => {
+    // Same forced handle measurement as XYFlow's useUpdateNodeInternals, using
+    // the already-known native elements rather than N queries over N nodes.
+    noteOverview.setMeasure((updates)=>optionsStore.getState().updateNodeInternals(updates,{triggerFitView:false}));
+    return ()=>noteOverview.setMeasure(null);
+  },[noteOverview,optionsStore]);
   const ui = useSyncExternalStore(
     (listener) => ctx.ui.subscribe(listener),
     () => ctx.ui.getSnapshot(),
   );
-  const canvas = useMemo(() => ({
-    bounds: () => containerRef.current?.getBoundingClientRect() ?? null,
-    toWorld: screenToFlowPosition,
-  }), [screenToFlowPosition]);
+  const canvas = useMemo(
+    () => ({
+      bounds: () => containerRef.current?.getBoundingClientRect() ?? null,
+      toWorld: screenToFlowPosition,
+    }),
+    [screenToFlowPosition],
+  );
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => ctx.canvasState.subscribeNonViewport(onStoreChange),
@@ -128,6 +139,11 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   );
   const getSnapshot = useCallback(() => ctx.canvasState.getNonViewportState(), [ctx]);
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const largeBoard = state.items.size >= 900;
+  useEffect(() => {
+    const root = containerRef.current;
+    if (largeBoard && root) return watchNotePaperSkin(root);
+  }, [largeBoard]);
 
   // Per-workspace lazy thumbnail store for indexed folder entries that are NOT
   // materialized as CanvasItems. Updating this store never mutates CanvasState.items.
@@ -196,10 +212,12 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   }, []);
   const activeDragIdsRef = useRef<Set<string>>(new Set());
   const dragSnapCacheRef = useRef<DragSnapCache | null>(null);
+  const dragPreviewRef = useRef<DragPreview | null>(null);
 
   const rebuildNodes = useCallback(
     (nextOverlays: RenderOverlays) => {
       const current = ctx.canvasState.getState();
+      const settled = settleIncidentPreview(dragPreviewRef, current.relations);
       const built = withPreservedMeasured(
         nodesRef.current,
         toFlowNodes(
@@ -222,7 +240,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             return node;
           }
           const local = localById.get(node.id);
-          return local ? { ...node, position: { ...local.position }, dragging: true } : node;
+          const position = settled?.id === node.id ? settled.position : local?.position;
+          return position ? { ...node, position: { ...position }, dragging: true } : node;
         }),
       );
     },
@@ -231,15 +250,26 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   const applyOverlays = useCallback(
     (updater: OverlayUpdater) => {
-      const next = updater(overlaysRef.current);
-      if (next === overlaysRef.current) {
+      const previous = overlaysRef.current;
+      const next = updater(previous);
+      if (next === previous) {
         return;
       }
       overlaysRef.current = next;
       setOverlays(next);
+      // In a disconnected graph the stage styles isolated lineage directly.
+      // Preserve card references and avoid a second full rebuild on selection.
+      if (
+        ctx.canvasState.getState().relations.size === 0 &&
+        next.visible === previous.visible &&
+        next.folderContainer === previous.folderContainer &&
+        next.schemaMode === previous.schemaMode &&
+        next.schemaModels === previous.schemaModels
+      )
+        return;
       rebuildNodes(next);
     },
-    [rebuildNodes],
+    [ctx, rebuildNodes],
   );
 
   const refreshContainerOverlays = useCallback(() => {
@@ -264,7 +294,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     });
   }, [applyOverlays, ctx]);
 
-  const [guides, setGuides] = useState<AssistGuide[]>([]);
+  const guideSetter = useRef<GuideSetter | null>(null);
+  const setGuides = useCallback<GuideSetter>((value) => guideSetter.current?.(value), []);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [profileId] = prefs.profile.useValue();
   const activeProfile = useMemo(() => getInteractionProfile(profileId), [profileId]);
@@ -295,18 +326,27 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     (onChange: () => void) => (intelApi ? intelApi.subscribe(onChange) : () => {}),
     [intelApi],
   );
-  const getIntelRevision = useCallback(
-    () => (intelApi ? intelApi.getRevision() : 0),
-    [intelApi],
-  );
+  const getIntelRevision = useCallback(() => (intelApi ? intelApi.getRevision() : 0), [intelApi]);
   useSyncExternalStore(subscribeIntel, getIntelRevision, getIntelRevision);
   const intelDisplayMode = intelApi?.getCanvasDisplayMode() ?? 'spatial';
   const [legendOpen, setLegendOpen] = useState(false);
   const [showSwimlanes, setShowSwimlanes] = useState(false);
   const [swimlaneColumns, setSwimlaneColumns] = useState<Record<string, 1 | 2>>({});
-  const [focusedSwimlaneStage, setFocusedSwimlaneStage] = useState<string | null>(null);
-  const [hoveredSwimlaneStage, setHoveredSwimlaneStage] = useState<string | null>(null);
   const [focusedContainerId, setFocusedContainerId] = useState<string | null>(null);
+  const [focusedSwimlaneStage, setFocusedSwimlaneStage] = useState<string | null>(null);
+  useEffect(() => {
+    const fine = window.matchMedia?.('(hover: hover) and (pointer: fine)');
+    const sync = () => noteOverview.configure(Boolean(fine?.matches) &&
+      state.items.size >= 900 && state.relations.size === 0 &&
+      !focusedContainerId && !focusedSwimlaneStage && !overlays.schemaMode,
+      getZoom());
+    sync();
+    fine?.addEventListener?.('change', sync);
+    return () => {
+      fine?.removeEventListener?.('change', sync);
+    };
+  }, [noteOverview, state.items.size, state.relations.size, focusedContainerId, focusedSwimlaneStage, overlays.schemaMode, getZoom]);
+  const [hoveredSwimlaneStage, setHoveredSwimlaneStage] = useState<string | null>(null);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
   const [quickPeek, setQuickPeek] = useState<QuickPeekRequest | null>(null);
   const [sideExpandFolderId, setSideExpandFolderId] = useState<string | null>(null);
@@ -352,19 +392,28 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const handleSelectProfile = useCallback(
     (nextId: InteractionProfileId) => {
       const next = getInteractionProfile(nextId);
-      prefs.selectProfile(ctx,nextId);
-      ctx.ui.pushToast(`已切换交互预设：${next.label}（默认连线 ${next.defaultRelationKind}）`, 'info', 1800);
+      prefs.selectProfile(ctx, nextId);
+      ctx.ui.pushToast(
+        `已切换交互预设：${next.label}（默认连线 ${next.defaultRelationKind}）`,
+        'info',
+        1800,
+      );
     },
     [ctx],
   );
 
   // Escape exits Focus Mode cleanly.
   useEffect(() => {
-    if (!focusedContainerId && !focusedSwimlaneStage) {
+    if (quickPeek || (!focusedContainerId && !focusedSwimlaneStage)) {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !intelApi?.getVersionPeekTarget?.() &&
+        !intelApi?.getActiveMaterialLens?.()
+      ) {
         setFocusedContainerId(null);
         setFocusedSwimlaneStage(null);
         void fitView({ padding: 0.2, duration: 220 });
@@ -372,7 +421,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focusedContainerId, focusedSwimlaneStage, fitView]);
+  }, [focusedContainerId, focusedSwimlaneStage, fitView, quickPeek, intelApi]);
 
   // Sync from core state. During a drag core doesn't commit, so local snapped
   // positions persist until drag stop.
@@ -384,6 +433,16 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         next.relations !== prev.relations
       ) {
         let currentOverlays = overlaysRef.current;
+        if (
+          next.items === prev.items &&
+          next.relations === prev.relations &&
+          next.relations.size === 0 &&
+          !currentOverlays.schemaMode
+        ) {
+          const selected = withFlowSelection(nodesRef.current, next.selection);
+          if (selected !== nodesRef.current) commitNodes(selected);
+          return;
+        }
         let changed = false;
         if (next.items !== prev.items) {
           // Collapsed state lives in item metadata and can change without a
@@ -406,14 +465,17 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         rebuildNodes(currentOverlays);
       }
     });
-  }, [ctx, rebuildNodes]);
+  }, [ctx, commitNodes, rebuildNodes]);
 
   // Lineage highlight (feature-lineage-tracker): dim unrelated nodes/edges.
   useEffect(() => {
     const dispose = ctx.on('lineage:changed', (payload) => {
       const view = buildLineageView(payload as unknown as LineagePayloadLike);
       applyOverlays((prev) => {
-        if (!prev.lineage.active && !view.active) {
+        if (
+          prev.lineage.active === view.active &&
+          (!view.active || ctx.canvasState.getState().relations.size === 0)
+        ) {
           return prev;
         }
         return { ...prev, lineage: view };
@@ -548,23 +610,29 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     const forceEdgeType = smartRouting
       ? (activeProfile.edgeRoutingOverride ?? undefined)
       : 'smoothstep';
-    const base = toFlowEdges(
-      relations,
-      forceEdgeType,
-      buildEdgeOverlays(overlays),
-    );
+    const base = toFlowEdges(relations, forceEdgeType, buildEdgeOverlays(overlays));
     if (!selectedEdgeId) {
       return base;
     }
     return base.map((edge) => (edge.id === selectedEdgeId ? { ...edge, selected: true } : edge));
-  }, [activeProfile.edgeRoutingOverride, state.relations, smartRouting, showEdges, selectedEdgeId, overlays]);
+  }, [
+    activeProfile.edgeRoutingOverride,
+    state.relations,
+    smartRouting,
+    showEdges,
+    selectedEdgeId,
+    overlays,
+  ]);
 
   const { handleNodesChange, handleNodeDragStart, handleNodeDragStop, handleConnect } =
     useCanvasDragSync({
       ctx,
+      containerRef,
+      getZoom,
       nodesRef,
       activeDragIdsRef,
       dragSnapCacheRef,
+      dragPreviewRef,
       swimlaneFrameRef,
       trackConstraint,
       commitNodes,
@@ -575,6 +643,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     });
 
   const handleConnectStart: OnConnectStart = useCallback((_event, params) => {
+    noteOverview.setWiring(Boolean(params.nodeId));
     if (!params.nodeId) {
       connectingStartRef.current = null;
       return;
@@ -588,6 +657,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   const handleConnectEnd: OnConnectEnd = useCallback(
     (event, connectionState) => {
+      noteOverview.setWiring(false);
       const origin = connectingStartRef.current;
       connectingStartRef.current = null;
       if (!origin || !activeProfile.wireDropMenuEnabled || connectionState.isValid) {
@@ -750,6 +820,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   const handleMove = useCallback(
     (_event: MouseEvent | TouchEvent | null, rfViewport: RfViewport) => {
+      noteOverview.camera(rfViewport.zoom);
+      containerRef.current?.toggleAttribute('data-overview', rfViewport.zoom < 0.2);
       const now = Date.now();
       const elapsed = now - lastMoveCommitMsRef.current;
       if (elapsed >= 120 && moveTimerRef.current === null) {
@@ -762,21 +834,26 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       if (moveTimerRef.current !== null) {
         return;
       }
-      moveTimerRef.current = setTimeout(() => {
-        moveTimerRef.current = null;
-        if (pendingMoveVpRef.current) {
-          const nextVp = pendingMoveVpRef.current;
-          pendingMoveVpRef.current = null;
-          lastMoveCommitMsRef.current = Date.now();
-          emitViewportChanged(nextVp);
-        }
-      }, Math.max(0, 120 - elapsed));
+      moveTimerRef.current = setTimeout(
+        () => {
+          moveTimerRef.current = null;
+          if (pendingMoveVpRef.current) {
+            const nextVp = pendingMoveVpRef.current;
+            pendingMoveVpRef.current = null;
+            lastMoveCommitMsRef.current = Date.now();
+            emitViewportChanged(nextVp);
+          }
+        },
+        Math.max(0, 120 - elapsed),
+      );
     },
     [emitViewportChanged],
   );
 
   const handleMoveEnd = useCallback(
     (_event: MouseEvent | TouchEvent | null, rfViewport: RfViewport) => {
+      noteOverview.camera(rfViewport.zoom);
+      containerRef.current?.toggleAttribute('data-overview', rfViewport.zoom < 0.2);
       if (moveTimerRef.current !== null) {
         clearTimeout(moveTimerRef.current);
         moveTimerRef.current = null;
@@ -788,36 +865,35 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     [emitViewportChanged],
   );
 
-  const {
-    actions,
-    handleLoadDemo,
-    handleQuickAdd,
-    handleWorkspaceDragOver,
-    handleWorkspaceDrop,
-  } = useWorkspaceActions({
-    ctx,
-    containerRef,
-    childDragCleanupRef,
-    swimlaneFrameRef,
-    lazyThumbStore,
-    dropTargetFolderId,
-    focusedContainerId,
-    handleExpandArchive,
-    fitView,
-    screenToFlowPosition,
-    setSelectedEdgeId,
-    setQuickPeek,
-    setSideExpandFolderId,
-    setLightboxItem,
-    setFocusedContainerId,
-    setChildDragGhost,
-  });
+  const { actions, handleLoadDemo, handleQuickAdd, handleWorkspaceDragOver, handleWorkspaceDrop } =
+    useWorkspaceActions({
+      ctx,
+      containerRef,
+      childDragCleanupRef,
+      swimlaneFrameRef,
+      lazyThumbStore,
+      dropTargetFolderId,
+      focusedContainerId,
+      handleExpandArchive,
+      fitView,
+      screenToFlowPosition,
+      setSelectedEdgeId,
+      setQuickPeek,
+      setSideExpandFolderId,
+      setLightboxItem,
+      setFocusedContainerId,
+      setChildDragGhost,
+    });
 
   const focusedContainerIdRef = useRef<string | null>(focusedContainerId);
   const actionsRef = useRef(actions);
-  useEffect(() => ctx.ui.registerCanvasFileDrag((event, { item, sourceId, onPlaced }) => {
-    actionsRef.current.startChildDrag(sourceId ?? '', item, event, onPlaced);
-  }), [ctx]);
+  useEffect(
+    () =>
+      ctx.ui.registerCanvasFileDrag((event, { item, sourceId, onPlaced }) => {
+        actionsRef.current.startChildDrag(sourceId ?? '', item, event, onPlaced);
+      }),
+    [ctx],
+  );
   useEffect(() => {
     focusedContainerIdRef.current = focusedContainerId;
     actionsRef.current = actions;
@@ -878,7 +954,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       }),
       ctx.ui.registerContextMenuItem({
         id: 'rf-folder-quick-peek',
-        label: '悬浮速览',
+        label: '浏览文件夹',
         order: 6,
         group: 'inspect',
         when: ({ items }) => items.length === 1 && items[0]!.kind === 'folder',
@@ -894,19 +970,6 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             anchorX: menuState?.x ?? 240,
             anchorY: menuState?.y ?? 160,
           });
-        },
-      }),
-      ctx.ui.registerContextMenuItem({
-        id: 'rf-folder-side-expand',
-        label: '在右侧旁展',
-        order: 7,
-        group: 'inspect',
-        when: ({ items }) => items.length === 1 && items[0]!.kind === 'folder',
-        onSelect: (targetIds) => {
-          const itemId = targetIds[0];
-          if (itemId) {
-            actionsRef.current.toggleSideExpand(itemId);
-          }
         },
       }),
       ctx.ui.registerContextMenuItem({
@@ -1053,16 +1116,35 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   );
 
   return (
-    <div
-      className="fl-rf-workspace"
-      data-testid="rf-workspace"
-    >
+    <div className="fl-rf-workspace" data-testid="rf-workspace">
       <div
         className="fl-rf-stage"
         ref={containerRef}
+        onPointerOverCapture={(e) => {
+          // A touch/pen synthesizes pointerover immediately before the first
+          // contact, even on a hover-less device. Restore real controls before
+          // pointerdown, not after a click or a second gesture.
+          if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+            flushSync(() => noteOverview.inputMode(e.pointerType));
+          } else if (!e.buttons) {
+            noteOverview.inputMode(e.pointerType);
+            noteOverview.setHot('hover', noteHitId(e.target));
+          }
+        }}
+        onPointerDownCapture={(e) => {
+          if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+            flushSync(() => noteOverview.inputMode(e.pointerType));
+          }
+          noteOverview.flushMeasurements();
+        }}
+        onPointerLeave={() => noteOverview.setHot('hover', null)}
+        onFocusCapture={(e) => noteOverview.setHot('focus', noteHitId(e.target))}
+        onBlurCapture={(e) => noteOverview.setHot('focus', noteHitId(e.relatedTarget))}
+        data-isolated-lineage={(state.relations.size === 0 && overlays.lineage.active) || undefined}
         onDragOver={handleWorkspaceDragOver}
         onDrop={handleWorkspaceDrop}
       >
+        <NoteOverviewContext.Provider value={noteOverview}>
         <WorkspaceActionsContext.Provider value={actions}>
           <ReactFlow<CanvasFlowNode, CanvasFlowEdge>
             nodes={nodes}
@@ -1088,293 +1170,334 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             onSelectionChange={handleSelectionChange}
             onMove={handleMove}
             onMoveEnd={handleMoveEnd}
-          minZoom={0.05}
-          maxZoom={8}
-          deleteKeyCode={['Backspace', 'Delete']}
-          defaultViewport={{
-            x: state.viewport.x,
-            y: state.viewport.y,
-            zoom: state.viewport.zoom,
-          }}
-          proOptions={{ hideAttribution: true }}
-        >
-          <Background
-            variant={BackgroundVariant.Dots}
-            gap={24}
-            size={1}
-            color="var(--fl-canvas-dot, #262a34)"
-          />
-          <Controls />
-          <MiniMap
-            pannable
-            zoomable
-            nodeColor="var(--muted-foreground, #3b4254)"
-            maskColor="color-mix(in srgb, var(--background, #0c0d10) 72%, transparent)"
-          />
-          <HelperLines guides={guides} />
-          <ViewportPortal>
-            {ui.canvasOverlays.map(({ id, space, component: Layer }) =>
-              space === 'world' ? <Layer key={id} ctx={ctx} canvas={canvas} /> : null,
-            )}
-          </ViewportPortal>
-          {swimlaneFrame ? (
-            <CanvasSwimlaneLayer
-              frame={swimlaneFrame}
-              focusedStage={focusedSwimlaneStage}
-              hoveredStage={hoveredSwimlaneStage}
-              onAddToLane={handleAddToSwimlane}
-              onToggleLaneColumns={handleToggleSwimlaneColumns}
-              onToggleFocusLane={handleToggleFocusSwimlane}
+            minZoom={0.05}
+            maxZoom={8}
+            deleteKeyCode={['Backspace', 'Delete']}
+            defaultViewport={{
+              x: state.viewport.x,
+              y: state.viewport.y,
+              zoom: state.viewport.zoom,
+            }}
+            proOptions={{ hideAttribution: true }}
+          >
+            <Background
+              variant={BackgroundVariant.Dots}
+              gap={24}
+              size={1}
+              color="var(--fl-canvas-dot, #262a34)"
             />
-          ) : null}
-          <Panel position="bottom-left" className="fl-rf-quick-bar nodrag nopan">
-            <FileTools addNote={(text)=>{
-              const source=state.items.get(Array.from(state.selection)[0]!);
-              if(!source)return;
-              const note=createInsertedNoteItem({x:source.position.x+source.size.width+160,y:source.position.y+100});
-              note.metadata.content=text;
-              note.title='图片识字';
-              ctx.canvasState.commitGraph({upserts:[note]});
-              ctx.canvasState.setSelection([note.id],false);
-            }} className="fl-rf-quick-pill" bridge={ctx.bridge} state={ctx.canvasState} paths={Array.from(state.selection).flatMap(id=>{const path=state.items.get(id)?.sourcePath;return path?[path]:[]})}/>
-            <button
-              type="button"
-              className={showEdges ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-              title="切换关联线显隐"
-              onClick={() => setShowEdges((v) => !v)}
-            >
-              关联线
-            </button>
-            {intelApi ? (
-              <button
-                type="button"
-                data-testid="quickbar-material-tracks"
-                className={
-                  intelDisplayMode === 'tracks' ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'
-                }
-                aria-pressed={intelDisplayMode === 'tracks'}
-                title="显示或隐藏画布上的物料轨道"
-                onClick={() => intelApi.toggleCanvasDisplayMode()}
-              >
-                物料轨道
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className={trackConstraint ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-                  title="开启后拖拽卡片会磁吸对齐到泳道列"
-                  onClick={() => setTrackConstraint((v) => !v)}
-                >
-                  轨道约束
-                </button>
-                <button
-                  type="button"
-                  className={showSwimlanes ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-                  title={showSwimlanes ? '隐藏画布泳道框架' : '在画布中显示 6 阶段泳道框架'}
-                  onClick={handleToggleCanvasTracks}
-                >
-                  6 阶段轨道
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              data-testid="toggle-bottom-lineage"
-              className={lineagePanelSnap.open ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-              title="打开/关闭底部关联画布（关联链、目录配对与临时对照）"
-              onClick={() => lineagePanelApi?.toggle()}
-            >
-              关联画布{lineagePanelSnap.compareIds.length > 0 ? ` · ${lineagePanelSnap.compareIds.length}` : ''}
-            </button>
-          </Panel>
-          {focusedContainerId || focusedSwimlaneStage ? (
-            <Panel position="top-center" className="fl-rf-focus-banner nodrag nopan">
-              <span>
-                正在聚焦：
-                <strong>
-                  {focusedSwimlaneStage ??
-                    state.items.get(focusedContainerId!)?.title ??
-                    focusedContainerId}
-                </strong>
-              </span>
-              <button
-                type="button"
-                className="fl-rf-focus-exit"
-                onClick={() => {
-                  setFocusedSwimlaneStage(null);
-                  actions.exitFocus();
+            <Controls />
+            <MiniMap
+              nodeClassName={mapNodeClass}
+              pannable
+              zoomable
+              nodeColor="var(--muted-foreground, #3b4254)"
+              maskColor="color-mix(in srgb, var(--background, #0c0d10) 72%, transparent)"
+            />
+            <GuideLayer ref={guideSetter} />
+            <ViewportPortal>
+              {ui.canvasOverlays.map(({ id, space, component: Layer }) =>
+                space === 'world' ? <Layer key={id} ctx={ctx} canvas={canvas} /> : null,
+              )}
+            </ViewportPortal>
+            {swimlaneFrame ? (
+              <CanvasSwimlaneLayer
+                frame={swimlaneFrame}
+                focusedStage={focusedSwimlaneStage}
+                hoveredStage={hoveredSwimlaneStage}
+                onAddToLane={handleAddToSwimlane}
+                onToggleLaneColumns={handleToggleSwimlaneColumns}
+                onToggleFocusLane={handleToggleFocusSwimlane}
+              />
+            ) : null}
+            <Panel position="bottom-left" className="fl-rf-quick-bar nodrag nopan">
+              <FileTools
+                addNote={(text) => {
+                  const source = state.items.get(Array.from(state.selection)[0]!);
+                  if (!source) return;
+                  const note = createInsertedNoteItem({
+                    x: source.position.x + source.size.width + 160,
+                    y: source.position.y + 100,
+                  });
+                  note.metadata.content = text;
+                  note.title = '图片识字';
+                  ctx.canvasState.commitGraph({ upserts: [note] });
+                  ctx.canvasState.setSelection([note.id], false);
                 }}
+                className="fl-rf-quick-pill"
+                bridge={ctx.bridge}
+                state={ctx.canvasState}
+                paths={Array.from(state.selection).flatMap((id) => {
+                  const path = state.items.get(id)?.sourcePath;
+                  return path ? [path] : [];
+                })}
+              />
+              <button
+                type="button"
+                className={showEdges ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+                title="切换关联线显隐"
+                onClick={() => setShowEdges((v) => !v)}
               >
-                退出聚焦 (Esc)
+                关联线
               </button>
-            </Panel>
-          ) : null}
-          <Panel position="top-right" className="fl-rf-legend nodrag nopan">
-            {intelDisplayMode === 'tracks' ? (
-              <button type="button" aria-expanded={legendOpen} onClick={() => setLegendOpen((v) => !v)}>
-                连线与交互预设 {legendOpen ? '▴' : '▾'}
-              </button>
-            ) : <div className="fl-rf-legend-title">连线</div>}
-            {intelDisplayMode !== 'tracks' || legendOpen ? <>
-            {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
-              <div key={kind} className="fl-rf-legend-row" data-relation-kind={kind}>
-                <span
-                  className="fl-rf-legend-swatch"
-                  style={{ background: RELATION_KIND_COLORS[kind] }}
-                />
-                <span className="fl-rf-legend-kind">{kind}</span>
-                <span className="fl-rf-legend-routing">
-                  {smartRouting ? routing : '平滑阶梯'}
-                </span>
-              </div>
-            ))}
-            <button
-              type="button"
-              className="fl-rf-legend-toggle"
-              data-smart-routing={smartRouting ? 'on' : 'off'}
-              title="切换智能连线路由"
-              onClick={() => setSmartRouting((value) => !value)}
-            >
-              {smartRouting ? '智能路由：开启' : '智能路由：关闭'}
-            </button>
-            <div className="fl-rf-profile-bar" data-testid="profile-switcher">
-              <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
-              <div className="fl-rf-profile-pills" role="group" aria-label="画布交互预设">
-                {INTERACTION_PROFILES.map((profile) => (
+              {intelDisplayMode !== 'tracks' && (
+                <>
                   <button
-                    key={profile.id}
                     type="button"
-                    data-profile-id={profile.id}
-                    className={
-                      profile.id === activeProfile.id
-                        ? 'fl-rf-profile-pill is-active'
-                        : 'fl-rf-profile-pill'
-                    }
-                    title={profile.description}
-                    onClick={() => handleSelectProfile(profile.id)}
+                    className={trackConstraint ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+                    title="开启后拖拽卡片会磁吸对齐到泳道列"
+                    onClick={() => setTrackConstraint((v) => !v)}
                   >
-                    {profile.shortLabel}
+                    拖动吸附
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className={showSwimlanes ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+                    title={showSwimlanes ? '隐藏画布泳道框架' : '在画布中显示 6 阶段泳道框架'}
+                    onClick={handleToggleCanvasTracks}
+                  >
+                    阶段泳道
+                  </button>
+                </>
+              )}
+              {lineagePanelApi && (
+                <button
+                  type="button"
+                  data-testid="toggle-bottom-lineage"
+                  className={
+                    lineagePanelSnap.open ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'
+                  }
+                  title="打开/关闭底部关联面板（上下游、目录配对与临时对照）"
+                  onClick={() => lineagePanelApi?.toggle()}
+                >
+                  关联
+                  {lineagePanelSnap.compareIds.length > 0
+                    ? ` · ${lineagePanelSnap.compareIds.length}`
+                    : ''}
+                </button>
+              )}
+              {(focusedContainerId ||
+                focusedSwimlaneStage ||
+                intelApi?.getActiveMaterialLens?.() ||
+                overlays.lineage.active) && (
+                <button
+                  type="button"
+                  className="fl-rf-quick-pill"
+                  onClick={() => {
+                    if (focusedContainerId || focusedSwimlaneStage) {
+                      setFocusedSwimlaneStage(null);
+                      actions.exitFocus();
+                    }
+                    intelApi?.setActiveMaterialLens?.(null);
+                    if (overlays.lineage.active) ctx.canvasState.setSelection([]);
+                  }}
+                >
+                  清除全部高亮与聚焦
+                </button>
+              )}
+            </Panel>
+            {focusedContainerId || focusedSwimlaneStage ? (
+              <Panel position="top-center" className="fl-rf-focus-banner nodrag nopan">
+                <span>
+                  正在聚焦：
+                  <strong>
+                    {focusedSwimlaneStage ??
+                      state.items.get(focusedContainerId!)?.title ??
+                      focusedContainerId}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  className="fl-rf-focus-exit"
+                  onClick={() => {
+                    setFocusedSwimlaneStage(null);
+                    actions.exitFocus();
+                  }}
+                >
+                  退出聚焦 (Esc)
+                </button>
+              </Panel>
+            ) : null}
+            <Panel position="top-right" className="fl-rf-legend nodrag nopan">
+              {intelDisplayMode === 'tracks' ? (
+                <button
+                  type="button"
+                  aria-expanded={legendOpen}
+                  onClick={() => setLegendOpen((v) => !v)}
+                >
+                  连线与交互预设 {legendOpen ? '▴' : '▾'}
+                </button>
+              ) : (
+                <div className="fl-rf-legend-title">连线</div>
+              )}
+              {intelDisplayMode !== 'tracks' || legendOpen ? (
+                <>
+                  {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
+                    <div key={kind} className="fl-rf-legend-row" data-relation-kind={kind}>
+                      <span
+                        className="fl-rf-legend-swatch"
+                        style={{ background: RELATION_KIND_COLORS[kind] }}
+                      />
+                      <span className="fl-rf-legend-kind">{kind}</span>
+                      <span className="fl-rf-legend-routing">
+                        {smartRouting ? routing : '平滑阶梯'}
+                      </span>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="fl-rf-legend-toggle"
+                    data-smart-routing={smartRouting ? 'on' : 'off'}
+                    title="切换智能连线路由"
+                    onClick={() => setSmartRouting((value) => !value)}
+                  >
+                    {smartRouting ? '智能路由：开启' : '智能路由：关闭'}
+                  </button>
+                  <div className="fl-rf-profile-bar" data-testid="profile-switcher">
+                    <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
+                    <div className="fl-rf-profile-pills" role="group" aria-label="画布交互预设">
+                      {INTERACTION_PROFILES.map((profile) => (
+                        <button
+                          key={profile.id}
+                          type="button"
+                          data-profile-id={profile.id}
+                          className={
+                            profile.id === activeProfile.id
+                              ? 'fl-rf-profile-pill is-active'
+                              : 'fl-rf-profile-pill'
+                          }
+                          title={profile.description}
+                          onClick={() => handleSelectProfile(profile.id)}
+                        >
+                          {profile.shortLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </Panel>
+          </ReactFlow>
+        </WorkspaceActionsContext.Provider>
+        </NoteOverviewContext.Provider>
+        {state.items.size === 0 && !showSwimlanes && intelDisplayMode !== 'tracks' ? (
+          <div
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6"
+            data-testid="canvas-empty-guide"
+          >
+            <div className="pointer-events-auto flex w-[min(420px,92vw)] flex-col items-center gap-3 rounded-2xl border border-border bg-card/90 p-6 text-center shadow-2xl backdrop-blur-md">
+              <div
+                className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary"
+                style={{ animation: 'fl-float-slow 4.5s ease-in-out infinite' }}
+              >
+                <SparklesIcon size={24} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <h2 className="m-0 text-base font-semibold text-foreground">
+                  开始搭建你的空间画布
+                </h2>
+                <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+                  添加文件夹与节点，拖拽圆点即可建立关系连线。
+                  {ctx.bridge.isTauri() && '拖入文件夹移动文件，按住 Ctrl 拖入可复制。'}按{' '}
+                  <kbd className="rounded border border-border bg-popover px-1 py-0.5 font-mono text-[10px]">
+                    Ctrl+K
+                  </kbd>{' '}
+                  搜索，按{' '}
+                  <kbd className="rounded border border-border bg-popover px-1 py-0.5 font-mono text-[10px]">
+                    Space
+                  </kbd>{' '}
+                  预览。
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button type="button" className="fl-btn fl-btn-primary" onClick={handleLoadDemo}>
+                  <SparklesIcon size={14} />
+                  加载示例画布
+                </button>
+                <button type="button" className="fl-btn" onClick={() => handleQuickAdd('folder')}>
+                  <FolderPlusIcon size={14} />
+                  快速建文件夹
+                </button>
+                <button type="button" className="fl-btn" onClick={() => handleQuickAdd('note')}>
+                  <PlusIcon size={14} />
+                  新建笔记
+                </button>
               </div>
             </div>
-            </> : null}
-          </Panel>
-        </ReactFlow>
-      </WorkspaceActionsContext.Provider>
-      {state.items.size === 0 && !showSwimlanes && intelDisplayMode !== 'tracks' ? (
-        <div
-          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6"
-          data-testid="canvas-empty-guide"
-        >
-          <div className="pointer-events-auto flex w-[min(420px,92vw)] flex-col items-center gap-3 rounded-2xl border border-border bg-card/90 p-6 text-center shadow-2xl backdrop-blur-md">
-            <div
-              className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary"
-              style={{ animation: 'fl-float-slow 4.5s ease-in-out infinite' }}
-            >
-              <SparklesIcon size={24} />
+          </div>
+        ) : null}
+
+        {quickPeek && state.items.get(quickPeek.itemId) ? (
+          <QuickPeekPopover
+            key={quickPeek.itemId}
+            docked={sideExpandFolderId === quickPeek.itemId}
+            onDockChange={(docked) => setSideExpandFolderId(docked ? quickPeek.itemId : null)}
+            item={state.items.get(quickPeek.itemId)!}
+            mode={quickPeek.mode}
+            anchorX={quickPeek.anchorX}
+            anchorY={quickPeek.anchorY}
+            childrenItems={listDirectChildItems(state.items, quickPeek.itemId)}
+            listFolderChildren={actions.listFolderChildren}
+            requestFolderThumbnails={actions.requestFolderThumbnails}
+            getLazyThumbMap={actions.getLazyThumbMap}
+            subscribeLazyThumbs={actions.subscribeLazyThumbs}
+            onClose={() => {
+              setQuickPeek(null);
+              setSideExpandFolderId(null);
+            }}
+            onModeChange={(nextMode: QuickPeekMode) =>
+              setQuickPeek((prev) => (prev ? { ...prev, mode: nextMode } : null))
+            }
+            onSelectVersion={(itemId, versionId) => {
+              actions.updateItemMetadata(itemId, { activeVersionId: versionId });
+              ctx.ui.pushToast(`已切换封面版本：${versionId}`, 'success', 1600);
+            }}
+            onDragFile={actions.startChildDrag}
+            onPinRef={(sourceFolderId, child) => actions.pinRefCard(sourceFolderId, child)}
+            onOpenLightbox={(child) => setLightboxItem(child)}
+          />
+        ) : null}
+
+        {childDragGhost ? (
+          <div
+            className={
+              childDragGhost.canDrop ? 'fl-rf-child-drag-ghost is-ready' : 'fl-rf-child-drag-ghost'
+            }
+            style={{
+              left: `${childDragGhost.x + 12}px`,
+              top: `${childDragGhost.y + 12}px`,
+            }}
+            aria-hidden="true"
+          >
+            <div className="fl-rf-child-drag-ghost-thumb">
+              {childDragGhost.kind === 'image' && childDragGhost.displayUrl ? (
+                <img src={childDragGhost.displayUrl} alt="" draggable={false} />
+              ) : (
+                <NodeKindIcon kind={childDragGhost.kind} size={16} />
+              )}
             </div>
-            <div className="flex flex-col gap-1">
-              <h2 className="m-0 text-base font-semibold text-foreground">开始搭建你的空间画布</h2>
-              <p className="m-0 text-xs leading-relaxed text-muted-foreground">
-                添加文件夹与节点，拖拽圆点即可建立关系连线。{ctx.bridge.isTauri() && '拖入文件夹移动文件，按住 Ctrl 拖入可复制。'}按 <kbd className="rounded border border-border bg-popover px-1 py-0.5 font-mono text-[10px]">Ctrl+K</kbd> 搜索，按 <kbd className="rounded border border-border bg-popover px-1 py-0.5 font-mono text-[10px]">Space</kbd> 预览。
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              <button type="button" className="fl-btn fl-btn-primary" onClick={handleLoadDemo}>
-                <SparklesIcon size={14} />
-                加载示例画布
-              </button>
-              <button type="button" className="fl-btn" onClick={() => handleQuickAdd('folder')}>
-                <FolderPlusIcon size={14} />
-                快速建文件夹
-              </button>
-              <button type="button" className="fl-btn" onClick={() => handleQuickAdd('note')}>
-                <PlusIcon size={14} />
-                新建笔记
-              </button>
+            <div className="fl-rf-child-drag-ghost-meta">
+              <span className="truncate">{childDragGhost.title}</span>
+              <span className="fl-rf-child-drag-ghost-hint">
+                {childDragGhost.materialTarget
+                  ? '追加所属物料 · ' + childDragGhost.materialTarget
+                  : childDragGhost.workingTarget
+                    ? childDragGhost.canDrop
+                      ? '松开加入修改中'
+                      : '仅限本文件夹的文件'
+                    : childDragGhost.canDrop
+                      ? '松开创建引用卡'
+                      : '拖到画布空白处'}
+              </span>
             </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      {quickPeek && state.items.get(quickPeek.itemId) ? (
-        <QuickPeekPopover
-          item={state.items.get(quickPeek.itemId)!}
-          mode={quickPeek.mode}
-          anchorX={quickPeek.anchorX}
-          anchorY={quickPeek.anchorY}
-          childrenItems={listDirectChildItems(state.items, quickPeek.itemId)}
-          listFolderChildren={actions.listFolderChildren}
-          requestFolderThumbnails={actions.requestFolderThumbnails}
-          getLazyThumbMap={actions.getLazyThumbMap}
-          subscribeLazyThumbs={actions.subscribeLazyThumbs}
-          onClose={() => setQuickPeek(null)}
-          onModeChange={(nextMode: QuickPeekMode) =>
-            setQuickPeek((prev) => (prev ? { ...prev, mode: nextMode } : null))
-          }
-          onSelectVersion={(itemId, versionId) => {
-            actions.updateItemMetadata(itemId, { activeVersionId: versionId });
-            ctx.ui.pushToast(`已切换封面版本：${versionId}`, 'success', 1600);
-          }}
-          onDragFile={actions.startChildDrag}
-          onPinRef={(sourceFolderId, child) => actions.pinRefCard(sourceFolderId, child)}
-          onOpenLightbox={(child) => setLightboxItem(child)}
-        />
-      ) : null}
-
-      {sideExpandFolderId && state.items.get(sideExpandFolderId) ? (
-        <SideExpandFrame
-          folder={state.items.get(sideExpandFolderId)!}
-          childrenItems={listDirectChildItems(state.items, sideExpandFolderId)}
-          listFolderChildren={actions.listFolderChildren}
-          requestFolderThumbnails={actions.requestFolderThumbnails}
-          getLazyThumbMap={actions.getLazyThumbMap}
-          subscribeLazyThumbs={actions.subscribeLazyThumbs}
-          onClose={() => setSideExpandFolderId(null)}
-          onDragFile={actions.startChildDrag}
-          onPinRef={(sourceFolderId, child) => actions.pinRefCard(sourceFolderId, child)}
-          onOpenLightbox={(child) => setLightboxItem(child)}
-        />
-      ) : null}
-
-      {childDragGhost ? (
-        <div
-          className={
-            childDragGhost.canDrop
-              ? 'fl-rf-child-drag-ghost is-ready'
-              : 'fl-rf-child-drag-ghost'
-          }
-          style={{
-            left: `${childDragGhost.x + 12}px`,
-            top: `${childDragGhost.y + 12}px`,
-          }}
-          aria-hidden="true"
-        >
-          <div className="fl-rf-child-drag-ghost-thumb">
-            {childDragGhost.kind === 'image' && childDragGhost.displayUrl ? (
-              <img src={childDragGhost.displayUrl} alt="" draggable={false} />
-            ) : (
-              <NodeKindIcon kind={childDragGhost.kind} size={16} />
-            )}
+        {rejection ? (
+          <div className="fl-rf-rejection" role="status" data-testid="connection-rejected">
+            连接被拒绝：{rejection}
           </div>
-          <div className="fl-rf-child-drag-ghost-meta">
-            <span className="truncate">{childDragGhost.title}</span>
-            <span className="fl-rf-child-drag-ghost-hint">
-              {childDragGhost.workingTarget
-                ? childDragGhost.canDrop ? '松开加入修改中' : '仅限本文件夹的文件'
-                : childDragGhost.canDrop ? '松开创建独立节点' : '拖到画布空白处'}
-            </span>
-          </div>
-        </div>
-      ) : null}
-
-      {rejection ? (
-        <div className="fl-rf-rejection" role="status" data-testid="connection-rejected">
-          连接被拒绝：{rejection}
-        </div>
-      ) : null}
+        ) : null}
       </div>
     </div>
   );

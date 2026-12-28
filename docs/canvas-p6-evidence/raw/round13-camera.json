@@ -1,0 +1,140 @@
+[
+  {
+    "kind": "folder",
+    "action": "click",
+    "id": "n502",
+    "before": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit": {
+      "id": "n502",
+      "classname": "truncate",
+      "title": "<TEMP>\\filelane-p6-mixed-actions-round13\\fixtures\\2ffecb102b\\1000\\synthetic-assets\\folder-2"
+    },
+    "native_present": 1,
+    "hover": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit_after_hover": {
+      "id": "n502",
+      "classname": "truncate"
+    },
+    "after": [
+      1000,
+      0,
+      0,
+      1000,
+      [
+        "n502"
+      ],
+      0.0865409
+    ],
+    "menu": null,
+    "lightbox": null,
+    "image": [],
+    "paths_preserved": true,
+    "assets_unchanged": true
+  },
+  {
+    "kind": "folder",
+    "action": "click",
+    "id": "n502",
+    "before": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit": {
+      "id": "n502",
+      "classname": "truncate",
+      "title": "<TEMP>\\filelane-p6-mixed-actions-round13\\fixtures\\2ffecb102b\\1000\\synthetic-assets\\folder-2"
+    },
+    "native_present": 1,
+    "hover": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit_after_hover": {
+      "id": "n502",
+      "classname": "truncate"
+    },
+    "after": [
+      1000,
+      0,
+      0,
+      1000,
+      [
+        "n502"
+      ],
+      0.0865409
+    ],
+    "menu": null,
+    "lightbox": null,
+    "image": [],
+    "paths_preserved": true,
+    "assets_unchanged": true
+  },
+  {
+    "kind": "folder",
+    "action": "click",
+    "id": "n502",
+    "before": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit": {
+      "id": "n502",
+      "classname": "truncate",
+      "title": "<TEMP>\\filelane-p6-mixed-actions-round13\\fixtures\\2ffecb102b\\1000\\synthetic-assets\\folder-2"
+    },
+    "native_present": 1,
+    "hover": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "hit_after_hover": {
+      "id": "n502",
+      "classname": "truncate"
+    },
+    "after": [
+      1000,
+      0,
+      0,
+      1000,
+      [
+        "n502"
+      ],
+      0.0865409
+    ],
+    "menu": null,
+    "lightbox": null,
+    "image": [],
+    "paths_preserved": true,
+    "assets_unchanged": true
+  }
+]

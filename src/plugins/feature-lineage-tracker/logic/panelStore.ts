@@ -1,6 +1,7 @@
 import type { Context } from 'cordis';
 
 export interface LineagePanelState {
+  pairFolder?: string;
   open: boolean;
   height: number;
   pinnedCenterId: string | null;
@@ -10,6 +11,7 @@ export interface LineagePanelState {
 export interface LineagePanelApi {
   getState(): LineagePanelState;
   subscribe(listener: () => void): () => void;
+  showPairs(folder:string): void;
   setOpen(open: boolean): void;
   toggle(): void;
   setHeight(height: number): void;
@@ -68,13 +70,16 @@ export function createLineagePanelApi(ctx: Context): LineagePanelApi {
         record.listeners.delete(listener);
       };
     },
+    showPairs: folder => update({open:true,pairFolder:folder}),
     setOpen: (open) => {
+      if (!open) update({pairFolder:undefined});
       if (record.state.open === open) {
         return;
       }
       update({ open });
     },
     toggle: () => {
+      if (record.state.open) update({pairFolder:undefined});
       update({ open: !record.state.open });
     },
     setHeight: (height) => {

@@ -1,3 +1,4 @@
+import {openClassicNativeMenu} from './nativeMenu';
 import {
   useCallback,
   useEffect,
@@ -75,28 +76,7 @@ export interface BrowserContextMenuProps {
   onShellOutcome?: (res: ShellMenuInvokeResponse) => void;
 }
 
-/**
- * Convert DOM MouseEvent screen coordinates (CSS logical pixels) to physical screen pixels
- * as expected by Win32 `TrackPopupMenuEx` / `ptInvoke` on DPI-scaled displays.
- */
-export function toPhysicalScreenPos(event: {
-  screenX: number;
-  screenY: number;
-  clientX: number;
-  clientY: number;
-}): { screenX: number; screenY: number } {
-  const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
-  const hasScreen =
-    Number.isFinite(event.screenX) &&
-    Number.isFinite(event.screenY) &&
-    (event.screenX !== 0 || event.screenY !== 0);
-  const rawX = hasScreen ? event.screenX : event.clientX;
-  const rawY = hasScreen ? event.screenY : event.clientY;
-  return {
-    screenX: Math.round(rawX * dpr),
-    screenY: Math.round(rawY * dpr),
-  };
-}
+
 
 type ShellLoadState =
   | { status: 'loading' }
@@ -230,61 +210,7 @@ function clampRootPosition(
   };
 }
 
-/**
- * Shared helper for Shift+right-click (or explicit "打开系统经典菜单") to open
- * the classic Win32 `TrackPopupMenuEx` menu directly.
- */
-export async function openClassicNativeMenu(
-  kernel: FrontendKernel,
-  req: {
-    targetKind: ShellMenuTargetKind;
-    paths: string[];
-    dir?: string | null;
-    screenX: number;
-    screenY: number;
-    extended?: boolean;
-  },
-  callbacks: {
-    onRename?: () => void;
-    onOpenLocation?: (path: string) => void;
-    onRefresh?: () => void;
-    onCreateFolder?: () => void;
-    onNewFileCreated?: (path: string) => void;
-  },
-): Promise<boolean> {
-  try {
-    const res = await kernel.bridge.invoke(IPC_COMMANDS.SHELL_SHOW_NATIVE_MENU, {
-      targetKind: req.targetKind,
-      paths: req.paths,
-      dir: req.dir ?? null,
-      screenX: Math.round(req.screenX),
-      screenY: Math.round(req.screenY),
-      extended: req.extended ?? true,
-    });
-    if (!res.supported) {
-      return false;
-    }
-    if (res.outcome === 'rename') {
-      callbacks.onRename?.();
-    } else if (res.outcome === 'openLocation' && res.path) {
-      callbacks.onOpenLocation?.(res.path);
-    } else if (res.outcome === 'newFolder') {
-      callbacks.onCreateFolder?.();
-    } else if (res.outcome === 'newFile' && res.path) {
-      if (callbacks.onNewFileCreated) {
-        callbacks.onNewFileCreated(res.path);
-      } else {
-        callbacks.onRefresh?.();
-      }
-    } else if (res.outcome === 'invoked' || res.outcome === 'newFile') {
-      callbacks.onRefresh?.();
-    }
-    return true;
-  } catch (err) {
-    kernel.ui.pushToast(err instanceof Error ? err.message : '打开系统菜单失败', 'error');
-    return false;
-  }
-}
+
 
 interface NativeSubmenuPanelProps {
   items: ShellMenuItem[];
@@ -330,7 +256,7 @@ function NativeSubmenuPanel({
   useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
 
   useLayoutEffect(() => {
-    setPos(computeSubmenuPosition(anchorEl, panelRef.current));
+    if(items.length || loading || panelRef.current) setPos(computeSubmenuPosition(anchorEl, panelRef.current));
   }, [anchorEl, items, loading]);
 
   const scheduleCloseChild = useCallback(() => {
@@ -472,7 +398,13 @@ function NativeSubmenuPanel({
   return typeof document !== 'undefined' ? createPortal(panelNode, document.body) : panelNode;
 }
 
-export function BrowserContextMenu({
+export function BrowserContextMenu(props:BrowserContextMenuProps) {
+  const request=props.request;
+  if(!request)return null;
+  return <MenuSession key={JSON.stringify([request.x,request.y,request.currentPath,request.items.map(item=>item.path)])} {...props}/>;
+}
+
+function MenuSession({
   kernel,
   request,
   isDualMode,
@@ -500,8 +432,8 @@ export function BrowserContextMenu({
   onShellOutcome,
 }: BrowserContextMenuProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const moreAnchorRef = useRef<HTMLDivElement | null>(null);
-  const openWithAnchorRef = useRef<HTMLDivElement | null>(null);
+  const [moreAnchor,setMoreAnchor] = useState<HTMLDivElement | null>(null);
+  const [openWithAnchor,setOpenwithAnchor] = useState<HTMLDivElement | null>(null);
 
   const sessionIdRef = useRef<number | null>(null);
   const invokedRef = useRef(false);
@@ -514,14 +446,14 @@ export function BrowserContextMenu({
   });
   const [activeSub, setActiveSub] = useState<'more' | 'openwith' | null>(null);
   const [shellState, setShellState] = useState<ShellLoadState>({ status: 'loading' });
-  const [openWithState, setOpenWithState] = useState<OpenWithLoadState>({ status: 'idle' });
+  const [openWithState, setOpenWithState] = useState<OpenWithLoadState>({ status: 'loading' });
   const [systemHasClipboard, setSystemHasClipboard] = useState(false);
 
   const targetPaths = useMemo(
     () => (request ? request.items.map((it) => it.path) : []),
     [request],
   );
-  const targetPathsKey = targetPaths.join('\0');
+
   const isSidebarOne = request?.targetKind === 'one';
   const isBackground = request?.targetKind === 'background' || (!isSidebarOne && targetPaths.length === 0);
   const effectiveTargetKind: ShellMenuTargetKind = isSidebarOne
@@ -566,20 +498,9 @@ export function BrowserContextMenu({
 
   // Kick off background native shell menu + Open With preloading the instant app panel opens.
   useEffect(() => {
-    if (!request) {
-      releaseActiveSession();
-      setActiveSub(null);
-      setShellState({ status: 'loading' });
-      setOpenWithState({ status: 'idle' });
-      setSystemHasClipboard(false);
-      return;
-    }
-
+    if (!request) return;
     let cancelled = false;
     invokedRef.current = false;
-    setActiveSub(null);
-    setShellState({ status: 'loading' });
-
     const paths = request.items.map((it) => it.path);
     const dir = request.currentPath || null;
 
@@ -648,7 +569,7 @@ export function BrowserContextMenu({
       });
 
     if (allFiles && paths.length > 0) {
-      setOpenWithState({ status: 'loading' });
+
       void kernel.bridge
         .invoke(IPC_COMMANDS.SHELL_LIST_OPEN_WITH, { paths })
         .then((res) => {
@@ -664,8 +585,6 @@ export function BrowserContextMenu({
           if (cancelled) return;
           setOpenWithState({ status: 'ready', ext: null, apps: [], supported: false });
         });
-    } else {
-      setOpenWithState({ status: 'idle' });
     }
 
     return () => {
@@ -673,8 +592,7 @@ export function BrowserContextMenu({
       clearSubCloseTimer();
       releaseActiveSession();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [request?.x, request?.y, request?.currentPath, targetPathsKey, effectiveTargetKind, allFiles]);
+  }, [request, kernel.bridge, effectiveTargetKind, allFiles,clearSubCloseTimer,releaseActiveSession]);
 
   // Dismiss on outside click, wheel outside menu, window resize/blur, or Escape; support Arrow navigation into submenus.
   useEffect(() => {
@@ -696,7 +614,7 @@ export function BrowserContextMenu({
       onClose();
     };
     const restoreParentTriggerFocus = (sub: 'more' | 'openwith') => {
-      const anchor = sub === 'more' ? moreAnchorRef.current : openWithAnchorRef.current;
+      const anchor = sub === 'more' ? moreAnchor : openWithAnchor;
       anchor?.querySelector<HTMLButtonElement>('button[role="menuitem"]')?.focus();
     };
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -763,7 +681,7 @@ export function BrowserContextMenu({
       window.removeEventListener('blur', handleDismiss);
       window.removeEventListener('resize', handleDismiss);
     };
-  }, [request, activeSub, onClose]);
+  }, [request, activeSub, onClose,moreAnchor,openWithAnchor]);
 
   const handleShellOutcome = useCallback(
     (res: ShellMenuInvokeResponse) => {
@@ -794,7 +712,7 @@ export function BrowserContextMenu({
       onRenameStart,
       onOpenLocation,
       onRevealPath,
-      request?.currentPath,
+      request,
       onCreateFolder,
       onNewFileCreated,
       onRefresh,
@@ -1232,7 +1150,7 @@ export function BrowserContextMenu({
           {/* Open With submenu for files */}
           {allFiles ? (
             <div
-              ref={openWithAnchorRef}
+              ref={setOpenwithAnchor}
               className="fl-cm-row-wrap"
               onMouseEnter={() => {
                 clearSubCloseTimer();
@@ -1261,7 +1179,7 @@ export function BrowserContextMenu({
               {activeSub === 'openwith' ? (
                 <NativeSubmenuPanel
                   items={openWithItems}
-                  anchorEl={openWithAnchorRef.current}
+                  anchorEl={openWithAnchor}
                   ariaLabel="打开方式"
                   loading={openWithState.status === 'loading'}
                   emptyText={
@@ -1597,7 +1515,7 @@ export function BrowserContextMenu({
 
       {/* Seamless Native Shell Context Menu ("更多选项") */}
       <div
-        ref={moreAnchorRef}
+        ref={setMoreAnchor}
         className="fl-cm-row-wrap"
         onMouseEnter={() => {
           clearSubCloseTimer();
@@ -1635,7 +1553,7 @@ export function BrowserContextMenu({
         {activeSub === 'more' ? (
           <NativeSubmenuPanel
             items={nativeItems}
-            anchorEl={moreAnchorRef.current}
+            anchorEl={moreAnchor}
             ariaLabel="更多选项"
             loading={nativeLoading}
             emptyText={nativeEmptyText}

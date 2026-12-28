@@ -1,3 +1,5 @@
+import { checkFileIdentity } from './fileIdentity';
+import { canOpenWorkspace } from '@shared/workspaceValidation';
 import { projectTree, projectSidebar } from './projectSettings';
 import { TitleBar } from './TitleBar';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
@@ -197,6 +199,11 @@ export function AppShell({
     });
   }, [activeProject, kernel, showProjectHome, syncThumbProjectRoot]);
 
+  const openSequence = useRef(0);
+  const documentRevision = useRef(0);
+  const failedWrites = useRef(new Set<string>());
+  const versions = useRef(new Map<string, {v1:string|null;v2:string|null}>());
+  const pendingWrites = useRef(new Map<string, Promise<void>>());
   const persistProjectDoc = useCallback(
     async (project: ProjectRecord, doc?: WorkspaceDocument, silent = false) => {
       const snapshot = doc ?? kernel.state.toWorkspaceDocument();
@@ -207,27 +214,63 @@ export function AppShell({
         savedAt: new Date().toISOString(),
       };
       projectDocCacheRef.current.set(project.id, stamped);
-      setProjectSaveState('saving');
-      saveWebProjectDoc(project.id, stamped);
-      try {
+      const revision = documentRevision.current;
+      const isCurrent = () => normalizePathKey(kernel.state.getState().rootPath ?? '') === normalizePathKey(project.rootPath);
+      if (isCurrent()) setProjectSaveState('saving');
+
+      const queue = pendingWrites.current;
+      const write = (queue.get(project.id) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+        if (stamped.objectGraph) {
+          const previous = stamped.objectGraph;
+          stamped.objectGraph = await checkFileIdentity(kernel, previous);
+          kernel.state.refreshObjectGraph(previous, stamped.objectGraph);
+        }
+        const expected = versions.current.get(project.id);
+        if (!expected || (stamped.version === 1 && expected.v2 !== null)) throw new Error('WORKSPACE_CONFLICT');
+        const previous = stamped.version === 2 ? expected.v2 : expected.v1;
+        if (previous && Date.parse(previous) >= Date.parse(stamped.savedAt)) {
+          stamped.savedAt = new Date(Date.parse(previous) + 1).toISOString();
+        }
+        if (stamped.version === 2 && expected.v1 !== null) stamped.baseSavedAt = expected.v1;
         if (kernel.bridge.isTauri()) {
           await kernel.bridge.invoke(IPC_COMMANDS.HOST_SAVE_WORKSPACE, {
-            path: project.workspaceFilePath,
+            expected,
+            path: project.workspaceFilePath + (stamped.version === 2 ? '.v2' : ''),
             document: stamped,
           });
         }
-        setProjectSaveState('saved');
+        const cache = () => {
+          if (!kernel.bridge.isTauri() && (
+            (loadWebProjectDoc(project.id)?.savedAt ?? null) !== expected.v1 ||
+            (loadWebProjectDoc(project.id + ':v2')?.savedAt ?? null) !== expected.v2
+          )) throw new Error('WORKSPACE_CONFLICT');
+          saveWebProjectDoc(project.id + (stamped.version === 2 ? ':v2' : ''), stamped, !kernel.bridge.isTauri());
+        };
+        if (!kernel.bridge.isTauri() && globalThis.navigator?.locks) {
+          await navigator.locks.request('filelane-workspace-' + project.id,cache);
+        } else cache();
+        versions.current.set(project.id, {...expected, [stamped.version === 2 ? 'v2' : 'v1']: stamped.savedAt});
+      });
+      queue.set(project.id, write);
+      try {
+        await write;
+        if (queue.get(project.id) !== write) return;
+        failedWrites.current.delete(project.id);
+        if(isCurrent() && revision===documentRevision.current) setProjectSaveState('saved');
         if (!silent) {
           kernel.ui.pushToast(`已保存项目「${project.name}」`, 'success', 1600);
         }
       } catch (err) {
-        setProjectSaveState('dirty');
-        if (!silent) {
+        if (queue.get(project.id) !== write) return;
+        failedWrites.current.add(project.id);
+        if(isCurrent())setProjectSaveState('dirty');
           kernel.ui.pushToast(
-            `保存项目失败：${err instanceof Error ? err.message : '未知错误'}`,
+            String(err).includes('WORKSPACE_CONFLICT') ? '工作区已有其他修改，已停止覆盖。请保留当前窗口并备份两个版本。' : `保存项目失败：${String(err)}`,
             'error',
           );
-        }
+        return false;
+      } finally {
+        if (queue.get(project.id) === write) queue.delete(project.id);
       }
     },
     [kernel],
@@ -238,20 +281,56 @@ export function AppShell({
     if (!activeProject || showProjectHome) {
       return;
     }
-    const unsubscribe = kernel.state.subscribeNonViewport(() => {
-      if (isLoadingDocRef.current) {
-        return;
-      }
-      setProjectSaveState('dirty');
-      if (autoSaveTimerRef.current !== null) {
-        clearTimeout(autoSaveTimerRef.current);
-      }
+    const stopWatching = kernel.ctx.on('fs:items-changed', ({rootPath,changes}) => {
+      const graph = kernel.state.getState().objectGraph;
+      if (!graph || normalizePathKey(rootPath) !== normalizePathKey(activeProject.rootPath)) return;
+      const touched = new Set(changes.map(change=>normalizePathKey(change.path)));
+      if (!Object.values(graph.paths).some(path=>touched.has(normalizePathKey(path))))return;
+      void checkFileIdentity(kernel,graph).then(next=>kernel.state.refreshObjectGraph(graph,next))
+        .catch(()=>kernel.ui.pushToast('暂时无法核对磁盘文件身份','warning'));
+    });
+    let dragging = false;
+    let pending = false;
+    const scheduleSave = () => {
+      if (autoSaveTimerRef.current !== null) clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+      if (dragging || !pending) return;
       autoSaveTimerRef.current = setTimeout(() => {
         autoSaveTimerRef.current = null;
+        pending = false;
         void persistProjectDoc(activeProject, undefined, true);
       }, 1200);
+    };
+    const finishDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      scheduleSave();
+    };
+    const offDrag = kernel.ctx.on('canvas:drag-positions', ({positions}) => {
+      if (!positions.length) finishDrag();
+      else if (!dragging) {
+        dragging = true;
+        scheduleSave();
+      }
+    });
+    window.addEventListener('pointerup', finishDrag, true);
+    window.addEventListener('pointercancel', finishDrag, true);
+    window.addEventListener('blur', finishDrag);
+    const unsubscribe = kernel.state.subscribeNonViewport((next,prev) => {
+      if (isLoadingDocRef.current ||
+          (next.items === prev.items && next.relations === prev.relations &&
+           next.objectGraph === prev.objectGraph && next.intelligence === prev.intelligence)) return;
+      documentRevision.current++;
+      setProjectSaveState('dirty');
+      pending = true;
+      scheduleSave();
     });
     return () => {
+      offDrag();
+      window.removeEventListener('pointerup', finishDrag, true);
+      window.removeEventListener('pointercancel', finishDrag, true);
+      window.removeEventListener('blur', finishDrag);
+      stopWatching();
       unsubscribe();
       if (autoSaveTimerRef.current !== null) {
         clearTimeout(autoSaveTimerRef.current);
@@ -260,33 +339,84 @@ export function AppShell({
     };
   }, [activeProject, kernel, persistProjectDoc, showProjectHome]);
 
+  const flushProject = useCallback(async (project:ProjectRecord,sequence:number)=>{
+    // A write can overlap another edit or a second navigation request.
+    while(sequence===openSequence.current){
+      const revision=documentRevision.current;
+      const saved=await persistProjectDoc(project,kernel.state.toWorkspaceDocument(),true);
+      if(saved===false)return false;
+      if(revision===documentRevision.current && !pendingWrites.current.has(project.id)){
+        return sequence===openSequence.current && !failedWrites.current.has(project.id);
+      }
+    }
+    return false;
+  },[kernel,persistProjectDoc]);
+
   const openProjectRecord = useCallback(
     async (project: ProjectRecord, fallbackInitialDoc?: WorkspaceDocument) => {
-      if (activeProject && !showProjectHome && activeProject.id !== project.id) {
-        const outgoingDoc = kernel.state.toWorkspaceDocument();
-        projectDocCacheRef.current.set(activeProject.id, outgoingDoc);
-        void persistProjectDoc(activeProject, outgoingDoc, true);
-      }
+      const sequence = ++openSequence.current;
+      if(activeProject?.id === project.id && !showProjectHome)return true;
 
-      let loadedDoc: WorkspaceDocument | null = projectDocCacheRef.current.get(project.id) ?? null;
-      if (!loadedDoc && kernel.bridge.isTauri()) {
+      const pending=pendingWrites.current.get(project.id);
+      if(pending)await pending.catch(()=>undefined);
+      if(sequence!==openSequence.current)return;
+      let loadedDoc: WorkspaceDocument | null = failedWrites.current.has(project.id)
+        ? projectDocCacheRef.current.get(project.id) ?? null : null;
+      if (!loadedDoc) {
         try {
-          loadedDoc = await kernel.bridge.invoke(IPC_COMMANDS.HOST_OPEN_WORKSPACE, {
-            path: project.workspaceFilePath,
-          });
-        } catch {
-          loadedDoc = null;
+          const desktop = kernel.bridge.isTauri();
+          const read = async (upgrade:boolean):Promise<WorkspaceDocument|null> => {
+            if (!desktop) return loadWebProjectDoc(project.id + (upgrade ? ':v2' : ''));
+            try {
+              return await kernel.bridge.invoke(IPC_COMMANDS.HOST_OPEN_WORKSPACE, {
+                path: project.workspaceFilePath + (upgrade ? '.v2' : ''),
+              });
+            } catch (error) {
+              if (String(error).includes('WORKSPACE_NOT_FOUND')) return null;
+              throw error;
+            }
+          };
+          const [base, copy] = await Promise.all([read(false), read(true)]);
+          if (sequence !== openSequence.current) return;
+          if ((base && (base.version !== 1 || !canOpenWorkspace(base))) ||
+              (copy && (copy.version !== 2 || !canOpenWorkspace(copy)))) {
+            throw new Error('工作区格式无效或版本不兼容');
+          }
+          if (copy?.baseSavedAt && copy.baseSavedAt !== base?.savedAt) {
+            throw new Error('旧版文件已变更，请分别备份并核对两个版本');
+          }
+          versions.current.set(project.id, {v1:base?.savedAt ?? null,v2:copy?.savedAt ?? null});
+          loadedDoc = copy ?? base;
+          if (desktop && !loadedDoc) {
+            loadedDoc = loadWebProjectDoc(project.id + ':v2') ?? loadWebProjectDoc(project.id);
+          }
+        } catch (error) {
+          kernel.ui.pushToast('无法读取工作区，已阻止覆盖：' + String(error), 'error');
+          return;
         }
       }
-      if (!loadedDoc) {
-        loadedDoc = loadWebProjectDoc(project.id);
+      if (loadedDoc && !canOpenWorkspace(loadedDoc)) {
+        kernel.ui.pushToast('不支持此工作区版本，已阻止覆盖', 'error');
+        return;
       }
       if (!loadedDoc) {
         loadedDoc =
           fallbackInitialDoc ?? createProjectRootDocument(project, kernel.state.getState().viewport);
-        await persistProjectDoc(project, loadedDoc, true);
+        if(await persistProjectDoc(project, loadedDoc, true) === false) return;
       }
 
+      if (sequence !== openSequence.current) return;
+      if (loadedDoc.objectGraph) {
+        try {
+          loadedDoc = {...loadedDoc,objectGraph:await checkFileIdentity(kernel,loadedDoc.objectGraph)};
+        } catch {
+          kernel.ui.pushToast('无法核对文件身份，已停止打开项目','error');
+          return;
+        }
+        if (sequence !== openSequence.current) return;
+      }
+      if(activeProject && !showProjectHome && !await flushProject(activeProject,sequence))return;
+      if(sequence!==openSequence.current)return;
       projectDocCacheRef.current.set(project.id, loadedDoc);
       const now = new Date().toISOString();
       const updatedProject: ProjectRecord = { ...project, lastOpenedAt: now };
@@ -305,56 +435,42 @@ export function AppShell({
       setActiveProjectId(updatedProject.id);
       setShowProjectHome(false);
       setLeftTreeTab('canvas');
-      setProjectSaveState('saved');
-      await syncThumbProjectRoot(updatedProject.rootPath);
+      documentRevision.current++;
+      setProjectSaveState(failedWrites.current.has(project.id)?'dirty':'saved');
       loadDocumentSilently(loadedDoc);
+      await syncThumbProjectRoot(updatedProject.rootPath);
+      if (sequence !== openSequence.current) return;
       window.setTimeout(() => {
-        kernel.ctx.emit('intent:fit-view', { padding: 0.22 });
+        if (sequence === openSequence.current) kernel.ctx.emit('intent:fit-view', { padding: 0.22 });
       }, 60);
+      return true;
     },
-    [activeProject, kernel, loadDocumentSilently, persistProjectDoc, showProjectHome, syncThumbProjectRoot],
+    [activeProject, kernel, loadDocumentSilently, persistProjectDoc, showProjectHome, syncThumbProjectRoot,flushProject],
   );
 
   const handleCloseProjectTab = useCallback(
-    (projectId: string) => {
-      const closing = projects.find((p) => p.id === projectId);
-      if (closing && activeProjectId === projectId && !showProjectHome) {
-        const outgoing = kernel.state.toWorkspaceDocument();
-        projectDocCacheRef.current.set(projectId, outgoing);
-        void persistProjectDoc(closing, outgoing, true);
-      }
-      setOpenProjectIds((prev) => {
-        const next = prev.filter((id) => id !== projectId);
-        if (activeProjectId === projectId) {
-          const fallbackId = next[next.length - 1] ?? null;
-          if (fallbackId) {
-            const fallbackProj = projects.find((p) => p.id === fallbackId);
-            if (fallbackProj) {
-              void openProjectRecord(fallbackProj);
-            } else {
-              setActiveProjectId(null);
-              setShowProjectHome(true);
-            }
-          } else {
-            setActiveProjectId(null);
-            setShowProjectHome(true);
-          }
+    async (projectId:string) => {
+      if(activeProject?.id===projectId){
+        const fallbackId=openProjectIds.filter(id=>id!==projectId).at(-1);
+        const fallback=projects.find(p=>p.id===fallbackId);
+        if(fallback){
+          if(!await openProjectRecord(fallback))return;
+        }else{
+          if(!await flushProject(activeProject,++openSequence.current))return;
+          setActiveProjectId(null);
+          setShowProjectHome(true);
         }
-        return next;
-      });
-    },
-    [activeProjectId, kernel, openProjectRecord, persistProjectDoc, projects, showProjectHome],
+      }
+      setOpenProjectIds(prev=>prev.filter(id=>id!==projectId));
+    },[activeProject,openProjectIds,projects,openProjectRecord,flushProject],
   );
 
-  const handleGoProjectHome = useCallback(() => {
-    if (activeProject && !showProjectHome) {
-      const outgoing = kernel.state.toWorkspaceDocument();
-      projectDocCacheRef.current.set(activeProject.id, outgoing);
-      void persistProjectDoc(activeProject, outgoing, true);
-    }
+  const handleGoProjectHome = useCallback(async () => {
+    const sequence=++openSequence.current;
+    if(activeProject && !await flushProject(activeProject,sequence))return;
     setShowProjectHome(true);
     setLeftTreeTab('canvas');
-  }, [activeProject, kernel, persistProjectDoc, showProjectHome]);
+  }, [activeProject,flushProject]);
 
   const handlePromoteToProject = useCallback(
     (folderPath: string, name?: string) => {
@@ -362,7 +478,8 @@ export function AppShell({
       const existing = projects.find((p) => normalizePathKey(p.rootPath) === targetKey);
       const project = existing ?? makeProjectRecord(folderPath, name || getPathBaseName(folderPath));
       const initialDoc = createProjectRootDocument(project, kernel.state.getState().viewport);
-      void openProjectRecord(project, initialDoc).then(() => {
+      void openProjectRecord(project, initialDoc).then((opened) => {
+        if (!opened) return;
         kernel.ui.pushToast(
           existing
             ? `已切换到项目「${project.name}」`
@@ -483,11 +600,17 @@ export function AppShell({
     try {
       const text = await file.text();
       const doc = JSON.parse(text) as WorkspaceDocument;
-      if (doc && Array.isArray(doc.items) && Array.isArray(doc.relations)) {
+      if (canOpenWorkspace(doc)) {
+        if(activeProject && (normalizePathKey(doc.rootPath??'')!==normalizePathKey(activeProject.rootPath) ||
+          (kernel.state.toWorkspaceDocument().version===2 && doc.version===1))){
+          kernel.ui.pushToast('请先退出当前项目，再打开其他项目或旧版工作区，以免覆盖当前文件。','warning');
+          return;
+        }
+        if(doc.objectGraph)doc.objectGraph=await checkFileIdentity(kernel,doc.objectGraph);
         kernel.state.loadWorkspaceDocument(doc);
         kernel.ui.pushToast(`已打开工作区：${doc.name || file.name}`, 'success');
       } else {
-        kernel.ui.pushToast('文件格式无效，缺少 items 或 relations', 'error');
+        kernel.ui.pushToast('工作区数据或版本无效', 'error');
       }
     } catch (err) {
       console.warn('[AppShell] Failed to open workspace document:', err);

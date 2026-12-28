@@ -1,0 +1,54 @@
+{
+  "init": [
+    74,
+    926,
+    1,
+    1000,
+    [],
+    0.0865409
+  ],
+  "storage_initial": null,
+  "off": {
+    "before": true,
+    "after": false,
+    "canvas": [
+      1000,
+      0,
+      0,
+      1000,
+      [],
+      0.0865409
+    ],
+    "stored": "false"
+  },
+  "off_reopen": [
+    1000,
+    0,
+    0,
+    1000,
+    [],
+    0.0865409
+  ],
+  "on": {
+    "before": false,
+    "after": true,
+    "canvas": [
+      74,
+      926,
+      1,
+      1000,
+      [],
+      0.0865409
+    ],
+    "stored": "true"
+  },
+  "on_reopen": [
+    74,
+    926,
+    1,
+    1000,
+    [],
+    0.0865409
+  ],
+  "paths_preserved": true
+}
