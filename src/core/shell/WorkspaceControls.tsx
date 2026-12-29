@@ -1,3 +1,4 @@
+import { ChevronDownIcon, PanelRightCloseIcon, PanelRightIcon } from '@shared/icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import './WorkspaceControls.css';
 
@@ -66,7 +67,7 @@ export function CommandMenu({
         if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
       }}
     >
-      <summary className="fl-btn">{label} ▾</summary>
+      <summary className="fl-btn">{label} <ChevronDownIcon size={14} /></summary>
       <div
         className={popover ? 'fl-command-popover' : undefined}
         onClick={(e) => {
@@ -128,5 +129,38 @@ export function Splitter({ side, label }: { side: 'left' | 'right' | 'bottom'; l
         resize(e.currentTarget, measure(e.currentTarget) + sign * (delta ? 16 : -16));
       }}
     />
+  );
+}
+
+export function RailToggle({
+  side,
+  label,
+  open,
+  onToggle,
+  className,
+}: {
+  side: 'left' | 'right';
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  className?: string;
+}) {
+  const action = (open ? '收起' : '展开') + label;
+  const Icon = open ? PanelRightCloseIcon : PanelRightIcon;
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={onToggle}
+      title={action}
+      aria-label={action}
+      aria-expanded={open}
+    >
+      <span
+        style={{ display: 'inline-flex', transform: side === 'left' ? 'scaleX(-1)' : undefined }}
+      >
+        <Icon size={14} />
+      </span>
+    </button>
   );
 }

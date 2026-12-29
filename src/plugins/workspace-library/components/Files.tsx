@@ -1,3 +1,4 @@
+import { ArrowLeftIcon } from '@shared/icons';
 import { useCallback, useContext, useMemo, useState } from 'react';
 import {
   FileBrowserView,
@@ -242,7 +243,7 @@ export function Files({
   const filterSlot = (
     <>
       <button type="button" onClick={back}>
-        ‹ 项目卡片
+        <ArrowLeftIcon size={16} /> 项目卡片
       </button>
       <select
         aria-label="文件类型"

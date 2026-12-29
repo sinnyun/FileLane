@@ -1,3 +1,4 @@
+import { PauseIcon, PlayIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { CanvasItem } from '@shared/domain';
@@ -100,7 +101,7 @@ export function AudioPlayerCard({ item, selected, lineageRole }: AudioPlayerCard
           onMouseDown={(event) => event.stopPropagation()}
           onClick={handleToggle}
         >
-          {playing ? '❚❚' : '▶'}
+          {playing ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
         </button>
         <div className="fl-rf-audio-track">
           <div className="fl-rf-audio-wave" aria-hidden="true">

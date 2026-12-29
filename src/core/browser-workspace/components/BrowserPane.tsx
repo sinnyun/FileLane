@@ -1,9 +1,8 @@
+import { PlusIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { fullPath, newTabFolders } from '../logic/tabSettings';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import PlusIcon from 'kubai-icons-react/line/icons/plus';
-import XIcon from 'kubai-icons-react/line/icons/x';
 import { IPC_COMMANDS } from '@shared/protocol';
 import {
   FileBrowserView,

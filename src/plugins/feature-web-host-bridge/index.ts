@@ -1,5 +1,5 @@
+import { FolderOpenIcon } from '@shared/icons';
 import { createElement } from 'react';
-import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { WebQuickLookModal } from './components/WebQuickLookModal';
 import { createWebHostBridgeController } from './logic/controller';

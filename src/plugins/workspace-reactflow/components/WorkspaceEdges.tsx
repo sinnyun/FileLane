@@ -1,3 +1,4 @@
+import { PlusIcon, XIcon } from '@shared/icons';
 import { memo, useMemo, type CSSProperties, type ReactNode } from 'react';
 import {
   BaseEdge,
@@ -136,9 +137,7 @@ const RoutedEdge = memo(function RoutedEdge({
             onClick={() => {
               actions.insertOnRelation(meta.relationId, { x: centerX, y: centerY });
             }}
-          >
-            +
-          </button>
+          ><PlusIcon size={14} /></button>
           <button
             type="button"
             className="fl-rf-edge-btn fl-rf-edge-btn--delete"
@@ -148,7 +147,7 @@ const RoutedEdge = memo(function RoutedEdge({
               actions.removeRelation(meta.relationId);
             }}
           >
-            ×
+            <XIcon size={14} />
           </button>
         </EdgeToolbar>
       ) : null}

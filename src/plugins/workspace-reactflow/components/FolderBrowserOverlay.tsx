@@ -1,3 +1,4 @@
+import { XIcon } from '@shared/icons';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Context } from 'cordis';
 import { FocusedFolderBrowser } from '@core/browser-workspace';
@@ -25,7 +26,7 @@ export function FolderBrowserOverlay({ctx,request,onClose}:{
     onClose={onClose} restoreFocus={restoreFocus}
     className="fl-focused-folder-panel" headerClassName="fl-focused-folder-header"
     layerClassName="fl-focused-folder-layer"
-    closeLabel="关闭 ×" closeAriaLabel="关闭聚焦文件浏览器" closeTitle="关闭聚焦，返回画布（Esc）"
+    closeLabel={<>关闭 <XIcon size={14} /></>} closeAriaLabel="关闭聚焦文件浏览器" closeTitle="关闭聚焦，返回画布（Esc）"
     panelData={{'data-testid':'focused-folder-overlay','data-folder-id':request.itemId,'data-folder-path':path}}
     layerData={{'data-testid':'focused-folder-layer'}}
     header={<>

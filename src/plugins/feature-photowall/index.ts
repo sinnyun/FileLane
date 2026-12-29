@@ -1,8 +1,5 @@
+import { FolderInputIcon, GridIcon, LayoutDashboardIcon, SearchIcon } from '@shared/icons';
 import { createElement, type ComponentType } from 'react';
-import FolderInputIcon from 'kubai-icons-react/line/icons/folder-input';
-import GridIcon from 'kubai-icons-react/line/icons/grid';
-import LayoutDashboardIcon from 'kubai-icons-react/line/icons/layout-dashboard';
-import SearchIcon from 'kubai-icons-react/line/icons/search';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { FolderImportModal } from './components/FolderImportModal';
 import { OmniSearchModal } from './components/OmniSearchModal';

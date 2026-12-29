@@ -1,10 +1,5 @@
+import { ChevronDownIcon, ChevronUpIcon, PencilIcon, PlusIcon, TrashIcon, XIcon } from '@shared/icons';
 import { useMemo, useState } from 'react';
-import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
-import ChevronUpIcon from 'kubai-icons-react/line/icons/chevron-up';
-import PencilIcon from 'kubai-icons-react/line/icons/pencil';
-import PlusIcon from 'kubai-icons-react/line/icons/plus';
-import TrashIcon from 'kubai-icons-react/line/icons/trash';
-import XIcon from 'kubai-icons-react/line/icons/x';
 import { defaultNormalizePath, getPathLeaf } from '../../file-browser';
 import type { FavoriteFolder, FavoriteGroup } from '../types';
 

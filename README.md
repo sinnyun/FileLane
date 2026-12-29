@@ -158,6 +158,9 @@ FileLane/
 6. `src-tauri/src/lib.rs` 的 `generate_handler!` 只能暴露 `ipc_invoke`。
 7. 调用 Windows Shell/COM `rf_win` 路径 API 前必须经过 `win_path::to_os_path` 边界。
 
+8. 三个工作空间共用 WorkspaceFrame 与 RailToggle。工具栏、面板、状态和弹窗按[工作空间扩展契约](docs/workspace-architecture.md)接入。
+9. 产品图标从 @shared/icons 使用 Kubai。守卫检查直接导入、字符图标和控件 SVG。在设置 → 外观 → 图标主题中预览四种样式。
+
 ## 画布性能测试
 
 仓库内置针对真实 Windows Tauri/WebView2 窗口的可重复画布性能验收工具，使用独立临时合成项目，不会接触真实工作目录：

@@ -90,3 +90,40 @@ it('restores valid overrides and ignores invalid stored values', async () => {
   expect(document.documentElement.hasAttribute('data-radius-card')).toBe(false);
   expect(document.documentElement.style.getPropertyValue('--fl-button-radius')).toBe('');
 });
+import { FolderIcon, PanelRightCloseIcon } from '@shared/icons';
+import { IconThemeProvider } from '@shared/iconTheme';
+import { themeBackup } from '@plugins/ui-theme/logic/controller';
+
+it('switches real Kubai artwork, persists icon themes and restores legacy backups', async () => {
+  const current = await bootTheme();
+  const api = getThemeController(current.ctx)!;
+  const backup = themeBackup(current.ctx);
+  const legacy = { ...api.getConfig(), iconTheme: undefined };
+  render(
+    <IconThemeProvider>
+      <FolderIcon data-testid="sample-folder" />
+      <PanelRightCloseIcon data-testid="sample-fallback" />
+      <ThemeSettingsPanel ctx={current.ctx} />
+    </IconThemeProvider>,
+  );
+  const folder = () => screen.getByTestId('sample-folder');
+  const outline = folder().innerHTML;
+  expect(folder()).toHaveClass('kubai-line');
+  fireEvent.click(screen.getByRole('button', { name: '填充' }));
+  expect(folder().innerHTML).not.toBe(outline);
+  fireEvent.click(screen.getByRole('button', { name: '双色' }));
+  expect(folder()).toHaveClass('kubai-duotone');
+  fireEvent.click(screen.getByRole('button', { name: '分层彩色' }));
+  expect(folder()).not.toHaveClass('kubai-line');
+  expect(folder()).not.toHaveClass('kubai-duotone');
+  expect(screen.getByTestId('sample-fallback')).toHaveClass('kubai-line');
+  expect(JSON.parse(localStorage.getItem(THEME_STORAGE_KEY)!).iconTheme).toBe('color');
+  const saved = backup.read();
+  act(() => api.reset());
+  expect(folder()).toHaveClass('kubai-line');
+  act(backup.prepare(saved));
+  expect(folder()).toHaveAttribute('data-icon-theme', 'color');
+  act(backup.prepare(legacy));
+  expect(api.getConfig().iconTheme).toBe('line');
+  expect(() => backup.prepare({ ...legacy, iconTheme: 'bad' })).toThrow();
+});

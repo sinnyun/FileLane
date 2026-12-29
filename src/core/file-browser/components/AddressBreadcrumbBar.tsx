@@ -1,11 +1,6 @@
+import { ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, DotIcon, RotateCwIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { forwardRef, memo, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
-import ArrowLeftIcon from 'kubai-icons-react/line/icons/arrow-left';
-import ArrowRightIcon from 'kubai-icons-react/line/icons/arrow-right';
-import ArrowUpIcon from 'kubai-icons-react/line/icons/arrow-up';
-import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
-import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
-import RotateCwIcon from 'kubai-icons-react/line/icons/rotate-cw';
 import type { BreadcrumbSegment, FileBrowserNavigationProps } from '../types';
 
 export interface AddressBreadcrumbBarHandle {
@@ -206,7 +201,7 @@ export const AddressBreadcrumbBar = memo(
                             onSelectHistoryIndex!(idx);
                           }}
                         >
-                          <span className="fl-fb-popover-dot">{active ? '●' : ''}</span>
+                          <span className="fl-fb-popover-dot">{active ? <DotIcon size={14} /> : ''}</span>
                           <span className="fl-fb-popover-text">{label}</span>
                         </button>
                       );
@@ -357,14 +352,9 @@ export const AddressBreadcrumbBar = memo(
               aria-label="复制路径"
             >
               {copied ? (
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 8.5l3 3 7-7" />
-                </svg>
+                <CheckIcon size={13} />
               ) : (
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="5" y="5" width="8" height="8" rx="1.5" />
-                  <path d="M3 10.5V4a1 1 0 0 1 1-1h6.5" />
-                </svg>
+                <CopyIcon size={13} />
               )}
             </button>
           ) : null}

@@ -1,5 +1,5 @@
+import { SparklesIcon } from '@shared/icons';
 import { useCallback, useState, useSyncExternalStore, type ChangeEvent } from 'react';
-import SparklesIcon from 'kubai-icons-react/line/icons/sparkles';
 import type { Context } from 'cordis';
 import { getAutoLayoutController } from '../logic/controller';
 import {

@@ -419,7 +419,7 @@ describe('feature-project-intelligence', () => {
       }),
     );
 
-    const confirmBtn = screen.getByRole('button', { name: '✓ 确认' });
+    const confirmBtn = screen.getByRole('button', { name: '确认' });
     fireEvent.click(confirmBtn);
     expect(onConfirm).toHaveBeenCalledWith(
       '平面设计文件/制作文件/601-麦标手卡.cdr',
@@ -427,7 +427,7 @@ describe('feature-project-intelligence', () => {
       'split',
     );
 
-    const rejectBtns = screen.getAllByRole('button', { name: '× 拒绝' });
+    const rejectBtns = screen.getAllByRole('button', { name: '拒绝' });
     fireEvent.click(rejectBtns[0]!);
     expect(onReject).toHaveBeenCalledTimes(1);
 

@@ -1,3 +1,5 @@
+import { CanvasControls } from './CanvasControls';
+import { FolderPlusIcon, PlusIcon, SparklesIcon } from '@shared/icons';
 import { flushSync } from 'react-dom';
 import { invalidateFolderPreviewForChanges } from '@core/file-browser';
 import { watchNotePaperSkin } from './notePaperSkin';
@@ -10,7 +12,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   Background,
   BackgroundVariant,
-  Controls,
   MiniMap,
   Panel,
   ReactFlow,
@@ -29,9 +30,6 @@ import {
   type Viewport as RfViewport,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
-import PlusIcon from 'kubai-icons-react/line/icons/plus';
-import SparklesIcon from 'kubai-icons-react/line/icons/sparkles';
 import type { Context } from 'cordis';
 
 import type { CanvasItem, LODLevel } from '@shared/domain';
@@ -1155,7 +1153,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
               size={1}
               color="var(--fl-canvas-dot, #262a34)"
             />
-            <Controls />
+            <CanvasControls />
             <MiniMap
               nodeClassName={mapNodeClass}
               pannable

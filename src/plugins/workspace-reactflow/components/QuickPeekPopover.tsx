@@ -1,8 +1,6 @@
+import { ArrowLeftIcon, FolderOpenIcon, LayersIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from 'react';
-import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
-import LayersIcon from 'kubai-icons-react/line/icons/layers';
-import XIcon from 'kubai-icons-react/line/icons/x';
 import { FileCoverFlow } from '@shared/FileCoverFlow';
 import type { CanvasItem, IndexedEntrySummary } from '@shared/domain';
 import { getFormatBadge, indexedEntryToPreviewItem, parseVersionEntries, versionFile } from './nodes/helpers';
@@ -336,7 +334,7 @@ export function QuickPeekPopover({
                   }))
                 }
               >
-                ← 上级
+                <ArrowLeftIcon size={14} /> 上级
               </button>
               <span className="truncate">{pathStack.map(leafName).join(' / ')}</span>
             </div>

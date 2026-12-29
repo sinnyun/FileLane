@@ -1,3 +1,4 @@
+import { MoreHorizontalIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -58,9 +59,7 @@ export function WorkbenchPaneMenu({ id, title, nested, focused, onFocus, onRemov
       aria-expanded={open} aria-haspopup="dialog" aria-controls={open ? panelId : undefined}
       onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}
       onClick={e => { e.stopPropagation(); setOpen(!open); }}>
-      <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">
-        <circle cx="4" cy="10" r="1.45"/><circle cx="10" cy="10" r="1.45"/><circle cx="16" cy="10" r="1.45"/>
-      </svg>
+      <MoreHorizontalIcon size={18} />
     </button>
     {open && createPortal(<div ref={panel} id={panelId} role="dialog" aria-label={title + ' 分区操作'}
       className="fl-wb-pane-menu nodrag nopan nowheel" data-workbench-menu={id}

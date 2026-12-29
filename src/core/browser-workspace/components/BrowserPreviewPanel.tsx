@@ -1,3 +1,4 @@
+import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { mediaPreview, showMetadata } from '../../services/filePreferences';
 import { memo, useRef } from 'react';
@@ -214,6 +215,6 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
           )}
         </div>
       )}
-    </aside>
+    <WorkspaceOutlet region="right" /></aside>
   );
 });

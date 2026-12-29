@@ -7,7 +7,8 @@ import type {
   ThemeRadius,
 } from '../types';
 
-export const THEME_STORAGE_KEY = 'filelane:ui-theme:v1';
+import { themeStorageKey } from '@shared/iconTheme';
+export const THEME_STORAGE_KEY = themeStorageKey;
 
 export const THEME_RADIUS_VALUES: Record<ThemeRadius, string> = {
   none: '0px',
@@ -228,6 +229,7 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
 ];
 
 export const DEFAULT_THEME_CONFIG: ThemeConfig = {
+  iconTheme: 'line',
   presetId: 'obsidian-dark',
   accentOverride: null,
   radius: 'md',

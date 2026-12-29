@@ -1,3 +1,4 @@
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { IndexedEntrySummary } from '@shared/domain';
@@ -68,7 +69,7 @@ function ScopedWorkingPane({
     <button type="button" className="fl-working-remove-btn nodrag nopan"
       title="移出焦点区，返回文件列表" aria-label={`移出焦点区 ${label}`}
       onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();removeWorkingEntry(entry.id);}}
-      onDoubleClick={e=>e.stopPropagation()}>✓</button>;
+      onDoubleClick={e=>e.stopPropagation()}><CheckIcon size={14} /></button>;
 
   return workingOpen ? <>
     <aside className="fl-working" data-working-folder={item.id} data-open="true"
@@ -80,7 +81,7 @@ function ScopedWorkingPane({
         <div className="fl-rf-folder-header-actions nodrag nopan">
           <button type="button" className="fl-rf-folder-mode-btn" aria-expanded="true"
             title="收起焦点区" aria-label="收起焦点区" onMouseDown={e=>e.stopPropagation()}
-            onClick={e=>{e.stopPropagation();handleToggleWorking(false);}}>收起 ⌃</button>
+            onClick={e=>{e.stopPropagation();handleToggleWorking(false);}}>收起 <ChevronUpIcon size={14} /></button>
         </div>
       </div>
       {workingFiles.length===0?<div className="fl-rf-folder-empty nodrag nopan" tabIndex={-1}><span>将下方文件拖到这里</span></div>:
@@ -112,7 +113,7 @@ function ScopedWorkingPane({
       aria-expanded="false" aria-label="展开焦点区" title="展开焦点区，也可直接拖入本文件夹文件"
       onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();handleToggleWorking(true);}}>
       <span className="fl-working-dot" aria-hidden="true"/><span className="fl-working-rail-label">焦点区</span>
-      {workingFiles.length>0?<span className="fl-working-rail-count">{workingFiles.length}</span>:null}<span className="fl-working-rail-expand" aria-hidden="true">⌄</span>
+      {workingFiles.length>0?<span className="fl-working-rail-count">{workingFiles.length}</span>:null}<span className="fl-working-rail-expand" aria-hidden="true"><ChevronDownIcon size={14} /></span>
     </button>;
 }
 

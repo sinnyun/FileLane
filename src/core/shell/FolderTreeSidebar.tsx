@@ -1,11 +1,6 @@
+import { ChevronDownIcon, ChevronRightIcon, CornerDownRightIcon, FolderIcon, FolderOpenIcon, MinimizeIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
-import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
-import CornerDownRightIcon from 'kubai-icons-react/line/icons/corner-down-right';
-import FolderIcon from 'kubai-icons-react/line/icons/folder';
-import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
-import MinimizeIcon from 'kubai-icons-react/line/icons/minimize';
 import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';

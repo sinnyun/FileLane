@@ -1,3 +1,4 @@
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
 import {
@@ -868,7 +869,7 @@ export function FileBrowserView({
             title={sortDir === 'asc' ? '当前升序，点击切换降序' : '当前降序，点击切换升序'}
             onClick={() => setSortDir(sortDir === 'asc' ? 'desc' : 'asc')}
           >
-            {sortDir === 'asc' ? '↑' : '↓'}
+            {sortDir === 'asc' ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />}
           </button>
 
           {availableViews.length > 1 ? (
@@ -1001,7 +1002,7 @@ export function FileBrowserView({
                       )
                     }
                   >
-                    {folded ? '▸' : '▾'} {groupKey} · {list.length} · {formatFileSize(groupBytes)}
+                    {folded ? <ChevronRightIcon size={14} /> : <ChevronDownIcon size={14} />} {groupKey} · {list.length} · {formatFileSize(groupBytes)}
                   </button>
                 ) : null}
 
@@ -1015,7 +1016,7 @@ export function FileBrowserView({
                             className="fl-fb-col-sort-btn"
                             onClick={() => handleSortHeaderClick('name')}
                           >
-                            名称 {sortBy === 'name' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                            名称 {sortBy === 'name' ? (sortDir === 'asc' ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />) : ''}
                           </button>
                         </th>
                         <th className="fl-fb-col-date">
@@ -1024,7 +1025,7 @@ export function FileBrowserView({
                             className="fl-fb-col-sort-btn"
                             onClick={() => handleSortHeaderClick('mtime')}
                           >
-                            修改日期 {sortBy === 'mtime' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                            修改日期 {sortBy === 'mtime' ? (sortDir === 'asc' ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />) : ''}
                           </button>
                         </th>
                         <th className="fl-fb-col-type">
@@ -1033,7 +1034,7 @@ export function FileBrowserView({
                             className="fl-fb-col-sort-btn"
                             onClick={() => handleSortHeaderClick('type')}
                           >
-                            类型 {sortBy === 'type' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                            类型 {sortBy === 'type' ? (sortDir === 'asc' ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />) : ''}
                           </button>
                         </th>
                         <th className="fl-fb-col-size">
@@ -1042,7 +1043,7 @@ export function FileBrowserView({
                             className="fl-fb-col-sort-btn"
                             onClick={() => handleSortHeaderClick('size')}
                           >
-                            大小 {sortBy === 'size' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+                            大小 {sortBy === 'size' ? (sortDir === 'asc' ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />) : ''}
                           </button>
                         </th>
                       </tr>

@@ -1,7 +1,5 @@
+import { FolderKanbanIcon, FolderOpenIcon, SaveIcon } from '@shared/icons';
 import { memo } from 'react';
-import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
-import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
-import SaveIcon from 'kubai-icons-react/line/icons/save';
 import type { ProjectRecord } from './projectStore';
 
 export type ProjectSaveState = 'idle' | 'dirty' | 'saving' | 'saved';

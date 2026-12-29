@@ -1,3 +1,4 @@
+import { applyIconTheme, isIconTheme } from '@shared/iconTheme';
 import type { Context } from 'cordis';
 import type {
   CategoryRadius,
@@ -48,6 +49,7 @@ function loadStoredConfig(): ThemeConfig {
       if (isValidCategoryRadius(radius)) radiusOverrides[category] = radius;
     }
     return {
+      iconTheme: isIconTheme(parsed.iconTheme) ? parsed.iconTheme : 'line',
       presetId: isValidPresetId(parsed.presetId) ? parsed.presetId : DEFAULT_THEME_CONFIG.presetId,
       accentOverride:
         typeof parsed.accentOverride === 'string' && parsed.accentOverride.trim().length > 0
@@ -74,6 +76,7 @@ function saveStoredConfig(config: ThemeConfig): void {
 
 function syncDom(config: ThemeConfig): void {
   if (typeof document !== 'undefined' && document.documentElement) {
+    applyIconTheme(config.iconTheme);
     applyThemeToElement(document.documentElement, config);
   }
 }
@@ -99,6 +102,9 @@ export function createThemeController(ctx: Context): ThemeServiceApi {
     getConfig: () => record.config,
     getPreset: () => getThemePreset(record.config.presetId),
     listPresets: () => THEME_PRESETS,
+    setIconTheme: (iconTheme) => {
+      if (isIconTheme(iconTheme) && iconTheme !== record.config.iconTheme) commit({ ...record.config, iconTheme });
+    },
     setPreset: (presetId: ThemePresetId) => {
       if (!isValidPresetId(presetId) || record.config.presetId === presetId) {
         return;
@@ -187,6 +193,7 @@ export function themeBackup(ctx: Context) {
       if (
         !theme ||
         !config ||
+        (config.iconTheme !== undefined && !isIconTheme(config.iconTheme)) ||
         !isValidPresetId(config.presetId) ||
         !isValidRadius(config.radius) ||
         (config.accentOverride !== null &&
@@ -197,6 +204,7 @@ export function themeBackup(ctx: Context) {
         throw new Error('外观配置无效');
       }
       return () => {
+        theme.setIconTheme(config.iconTheme ?? 'line');
         theme.setPreset(config.presetId);
         theme.setAccentOverride(config.accentOverride);
         theme.setRadius(config.radius);

@@ -121,7 +121,7 @@ it('scans the selected root, saves a collection and removes only the library ind
         ?.name,
     ).toBe('参考'),
   );
-  click('‹ 返回项目卡片');
+  click('返回项目卡片');
   fireEvent.click(screen.getByTitle('移除索引'));
   click('确认移除');
   expect(screen.getByText('添加第一个项目库')).toBeTruthy();
@@ -507,7 +507,7 @@ it('supports library-wide batch unlock for migration via 防删锁与迁移 dial
   });
 
   render(<LibraryWorkspace ctx={kernel.ctx} />);
-  expect(await screen.findByText(/🔒 已归档锁定/)).toBeTruthy();
+  expect(await screen.findByText(/已归档锁定/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '防删锁与迁移' }));
   fireEvent.click(await screen.findByRole('button', { name: /整库批量解锁/ }));
   fireEvent.click(await screen.findByRole('button', { name: '确认整库批量解锁' }));
@@ -518,7 +518,7 @@ it('supports library-wide batch unlock for migration via 防删锁与迁移 dial
     ),
   );
   expect((await screen.findAllByText(/已完成整库解锁/)).length).toBeGreaterThan(0);
-  expect(screen.queryByText(/🔒 已归档锁定/)).toBeNull();
+  expect(screen.queryByText(/已归档锁定/)).toBeNull();
   expect(kernel.tasks.getSnapshot()).toContainEqual(expect.objectContaining({ title: '整库批量解锁', status: 'completed' }));
 });
 
@@ -573,7 +573,7 @@ it('does not mark failed projects as locked when batch lockLibrary fails or part
 
   render(<LibraryWorkspace ctx={kernel.ctx} />);
   expect(await screen.findByText('项目甲')).toBeTruthy();
-  expect(screen.queryByText(/🔒 已归档锁定/)).toBeNull();
+  expect(screen.queryByText(/已归档锁定/)).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: '防删锁与迁移' }));
   fireEvent.click(await screen.findByRole('button', { name: /整库批量上锁/ }));
@@ -585,7 +585,7 @@ it('does not mark failed projects as locked when batch lockLibrary fails or part
   );
   expect(screen.getByText('已中止')).toBeTruthy();
   // Cards MUST NOT falsely flip to locked when lockLibrary failed!
-  expect(screen.queryByText(/🔒 已归档锁定/)).toBeNull();
+  expect(screen.queryByText(/已归档锁定/)).toBeNull();
 });
 
 it('replaces the elevation prompt with live progress and closes a rejected batch task', async () => {
@@ -655,7 +655,7 @@ it('does not trust a success message alone: checks disk, preserves last flag if 
   await startUnlock();
   await screen.findByText('未全部完成');
   await waitFor(() => expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ action: 'lockStatus', path: item.path })));
-  expect(screen.getByText(/🔒 已归档锁定/)).toBeTruthy();
+  expect(screen.getByText(/已归档锁定/)).toBeTruthy();
   expect(screen.queryByText('已完成整库解锁')).toBeNull();
   expect(kernel.tasks.getSnapshot()).toContainEqual(expect.objectContaining({ title: '整库批量解锁', status: 'failed' }));
   fireEvent.click(screen.getByRole('button', { name: '重试' }));

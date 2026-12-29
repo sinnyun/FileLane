@@ -1,3 +1,4 @@
+import type { WorkspaceId } from './workspaceIds';
 import type { ComponentType, ReactNode } from 'react';
 import { Service, type Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, Point2D, Size2D } from '@shared/domain';
@@ -24,6 +25,14 @@ export type SettingField = { label: string; subscribe?: (cb: () => void) => () =
     }
   | { type: 'range'; value: number; min: number; max: number; change: (value: number) => void }
 );
+
+export interface WorkspaceContribution {
+  id: string;
+  region: 'toolbar' | 'left' | 'right' | 'status' | 'dialog';
+  workspaces?: readonly WorkspaceId[];
+  order?: number;
+  component: ComponentType<{ ctx: Context; workspace: WorkspaceId }>;
+}
 
 export interface ToolbarActionSlot {
   placement?: 'popover';
@@ -172,6 +181,7 @@ export interface UISnapshot {
   activeCanvasView: CanvasViewSlot | null;
   inspectorFields: InspectorFieldSlot[];
   commands: CommandSlot[];
+  workspaceContributions: WorkspaceContribution[];
   toolbarActions: ToolbarActionSlot[];
   titleActions: ToolbarActionSlot[];
   settings: SettingsSection[];
@@ -214,6 +224,7 @@ export class UIService extends Service {
     return true;
   }
 
+  private readonly workspaceContributions: Map<string, WorkspaceContribution> = new Map();
   private readonly toolbarActions: Map<string, ToolbarActionSlot> = new Map();
   private readonly titleActions: Map<string, ToolbarActionSlot> = new Map();
   private readonly settings: Map<string, SettingsSection> = new Map();
@@ -235,6 +246,7 @@ export class UIService extends Service {
     activeCanvasView: null,
     inspectorFields: [],
     commands: [],
+    workspaceContributions: [],
     toolbarActions: [],
     titleActions: [],
     settings: [],
@@ -332,6 +344,17 @@ export class UIService extends Service {
     return () => {
       if (this.titleActions.get(slot.id) === slot) {
         this.titleActions.delete(slot.id);
+        this.invalidate();
+      }
+    };
+  }
+
+  registerWorkspaceContribution(slot: WorkspaceContribution): () => void {
+    this.workspaceContributions.set(slot.id, slot);
+    this.invalidate();
+    return () => {
+      if (this.workspaceContributions.get(slot.id) === slot) {
+        this.workspaceContributions.delete(slot.id);
         this.invalidate();
       }
     };
@@ -479,6 +502,7 @@ export class UIService extends Service {
       activeCanvasView: this.canvasViews.get(this.activeViewId) ?? null,
       inspectorFields: sortByOrder(this.inspectorFields.values()),
       commands: Array.from(this.commands.values()),
+      workspaceContributions: sortByOrder(this.workspaceContributions.values()),
       toolbarActions: sortByOrder(this.toolbarActions.values()),
       titleActions: sortByOrder(this.titleActions.values()),
       settings: sortByOrder(this.settings.values()),

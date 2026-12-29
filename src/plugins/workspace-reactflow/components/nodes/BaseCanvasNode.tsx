@@ -1,13 +1,7 @@
+import { ArchiveIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, LockIcon, LockOpenIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Handle, NodeToolbar, Position } from '@xyflow/react';
-import ArchiveIcon from 'kubai-icons-react/line/icons/archive';
-import FileIcon from 'kubai-icons-react/line/icons/file';
-import FileTextIcon from 'kubai-icons-react/line/icons/file-text';
-import FolderIcon from 'kubai-icons-react/line/icons/folder';
-import ImageIcon from 'kubai-icons-react/line/icons/image';
-import LockIcon from 'kubai-icons-react/line/icons/lock';
-import LockOpenIcon from 'kubai-icons-react/line/icons/lock-open';
 import type { CanvasItem } from '@shared/domain';
 import {
   DEFAULT_PORT_COLOR,

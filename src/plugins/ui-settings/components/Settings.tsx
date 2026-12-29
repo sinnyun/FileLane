@@ -1,6 +1,6 @@
+import { SettingsIcon } from '@shared/icons';
 import { useState, useSyncExternalStore } from 'react';
 import { FloatingPanel } from '@core/floating-panel';
-import SettingsIcon from 'kubai-icons-react/line/icons/settings';
 import type { Context } from 'cordis';
 import { useFieldValue } from '../logic/useFieldValue';
 import type { SettingsProps } from '../types';

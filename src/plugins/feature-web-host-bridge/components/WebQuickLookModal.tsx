@@ -1,5 +1,5 @@
+import { XIcon } from '@shared/icons';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import XIcon from 'kubai-icons-react/line/icons/x';
 import type { Context } from 'cordis';
 import { getWebHostBridgeController } from '../logic/controller';
 

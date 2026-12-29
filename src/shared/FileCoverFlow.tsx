@@ -1,3 +1,4 @@
+import { ArrowLeftIcon, ArrowRightIcon } from '@shared/icons';
 import { MiddleEllipsis } from './MiddleEllipsis';
 import {
   useCallback,
@@ -303,7 +304,7 @@ export function FileCoverFlow<T>({
         disabled={count < 2 || ((grid || !loop) && !current)}
         onClick={() => choose(current - 1)}
       >
-        ‹
+        <ArrowLeftIcon size={16} />
       </button>
       {!full && (
         <MiddleEllipsis className="fl-cover-filename" text={selected.name} style={{flex:"1 1 0"}}/>
@@ -317,7 +318,7 @@ export function FileCoverFlow<T>({
         disabled={count < 2 || ((grid || !loop) && current === count - 1)}
         onClick={() => choose(current + 1)}
       >
-        ›
+        <ArrowRightIcon size={16} />
       </button>
       {full && (
         <>

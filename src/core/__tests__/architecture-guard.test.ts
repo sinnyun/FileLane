@@ -294,3 +294,46 @@ describe('architecture guard', () => {
     expect(violations).toEqual([]);
   });
 });
+describe('shared workspace and icon boundaries', () => {
+  it('keeps workspace chrome in WorkspaceFrame and plugin UI in the shared outlets', () => {
+    const views = [
+      'core/browser-workspace/components/BrowserWorkspace.tsx',
+      'core/shell/AppShell.tsx',
+      'plugins/workspace-library/components/LibraryWorkspace.tsx',
+    ];
+    for (const view of views) {
+      const source = fs.readFileSync(path.join(SRC_ROOT, view), 'utf8');
+      expect(source.match(/<WorkspaceFrame\b/g), view).toHaveLength(1);
+      expect(source.match(/<RailToggle\b/g), view).toHaveLength(2);
+      expect(source, view).not.toMatch(/<Splitter\b|<ToastHost\b|\.omniModals\.map\(/);
+    }
+    const violations: string[] = [];
+    for (const file of listFilesRecursive(SRC_ROOT, { skipTests: true, exts: CODE_EXTENSIONS })) {
+      const rel = toPosix(path.relative(SRC_ROOT, file));
+      if (/\.(test|spec)\./.test(rel) || rel === 'core/shell/WorkspaceFrame.tsx') continue;
+      const source = fs.readFileSync(file, 'utf8');
+      if (/className=["']fl-(?:topbar|statusbar|bw-commandbar|bw-body|body)["']|<Splitter\s+side=["'](?:left|right)["']/.test(source)) violations.push(rel);
+    }
+    expect(violations, 'Use WorkspaceFrame and registerWorkspaceContribution').toEqual([]);
+  });
+
+  it('routes UI icons through @shared/icons and rejects text glyphs and custom SVG controls', () => {
+    const violations: string[] = [];
+    for (const file of listFilesRecursive(SRC_ROOT, { skipTests: true, exts: CODE_EXTENSIONS })) {
+      const rel = toPosix(path.relative(SRC_ROOT, file));
+      if (/\.(test|spec)\./.test(rel) || rel === 'shared/icons.ts') continue;
+      const source = fs.readFileSync(file, 'utf8');
+      for (const spec of extractImportSpecifiers(source)) {
+        if (rel === 'shared/iconTheme.ts' && spec === 'kubai-icons-react') continue;
+        if (/^(?:kubai-icons(?:-react)?|lucide(?:-react)?|react-icons|@heroicons|@tabler\/icons-react|@fortawesome|@phosphor-icons)(?:\/|$)/.test(spec)) violations.push(rel+' imports '+spec);
+      }
+      if (!rel.endsWith('tsx')) continue;
+      for (const [index, line] of source.split('\n').entries()) {
+        // The remaining SVGs depict actual graph edges and a dash pattern sample.
+        if (/<svg\b/.test(line) && !line.includes('className="fl-wb-rel-svg"') && !rel.endsWith('/EdgeAppearanceToolbar.tsx')) violations.push(rel+' SVG line '+(index+1));
+        if (/closeLabel\s*=\s*['"]×|[⌃⌄▾▴▸▲▼▶◀☰★☆✓✕❚＋↻🔒🔓⚠🛡]|>\s*[×^+‹›]\s*<|^\s*[×^+‹›]\s*$|['"]\s*[↑↓▾▸⌃⌄^]\s*['"]/u.test(line)) violations.push(rel+' glyph line '+(index+1));
+      }
+    }
+    expect(violations, 'Use a Kubai component from @shared/icons').toEqual([]);
+  });
+});

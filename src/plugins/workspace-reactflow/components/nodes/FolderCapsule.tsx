@@ -1,7 +1,7 @@
+import { ChevronDownIcon, FolderIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { FolderBrowserToolbarAction } from './FolderBrowserToolbarAction';
 import { memo, useSyncExternalStore } from 'react';
-import FolderIcon from 'kubai-icons-react/line/icons/folder';
 import type { CanvasItem } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
@@ -71,7 +71,7 @@ export const FolderCapsule = memo(function FolderCapsule({
             actions.toggleFolderCapsule(item.id);
           }}
         >
-          ⌄
+          <ChevronDownIcon size={14} />
         </button>
       </div>
     </BaseCanvasNode>

@@ -1,3 +1,4 @@
+import { IconThemeProvider } from './shared/iconTheme';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QuickLookWindow } from '@core/shell';
@@ -14,5 +15,5 @@ const params = new URLSearchParams(window.location.search);
 const isQuickLook = params.get('window') === 'quicklook';
 
 createRoot(rootElement).render(
-  <StrictMode>{isQuickLook ? <QuickLookWindow /> : <App />}</StrictMode>,
+  <StrictMode><IconThemeProvider>{isQuickLook ? <QuickLookWindow /> : <App />}</IconThemeProvider></StrictMode>,
 );

@@ -1,8 +1,6 @@
+import { ChevronDownIcon, ChevronRightIcon, TrashIcon } from '@shared/icons';
 import { Splitter } from './WorkspaceControls';
 import { useEffect, memo, useMemo, useState, useSyncExternalStore } from 'react';
-import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
-import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
-import TrashIcon from 'kubai-icons-react/line/icons/trash';
 import type { TaskCategory, TaskRecord, TaskService, TaskStatus } from '../services/task.service';
 
 export interface TaskPanelProps {

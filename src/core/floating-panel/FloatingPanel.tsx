@@ -1,3 +1,4 @@
+import { XIcon } from '@shared/icons';
 import {
   useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
@@ -61,7 +62,7 @@ interface Drag {
 export function FloatingPanel({
   ctx,panelId,mode='modeless',scope='window',ariaLabel,header,children,initialSize,
   minSize=defaultMinimum,onClose,className='',layerClassName='',headerClassName='',
-  panelData,layerData,closeLabel='×',closeAriaLabel='关闭'+ariaLabel,closeTitle='关闭（Esc）',
+  panelData,layerData,closeLabel=<XIcon size={14} />,closeAriaLabel='关闭'+ariaLabel,closeTitle='关闭（Esc）',
   closeOnBackdrop=mode==='native-modal',restoreFocus,
 }:FloatingPanelProps) {
   // Cordis may expose a fresh service proxy on each property access; keep the mount's service identity stable.

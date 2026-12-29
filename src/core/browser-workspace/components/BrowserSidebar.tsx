@@ -1,19 +1,7 @@
+import { ChevronDownIcon, ChevronRightIcon, DesktopIcon, DownloadIcon, FolderIcon, FolderKanbanIcon, HardDriveIcon, ImageIcon, LayersIcon, NetworkIcon, PlusIcon, SettingsIcon, StarIcon, UsbIcon, XIcon } from '@shared/icons';
+import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { memo, useCallback, useEffect, useState, type MouseEvent } from 'react';
-import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
-import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
-import DesktopIcon from 'kubai-icons-react/line/icons/desktop';
-import DownloadIcon from 'kubai-icons-react/line/icons/download';
-import FolderIcon from 'kubai-icons-react/line/icons/folder';
-import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
-import HardDriveIcon from 'kubai-icons-react/line/icons/hard-drive';
-import ImageIcon from 'kubai-icons-react/line/icons/image';
-import LayersIcon from 'kubai-icons-react/line/icons/layers';
-import NetworkIcon from 'kubai-icons-react/line/icons/network';
-import PlusIcon from 'kubai-icons-react/line/icons/plus';
-import SettingsIcon from 'kubai-icons-react/line/icons/settings';
-import UsbIcon from 'kubai-icons-react/line/icons/usb';
-import XIcon from 'kubai-icons-react/line/icons/x';
 import type { DriveCategory, DriveEntry, IndexedEntrySummary, QuickAccessEntry, QuickAccessKind } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { defaultNormalizePath, getPathLeaf } from '../../file-browser';
@@ -267,7 +255,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
             onPathContextMenu(fav.path, fav.label, e);
           }}
         >
-          <span className="fl-bw-star-glyph">★</span>
+          <span className="fl-bw-star-glyph"><StarIcon size={12} active /></span>
           <span className="truncate">{fav.label}</span>
         </button>
         <button
@@ -697,6 +685,6 @@ export const BrowserSidebar = memo(function BrowserSidebar({
           })}
         </section>
       ) : null}
-    </aside>
+    <WorkspaceOutlet region="left" /></aside>
   );
 });

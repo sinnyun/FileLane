@@ -9,7 +9,7 @@ export const uiThemePlugin: FrontendPluginDefinition = {
   settings: (ctx) => ({
     backup: themeBackup(ctx),
     title: '外观',
-    keywords: ['预设主题', '强调色', '通用圆角', '分类圆角', '重置主题'],
+    keywords: ['图标主题', '线性', '填充', '双色', '分层彩色', '预设主题', '强调色', '通用圆角', '分类圆角', '重置主题'],
     order: 10,
     component: ThemeSettingsPanel,
   }),

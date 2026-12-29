@@ -1,3 +1,4 @@
+import { CheckIcon } from '@shared/icons';
 import { fileRequest } from './canvasFileRequest';
 import { CanvasFileMenu } from './CanvasFileMenu';
 import { FileOperationsScope } from '../file-tools/FileOperations';
@@ -349,7 +350,7 @@ function MenuContent(props: ContextMenuProps) {
         <span className={fileTarget ? 'fl-cm-item-main' : 'fl-context-menu-item-main'}>
           {hasAnyChecked ? (
             <span className="fl-context-menu-check" aria-hidden="true">
-              {checked ? '✓' : ''}
+              {checked ? <CheckIcon size={14} /> : ''}
             </span>
           ) : null}
           <span>{label}</span>

@@ -1,3 +1,4 @@
+import { ArrowRightIcon, CheckIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { getProjectIntelligenceLike } from '../logic/intelMerge';
 import { ObjectLinks } from './ObjectLinks';
@@ -451,7 +452,7 @@ export function BottomLineagePanel({
                           <div className="fl-rf-lineage-col-empty">暂无上游</div>
                         </div>
                         <div className="fl-rf-lineage-connector" aria-hidden="true">
-                          <span>→</span>
+                          <ArrowRightIcon size={14} />
                         </div>
                       </div>
                     ) : null}
@@ -459,7 +460,7 @@ export function BottomLineagePanel({
                       <div key={col.hop} className="fl-rf-lineage-col-wrap">
                         {colIdx > 0 ? (
                           <div className="fl-rf-lineage-connector" aria-hidden="true">
-                            <span>→</span>
+                            <ArrowRightIcon size={14} />
                           </div>
                         ) : null}
                         <div className="fl-rf-lineage-col">
@@ -477,7 +478,7 @@ export function BottomLineagePanel({
                     {!snapshot.columns.some((col) => col.hop > 0) ? (
                       <div className="fl-rf-lineage-col-wrap">
                         <div className="fl-rf-lineage-connector" aria-hidden="true">
-                          <span>→</span>
+                          <ArrowRightIcon size={14} />
                         </div>
                         <div className="fl-rf-lineage-col">
                           <div className="fl-rf-lineage-col-title">下游</div>
@@ -535,7 +536,7 @@ export function BottomLineagePanel({
                                       }
                                       title="确认此推断关系"
                                     >
-                                      ✓ 确认
+                                      <CheckIcon size={14} /> 确认
                                     </button>
                                   ) : null}
                                   {onRejectIntelEdge ? (
@@ -551,7 +552,7 @@ export function BottomLineagePanel({
                                       }
                                       title="拒绝并永久屏蔽此推断关系"
                                     >
-                                      × 拒绝
+                                      <XIcon size={14} /> 拒绝
                                     </button>
                                   ) : null}
                                 </>
@@ -606,7 +607,7 @@ export function BottomLineagePanel({
                                     onClick={() => onRemoveRelation(edge.id)}
                                     title="删除此关系"
                                   >
-                                    ×
+                                    <XIcon size={14} />
                                   </button>
                                 </>
                               )}
@@ -753,7 +754,7 @@ export function BottomLineagePanel({
                         onClick={() => onRemoveRelation(pair.relationId)}
                         title="删除配对关系"
                       >
-                        ×
+                        <XIcon size={14} />
                       </button>
                     </div>
                   );

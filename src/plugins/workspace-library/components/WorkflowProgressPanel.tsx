@@ -1,3 +1,5 @@
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CircleIcon, MinusIcon, PlayIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
+import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { useMemo, useState } from 'react';
 import type { WorkflowTaskRecord } from '../types';
 
@@ -10,13 +12,13 @@ const STATUS_LABELS: Record<string, string> = {
   idle: '就绪',
 };
 
-const STEP_ICONS: Record<string, string> = {
-  done: '✓',
-  active: '▶',
-  pending: '○',
-  warning: '⚠',
-  failed: '✕',
-  skipped: '–',
+const STEP_ICONS: Record<string, React.ReactNode> = {
+  done: <CheckIcon size={14} />,
+  active: <PlayIcon size={14} />,
+  pending: <CircleIcon size={14} />,
+  warning: <TriangleAlertIcon size={14} />,
+  failed: <XIcon size={14} />,
+  skipped: <MinusIcon size={14} />,
 };
 
 const ISSUE_LABELS: Record<string, string> = {
@@ -111,7 +113,7 @@ export function WorkflowProgressPanel({
                 需注意 ({attentionCount})
               </button>
               {hasHistory && <button onClick={onClearHistory}>清空历史</button>}
-              <button onClick={onToggle}>收起 ▾</button>
+              <button onClick={onToggle}>收起 <ChevronDownIcon size={14} /></button>
             </div>
           </div>
 
@@ -155,7 +157,7 @@ export function WorkflowProgressPanel({
                             className={`lib-wf-step lib-wf-step--${step.status}`}
                           >
                             <span className="lib-wf-step-icon">
-                              {STEP_ICONS[step.status] ?? '○'}
+                              {STEP_ICONS[step.status] ?? <CircleIcon size={14} />}
                             </span>
                             <div className="lib-wf-step-body">
                               <div className="lib-row">
@@ -259,11 +261,11 @@ export function WorkflowProgressPanel({
           aria-expanded={open}
         >
           {runningCount > 0
-            ? `▶ 进行中 (${runningCount})`
+            ? <><PlayIcon size={14} /> 进行中 ({runningCount})</>
             : attentionCount > 0
-              ? `⚠ 进度中心 (${attentionCount} 项需注意)`
+              ? <><TriangleAlertIcon size={14} /> 进度中心 ({attentionCount} 项需注意)</>
               : `进度中心 (${tasks.length})`}
-          {open ? ' ▾' : ' ▴'}
+          {open ? <ChevronDownIcon size={14} /> : <ChevronUpIcon size={14} />}
         </button>
 
         <span
@@ -282,7 +284,7 @@ export function WorkflowProgressPanel({
         </span>
 
         {runningControls}
-      </footer>
+      <WorkspaceOutlet region="status" /></footer>
     </div>
   );
 }

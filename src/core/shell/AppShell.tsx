@@ -1,22 +1,23 @@
+import { FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, PanelRightCloseIcon, PlusIcon, PuzzleIcon, RedoIcon, SaveIcon, UndoIcon, XIcon } from '@shared/icons';
+import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
+import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import { FocusedFolderBrowserProvider } from '../browser-workspace';
-import { CommandMenu, FrameInterval, Splitter } from './WorkspaceControls';
+import { CommandMenu, RailToggle } from './WorkspaceControls';
 import { checkFileIdentity } from './fileIdentity';
-import { addBrowserFolderReference,type BrowserFolderReferenceTarget } from './folderReference';
+import { addBrowserFolderReference, type BrowserFolderReferenceTarget } from './folderReference';
 import { canOpenWorkspace } from '@shared/workspaceValidation';
 import { projectTree, projectSidebar } from './projectSettings';
 import { TitleBar } from './TitleBar';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
-import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
-import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
-import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
-import PanelRightIcon from 'kubai-icons-react/line/icons/panel-right';
-import PanelRightCloseIcon from 'kubai-icons-react/line/icons/panel-right-close';
-import PlusIcon from 'kubai-icons-react/line/icons/plus';
-import PuzzleIcon from 'kubai-icons-react/line/icons/puzzle';
-import RedoIcon from 'kubai-icons-react/line/icons/redo-2';
-import SaveIcon from 'kubai-icons-react/line/icons/save';
-import UndoIcon from 'kubai-icons-react/line/icons/undo-2';
-import XIcon from 'kubai-icons-react/line/icons/x';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+} from 'react';
 import type { CanvasItem, WorkspaceDocument } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { FrontendKernel } from '../kernel/kernel';
@@ -44,7 +45,7 @@ import {
   type ProjectRecord,
 } from './projectStore';
 import { TaskPanel } from './TaskPanel';
-import { ToastHost } from './ToastHost';
+import { GlobalLayers } from './WorkspaceScope';
 import './AppShell.css';
 import './AppShellPanels.css';
 
@@ -53,10 +54,11 @@ export interface AppShellProps {
   onLibrary?: (open: boolean) => void;
   kernel: FrontendKernel;
   defaultProjectHome?: boolean;
+  embedded?: boolean;
   hideTitleBar?: boolean;
   pendingProjectPath?: { path: string; nonce: number } | null;
-  onOpenBrowsePath?: (path?: string, newTab?:boolean) => void;
-  onFolderReferenceTarget?: (target:BrowserFolderReferenceTarget|null)=>void;
+  onOpenBrowsePath?: (path?: string, newTab?: boolean) => void;
+  onFolderReferenceTarget?: (target: BrowserFolderReferenceTarget | null) => void;
 }
 
 /** Isolated status-bar zoom readout so pan/zoom never re-renders the shell tree. */
@@ -67,8 +69,7 @@ function StatusBarViewport({ kernel }: { kernel: FrontendKernel }) {
   );
   return (
     <span>
-      缩放 {Math.round(viewport.zoom * 100)}% ({Math.round(viewport.x)},{' '}
-      {Math.round(viewport.y)})
+      缩放 {Math.round(viewport.zoom * 100)}% ({Math.round(viewport.x)}, {Math.round(viewport.y)})
     </span>
   );
 }
@@ -78,6 +79,7 @@ export function AppShell({
   library,
   onLibrary,
   defaultProjectHome = false,
+  embedded = false,
   hideTitleBar = false,
   pendingProjectPath = null,
   onOpenBrowsePath,
@@ -119,7 +121,6 @@ export function AppShell({
     () => (showProjectHome ? null : (projects.find((p) => p.id === activeProjectId) ?? null)),
     [projects, activeProjectId, showProjectHome],
   );
-
 
   const plugins = useSyncExternalStore(
     (listener) => kernel.subscribe(listener),
@@ -206,26 +207,45 @@ export function AppShell({
   }, [activeProject, kernel, showProjectHome, syncThumbProjectRoot]);
 
   const openSequence = useRef(0);
-  const liveEditor=useRef(activeProject?.id??null);
-  useLayoutEffect(()=>{liveEditor.current=activeProject?.id??null;},[activeProject]);
-  const editorEpoch=kernel.state.getDocumentEpoch();
-  const browserReferenceTarget=useMemo<BrowserFolderReferenceTarget|null>(()=>{
-    const project=activeProject;
-    if(!project||!canvasState.rootPath||normalizePathKey(project.rootPath)!==normalizePathKey(canvasState.rootPath))return null;
-    return {projectId:project.id,projectName:project.name,add:path=>{
-      const sequence=openSequence.current;
-      return addBrowserFolderReference(kernel,project,path,()=>liveEditor.current===project.id&&
-        kernel.state.getDocumentEpoch()===editorEpoch&&!isLoadingDocRef.current&&openSequence.current===sequence);
-    }};
-  },[activeProject,canvasState.rootPath,editorEpoch,kernel]);
-  useEffect(()=>{
-    if(!onFolderReferenceTarget)return;
+  const liveEditor = useRef(activeProject?.id ?? null);
+  useLayoutEffect(() => {
+    liveEditor.current = activeProject?.id ?? null;
+  }, [activeProject]);
+  const editorEpoch = kernel.state.getDocumentEpoch();
+  const browserReferenceTarget = useMemo<BrowserFolderReferenceTarget | null>(() => {
+    const project = activeProject;
+    if (
+      !project ||
+      !canvasState.rootPath ||
+      normalizePathKey(project.rootPath) !== normalizePathKey(canvasState.rootPath)
+    )
+      return null;
+    return {
+      projectId: project.id,
+      projectName: project.name,
+      add: (path) => {
+        const sequence = openSequence.current;
+        return addBrowserFolderReference(
+          kernel,
+          project,
+          path,
+          () =>
+            liveEditor.current === project.id &&
+            kernel.state.getDocumentEpoch() === editorEpoch &&
+            !isLoadingDocRef.current &&
+            openSequence.current === sequence,
+        );
+      },
+    };
+  }, [activeProject, canvasState.rootPath, editorEpoch, kernel]);
+  useEffect(() => {
+    if (!onFolderReferenceTarget) return;
     onFolderReferenceTarget(browserReferenceTarget);
-    return()=>onFolderReferenceTarget(null);
-  },[browserReferenceTarget,onFolderReferenceTarget]);
+    return () => onFolderReferenceTarget(null);
+  }, [browserReferenceTarget, onFolderReferenceTarget]);
   const documentRevision = useRef(0);
   const failedWrites = useRef(new Set<string>());
-  const versions = useRef(new Map<string, {v1:string|null;v2:string|null}>());
+  const versions = useRef(new Map<string, { v1: string | null; v2: string | null }>());
   const pendingWrites = useRef(new Map<string, Promise<void>>());
   const persistProjectDoc = useCallback(
     async (project: ProjectRecord, doc?: WorkspaceDocument, silent = false) => {
@@ -238,59 +258,75 @@ export function AppShell({
       };
       projectDocCacheRef.current.set(project.id, stamped);
       const revision = documentRevision.current;
-      const isCurrent = () => normalizePathKey(kernel.state.getState().rootPath ?? '') === normalizePathKey(project.rootPath);
+      const isCurrent = () =>
+        normalizePathKey(kernel.state.getState().rootPath ?? '') ===
+        normalizePathKey(project.rootPath);
       if (isCurrent()) setProjectSaveState('saving');
 
       const queue = pendingWrites.current;
-      const write = (queue.get(project.id) ?? Promise.resolve()).catch(() => undefined).then(async () => {
-        if (stamped.objectGraph) {
-          const previous = stamped.objectGraph;
-          stamped.objectGraph = await checkFileIdentity(kernel, previous);
-          kernel.state.refreshObjectGraph(previous, stamped.objectGraph);
-        }
-        const expected = versions.current.get(project.id);
-        if (!expected || (stamped.version === 1 && expected.v2 !== null)) throw new Error('WORKSPACE_CONFLICT');
-        const previous = stamped.version === 2 ? expected.v2 : expected.v1;
-        if (previous && Date.parse(previous) >= Date.parse(stamped.savedAt)) {
-          stamped.savedAt = new Date(Date.parse(previous) + 1).toISOString();
-        }
-        if (stamped.version === 2 && expected.v1 !== null) stamped.baseSavedAt = expected.v1;
-        if (kernel.bridge.isTauri()) {
-          await kernel.bridge.invoke(IPC_COMMANDS.HOST_SAVE_WORKSPACE, {
-            expected,
-            path: project.workspaceFilePath + (stamped.version === 2 ? '.v2' : ''),
-            document: stamped,
+      const write = (queue.get(project.id) ?? Promise.resolve())
+        .catch(() => undefined)
+        .then(async () => {
+          if (stamped.objectGraph) {
+            const previous = stamped.objectGraph;
+            stamped.objectGraph = await checkFileIdentity(kernel, previous);
+            kernel.state.refreshObjectGraph(previous, stamped.objectGraph);
+          }
+          const expected = versions.current.get(project.id);
+          if (!expected || (stamped.version === 1 && expected.v2 !== null))
+            throw new Error('WORKSPACE_CONFLICT');
+          const previous = stamped.version === 2 ? expected.v2 : expected.v1;
+          if (previous && Date.parse(previous) >= Date.parse(stamped.savedAt)) {
+            stamped.savedAt = new Date(Date.parse(previous) + 1).toISOString();
+          }
+          if (stamped.version === 2 && expected.v1 !== null) stamped.baseSavedAt = expected.v1;
+          if (kernel.bridge.isTauri()) {
+            await kernel.bridge.invoke(IPC_COMMANDS.HOST_SAVE_WORKSPACE, {
+              expected,
+              path: project.workspaceFilePath + (stamped.version === 2 ? '.v2' : ''),
+              document: stamped,
+            });
+          }
+          const cache = () => {
+            if (
+              !kernel.bridge.isTauri() &&
+              ((loadWebProjectDoc(project.id)?.savedAt ?? null) !== expected.v1 ||
+                (loadWebProjectDoc(project.id + ':v2')?.savedAt ?? null) !== expected.v2)
+            )
+              throw new Error('WORKSPACE_CONFLICT');
+            saveWebProjectDoc(
+              project.id + (stamped.version === 2 ? ':v2' : ''),
+              stamped,
+              !kernel.bridge.isTauri(),
+            );
+          };
+          if (!kernel.bridge.isTauri() && globalThis.navigator?.locks) {
+            await navigator.locks.request('filelane-workspace-' + project.id, cache);
+          } else cache();
+          versions.current.set(project.id, {
+            ...expected,
+            [stamped.version === 2 ? 'v2' : 'v1']: stamped.savedAt,
           });
-        }
-        const cache = () => {
-          if (!kernel.bridge.isTauri() && (
-            (loadWebProjectDoc(project.id)?.savedAt ?? null) !== expected.v1 ||
-            (loadWebProjectDoc(project.id + ':v2')?.savedAt ?? null) !== expected.v2
-          )) throw new Error('WORKSPACE_CONFLICT');
-          saveWebProjectDoc(project.id + (stamped.version === 2 ? ':v2' : ''), stamped, !kernel.bridge.isTauri());
-        };
-        if (!kernel.bridge.isTauri() && globalThis.navigator?.locks) {
-          await navigator.locks.request('filelane-workspace-' + project.id,cache);
-        } else cache();
-        versions.current.set(project.id, {...expected, [stamped.version === 2 ? 'v2' : 'v1']: stamped.savedAt});
-      });
+        });
       queue.set(project.id, write);
       try {
         await write;
         if (queue.get(project.id) !== write) return;
         failedWrites.current.delete(project.id);
-        if(isCurrent() && revision===documentRevision.current) setProjectSaveState('saved');
+        if (isCurrent() && revision === documentRevision.current) setProjectSaveState('saved');
         if (!silent) {
           kernel.ui.pushToast(`已保存项目「${project.name}」`, 'success', 1600);
         }
       } catch (err) {
         if (queue.get(project.id) !== write) return;
         failedWrites.current.add(project.id);
-        if(isCurrent())setProjectSaveState('dirty');
-          kernel.ui.pushToast(
-            String(err).includes('WORKSPACE_CONFLICT') ? '工作区已有其他修改，已停止覆盖。请保留当前窗口并备份两个版本。' : `保存项目失败：${String(err)}`,
-            'error',
-          );
+        if (isCurrent()) setProjectSaveState('dirty');
+        kernel.ui.pushToast(
+          String(err).includes('WORKSPACE_CONFLICT')
+            ? '工作区已有其他修改，已停止覆盖。请保留当前窗口并备份两个版本。'
+            : `保存项目失败：${String(err)}`,
+          'error',
+        );
         return false;
       } finally {
         if (queue.get(project.id) === write) queue.delete(project.id);
@@ -304,13 +340,14 @@ export function AppShell({
     if (!activeProject || showProjectHome) {
       return;
     }
-    const stopWatching = kernel.ctx.on('fs:items-changed', ({rootPath,changes}) => {
+    const stopWatching = kernel.ctx.on('fs:items-changed', ({ rootPath, changes }) => {
       const graph = kernel.state.getState().objectGraph;
       if (!graph || normalizePathKey(rootPath) !== normalizePathKey(activeProject.rootPath)) return;
-      const touched = new Set(changes.map(change=>normalizePathKey(change.path)));
-      if (!Object.values(graph.paths).some(path=>touched.has(normalizePathKey(path))))return;
-      void checkFileIdentity(kernel,graph).then(next=>kernel.state.refreshObjectGraph(graph,next))
-        .catch(()=>kernel.ui.pushToast('暂时无法核对磁盘文件身份','warning'));
+      const touched = new Set(changes.map((change) => normalizePathKey(change.path)));
+      if (!Object.values(graph.paths).some((path) => touched.has(normalizePathKey(path)))) return;
+      void checkFileIdentity(kernel, graph)
+        .then((next) => kernel.state.refreshObjectGraph(graph, next))
+        .catch(() => kernel.ui.pushToast('暂时无法核对磁盘文件身份', 'warning'));
     });
     let dragging = false;
     let pending = false;
@@ -329,7 +366,7 @@ export function AppShell({
       dragging = false;
       scheduleSave();
     };
-    const offDrag = kernel.ctx.on('canvas:drag-positions', ({positions}) => {
+    const offDrag = kernel.ctx.on('canvas:drag-positions', ({ positions }) => {
       if (!positions.length) finishDrag();
       else if (!dragging) {
         dragging = true;
@@ -339,19 +376,31 @@ export function AppShell({
     window.addEventListener('pointerup', finishDrag, true);
     window.addEventListener('pointercancel', finishDrag, true);
     window.addEventListener('blur', finishDrag);
-    const unsubscribe = kernel.state.subscribeNonViewport((next,prev) => {
-      if (isLoadingDocRef.current ||
-          (next.items === prev.items && next.relations === prev.relations &&
-           next.objectGraph === prev.objectGraph && next.intelligence === prev.intelligence &&
-           next.extensions === prev.extensions)) return;
+    const unsubscribe = kernel.state.subscribeNonViewport((next, prev) => {
+      if (
+        isLoadingDocRef.current ||
+        (next.items === prev.items &&
+          next.relations === prev.relations &&
+          next.objectGraph === prev.objectGraph &&
+          next.intelligence === prev.intelligence &&
+          next.extensions === prev.extensions)
+      )
+        return;
       documentRevision.current++;
       setProjectSaveState('dirty');
       pending = true;
       scheduleSave();
     });
-    const unsubscribeViewport=kernel.state.subscribeViewport(()=>{
-      if(isLoadingDocRef.current || !kernel.state.getState().extensions?.['feature-folder-workbench'])return;
-      documentRevision.current++;setProjectSaveState('dirty');pending=true;scheduleSave();
+    const unsubscribeViewport = kernel.state.subscribeViewport(() => {
+      if (
+        isLoadingDocRef.current ||
+        !kernel.state.getState().extensions?.['feature-folder-workbench']
+      )
+        return;
+      documentRevision.current++;
+      setProjectSaveState('dirty');
+      pending = true;
+      scheduleSave();
     });
     return () => {
       unsubscribeViewport();
@@ -368,33 +417,37 @@ export function AppShell({
     };
   }, [activeProject, kernel, persistProjectDoc, showProjectHome]);
 
-  const flushProject = useCallback(async (project:ProjectRecord,sequence:number)=>{
-    // A write can overlap another edit or a second navigation request.
-    while(sequence===openSequence.current){
-      const revision=documentRevision.current;
-      const saved=await persistProjectDoc(project,kernel.state.toWorkspaceDocument(),true);
-      if(saved===false)return false;
-      if(revision===documentRevision.current && !pendingWrites.current.has(project.id)){
-        return sequence===openSequence.current && !failedWrites.current.has(project.id);
+  const flushProject = useCallback(
+    async (project: ProjectRecord, sequence: number) => {
+      // A write can overlap another edit or a second navigation request.
+      while (sequence === openSequence.current) {
+        const revision = documentRevision.current;
+        const saved = await persistProjectDoc(project, kernel.state.toWorkspaceDocument(), true);
+        if (saved === false) return false;
+        if (revision === documentRevision.current && !pendingWrites.current.has(project.id)) {
+          return sequence === openSequence.current && !failedWrites.current.has(project.id);
+        }
       }
-    }
-    return false;
-  },[kernel,persistProjectDoc]);
+      return false;
+    },
+    [kernel, persistProjectDoc],
+  );
 
   const openProjectRecord = useCallback(
     async (project: ProjectRecord, fallbackInitialDoc?: WorkspaceDocument) => {
       const sequence = ++openSequence.current;
-      if(activeProject?.id === project.id && !showProjectHome)return true;
+      if (activeProject?.id === project.id && !showProjectHome) return true;
 
-      const pending=pendingWrites.current.get(project.id);
-      if(pending)await pending.catch(()=>undefined);
-      if(sequence!==openSequence.current)return;
+      const pending = pendingWrites.current.get(project.id);
+      if (pending) await pending.catch(() => undefined);
+      if (sequence !== openSequence.current) return;
       let loadedDoc: WorkspaceDocument | null = failedWrites.current.has(project.id)
-        ? projectDocCacheRef.current.get(project.id) ?? null : null;
+        ? (projectDocCacheRef.current.get(project.id) ?? null)
+        : null;
       if (!loadedDoc) {
         try {
           const desktop = kernel.bridge.isTauri();
-          const read = async (upgrade:boolean):Promise<WorkspaceDocument|null> => {
+          const read = async (upgrade: boolean): Promise<WorkspaceDocument | null> => {
             if (!desktop) return loadWebProjectDoc(project.id + (upgrade ? ':v2' : ''));
             try {
               return await kernel.bridge.invoke(IPC_COMMANDS.HOST_OPEN_WORKSPACE, {
@@ -407,14 +460,19 @@ export function AppShell({
           };
           const [base, copy] = await Promise.all([read(false), read(true)]);
           if (sequence !== openSequence.current) return;
-          if ((base && (base.version !== 1 || !canOpenWorkspace(base))) ||
-              (copy && (copy.version !== 2 || !canOpenWorkspace(copy)))) {
+          if (
+            (base && (base.version !== 1 || !canOpenWorkspace(base))) ||
+            (copy && (copy.version !== 2 || !canOpenWorkspace(copy)))
+          ) {
             throw new Error('工作区格式无效或版本不兼容');
           }
           if (copy?.baseSavedAt && copy.baseSavedAt !== base?.savedAt) {
             throw new Error('旧版文件已变更，请分别备份并核对两个版本');
           }
-          versions.current.set(project.id, {v1:base?.savedAt ?? null,v2:copy?.savedAt ?? null});
+          versions.current.set(project.id, {
+            v1: base?.savedAt ?? null,
+            v2: copy?.savedAt ?? null,
+          });
           loadedDoc = copy ?? base;
           if (desktop && !loadedDoc) {
             loadedDoc = loadWebProjectDoc(project.id + ':v2') ?? loadWebProjectDoc(project.id);
@@ -430,22 +488,27 @@ export function AppShell({
       }
       if (!loadedDoc) {
         loadedDoc =
-          fallbackInitialDoc ?? createProjectRootDocument(project, kernel.state.getState().viewport);
-        if(await persistProjectDoc(project, loadedDoc, true) === false) return;
+          fallbackInitialDoc ??
+          createProjectRootDocument(project, kernel.state.getState().viewport);
+        if ((await persistProjectDoc(project, loadedDoc, true)) === false) return;
       }
 
       if (sequence !== openSequence.current) return;
       if (loadedDoc.objectGraph) {
         try {
-          loadedDoc = {...loadedDoc,objectGraph:await checkFileIdentity(kernel,loadedDoc.objectGraph)};
+          loadedDoc = {
+            ...loadedDoc,
+            objectGraph: await checkFileIdentity(kernel, loadedDoc.objectGraph),
+          };
         } catch {
-          kernel.ui.pushToast('无法核对文件身份，已停止打开项目','error');
+          kernel.ui.pushToast('无法核对文件身份，已停止打开项目', 'error');
           return;
         }
         if (sequence !== openSequence.current) return;
       }
-      if(activeProject && !showProjectHome && !await flushProject(activeProject,sequence))return;
-      if(sequence!==openSequence.current)return;
+      if (activeProject && !showProjectHome && !(await flushProject(activeProject, sequence)))
+        return;
+      if (sequence !== openSequence.current) return;
       projectDocCacheRef.current.set(project.id, loadedDoc);
       const now = new Date().toISOString();
       const updatedProject: ProjectRecord = { ...project, lastOpenedAt: now };
@@ -460,52 +523,66 @@ export function AppShell({
         saveProjects(next);
         return next;
       });
-      setOpenProjectIds((prev) => (prev.includes(updatedProject.id) ? prev : [...prev, updatedProject.id]));
+      setOpenProjectIds((prev) =>
+        prev.includes(updatedProject.id) ? prev : [...prev, updatedProject.id],
+      );
       setActiveProjectId(updatedProject.id);
       setShowProjectHome(false);
       setLeftTreeTab('canvas');
       documentRevision.current++;
-      setProjectSaveState(failedWrites.current.has(project.id)?'dirty':'saved');
+      setProjectSaveState(failedWrites.current.has(project.id) ? 'dirty' : 'saved');
       loadDocumentSilently(loadedDoc);
       await syncThumbProjectRoot(updatedProject.rootPath);
       if (sequence !== openSequence.current) return;
-      if(!loadedDoc.extensions?.['feature-folder-workbench']) window.setTimeout(() => {
-        if (sequence === openSequence.current) kernel.ctx.emit('intent:fit-view', { padding: 0.22 });
-      }, 60);
+      if (!loadedDoc.extensions?.['feature-folder-workbench'])
+        window.setTimeout(() => {
+          if (sequence === openSequence.current)
+            kernel.ctx.emit('intent:fit-view', { padding: 0.22 });
+        }, 60);
       return true;
     },
-    [activeProject, kernel, loadDocumentSilently, persistProjectDoc, showProjectHome, syncThumbProjectRoot,flushProject],
+    [
+      activeProject,
+      kernel,
+      loadDocumentSilently,
+      persistProjectDoc,
+      showProjectHome,
+      syncThumbProjectRoot,
+      flushProject,
+    ],
   );
 
   const handleCloseProjectTab = useCallback(
-    async (projectId:string) => {
-      if(activeProject?.id===projectId){
-        const fallbackId=openProjectIds.filter(id=>id!==projectId).at(-1);
-        const fallback=projects.find(p=>p.id===fallbackId);
-        if(fallback){
-          if(!await openProjectRecord(fallback))return;
-        }else{
-          if(!await flushProject(activeProject,++openSequence.current))return;
+    async (projectId: string) => {
+      if (activeProject?.id === projectId) {
+        const fallbackId = openProjectIds.filter((id) => id !== projectId).at(-1);
+        const fallback = projects.find((p) => p.id === fallbackId);
+        if (fallback) {
+          if (!(await openProjectRecord(fallback))) return;
+        } else {
+          if (!(await flushProject(activeProject, ++openSequence.current))) return;
           setActiveProjectId(null);
           setShowProjectHome(true);
         }
       }
-      setOpenProjectIds(prev=>prev.filter(id=>id!==projectId));
-    },[activeProject,openProjectIds,projects,openProjectRecord,flushProject],
+      setOpenProjectIds((prev) => prev.filter((id) => id !== projectId));
+    },
+    [activeProject, openProjectIds, projects, openProjectRecord, flushProject],
   );
 
   const handleGoProjectHome = useCallback(async () => {
-    const sequence=++openSequence.current;
-    if(activeProject && !await flushProject(activeProject,sequence))return;
+    const sequence = ++openSequence.current;
+    if (activeProject && !(await flushProject(activeProject, sequence))) return;
     setShowProjectHome(true);
     setLeftTreeTab('canvas');
-  }, [activeProject,flushProject]);
+  }, [activeProject, flushProject]);
 
   const handlePromoteToProject = useCallback(
     (folderPath: string, name?: string) => {
       const targetKey = normalizePathKey(folderPath);
       const existing = projects.find((p) => normalizePathKey(p.rootPath) === targetKey);
-      const project = existing ?? makeProjectRecord(folderPath, name || getPathBaseName(folderPath));
+      const project =
+        existing ?? makeProjectRecord(folderPath, name || getPathBaseName(folderPath));
       const initialDoc = createProjectRootDocument(project, kernel.state.getState().viewport);
       void openProjectRecord(project, initialDoc).then((opened) => {
         if (!opened) return;
@@ -603,7 +680,9 @@ export function AppShell({
       const parent = kernel.state.getState().items.get(parentFolderId);
       const canvasPath = path ?? (parent ? [parent, subFolder] : undefined);
       kernel.ctx.emit('intent:open-subfolder', {
-        parentFolderId, subFolder, ...(canvasPath ? { path: canvasPath } : {}),
+        parentFolderId,
+        subFolder,
+        ...(canvasPath ? { path: canvasPath } : {}),
       });
     },
     [kernel],
@@ -630,12 +709,18 @@ export function AppShell({
       const text = await file.text();
       const doc = JSON.parse(text) as WorkspaceDocument;
       if (canOpenWorkspace(doc)) {
-        if(activeProject && (normalizePathKey(doc.rootPath??'')!==normalizePathKey(activeProject.rootPath) ||
-          (kernel.state.toWorkspaceDocument().version===2 && doc.version===1))){
-          kernel.ui.pushToast('请先退出当前项目，再打开其他项目或旧版工作区，以免覆盖当前文件。','warning');
+        if (
+          activeProject &&
+          (normalizePathKey(doc.rootPath ?? '') !== normalizePathKey(activeProject.rootPath) ||
+            (kernel.state.toWorkspaceDocument().version === 2 && doc.version === 1))
+        ) {
+          kernel.ui.pushToast(
+            '请先退出当前项目，再打开其他项目或旧版工作区，以免覆盖当前文件。',
+            'warning',
+          );
           return;
         }
-        if(doc.objectGraph)doc.objectGraph=await checkFileIdentity(kernel,doc.objectGraph);
+        if (doc.objectGraph) doc.objectGraph = await checkFileIdentity(kernel, doc.objectGraph);
         kernel.state.loadWorkspaceDocument(doc);
         kernel.ui.pushToast(`已打开工作区：${doc.name || file.name}`, 'success');
       } else {
@@ -671,396 +756,441 @@ export function AppShell({
   const breadcrumbLabel = selectedItem?.sourcePath || selectedItem?.title || null;
 
   const shell = (
-    <div className="fl-shell" style={library ? { display: 'none' } : undefined} data-testid="app-shell">
-      <div className="fl-workspace-tabs" role="tablist" aria-label="工作区标签栏">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={showProjectHome || activeProjectId === null}
-          className={
-            showProjectHome || activeProjectId === null
-              ? 'fl-ws-tab fl-ws-tab-home is-active'
-              : 'fl-ws-tab fl-ws-tab-home'
-          }
-          onClick={handleGoProjectHome}
-        >
-          <FolderKanbanIcon size={11} />
-          项目主页
-        </button>
-        {openProjects.map((proj) => {
-          const isSelected = !showProjectHome && proj.id === activeProjectId;
-          return (
-            <div
-              key={proj.id}
-              role="tab"
-              aria-selected={isSelected}
-              className={isSelected ? 'fl-ws-tab fl-ws-tab-proj is-active' : 'fl-ws-tab fl-ws-tab-proj'}
-              onClick={() => {
-                if (proj.id !== activeProjectId || showProjectHome) {
-                  void openProjectRecord(proj);
-                }
-              }}
-            >
-              <span className="truncate" style={{ maxWidth: 150 }}>
-                {proj.name}
-              </span>
+    <div
+      className="fl-shell"
+      style={library ? { display: 'none' } : undefined}
+      data-testid="app-shell"
+    >
+      <WorkspaceFrame
+        layout="canvas"
+        tabs={
+          <>
+            <div className="fl-workspace-tabs" role="tablist" aria-label="工作区标签栏">
               <button
                 type="button"
-                className="fl-ws-tab-close"
-                title={`关闭「${proj.name}」标签（自动保存）`}
-                aria-label={`关闭 ${proj.name}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCloseProjectTab(proj.id);
-                }}
+                role="tab"
+                aria-selected={showProjectHome || activeProjectId === null}
+                className={
+                  showProjectHome || activeProjectId === null
+                    ? 'fl-ws-tab fl-ws-tab-home is-active'
+                    : 'fl-ws-tab fl-ws-tab-home'
+                }
+                onClick={handleGoProjectHome}
               >
-                <XIcon size={10} />
+                <FolderKanbanIcon size={11} />
+                项目主页
               </button>
-            </div>
-          );
-        })}
-        <button
-          type="button"
-          className="fl-ws-tab-add"
-          title="回到项目主页打开或新建项目"
-          aria-label="打开更多项目"
-          onClick={handleGoProjectHome}
-        >
-          <PlusIcon size={12} />
-        </button>
-        <div className="fl-breadcrumb" title={breadcrumbLabel ?? canvasState.workspaceName}>
-          <span>
-            {showProjectHome
-              ? '项目主页'
-              : activeProject
-                ? activeProject.name
-                : canvasState.workspaceName || 'FileLane'}
-          </span>
-          {breadcrumbLabel && !showProjectHome ? (
-            <>
-              <span className="fl-breadcrumb-sep">/</span>
-              <span className="truncate">{breadcrumbLabel}</span>
-            </>
-          ) : null}
-        </div>
-      </div>
-
-      <header className="fl-topbar">
-        <div className="fl-topbar-group">
-          <button
-            type="button"
-            className="fl-btn"
-            onClick={() => setLeftTreeOpen((prev) => !prev)}
-            title={leftTreeOpen ? '收起目录树' : '展开目录树'}
-            aria-label={leftTreeOpen ? '收起目录树' : '展开目录树'}
-          >
-            <span style={{ display: 'inline-flex', transform: 'scaleX(-1)' }}>
-              {leftTreeOpen ? <PanelRightCloseIcon size={14} /> : <PanelRightIcon size={14} />}
-            </span>
-          </button>
-          <button
-            type="button"
-            className="fl-btn"
-            onClick={() => setProjectManagerOpen(true)}
-            title="打开项目管理"
-          >
-            项目 ({projects.length})
-          </button>
-          <span className="fl-divider" />
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,.filelane.json"
-            style={{ display: 'none' }}
-            onChange={(event) => {
-              void handleFileChange(event);
-            }}
-          />
-          <CommandMenu label="文件">
-          <button type="button" className="fl-btn" onClick={handleOpenClick} title="打开工作区文件 (.filelane.json)">
-            <FolderOpenIcon size={14} />
-            打开
-          </button>
-          <button type="button" className="fl-btn" onClick={handleSaveClick} title="保存工作区为 JSON">
-            <SaveIcon size={14} />
-            保存
-          </button>
-          </CommandMenu>
-          <button
-            type="button"
-            className="fl-btn"
-            onClick={() => {
-              if (kernel.state.undo()) {
-                kernel.ui.pushToast('已撤销', 'info', 1400);
-              }
-            }}
-            disabled={!canUndo}
-            title="撤销 (Ctrl+Z)"
-            aria-label="撤销"
-          >
-            <UndoIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className="fl-btn"
-            onClick={() => {
-              if (kernel.state.redo()) {
-                kernel.ui.pushToast('已重做', 'info', 1400);
-              }
-            }}
-            disabled={!canRedo}
-            title="重做 (Ctrl+Shift+Z)"
-            aria-label="重做"
-          >
-            <RedoIcon size={14} />
-          </button>
-          <span className="fl-divider" />
-          <CommandMenu label="新建">
-          <button
-            type="button"
-            className="fl-btn"
-            onClick={() => setAddItemMode('folder')}
-            title="在画布上新建虚拟文件夹容器"
-          >
-            <FolderPlusIcon size={14} />
-            新建文件夹
-          </button>
-          <button
-            type="button"
-            className="fl-btn"
-            onClick={() => setAddItemMode('node')}
-            title="在画布上新建节点"
-          >
-            <PlusIcon size={14} />
-            新建节点
-          </button>
-          </CommandMenu>
-          {uiSnapshot.canvasViews.length > 0 && (
-            <select
-              className="fl-select"
-              aria-label="画布视图"
-              value={activeView?.id ?? ''}
-              onChange={(event) => kernel.ui.selectCanvasView(event.target.value)}
-            >
-              <option value="">默认视图</option>
-              {uiSnapshot.canvasViews.map((view) => (
-                <option key={view.id} value={view.id}>{view.label}</option>
-              ))}
-            </select>
-          )}
-          {uiSnapshot.toolbarActions.length > 0 && (
-            <>
-              <span className="fl-divider" />
-              <div className="fl-toolbar-slot">
-                {uiSnapshot.toolbarActions.map(action =>
-                  action.placement === 'popover' ? (
-                    <CommandMenu key={action.id} label={action.label} popover>
-                      {action.render()}
-                    </CommandMenu>
-                  ) : <span key={action.id}>{action.render()}</span>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="fl-topbar-group">
-          {uiSnapshot.sidebarPanels.length > 0 && (
-            <button
-              type="button"
-              className="fl-btn"
-              onClick={() => setSidebarVisible((prev) => !prev)}
-              title={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
-              aria-label={sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}
-            >
-              {sidebarCollapsed ? <PanelRightIcon size={14} /> : <PanelRightCloseIcon size={14} />}
-            </button>
-          )}
-        </div>
-      </header>
-
-      <main className="fl-body">
-        {leftTreeOpen ? (
-          <>
-          <div className="fl-left-rail">
-            <FolderTreeSidebar
-              bridge={kernel.bridge}
-              items={canvasState.items}
-              relations={canvasState.relations}
-              selection={canvasState.selection}
-              activeTab={leftTreeTab}
-              onTabChange={setLeftTreeTab}
-              extraTabs={uiSnapshot.leftTreeTabs}
-              pluginCtx={kernel.ctx}
-              onSelectFolder={handleSelectFolder}
-              onExpandSubFolder={handleExpandSubFolder}
-              onCollapseSubFolder={handleCollapseSubFolder}
-            />
-            <TaskPanel tasks={kernel.tasks} resizable />
-          </div>
-          <Splitter side="left" label="调整目录树宽度" />
-          </>
-        ) : null}
-        <div className="fl-workspace-host" style={{ display: 'flex', flexDirection: 'column' }}>
-          <BrowseAddressBar
-            activeProject={activeProject}
-            projectSaveState={projectSaveState}
-            onOpenProjectManager={() => setProjectManagerOpen(true)}
-            onSaveProject={() => {
-              if (activeProject) {
-                void persistProjectDoc(activeProject);
-              }
-            }}
-            onBrowseProjectRoot={() => {
-              if (activeProject) {
-                onOpenBrowsePath?.(activeProject.rootPath);
-              }
-            }}
-          />
-          <div style={{ position: 'relative', flex: '1 1 0', minHeight: 0, width: '100%' }}>
-            {showProjectHome ? (
-              <ProjectHomeView
-                projects={projects}
-                openProjectIds={openProjectIdSet}
-                onOpenProject={(projectId) => {
-                  const target = projects.find((p) => p.id === projectId);
-                  if (target) {
-                    void openProjectRecord(target);
-                  }
-                }}
-                onCreateFromPicker={() => {
-                  void handleCreateProjectFromPicker();
-                }}
-                onRenameProject={handleRenameProject}
-                onTogglePinProject={handleTogglePinProject}
-                onRemoveProject={handleRemoveProject}
-              />
-            ) : (
-              <FocusedFolderBrowserProvider kernel={kernel} folderReferenceTarget={browserReferenceTarget}
-                onOpenBrowsePath={onOpenBrowsePath}>
-                <div className="fl-workspace-canvas-wrap">
-                  <ActiveWorkspaceComponent key={activeProject?.id??'draft'} ctx={kernel.ctx} />
-                </div>
-                {uiSnapshot.canvasOverlays.length > 0 && (
-                  <div className="fl-overlays-layer">
-                    {uiSnapshot.canvasOverlays.filter((overlay) => overlay.space !== 'world').map((overlay) => {
-                      const Overlay = overlay.component;
-                      return <Overlay key={overlay.id} ctx={kernel.ctx} />;
-                    })}
-                  </div>
-                )}
-              </FocusedFolderBrowserProvider>
-            )}
-          </div>
-        </div>
-
-        {uiSnapshot.sidebarPanels.length > 0 && !sidebarCollapsed && activeSidebarPanel && (
-          <>
-          <Splitter side="right" label="调整侧边栏宽度" />
-          <aside className="fl-sidebar" aria-label="侧边栏面板">
-            <div className="fl-sidebar-tabs" role="tablist" aria-label="侧边栏切换">
-              {uiSnapshot.sidebarPanels.map((panel) => {
-                const active = panel.id === activeSidebarPanel.id;
+              {openProjects.map((proj) => {
+                const isSelected = !showProjectHome && proj.id === activeProjectId;
                 return (
-                  <button
-                    key={panel.id}
-                    type="button"
+                  <div
+                    key={proj.id}
                     role="tab"
-                    aria-selected={active}
-                    className={active ? 'fl-sidebar-tab fl-sidebar-tab--active' : 'fl-sidebar-tab'}
-                    onClick={() => setActivePanelId(panel.id)}
+                    aria-selected={isSelected}
+                    className={
+                      isSelected ? 'fl-ws-tab fl-ws-tab-proj is-active' : 'fl-ws-tab fl-ws-tab-proj'
+                    }
+                    onClick={() => {
+                      if (proj.id !== activeProjectId || showProjectHome) {
+                        void openProjectRecord(proj);
+                      }
+                    }}
                   >
-                    {panel.title}
-                  </button>
+                    <span className="truncate" style={{ maxWidth: 150 }}>
+                      {proj.name}
+                    </span>
+                    <button
+                      type="button"
+                      className="fl-ws-tab-close"
+                      title={`关闭「${proj.name}」标签（自动保存）`}
+                      aria-label={`关闭 ${proj.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCloseProjectTab(proj.id);
+                      }}
+                    >
+                      <XIcon size={10} />
+                    </button>
+                  </div>
                 );
               })}
               <button
                 type="button"
-                className="fl-sidebar-collapse-btn"
-                title="收起侧边栏"
-                aria-label="收起侧边栏"
-                onClick={() => setSidebarVisible(false)}
+                className="fl-ws-tab-add"
+                title="回到项目主页打开或新建项目"
+                aria-label="打开更多项目"
+                onClick={handleGoProjectHome}
               >
-                <PanelRightCloseIcon size={14} />
+                <PlusIcon size={12} />
               </button>
-            </div>
-            <section
-              key={activeSidebarPanel.id}
-              className="fl-sidebar-panel fl-sidebar-panel-animated"
-              role="tabpanel"
-            >
-              <div className="fl-sidebar-panel-body">
-                {(() => {
-                  const Panel = activeSidebarPanel.component;
-                  return <Panel ctx={kernel.ctx} />;
-                })()}
+              <div className="fl-breadcrumb" title={breadcrumbLabel ?? canvasState.workspaceName}>
+                <span>
+                  {showProjectHome
+                    ? '项目主页'
+                    : activeProject
+                      ? activeProject.name
+                      : canvasState.workspaceName || 'FileLane'}
+                </span>
+                {breadcrumbLabel && !showProjectHome ? (
+                  <>
+                    <span className="fl-breadcrumb-sep">/</span>
+                    <span className="truncate">{breadcrumbLabel}</span>
+                  </>
+                ) : null}
               </div>
-            </section>
-          </aside>
+            </div>
           </>
-        )}
-      </main>
+        }
+        toolbar={
+          <>
+            <div className="fl-topbar-group">
+              <RailToggle
+                className="fl-btn"
+                side="left"
+                label="目录树"
+                open={leftTreeOpen}
+                onToggle={() => setLeftTreeOpen((prev) => !prev)}
+              />
+              <button
+                type="button"
+                className="fl-btn"
+                onClick={() => setProjectManagerOpen(true)}
+                title="打开项目管理"
+              >
+                项目 ({projects.length})
+              </button>
+              <span className="fl-divider" />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,.filelane.json"
+                style={{ display: 'none' }}
+                onChange={(event) => {
+                  void handleFileChange(event);
+                }}
+              />
+              <CommandMenu label="文件">
+                <button
+                  type="button"
+                  className="fl-btn"
+                  onClick={handleOpenClick}
+                  title="打开工作区文件 (.filelane.json)"
+                >
+                  <FolderOpenIcon size={14} />
+                  打开
+                </button>
+                <button
+                  type="button"
+                  className="fl-btn"
+                  onClick={handleSaveClick}
+                  title="保存工作区为 JSON"
+                >
+                  <SaveIcon size={14} />
+                  保存
+                </button>
+              </CommandMenu>
+              <button
+                type="button"
+                className="fl-btn"
+                onClick={() => {
+                  if (kernel.state.undo()) {
+                    kernel.ui.pushToast('已撤销', 'info', 1400);
+                  }
+                }}
+                disabled={!canUndo}
+                title="撤销 (Ctrl+Z)"
+                aria-label="撤销"
+              >
+                <UndoIcon size={14} />
+              </button>
+              <button
+                type="button"
+                className="fl-btn"
+                onClick={() => {
+                  if (kernel.state.redo()) {
+                    kernel.ui.pushToast('已重做', 'info', 1400);
+                  }
+                }}
+                disabled={!canRedo}
+                title="重做 (Ctrl+Shift+Z)"
+                aria-label="重做"
+              >
+                <RedoIcon size={14} />
+              </button>
+              <span className="fl-divider" />
+              <CommandMenu label="新建">
+                <button
+                  type="button"
+                  className="fl-btn"
+                  onClick={() => setAddItemMode('folder')}
+                  title="在画布上新建虚拟文件夹容器"
+                >
+                  <FolderPlusIcon size={14} />
+                  新建文件夹
+                </button>
+                <button
+                  type="button"
+                  className="fl-btn"
+                  onClick={() => setAddItemMode('node')}
+                  title="在画布上新建节点"
+                >
+                  <PlusIcon size={14} />
+                  新建节点
+                </button>
+              </CommandMenu>
+              {uiSnapshot.canvasViews.length > 0 && (
+                <select
+                  className="fl-select"
+                  aria-label="画布视图"
+                  value={activeView?.id ?? ''}
+                  onChange={(event) => kernel.ui.selectCanvasView(event.target.value)}
+                >
+                  <option value="">默认视图</option>
+                  {uiSnapshot.canvasViews.map((view) => (
+                    <option key={view.id} value={view.id}>
+                      {view.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {uiSnapshot.toolbarActions.length > 0 && (
+                <>
+                  <span className="fl-divider" />
+                  <div className="fl-toolbar-slot">
+                    {uiSnapshot.toolbarActions.map((action) =>
+                      action.placement === 'popover' ? (
+                        <CommandMenu key={action.id} label={action.label} popover>
+                          {action.render()}
+                        </CommandMenu>
+                      ) : (
+                        <span key={action.id}>{action.render()}</span>
+                      ),
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
 
-      <footer className="fl-statusbar">
-        <div className="fl-status-group">
-          <span className="fl-status-pill">{activeEngine?.label ?? '备用列表'}</span>
-          <span>
-            项目：{canvasState.items.size} / 已索引 {canvasState.indexedTotalCount}
-          </span>
-          {canvasState.isScanning && <span>正在扫描…</span>}
-        </div>
-        <div className="fl-status-group">
-          <StatusBarViewport kernel={kernel} />
-          <FrameInterval />
-          <span>插件：{activePluginCount}/{plugins.length}</span>
-          {!uiSnapshot.titleActions.some(action => action.id === 'settings') && (
-            <button type="button" className="fl-btn" onClick={() => setPluginsOpen(true)}>
-              <PuzzleIcon size={14} />
-              插件 ({activePluginCount})
-            </button>
-          )}
-        </div>
-      </footer>
-
-      {uiSnapshot.omniModals.map((modal) => {
-        const Modal = modal.component;
-        return <Modal key={modal.id} ctx={kernel.ctx} />;
-      })}
-
-      <AddItemModal
-        key={addItemMode ?? 'closed'}
-        kernel={kernel}
-        mode={addItemMode}
-        onClose={closeAddItemModal}
-      />
-
-      <PluginManagerModal
-        kernel={kernel}
-        open={pluginsOpen}
-        onClose={() => setPluginsOpen(false)}
-      />
-
-      <ProjectManagerModal
-        open={projectManagerOpen}
-        projects={projects}
-        activeProjectId={activeProjectId}
-        onClose={() => setProjectManagerOpen(false)}
-        onOpenProject={(projectId) => {
-          const target = projects.find((p) => p.id === projectId);
-          if (target) {
-            void openProjectRecord(target);
+            <div className="fl-topbar-group">
+              {uiSnapshot.sidebarPanels.length > 0 && (
+                <RailToggle
+                  className="fl-btn"
+                  side="right"
+                  label="侧边栏"
+                  open={!sidebarCollapsed}
+                  onToggle={() => setSidebarVisible((prev) => !prev)}
+                />
+              )}
+            </div>
+          </>
+        }
+        left={
+          leftTreeOpen && {
+            label: '调整目录树宽度',
+            content: (
+              <div className="fl-left-rail">
+                <FolderTreeSidebar
+                  bridge={kernel.bridge}
+                  items={canvasState.items}
+                  relations={canvasState.relations}
+                  selection={canvasState.selection}
+                  activeTab={leftTreeTab}
+                  onTabChange={setLeftTreeTab}
+                  extraTabs={uiSnapshot.leftTreeTabs}
+                  pluginCtx={kernel.ctx}
+                  onSelectFolder={handleSelectFolder}
+                  onExpandSubFolder={handleExpandSubFolder}
+                  onCollapseSubFolder={handleCollapseSubFolder}
+                />
+                <WorkspaceOutlet region="left" />
+                <TaskPanel tasks={kernel.tasks} resizable />
+              </div>
+            ),
           }
-        }}
-        onCreateFromPicker={() => {
-          void handleCreateProjectFromPicker();
-        }}
-        onRenameProject={handleRenameProject}
-        onTogglePinProject={handleTogglePinProject}
-        onRemoveProject={handleRemoveProject}
-      />
+        }
+        center={
+          <>
+            <div className="fl-workspace-host" style={{ display: 'flex', flexDirection: 'column' }}>
+              <BrowseAddressBar
+                activeProject={activeProject}
+                projectSaveState={projectSaveState}
+                onOpenProjectManager={() => setProjectManagerOpen(true)}
+                onSaveProject={() => {
+                  if (activeProject) {
+                    void persistProjectDoc(activeProject);
+                  }
+                }}
+                onBrowseProjectRoot={() => {
+                  if (activeProject) {
+                    onOpenBrowsePath?.(activeProject.rootPath);
+                  }
+                }}
+              />
+              <div style={{ position: 'relative', flex: '1 1 0', minHeight: 0, width: '100%' }}>
+                {showProjectHome ? (
+                  <ProjectHomeView
+                    projects={projects}
+                    openProjectIds={openProjectIdSet}
+                    onOpenProject={(projectId) => {
+                      const target = projects.find((p) => p.id === projectId);
+                      if (target) {
+                        void openProjectRecord(target);
+                      }
+                    }}
+                    onCreateFromPicker={() => {
+                      void handleCreateProjectFromPicker();
+                    }}
+                    onRenameProject={handleRenameProject}
+                    onTogglePinProject={handleTogglePinProject}
+                    onRemoveProject={handleRemoveProject}
+                  />
+                ) : (
+                  <FocusedFolderBrowserProvider
+                    kernel={kernel}
+                    folderReferenceTarget={browserReferenceTarget}
+                    onOpenBrowsePath={onOpenBrowsePath}
+                  >
+                    <div className="fl-workspace-canvas-wrap">
+                      <ActiveWorkspaceComponent
+                        key={activeProject?.id ?? 'draft'}
+                        ctx={kernel.ctx}
+                      />
+                    </div>
+                    {uiSnapshot.canvasOverlays.length > 0 && (
+                      <div className="fl-overlays-layer">
+                        {uiSnapshot.canvasOverlays
+                          .filter((overlay) => overlay.space !== 'world')
+                          .map((overlay) => {
+                            const Overlay = overlay.component;
+                            return <Overlay key={overlay.id} ctx={kernel.ctx} />;
+                          })}
+                      </div>
+                    )}
+                  </FocusedFolderBrowserProvider>
+                )}
+              </div>
+            </div>
+          </>
+        }
+        right={
+          uiSnapshot.sidebarPanels.length > 0 &&
+          !sidebarCollapsed &&
+          !!activeSidebarPanel && {
+            label: '调整侧边栏宽度',
+            content: (
+              <aside className="fl-sidebar" aria-label="侧边栏面板">
+                <div className="fl-sidebar-tabs" role="tablist" aria-label="侧边栏切换">
+                  {uiSnapshot.sidebarPanels.map((panel) => {
+                    const active = panel.id === activeSidebarPanel.id;
+                    return (
+                      <button
+                        key={panel.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={
+                          active ? 'fl-sidebar-tab fl-sidebar-tab--active' : 'fl-sidebar-tab'
+                        }
+                        onClick={() => setActivePanelId(panel.id)}
+                      >
+                        {panel.title}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    className="fl-sidebar-collapse-btn"
+                    title="收起侧边栏"
+                    aria-label="收起侧边栏"
+                    onClick={() => setSidebarVisible(false)}
+                  >
+                    <PanelRightCloseIcon size={14} />
+                  </button>
+                </div>
+                <section
+                  key={activeSidebarPanel.id}
+                  className="fl-sidebar-panel fl-sidebar-panel-animated"
+                  role="tabpanel"
+                >
+                  <div className="fl-sidebar-panel-body">
+                    {(() => {
+                      const Panel = activeSidebarPanel.component;
+                      return <Panel ctx={kernel.ctx} />;
+                    })()}
+                  </div>
+                </section>
+                <WorkspaceOutlet region="right" />
+              </aside>
+            ),
+          }
+        }
+        status={
+          <>
+            <div className="fl-status-group">
+              <span className="fl-status-pill">{activeEngine?.label ?? '备用列表'}</span>
+              <span>
+                项目：{canvasState.items.size} / 已索引 {canvasState.indexedTotalCount}
+              </span>
+              {canvasState.isScanning && <span>正在扫描…</span>}
+            </div>
+            <div className="fl-status-group">
+              <StatusBarViewport kernel={kernel} />
 
-      <ContextMenu kernel={kernel} onOpenBrowsePath={onOpenBrowsePath} onPromoteToProject={handlePromoteToProject} />
-      <ToastHost kernel={kernel} />
+              <span>
+                插件：{activePluginCount}/{plugins.length}
+              </span>
+              {!uiSnapshot.titleActions.some((action) => action.id === 'settings') && (
+                <button type="button" className="fl-btn" onClick={() => setPluginsOpen(true)}>
+                  <PuzzleIcon size={14} />
+                  插件 ({activePluginCount})
+                </button>
+              )}
+            </div>
+          </>
+        }
+        dialogs={
+          <>
+            <AddItemModal
+              key={addItemMode ?? 'closed'}
+              kernel={kernel}
+              mode={addItemMode}
+              onClose={closeAddItemModal}
+            />
+
+            <PluginManagerModal
+              kernel={kernel}
+              open={pluginsOpen}
+              onClose={() => setPluginsOpen(false)}
+            />
+
+            <ProjectManagerModal
+              open={projectManagerOpen}
+              projects={projects}
+              activeProjectId={activeProjectId}
+              onClose={() => setProjectManagerOpen(false)}
+              onOpenProject={(projectId) => {
+                const target = projects.find((p) => p.id === projectId);
+                if (target) {
+                  void openProjectRecord(target);
+                }
+              }}
+              onCreateFromPicker={() => {
+                void handleCreateProjectFromPicker();
+              }}
+              onRenameProject={handleRenameProject}
+              onTogglePinProject={handleTogglePinProject}
+              onRemoveProject={handleRemoveProject}
+            />
+
+            <ContextMenu
+              kernel={kernel}
+              onOpenBrowsePath={onOpenBrowsePath}
+              onPromoteToProject={handlePromoteToProject}
+            />
+            {!embedded && <GlobalLayers kernel={kernel} />}
+          </>
+        }
+      />
     </div>
   );
 

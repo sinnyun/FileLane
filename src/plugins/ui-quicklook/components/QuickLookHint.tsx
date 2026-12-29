@@ -1,6 +1,6 @@
+import { EyeIcon } from '@shared/icons';
 import { shortcuts } from '@core/services/filePreferences';
 import { useSyncExternalStore } from 'react';
-import EyeIcon from 'kubai-icons-react/line/icons/eye';
 import type { Context } from 'cordis';
 import type { CanvasItem } from '@shared/domain';
 import { getFirstSelectedItem } from '../logic/hotkey';

@@ -1,8 +1,7 @@
+import { PanelRightCloseIcon, PanelRightIcon, PlusIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Context } from 'cordis';
-import PanelRightIcon from 'kubai-icons-react/line/icons/panel-right';
-import PanelRightCloseIcon from 'kubai-icons-react/line/icons/panel-right-close';
 import type { CanvasCoordinates } from '@core/services/ui.service';
 import type { Point2D } from '@shared/domain';
 import { edgeDashPattern, type EdgeAnchor } from '@shared/edgeAppearance';
@@ -197,7 +196,7 @@ export function WorkbenchRelationWorld({ctx,canvas,controller}:{ctx:Context;canv
       aria-label={'关联端口 '+fileName(anchor.path)} title={'拖动关联端口，或单击选取 · '+anchor.path}
       style={{left:anchor.x+anchor.width-anchor.portSize/2,top:anchor.y+anchor.height/2-anchor.portSize/2,
         width:anchor.portSize,height:anchor.portSize}}
-      onPointerDown={e=>startPort(e,anchor)} onClick={e=>{e.stopPropagation();if(e.detail===0)controller.chooseFile(anchor);}}>+</button>)}
+      onPointerDown={e=>startPort(e,anchor)} onClick={e=>{e.stopPropagation();if(e.detail===0)controller.chooseFile(anchor);}}><PlusIcon size={14} /></button>)}
   </div>;
 }
 
@@ -224,7 +223,7 @@ export function WorkbenchRelationPanel({controller}:{controller:WorkbenchRelatio
           controller.setPanelCollapsed(true);
           document.getElementById('workbench-relations-panel-toggle')?.focus({preventScroll:true});
         }}><PanelRightCloseIcon size={14}/></button>
-      <button type="button" title="退出关系模式" aria-label="退出关系模式" onClick={controller.toggle}>×</button>
+      <button type="button" title="退出关系模式" aria-label="退出关系模式" onClick={controller.toggle}><XIcon size={14} /></button>
     </div></header>
     <small>点击两个不同分区的文件，或拖动卡片旁的 + 端口。仅编辑关联，不移动文件。</small>
     <section className="fl-wb-rel-editor">

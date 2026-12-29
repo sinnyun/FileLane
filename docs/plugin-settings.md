@@ -1,5 +1,7 @@
 # 插件设置
 
+新增工具栏、面板、状态提示或弹窗时遵循[工作空间扩展契约](workspace-architecture.md)。界面图标从 @shared/icons 引入，跟随全局图标主题，不为插件单独实现风格选择器。
+
 在已有的 FrontendPluginDefinition 上声明 settings。内核用 manifest.id 标识分组，在启用时注册、停用时移除。面板按 order 升序排列，默认值为 100。无需在 ui-settings 中增加导入或分支。
 
 ```ts

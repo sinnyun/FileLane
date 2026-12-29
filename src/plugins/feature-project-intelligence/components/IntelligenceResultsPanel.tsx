@@ -1,3 +1,4 @@
+import { CornerDownRightIcon } from '@shared/icons';
 import { MaterialDetails } from './MaterialDetails';
 import {fileGroups} from '../logic/store';
 import { useMemo, useState, useSyncExternalStore } from 'react';
@@ -271,7 +272,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                             className="flex items-center justify-between gap-1 truncate"
                             title={rel}
                           >
-                            <span className="truncate">↳ {baseName(rel)}</span>
+                            <span className="truncate"><CornerDownRightIcon size={14} /> {baseName(rel)}</span>
                             <button
                               type="button"
                               className="shrink-0 text-[10px] text-primary hover:underline"

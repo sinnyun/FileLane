@@ -1,10 +1,12 @@
+import { CopyIcon, MinusIcon, SquareIcon, XIcon } from '@shared/icons';
 import type { FrontendKernel } from '../kernel/kernel';
 import { useEffect, useState, useSyncExternalStore, Fragment } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './TitleBar.css';
 
-const workspaces = ['浏览', '项目', '项目库'] as const;
+import { workspaceLabels } from '../services/workspaceIds';
+const workspaces = Object.values(workspaceLabels);
 const appWindow = isTauri() ? getCurrentWindow() : null;
 
 type Workspace = (typeof workspaces)[number];
@@ -64,9 +66,7 @@ export function TitleBar({
             aria-label="最小化"
             onClick={() => void appWindow.minimize()}
           >
-            <svg viewBox="0 0 12 12">
-              <path d="M1 6.5h10" />
-            </svg>
+            <MinusIcon size={12} />
           </button>
           <button
             type="button"
@@ -74,9 +74,7 @@ export function TitleBar({
             aria-label={sizeLabel}
             onClick={() => void appWindow.toggleMaximize()}
           >
-            <svg viewBox="0 0 12 12">
-              <path d={maximized ? 'M1.5 3.5h7v7h-7z M3.5 3.5v-2h7v7h-2' : 'M1.5 1.5h9v9h-9z'} />
-            </svg>
+            {maximized ? <CopyIcon size={12} /> : <SquareIcon size={12} />}
           </button>
           <button
             type="button"
@@ -84,9 +82,7 @@ export function TitleBar({
             aria-label="关闭"
             onClick={() => void appWindow.close()}
           >
-            <svg viewBox="0 0 12 12">
-              <path d="M1 1l10 10M11 1L1 11" />
-            </svg>
+            <XIcon size={12} />
           </button>
         </div>
       )}

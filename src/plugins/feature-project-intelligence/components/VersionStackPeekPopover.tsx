@@ -1,3 +1,4 @@
+import { XIcon } from '@shared/icons';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FileCoverFlow } from '@shared/FileCoverFlow';
 import type { Context } from 'cordis';
@@ -289,7 +290,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
             aria-label="关闭成员详情"
             onClick={() => api.closeVersionPeek()}
           >
-            ×
+            <XIcon size={14} />
           </button>
         </div>
 

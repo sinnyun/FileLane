@@ -1,3 +1,4 @@
+import { ChevronDownIcon, ChevronRightIcon, FolderIcon, GripVerticalIcon, MinusIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { FolderBrowserToolbarAction } from './FolderBrowserToolbarAction';
 import {
@@ -14,7 +15,6 @@ import {
   type ReactNode,
 } from 'react';
 import { NodeResizer } from '@xyflow/react';
-import FolderIcon from 'kubai-icons-react/line/icons/folder';
 import type { CanvasItem, IndexedEntrySummary } from '@shared/domain';
 import {
   getDirectoryTier,
@@ -1012,7 +1012,7 @@ export const FolderNode = memo(function FolderNode({
           const rect = e.currentTarget.getBoundingClientRect();
           actions.openVersionPeek(rel, members, atlas ? atlas.prefix + ' 图集' : child.title, rect.right, rect.top, item.id);
         }}>
-        {groupName + ' ' + (count + 1) + (stacked ? '' : ' · 已展开')} ▾
+        {groupName + ' ' + (count + 1) + (stacked ? '' : ' · 已展开')} <ChevronDownIcon size={14} />
       </button>
     );
     const covers = stacked ? [rel, ...members.filter(path => intelView.hiddenRelPaths.has(path)).slice(0,4)] : [];
@@ -1369,7 +1369,7 @@ export const FolderNode = memo(function FolderNode({
                 }}
               >
                 <span className="fl-rf-folder-group-caret" aria-hidden="true">
-                  {folded ? '▸' : '▾'}
+                  {folded ? <ChevronRightIcon size={14} /> : <ChevronDownIcon size={14} />}
                 </span>
                 <span className="fl-rf-folder-group-title">{bucket.title}</span>
                 <span className="fl-rf-folder-group-meta">
@@ -1529,7 +1529,7 @@ export const FolderNode = memo(function FolderNode({
                   onPointerDown={event=>actions.startWorkbenchDrag?.(item,event)}
                   onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();actions.folderWorkbench?.cancelDrag();}}}
                   onClick={event=>{event.stopPropagation();if(event.detail===0&&!workbenchPane)actions.folderWorkbench?.add(item);}}
-                >{workbenchPane?<svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="currentColor">{[5,10,15].map(y=><g key={y}><circle cx="7" cy={y} r="1.45"/><circle cx="13" cy={y} r="1.45"/></g>)}</svg>:'入容器'}</button>
+                >{workbenchPane?<GripVerticalIcon size={15} />:'入容器'}</button>
               ):null}
               {workbenchPane ? <WorkbenchPaneMenu id={item.id} title={item.title}
                 nested={Boolean(workbenchPane.parentId)} focused={isFocused}
@@ -1555,7 +1555,7 @@ export const FolderNode = memo(function FolderNode({
                   actions.toggleFolderCapsule(item.id);
                 }}
               >
-                −
+                <MinusIcon size={14} />
               </button>
               <button
                 type="button"

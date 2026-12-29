@@ -1,3 +1,4 @@
+import { ArrowDownIcon, ArrowUpIcon } from '@shared/icons';
 import {
   FOLDER_GROUP_LABELS,
   FOLDER_GROUP_OPTIONS,
@@ -110,7 +111,7 @@ export function FolderOrganizeControls({
         disabled={disabled}
         onClick={() => onSortDirChange(sortDir === 'asc' ? 'desc' : 'asc')}
       >
-        {sortDir === 'asc' ? '↑' : '↓'}
+        {sortDir === 'asc' ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />}
       </button>
 
       {loadingFolders && groupBy === 'folder' ? (

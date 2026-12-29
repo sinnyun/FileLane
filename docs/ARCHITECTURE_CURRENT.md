@@ -1,13 +1,15 @@
 # FileLane 0.1.3 现行架构与代码索引
 
-**现行源码基线：0c6c973。** 这是下一阶段开发的定位地图，而不是重写计划。所有功能围绕现有 Cordis 双端微内核、共享文件能力及单 React Flow 画布扩展。
+工作空间布局和图标扩展以[工作空间与图标契约](workspace-architecture.md)为准。所有功能围绕现有 Cordis 双端微内核、共享文件能力及单 React Flow 画布扩展。
 
 ## 1. 宿主、插件与边界
 
 | 层 | 代码入口 | 责任 |
 | --- | --- | --- |
 | 前端内核 | [src/core/kernel](../src/core/kernel/) · [插件发现](../src/plugins/registry.ts) | Cordis 生命周期、服务与事件、可选插件启停，无直接跨插件导入 |
-| 前端壳 | [AppShell](../src/core/shell/AppShell.tsx) · [src/core/services](../src/core/services/) | 工作区切换、项目状态和保存、任务、UI 与桥接 |
+| 前端壳 | [App](../src/App.tsx) · [WorkspaceScope](../src/core/shell/WorkspaceScope.tsx) · [WorkspaceFrame](../src/core/shell/WorkspaceFrame.tsx) | 工作空间切换与保活、扩展作用域、共享布局与全局弹窗 |
+| 项目视图 | [AppShell](../src/core/shell/AppShell.tsx) · [服务](../src/core/services/) | 项目状态、保存、任务与画布引擎 |
+| 图标与外观 | [Kubai 图标表](../src/shared/icons.ts) · [主题提供器](../src/shared/iconTheme.tsx) · [外观插件](../src/plugins/ui-theme/) | 统一图标来源、样式切换、设置备份和还原 |
 | 浏览核心 | [browser-workspace](../src/core/browser-workspace/) · [file-browser](../src/core/file-browser/) · [file-tools](../src/core/file-tools/) | 共享真实文件浏览组件、目录导航、选择、文件操作、系统菜单 |
 | 后端宿主 | [main.rs](../src-tauri/src/main.rs) · [lib.rs](../src-tauri/src/lib.rs) · [kernel.rs](../src-tauri/src/core/kernel.rs) | CLI 辅助入口和 Tauri 生命周期、后端插件、异步桥接及退出清理 |
 | IPC/类型 | [前端协议](../src/shared/protocol.ts) · [Rust 协议](../src-tauri/src/shared/protocol.rs) | 所有宿主命令经唯一 `ipc_invoke` 到 BridgeRegistry；事件用 `ipc:push`，保持双端合同对齐 |

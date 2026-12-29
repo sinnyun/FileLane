@@ -68,7 +68,7 @@ it.each(['grid', 'list'])('shows browser folder glyphs and file extensions in %s
   const { ui, run } = await fixture();
   const directory = { ...folder, id: 'sub', title: 'sub', sourcePath: 'C:/demo/A/sub', parentGroupId: 'A' };
   ui.rerender(run(mode, [directory, files[0]!]));
-  expect(ui.container.querySelector('.fl-rf-folder-fallback svg')?.getAttribute('viewBox')).toBe('0 0 66 52');
+  expect(ui.container.querySelector('.fl-rf-folder-fallback svg.kubai-icon-folder')).toBeTruthy();
   expect(ui.container.querySelector('.fl-rf-folder-fallback span')?.textContent).toBe('TXT');
 });
 

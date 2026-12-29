@@ -1,6 +1,6 @@
 # FileLane 文档中心
 
-**现行基线：0.1.3，代码提交 0c6c973（2026-12-29）。** 本索引依据该版本实际入口、源码及已有验收整理，不意味着所有历史计划均已实现。未来功能调整先更新相应现行文档，再将运行结果补到验收记录。
+**现行基线为 0.1.3 工作树，包含统一工作空间与 Kubai 图标主题。** 本索引依据该版本实际入口、源码及已有验收整理，不意味着所有历史计划均已实现。未来功能调整先更新相应现行文档，再将运行结果补到验收记录。
 
 ## 使用和维护（现行）
 
@@ -13,7 +13,7 @@
 | 工作台真实几何与路径 | [一级间距及子目录展开](WORKBENCH_SPACING.md) · [路径同步](WORKBENCH_PATH_SYNC.md) · [外联引用与浏览联动](BROWSER_CANVAS_FOLDER_REFERENCE.md) |
 | 文件和节点关系 | [跨分区文件关联](FOLDER_WORKBENCH_RELATIONS.md) · [连线样式](CANVAS_EDGE_APPEARANCE.md) |
 | 项目库归档、权限、迁移 | [项目库](project-library.md) · [独立恢复脚本](ARCHIVE_LOCK_RECOVERY.md) · [程序管理员启动](APP_ADMIN_STARTUP.md) |
-| 设置与插件架构 | [现行架构与代码索引](ARCHITECTURE_CURRENT.md) · [设置对照](rustyfiles-settings.md) · [插件设置声明](plugin-settings.md) |
+| 设置与插件架构 | [现行架构与代码索引](ARCHITECTURE_CURRENT.md) · [工作空间、面板与图标契约](workspace-architecture.md) · [设置对照](rustyfiles-settings.md) · [插件设置声明](plugin-settings.md) |
 | 大画布优化与数据边界 | [混合渲染机制](CANVAS_P6_HYBRID_INTEGRATION.md) · [性能复测](CANVAS_PERFORMANCE_TESTING.md) |
 | 本地隔离测试、复测入口、发布 | [测试导航](TESTING.md) · [Windows 正式发布与在线更新](windows-release.md) |
 

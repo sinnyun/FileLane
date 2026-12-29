@@ -1,6 +1,6 @@
+import { ImageIcon } from '@shared/icons';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type SyntheticEvent } from 'react';
 import { NodeResizer } from '@xyflow/react';
-import ImageIcon from 'kubai-icons-react/line/icons/image';
 import type { CanvasItem, LODLevel } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';

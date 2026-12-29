@@ -1,3 +1,4 @@
+import { ChevronDownIcon, ChevronRightIcon, XIcon } from '@shared/icons';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { MaterialSummary } from '@shared/domain';
@@ -279,7 +280,7 @@ export function MaterialProgressList({ ctx }: MaterialProgressListProps) {
                 aria-label={`忽略 ${sug.sourceName}`}
                 onClick={() => void api.dismissMaterialAlias(sug.sourceName)}
               >
-                ×
+                <XIcon size={14} />
               </button>
             </div>
           ))}
@@ -329,7 +330,7 @@ export function MaterialProgressList({ ctx }: MaterialProgressListProps) {
                         opacity: 0.75,
                       }}
                     >
-                      {isExpanded ? '▾' : '▸'}
+                      {isExpanded ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
                     </button>
                   ) : null}
                   {mat.code ? (
@@ -431,7 +432,7 @@ export function MaterialProgressList({ ctx }: MaterialProgressListProps) {
               padding: '2px 4px',
             }}
           >
-            {auxOpen ? '▾' : '▸'} 辅助 / 延展素材 ({auxiliary.length})
+            {auxOpen ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />} 辅助 / 延展素材 ({auxiliary.length})
           </button>
           {auxOpen ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3, marginTop: 4 }}>

@@ -1,12 +1,10 @@
+import { ChevronRightIcon, FileIcon, FolderIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
 import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
 import { useBrowserDrag } from '../../file-browser/components/useBrowserDrag';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
-import FileIcon from 'kubai-icons-react/line/icons/file';
-import FolderIcon from 'kubai-icons-react/line/icons/folder';
 import type { IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import {

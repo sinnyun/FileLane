@@ -1,5 +1,5 @@
+import { LayersIcon } from '@shared/icons';
 import { useCallback, useSyncExternalStore } from 'react';
-import LayersIcon from 'kubai-icons-react/line/icons/layers';
 import type { Context } from 'cordis';
 import { getFileRelationCardApi } from '../logic/controller';
 import {

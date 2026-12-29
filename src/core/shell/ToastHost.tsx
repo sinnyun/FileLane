@@ -1,8 +1,5 @@
+import { CheckIcon, InfoIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
 import { useSyncExternalStore } from 'react';
-import CheckIcon from 'kubai-icons-react/line/icons/check';
-import InfoIcon from 'kubai-icons-react/line/icons/info';
-import TriangleAlertIcon from 'kubai-icons-react/line/icons/triangle-alert';
-import XIcon from 'kubai-icons-react/line/icons/x';
 import type { FrontendKernel } from '../kernel/kernel';
 import type { ToastKind } from '../services/ui.service';
 

@@ -267,9 +267,9 @@ describe('FolderNode grouping and sorting UI', () => {
       const groupHeadings = () =>
         Array.from(nodeA.querySelectorAll<HTMLButtonElement>('.fl-rf-folder-group-heading'));
       expect(groupHeadings().map((el) => el.textContent)).toEqual([
-        '▾文件夹· 1',
-        '▾图片· 1 · 2.0 KB',
-        '▾文档· 1 · 8.0 KB',
+        '文件夹· 1',
+        '图片· 1 · 2.0 KB',
+        '文档· 1 · 8.0 KB',
       ]);
       expect(within(nodeA).getByRole('button', { name: '折叠全部' })).toBeInTheDocument();
 

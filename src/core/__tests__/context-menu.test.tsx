@@ -130,13 +130,14 @@ describe('ContextMenu context-awareness and node actions', () => {
     expect(archiveLabels).toContain('快速预览');
     expect(archiveLabels).toContain('复制路径');
 
-    // Note: copy note content + quicklook, no copy path since sourcePath is null
+    // Note: copy note content + internal preview, no copy path since sourcePath is null
     act(() => {
       kernel.ui.openContextMenu({ x: 100, y: 100, targetIds: [note.id] });
     });
     const noteLabels = getMenuLabels();
     expect(noteLabels).toContain('复制笔记内容');
-    expect(noteLabels).toContain('快速预览');
+    expect(noteLabels).toContain('内置预览');
+    expect(noteLabels).not.toContain('快速预览');
     expect(noteLabels).not.toContain('复制路径');
 
     // Multi-select: batch actions, no single-node actions

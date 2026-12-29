@@ -1,6 +1,6 @@
+import { XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useRef, useState } from 'react';
-import XIcon from 'kubai-icons-react/line/icons/x';
 import type { CanvasItem } from '@shared/domain';
 
 function getFormatBadge(item: CanvasItem): { label: string; bg: string; fg: string } | null {

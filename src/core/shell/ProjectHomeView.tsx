@@ -1,11 +1,5 @@
+import { CheckIcon, FolderKanbanIcon, FolderPlusIcon, PencilIcon, PinIcon, PinOffIcon, XIcon } from '@shared/icons';
 import { memo, useState } from 'react';
-import CheckIcon from 'kubai-icons-react/line/icons/check';
-import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
-import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
-import PencilIcon from 'kubai-icons-react/line/icons/pencil';
-import PinIcon from 'kubai-icons-react/line/icons/pin';
-import PinOffIcon from 'kubai-icons-react/line/icons/pin-off';
-import XIcon from 'kubai-icons-react/line/icons/x';
 import type { ProjectRecord } from './projectStore';
 
 export interface ProjectHomeViewProps {

@@ -1,3 +1,4 @@
+import { ArrowRightIcon, CheckIcon, ChevronRightIcon, ClipboardIcon, Columns2Icon, CopyIcon, ExternalLinkIcon, EyeIcon, FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, InfoIcon, LayoutGridIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, QuoteIcon, RotateCwIcon, ScissorsIcon, StarIcon, TrashIcon } from '@shared/icons';
 import { menu, shortcuts } from '../services/filePreferences';
 import { syncDisk } from './sync';
 import { copyFilePaths } from './copyFilePaths';
@@ -13,25 +14,6 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import ArrowRightIcon from 'kubai-icons-react/line/icons/arrow-right';
-import CheckIcon from 'kubai-icons-react/line/icons/check';
-import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
-import ClipboardIcon from 'kubai-icons-react/line/icons/clipboard';
-import Columns2Icon from 'kubai-icons-react/line/icons/columns-2';
-import CopyIcon from 'kubai-icons-react/line/icons/copy';
-import ExternalLinkIcon from 'kubai-icons-react/line/icons/external-link';
-import EyeIcon from 'kubai-icons-react/line/icons/eye';
-import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
-import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
-import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
-import InfoIcon from 'kubai-icons-react/line/icons/info';
-import LayoutGridIcon from 'kubai-icons-react/line/icons/layout-grid';
-import PencilIcon from 'kubai-icons-react/line/icons/pencil';
-import PlusIcon from 'kubai-icons-react/line/icons/plus';
-import QuoteIcon from 'kubai-icons-react/line/icons/quote';
-import RotateCwIcon from 'kubai-icons-react/line/icons/rotate-cw';
-import ScissorsIcon from 'kubai-icons-react/line/icons/scissors';
-import TrashIcon from 'kubai-icons-react/line/icons/trash';
 import {
   IPC_COMMANDS,
   type ShellMenuItem,
@@ -110,11 +92,7 @@ const EDGE_GAP = 8;
 
 function MoreDotsIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <circle cx="3" cy="8" r="1.4" />
-      <circle cx="8" cy="8" r="1.4" />
-      <circle cx="13" cy="8" r="1.4" />
-    </svg>
+    <MoreHorizontalIcon size={15} />
   );
 }
 
@@ -1535,7 +1513,7 @@ function MenuSession(props: FileContextMenuProps) {
             >
               <span className="fl-cm-item-main">
                 <span className="fl-cm-icon-slot" aria-hidden="true">
-                  {isFavoritePath ? '★' : '☆'}
+                  <StarIcon size={14} active={isFavoritePath} color={isFavoritePath ? "var(--fl-warning)" : undefined} />
                 </span>
                 <span className="fl-cm-label">{isFavoritePath ? '取消收藏' : '加入收藏夹'}</span>
               </span>

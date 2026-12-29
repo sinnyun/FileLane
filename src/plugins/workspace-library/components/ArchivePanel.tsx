@@ -1,3 +1,4 @@
+import { LockIcon, LockOpenIcon, PlusIcon, ShieldIcon, TriangleAlertIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useState, useRef } from 'react';
 import type { Context } from 'cordis';
@@ -868,9 +869,9 @@ export function useArchive(
             <div className={lockState === 'locked' ? 'lib-lock-banner is-locked' : 'lib-lock-banner'}>
               <small>
                 <b>{{
-                  locked: '🔒 NTFS 防删锁已开启',
-                  unlocked: '🔓 归档未上防删锁',
-                  partial: '⚠ 防删锁只部分生效',
+                  locked: <><LockIcon size={14} /> NTFS 防删锁已开启</>,
+                  unlocked: <><LockOpenIcon size={14} /> 归档未上防删锁</>,
+                  partial: <><TriangleAlertIcon size={14} /> 防删锁只部分生效</>,
                   unknown: '防删锁状态待核验',
                   unsupported: '当前位置不支持防删锁',
                 }[lockState]}</b>
@@ -1176,7 +1177,7 @@ export function useArchive(
                 {plan && (
                   <div className="lib-plan-summary">
                     <small>
-                      ＋ 新增 <b>{plan.added.length}</b> · ～ 已修改 <b>{plan.modified.length}</b>{' '}
+                      <PlusIcon size={14} /> 新增 <b>{plan.added.length}</b> · ～ 已修改 <b>{plan.modified.length}</b>{' '}
                       · ＝ 未修改副本（不重打） <b>{plan.synced.length}</b>
                     </small>
                     {plan.added.length + plan.modified.length > 0 && (
@@ -1187,7 +1188,7 @@ export function useArchive(
                         <div className="lib-item-list">
                           {plan.added.map((f) => (
                             <div key={'a:' + f.relPath}>
-                              <MiddleEllipsis text={"＋ "+f.relPath} title={f.relPath}/>
+                              <PlusIcon size={14} /><MiddleEllipsis text={f.relPath} title={f.relPath}/>
                               <small>{size(f.size)}</small>
                             </div>
                           ))}
@@ -1296,7 +1297,7 @@ export function useArchive(
                         <div className="lib-item-list">
                           {protectedItems.map((item) => (
                             <div key={item.relPath}>
-                              <MiddleEllipsis text={"🛡 "+item.relPath} title={item.relPath}/>
+                              <ShieldIcon size={14} /><MiddleEllipsis text={item.relPath} title={item.relPath}/>
                               <small>
                                 {item.state === 'added' ? '本地新增' : '本地已修改'} ·{' '}
                                 {size(item.size)}
@@ -1360,7 +1361,7 @@ export function useArchive(
             {/* 4-LAYER PERMANENT DELETE SAFETY GUARD */}
             {isPermanentSelected && (
               <div className="lib-alert-danger">
-                <strong>⚠ 极高危操作：永久删除清单核对（不经过回收站，无法恢复）</strong>
+                <strong><TriangleAlertIcon size={14} /> 极高危操作：永久删除清单核对（不经过回收站，无法恢复）</strong>
                 <p>
                   后端在真正删除每个文件前仍会执行归档完整性校验 + SHA-256 比对 +
                   删前瞬间未修改复核。请逐条核对以下即将被永久删除的内容（共{' '}

@@ -1,3 +1,5 @@
+import { iconThemes, type IconTheme } from '@shared/iconTheme';
+import { FolderIcon, ImageIcon, SettingsIcon } from '@shared/icons';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import { getThemeController } from '../logic/controller';
@@ -40,6 +42,30 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
 
   return (
     <div className="flex flex-col gap-3 text-xs text-foreground" data-testid="theme-settings-panel">
+      <section aria-label="图标主题" className="flex flex-col gap-1.5">
+        <strong>图标主题</strong>
+        <div className="grid grid-cols-2 gap-1.5">
+          {(Object.keys(iconThemes) as IconTheme[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={config.iconTheme === mode}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-2 py-2 hover:bg-accent aria-pressed:border-primary aria-pressed:bg-primary/10"
+              onClick={() => controller?.setIconTheme(mode)}
+            >
+              {iconThemes[mode]}
+              <span className="flex gap-1.5">
+                <FolderIcon previewTheme={mode} size={18} />
+                <ImageIcon previewTheme={mode} size={18} />
+                <SettingsIcon previewTheme={mode} size={18} />
+              </span>
+            </button>
+          ))}
+        </div>
+        <span className="text-muted-foreground">
+          切换后立即应用到所有工作空间。缺少对应风格时使用同库的其他样式。
+        </span>
+      </section>
       <div className="flex flex-col gap-1.5">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
           预设主题

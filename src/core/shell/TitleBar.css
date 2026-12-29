@@ -82,6 +82,5 @@
 
 .fl-window-controls svg {
   width: 12px;
-  fill: none;
-  stroke: currentColor;
+  height: 12px;
 }

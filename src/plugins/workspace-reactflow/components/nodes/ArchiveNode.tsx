@@ -1,6 +1,6 @@
+import { ArchiveIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import type { MouseEvent } from 'react';
-import ArchiveIcon from 'kubai-icons-react/line/icons/archive';
 import type { CanvasItem } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
 import type { ExpandArchiveHandler } from '../../types';

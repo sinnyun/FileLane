@@ -1,3 +1,5 @@
+import { workspaceIds, workspaceLabels, type WorkspaceId } from '@core/services/workspaceIds';
+import { GlobalLayers, WorkspaceScope } from '@core/shell/WorkspaceScope';
 import { FileOperationsScope } from '@core/file-tools/FileOperations';
 import { FALLBACK_WORKSPACE_ID } from '@core/services/workspace.service';
 import { createElement, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
@@ -8,8 +10,6 @@ import { PluginManagerModal } from '@core/shell/PluginManagerModal';
 import { TitleBar } from '@core/shell/TitleBar';
 import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
 
-type ActiveWorkspace = 'browse' | 'project' | 'library';
-
 function createBootedKernel(): FrontendKernel {
   const kernel = new FrontendKernel();
   for (const plugin of BUILTIN_FRONTEND_PLUGINS) {
@@ -18,9 +18,9 @@ function createBootedKernel(): FrontendKernel {
   return kernel;
 }
 
-function pluginSettings(kernel:FrontendKernel) {
+function pluginSettings(kernel: FrontendKernel) {
   return function PluginSettings() {
-    return <PluginManagerModal kernel={kernel} open embedded onClose={()=>{}} />;
+    return <PluginManagerModal kernel={kernel} open embedded onClose={() => {}} />;
   };
 }
 
@@ -44,11 +44,12 @@ export function App() {
             value: kernel.workspace.getActiveId(),
             options: [
               { id: FALLBACK_WORKSPACE_ID, label: '备用列表' },
-              ...kernel.workspace.listEngines()
-                .filter(engine => !engine.standalone && engine.id !== FALLBACK_WORKSPACE_ID)
+              ...kernel.workspace
+                .listEngines()
+                .filter((engine) => !engine.standalone && engine.id !== FALLBACK_WORKSPACE_ID)
                 .map(({ id, label }) => ({ id, label })),
             ],
-            change: id => kernel.workspace.switchTo(id),
+            change: (id) => kernel.workspace.switchTo(id),
           },
         ],
       });
@@ -75,10 +76,15 @@ export function App() {
     (cb) => kernel.workspace.subscribe(cb),
     () => kernel.workspace.listEngines().find((e) => e.id === 'workspace-library')?.component,
   );
-  const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspace>('browse');
-  const [folderReferenceTarget,setFolderReferenceTarget]=useState<BrowserFolderReferenceTarget|null>(null);
-  const [visited, setVisited] = useState({ project: false, library: false });
-  const [browseRequest, setBrowseRequest] = useState<{ path: string; nonce: number; newTab?: boolean } | null>(null);
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('browse');
+  const [folderReferenceTarget, setFolderReferenceTarget] =
+    useState<BrowserFolderReferenceTarget | null>(null);
+  const [visited, setVisited] = useState<ReadonlySet<WorkspaceId>>(() => new Set(['browse']));
+  const [browseRequest, setBrowseRequest] = useState<{
+    path: string;
+    nonce: number;
+    newTab?: boolean;
+  } | null>(null);
   const [pendingProjectPath, setPendingProjectPath] = useState<{
     path: string;
     nonce: number;
@@ -91,13 +97,9 @@ export function App() {
     };
   }, [kernel]);
 
-  const switchWorkspace = useCallback((next: ActiveWorkspace) => {
+  const switchWorkspace = useCallback((next: WorkspaceId) => {
     setActiveWorkspace(next);
-    if (next === 'project') {
-      setVisited((prev) => (prev.project ? prev : { ...prev, project: true }));
-    } else if (next === 'library') {
-      setVisited((prev) => (prev.library ? prev : { ...prev, library: true }));
-    }
+    setVisited((prev) => (prev.has(next) ? prev : new Set([...prev, next])));
   }, []);
 
   const handleOpenInBrowse = useCallback(
@@ -118,51 +120,59 @@ export function App() {
     [switchWorkspace],
   );
 
-  const activeTitle =
-    activeWorkspace === 'browse' ? '浏览' : activeWorkspace === 'project' ? '项目' : '项目库';
-
+  const views: Record<WorkspaceId, React.ReactNode> = {
+    browse: (
+      <BrowserWorkspace
+        kernel={kernel}
+        externalPathRequest={browseRequest}
+        onPromoteToProject={handlePromoteToProject}
+        folderReferenceTarget={folderReferenceTarget}
+      />
+    ),
+    project: (
+      <AppShell
+        kernel={kernel}
+        defaultProjectHome
+        hideTitleBar
+        embedded
+        pendingProjectPath={pendingProjectPath}
+        onOpenBrowsePath={handleOpenInBrowse}
+        onFolderReferenceTarget={setFolderReferenceTarget}
+      />
+    ),
+    library: LibraryWorkspace ? (
+      createElement(LibraryWorkspace, { ctx: kernel.ctx })
+    ) : (
+      <p>请在插件管理中启用项目库。</p>
+    ),
+  };
   return (
     <FileOperationsScope kernel={kernel}>
       <div className="fl-main-window">
         <TitleBar
           kernel={kernel}
-          active={activeTitle}
+          active={workspaceLabels[activeWorkspace]}
           onChange={(name) => {
-            switchWorkspace(name === '浏览' ? 'browse' : name === '项目' ? 'project' : 'library');
+            const id = workspaceIds.find((key) => workspaceLabels[key] === name);
+            if (id) switchWorkspace(id);
           }}
         />
-        <div hidden={activeWorkspace !== 'browse'} style={{ minHeight: 0, height: '100%' }}>
-          <BrowserWorkspace
-            kernel={kernel}
-            externalPathRequest={browseRequest}
-            onPromoteToProject={handlePromoteToProject}
-            folderReferenceTarget={folderReferenceTarget}
-          />
-        </div>
-        {visited.project && (
-          <div hidden={activeWorkspace !== 'project'} style={{ minHeight: 0, height: '100%' }}>
-            <AppShell
-              kernel={kernel}
-              defaultProjectHome
-              hideTitleBar
-              pendingProjectPath={pendingProjectPath}
-              onOpenBrowsePath={handleOpenInBrowse}
-              onFolderReferenceTarget={setFolderReferenceTarget}
-            />
-          </div>
-        )}
-        {visited.library && (
-          <div hidden={activeWorkspace !== 'library'} style={{ minHeight: 0 }}>
-            {LibraryWorkspace ? (
-              createElement(LibraryWorkspace, { ctx: kernel.ctx })
-            ) : (
-              <p>请在插件管理中启用项目库。</p>
-            )}
-          </div>
+        {workspaceIds.map(
+          (id) =>
+            visited.has(id) && (
+              <WorkspaceScope
+                key={id}
+                kernel={kernel}
+                workspace={id}
+                active={id === activeWorkspace}
+              >
+                {views[id]}
+              </WorkspaceScope>
+            ),
         )}
       </div>
+      <GlobalLayers kernel={kernel} />
     </FileOperationsScope>
   );
 }
-
 export default App;

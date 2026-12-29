@@ -45,6 +45,7 @@ export interface ThemePreset {
 }
 
 export interface ThemeConfig {
+  iconTheme: import('@shared/iconTheme').IconTheme;
   presetId: ThemePresetId;
   accentOverride: string | null;
   radius: ThemeRadius;
@@ -55,6 +56,7 @@ export interface ThemeServiceApi {
   getConfig(): ThemeConfig;
   getPreset(): ThemePreset;
   listPresets(): readonly ThemePreset[];
+  setIconTheme(theme: ThemeConfig['iconTheme']): void;
   setPreset(presetId: ThemePresetId): void;
   cyclePreset(): ThemePresetId;
   toggleColorScheme(): ThemePresetId;
