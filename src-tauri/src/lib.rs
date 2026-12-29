@@ -142,6 +142,7 @@ pub fn run() {
     init_tracing();
 
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let cache_dir = app
                 .path()

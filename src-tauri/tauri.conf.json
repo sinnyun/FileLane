@@ -31,7 +31,15 @@
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost; font-src 'self' data:; media-src 'self' blob: asset: http://asset.localhost https://asset.localhost; img-src 'self' data: blob: asset: http://asset.localhost https://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJDNDQ3RDI2Q0MzMDZDRkIKUldUN2JERE1KbjFFTEp5cnB6bzlJdWxtelozQ2FiSXpsSUlOcGFxVURlL2ZsWm1jNmVOc2h0NGsK",
+      "endpoints": ["https://api.github.com/repos/sinnyun/FileLane/contents/latest.json?ref=updates"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
+    "createUpdaterArtifacts": true,
     "active": true,
     "targets": "all",
     "resources": ["RustyFiles-LICENSE.txt"],
