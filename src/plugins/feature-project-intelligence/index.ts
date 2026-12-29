@@ -27,7 +27,7 @@ import {
 import { featureProjectIntelligenceManifest } from './manifest';
 import type { ProjectIntelligenceApi } from './types';
 
-const CHANGE_DEBOUNCE_MS = 400;
+const CHANGE_DEBOUNCE_MS = 1200;
 
 export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
   inject: {

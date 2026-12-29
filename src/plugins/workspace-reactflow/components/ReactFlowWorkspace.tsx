@@ -1,4 +1,5 @@
 import { flushSync } from 'react-dom';
+import { invalidateFolderPreviewForChanges } from '@core/file-browser';
 import { watchNotePaperSkin } from './notePaperSkin';
 import { NoteOverviewContext, NoteOverviewStore, noteHitId } from './noteOverviewStore';
 import { canDragToWindows, dragCanvasFiles } from '@core/file-tools/nativeDrag';
@@ -34,6 +35,7 @@ import SparklesIcon from 'kubai-icons-react/line/icons/sparkles';
 import type { Context } from 'cordis';
 
 import type { CanvasItem, LODLevel } from '@shared/domain';
+import { IPC_COMMANDS } from '@shared/protocol';
 import { CANVAS_EDGE_DASH_PATTERN, edgeRouteLabel, readCanvasEdgeAppearance } from '@shared/edgeAppearance';
 import { previewConnectionLineType, routeCanvasEdge } from '../logic/edgeAppearanceGeometry';
 import type { WorkspaceComponentProps } from '@core/services/workspace.service';
@@ -183,7 +185,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const [lazyThumbStore] = useState<LazyThumbStore>(() => createLazyThumbStore());
 
   useEffect(() => {
-    const dispose = ctx.on('thumb:batch-ready', ({ items }) => {
+    const disposeThumbs = ctx.on('thumb:batch-ready', ({ items }) => {
       if (items.length === 0) {
         return;
       }
@@ -193,12 +195,13 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         url: string;
         lodLevel: LODLevel;
         sourcePath?: string | null;
+        mtimeMs?: number;
       }> = [];
       for (const ready of items) {
         // Folder and panel previews must never adopt a zoomed canvas variant.
         if (ready.lodLevel !== 'lod1') continue;
         const url = ready.cachePath
-          ? ctx.bridge.toAssetUrl(ready.cachePath)
+          ? ctx.bridge.toAssetUrl(ready.cachePath, ready.mtimeMs)
           : (ready.assetUrl ?? '');
         if (url) {
           batch.push({
@@ -206,6 +209,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             url,
             lodLevel: ready.lodLevel,
             sourcePath: currentItems.get(ready.id)?.sourcePath ?? null,
+            mtimeMs: ready.mtimeMs,
           });
         }
       }
@@ -213,8 +217,32 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         lazyThumbStore.ingest(batch);
       }
     });
+    const disposeFsChanges = ctx.on('fs:items-changed', ({ changes, rescanRequired }) => {
+      if (changes.length > 0 || rescanRequired) {
+        invalidateFolderPreviewForChanges(changes, rescanRequired);
+      }
+      if (changes.length === 0) {
+        return;
+      }
+      const staleKnown = lazyThumbStore.invalidateChanges(changes);
+      if (staleKnown.length === 0) {
+        return;
+      }
+      const tasks = lazyThumbStore.filterUnrequested(staleKnown);
+      if (tasks.length === 0) {
+        return;
+      }
+      void ctx.bridge
+        .invoke(IPC_COMMANDS.THUMB_REQUEST_BATCH, {
+          items: tasks,
+        })
+        .catch(() => {
+          lazyThumbStore.releaseRequested(tasks.map((t) => t.id));
+        });
+    });
     return () => {
-      dispose();
+      disposeThumbs();
+      disposeFsChanges();
     };
   }, [ctx, lazyThumbStore]);
 

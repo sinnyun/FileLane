@@ -687,47 +687,7 @@ pub fn system_time_to_ms(time: SystemTime) -> u64 {
 
 /// Classify a filesystem path into a [`CanvasItemKind`] and optional MIME type.
 pub fn classify_entry(path: &Path, is_dir: bool) -> (CanvasItemKind, Option<String>) {
-    if is_dir {
-        return (CanvasItemKind::Folder, None);
-    }
-
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase());
-
-    match ext.as_deref() {
-        #[cfg(windows)]
-        Some(ext) if rf_win::design::is_design_ext(ext) =>
-            (CanvasItemKind::Image, Some("application/x-filelane-design".into())),
-        #[cfg(windows)]
-        Some("psd" | "psb" | "pdd") => (CanvasItemKind::Image, Some("image/vnd.adobe.photoshop".into())),
-        #[cfg(windows)]
-        Some("arw" | "cr2" | "cr3" | "nef" | "dng") => (CanvasItemKind::Image, None),
-        Some("jpg" | "jpeg") => (CanvasItemKind::Image, Some("image/jpeg".to_string())),
-        Some("png") => (CanvasItemKind::Image, Some("image/png".to_string())),
-        Some("webp") => (CanvasItemKind::Image, Some("image/webp".to_string())),
-        Some("gif") => (CanvasItemKind::Image, Some("image/gif".to_string())),
-        Some("bmp") => (CanvasItemKind::Image, Some("image/bmp".to_string())),
-        Some("ico") => (CanvasItemKind::Image, Some("image/x-icon".to_string())),
-        Some("svg") => (CanvasItemKind::Image, Some("image/svg+xml".to_string())),
-        Some("avif") => (CanvasItemKind::Image, Some("image/avif".to_string())),
-        Some("tif" | "tiff") => (CanvasItemKind::Image, Some("image/tiff".to_string())),
-        Some("zip") => (CanvasItemKind::Archive, Some("application/zip".to_string())),
-        Some("7z") => (
-            CanvasItemKind::Archive,
-            Some("application/x-7z-compressed".to_string()),
-        ),
-        Some("rar") => (
-            CanvasItemKind::Archive,
-            Some("application/vnd.rar".to_string()),
-        ),
-        Some("pdf") => (CanvasItemKind::File, Some("application/pdf".to_string())),
-        Some("json") => (CanvasItemKind::File, Some("application/json".to_string())),
-        Some("md") => (CanvasItemKind::File, Some("text/markdown".to_string())),
-        Some("txt" | "log" | "csv") => (CanvasItemKind::File, Some("text/plain".to_string())),
-        _ => (CanvasItemKind::File, None),
-    }
+    crate::core::preview::classify_entry(path, is_dir)
 }
 
 #[cfg(test)]

@@ -129,6 +129,7 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
     let targets = new Map<string, ImageLod>();
     const pending = new Map<string, number>();
     const sources = new Map<string, string>();
+    const staleUrls = new Set<string>();
     let staleGenRetries = 0;
 
     const forget = (id: string) => {
@@ -139,6 +140,7 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
       }
       targets.delete(id);
       sources.delete(id);
+      staleUrls.delete(id);
     };
 
     const processViewport = (viewport: Viewport): void => {
@@ -180,7 +182,9 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
         const changed = sources.has(id) && sources.get(id) !== source;
         if (changed) {
           forget(id);
-          patches.push({ id, displayUrl: null, loadedLod: 'lod0' });
+          // Keep the previous thumbnail rendered while the updated one decodes
+          // so modified nodes refresh smoothly without flashing blank.
+          staleUrls.add(id);
         }
         sources.set(id, source);
         const pixels = Math.max(item.size.width, item.size.height) * viewport.zoom * pixelRatio;
@@ -190,7 +194,7 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
         nextTargets.set(id, targetLod);
         if (LEVELS.indexOf(targetLod) > LEVELS.indexOf(highest)) highest = targetLod;
         const key = variantKey(id, targetLod);
-        if (!changed && item.displayUrl && item.loadedLod !== 'lod0') {
+        if (!changed && !staleUrls.has(id) && item.displayUrl && item.loadedLod !== 'lod0') {
           if (item.loadedLod === targetLod) continue;
           remember(id, item.loadedLod, item.displayUrl);
         }
@@ -341,11 +345,13 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
             ) {
               continue;
             }
+            const version = ready.mtimeMs ?? getMtimeMs(item);
             const url = ready.cachePath
-              ? ctx.bridge.toAssetUrl(ready.cachePath)
+              ? ctx.bridge.toAssetUrl(ready.cachePath, version > 0 ? version : undefined)
               : (ready.assetUrl ?? '');
             if (!url) continue;
             pending.delete(key);
+            staleUrls.delete(ready.id);
             remember(ready.id, ready.lodLevel, url);
             // Late results can warm the cache but must not replace the chosen tier.
             if (targets.get(ready.id) !== ready.lodLevel) continue;
@@ -375,6 +381,7 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
         }
         pending.clear();
         sources.clear();
+        staleUrls.clear();
         targets.clear();
         for (const dispose of disposers) {
           dispose();

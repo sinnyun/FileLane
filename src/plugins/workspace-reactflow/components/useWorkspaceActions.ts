@@ -786,33 +786,41 @@ export function useWorkspaceActions({
         ]);
         ctx.canvasState.flush();
       },
-      listFolderChildren: async (parentPath, offset = 0, limit = 60) => {
+      listFolderChildren: async (parentPath, offset = 0, limit = 60, options) => {
+        const silent = options?.silent === true;
         const clean = parentPath.replace(/[\\/]+$/, '');
         const folderLabel = clean.split(/[\\/]/).filter(Boolean).pop() || parentPath;
-        const taskId = ctx.tasks.startTask({
-          category: 'folder',
-          title: `加载文件夹 · ${folderLabel}`,
-          detail: parentPath,
-          total: 1,
-          completed: 0,
-        });
+        const taskId = silent
+          ? null
+          : ctx.tasks.startTask({
+              category: 'folder',
+              title: `加载文件夹 · ${folderLabel}`,
+              detail: parentPath,
+              total: 1,
+              completed: 0,
+            });
         try {
           const page = await ctx.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
             parentPath,
             offset,
             limit,
           });
-          ctx.tasks.completeTask(
-            taskId,
-            `已加载 ${page.entries.length}/${page.totalCount} 项`,
-          );
+          if (taskId) {
+            ctx.tasks.completeTask(
+              taskId,
+              `已加载 ${page.entries.length}/${page.totalCount} 项`,
+            );
+          }
           return page;
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          ctx.tasks.failTask(taskId, msg);
+          if (taskId) {
+            ctx.tasks.failTask(taskId, msg);
+          }
           throw err;
         }
       },
+      subscribeFsChanges: (listener) => ctx.on('fs:items-changed', listener),
       requestFolderThumbnails: (entries: readonly IndexedEntrySummary[], label?: string) => {
         const tasks = lazyThumbStore.filterUnrequested(entries);
         if (tasks.length === 0) {

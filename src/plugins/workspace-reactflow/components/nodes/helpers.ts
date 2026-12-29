@@ -245,7 +245,7 @@ export function computeAspectFitSize(
  * for folder card tiles, QuickPeek, SideExpand, Lightbox, and drag-out refs.
  */
 export function indexedEntryToPreviewItem(
-  entry: IndexedEntrySummary,
+  entry: IndexedEntrySummary & { folderDisplayPath?: string },
   parentGroupId: string | null,
   displayUrl: string | null = null,
 ): CanvasItem {
@@ -269,6 +269,7 @@ export function indexedEntryToPreviewItem(
     metadata: {
       size: entry.size,
       mtimeMs: entry.mtimeMs,
+      ...(entry.folderDisplayPath ? { folderDisplayPath: entry.folderDisplayPath } : {}),
       ...(entry.kind === 'folder' ? { lazyDirectory: true, collapsed: true } : {}),
     },
   };

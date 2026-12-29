@@ -1055,6 +1055,7 @@ export function FileBrowserView({
                                   bridge={bridge}
                                   item={item}
                                   className="fl-fb-row-thumb"
+                                  compact
                                 />
                                 {renderRenameOrTitle(item, 'fl-fb-row-name')}
                                 {renderBadge(item)}
@@ -1140,7 +1141,12 @@ export function FileBrowserView({
                             onItemContextMenu(item, e);
                           }}
                         >
-                          <FileBrowserThumb ctx={ctx} bridge={bridge} item={item} />
+                          <FileBrowserThumb
+                            ctx={ctx}
+                            bridge={bridge}
+                            item={item}
+                            compact={viewMode === 'list'}
+                          />
                           {renderRenameOrTitle(item, 'fl-fb-card-title')}
                           {renderItemMeta ? renderItemMeta(item) : renderBadge(item) ? (
                             <span className="fl-fb-card-sub">{renderBadge(item)}</span>

@@ -76,6 +76,10 @@ interface ArchiveResult {
   reclaimedCount?: number;
   protectedCount?: number;
   skippedCount?: number;
+  processedProjects?: number;
+  processedFiles?: number;
+  skippedProjects?: number;
+  projectLockStates?: Record<string, boolean>;
   lockStatus?: import('../types').ArchiveLockStatus;
   orphans?: { relPath: string; size: number }[];
   snapshot?: WorkflowProgressSnapshot | null;
@@ -424,13 +428,37 @@ export function useArchive(
             finishedAt: Date.now(),
           });
         }
-        // Update in-memory lock flags for projects belonging to this library
+        // Update in-memory lock flags ONLY from actual verified per-project lock states
         if (action === 'lockLibrary' || action === 'unlockLibrary') {
           const libProjects =
             store.libs.find((l) => normalizePathKey(l.path) === normalizePathKey(libraryRoot))
               ?.projects ?? [];
           const archivedInLib = libProjects.filter((item) => item.archive);
-          if (archivedInLib.length) {
+          const rawStates = res?.projectLockStates;
+          if (archivedInLib.length && rawStates && typeof rawStates === 'object') {
+            const stateByPath = new Map<string, boolean>();
+            for (const [k, v] of Object.entries(rawStates)) {
+              if (typeof v === 'boolean') stateByPath.set(normalizePathKey(k), v);
+            }
+            const toPatch = archivedInLib.filter((item) =>
+              stateByPath.has(normalizePathKey(item.path)),
+            );
+            if (toPatch.length) {
+              store.patch(toPatch, (current) => {
+                const actual = stateByPath.get(normalizePathKey(current.path));
+                return {
+                  archiveInfo:
+                    current.archiveInfo && typeof actual === 'boolean'
+                      ? { ...current.archiveInfo, protectedLock: actual }
+                      : current.archiveInfo,
+                };
+              });
+            }
+          } else if (
+            archivedInLib.length &&
+            (res?.skippedProjects ?? 0) === 0 &&
+            res?.processedProjects !== 0
+          ) {
             store.patch(archivedInLib, (current) => ({
               archiveInfo: current.archiveInfo
                 ? { ...current.archiveInfo, protectedLock: action === 'lockLibrary' }

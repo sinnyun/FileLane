@@ -314,7 +314,7 @@ pub fn read_catalog(root: &Path) -> Result<Value> {
         entries.retain(|v| v["relPath"].is_string() && v["fingerprint"].is_string());
     }
 
-    // Check volumesDigest drift when archived and digest was recorded.
+    // Check volumesDigest drift and reconcile actual local NTFS lock status.
     if data["archive"]["mode"] == "archived"
         && let Some(name) = data["archive"]["archiveFileName"].as_str()
         && let Ok((_, artifacts)) = volumes(root, name)
@@ -328,6 +328,11 @@ pub fn read_catalog(root: &Path) -> Result<Value> {
             drift_reason = Some(
                 "检测到磁盘 .zpaq 分卷已被外部修改，与当前清单不一致，请先「从归档重建清单」后再操作".to_owned(),
             );
+        }
+        #[cfg(windows)]
+        {
+            let lock_status = super::lock::inspect_project_lock(root, &artifacts);
+            data["archive"]["protectedLock"] = json!(lock_status.locked);
         }
     }
 

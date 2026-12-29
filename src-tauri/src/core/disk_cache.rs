@@ -39,8 +39,7 @@ pub fn is_fresh(path: &Path, source_mtime_ms: u64) -> bool {
     let Ok(duration) = modified.duration_since(UNIX_EPOCH) else {
         return true;
     };
-    // Allow 2s filesystem timestamp granularity tolerance.
-    duration.as_millis() as u64 + 2000 >= source_mtime_ms
+    duration.as_millis() as u64 >= source_mtime_ms
 }
 
 /// Select oldest cached files to evict so total size fits within `limit_bytes`.
@@ -73,5 +72,29 @@ pub fn select_eviction_victims(
             victims.push(path);
         }
         victims
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_fresh_invalidates_immediately_when_source_is_newer() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("thumb.png");
+        fs::write(&cache, b"png").unwrap();
+        let cache_ms = fs::metadata(&cache)
+            .unwrap()
+            .modified()
+            .unwrap()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+
+        assert!(is_fresh(&cache, cache_ms));
+        assert!(is_fresh(&cache, cache_ms.saturating_sub(500)));
+        // Even a 100ms newer source edit must invalidate the cached thumbnail.
+        assert!(!is_fresh(&cache, cache_ms + 100));
     }
 }

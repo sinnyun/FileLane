@@ -4,6 +4,7 @@ import type { AssistGuide } from '@core/services/assist.service';
 import type {
   CanvasItem,
   CanvasRelation,
+  FsChangeEvent,
   IndexedEntrySummary,
   LODLevel,
   ThumbTaskDescriptor,
@@ -194,8 +195,15 @@ export interface LazyThumbStore {
   getUrl: (id: string, sourcePath?: string | null) => string | undefined;
   subscribe: (listener: () => void) => () => void;
   ingest: (
-    entries: ReadonlyArray<{ id: string; url: string; lodLevel: LODLevel; sourcePath?: string | null }>,
+    entries: ReadonlyArray<{
+      id: string;
+      url: string;
+      lodLevel: LODLevel;
+      sourcePath?: string | null;
+      mtimeMs?: number;
+    }>,
   ) => void;
+  invalidateChanges: (changes: readonly FsChangeEvent[]) => IndexedEntrySummary[];
   filterUnrequested: (entries: readonly IndexedEntrySummary[]) => ThumbTaskDescriptor[];
   releaseRequested: (ids: readonly string[]) => void;
 }
@@ -203,10 +211,36 @@ export interface LazyThumbStore {
 export function createLazyThumbStore(): LazyThumbStore {
   let urls = new Map<string, string>();
   const lodById = new Map<string, LODLevel>();
+  const mtimeById = new Map<string, number>();
   const pathById = new Map<string, string>();
-  const urlByPath = new Map<string, { url: string; lodLevel: LODLevel }>();
-  const requested = new Set<string>();
+  const idsByPath = new Map<string, Set<string>>();
+  const urlByPath = new Map<string, { url: string; lodLevel: LODLevel; mtimeMs: number }>();
+  const requested = new Map<string, number>();
+  const staleIds = new Set<string>();
   const listeners = new Set<() => void>();
+
+  const registerPathId = (id: string, normPath: string) => {
+    if (!normPath) return;
+    const prevPath = pathById.get(id);
+    if (prevPath && prevPath !== normPath) {
+      const prevSet = idsByPath.get(prevPath);
+      prevSet?.delete(id);
+      if (prevSet && prevSet.size === 0) idsByPath.delete(prevPath);
+    }
+    pathById.set(id, normPath);
+    let set = idsByPath.get(normPath);
+    if (!set) {
+      set = new Set();
+      idsByPath.set(normPath, set);
+    }
+    set.add(id);
+  };
+
+  const notify = () => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
 
   return {
     getMap: () => urls,
@@ -225,56 +259,180 @@ export function createLazyThumbStore(): LazyThumbStore {
       };
     },
     ingest: (entries) => {
-      let next: Map<string, string> | null = null;
-      for (const { id, url, lodLevel, sourcePath } of entries) {
+      const draft: { map: Map<string, string> | null } = { map: null };
+      const applyToId = (id: string, url: string, lodLevel: LODLevel, mtimeMs: number | undefined, normPath: string) => {
+        const prevLod = lodById.get(id);
+        const prevMtime = mtimeById.get(id) ?? 0;
+        const incomingMtime = typeof mtimeMs === 'number' && Number.isFinite(mtimeMs) ? mtimeMs : 0;
+        const isStale = staleIds.has(id);
+        const isNewer = incomingMtime > 0 && incomingMtime > prevMtime;
+        const isOlder = incomingMtime > 0 && prevMtime > 0 && incomingMtime < prevMtime;
+        if (isOlder && !isStale) {
+          return;
+        }
+        // Never downgrade an already-cached higher-res thumbnail for the same mtime.
+        if (!isStale && !isNewer && prevLod !== undefined && LOD_RANK[lodLevel] < LOD_RANK[prevLod]) {
+          return;
+        }
+        if (normPath) {
+          registerPathId(id, normPath);
+        }
+        staleIds.delete(id);
+        if (incomingMtime > 0) {
+          mtimeById.set(id, incomingMtime);
+        }
+        if (urls.get(id) === url && prevLod === lodLevel) {
+          return;
+        }
+        if (!draft.map) {
+          draft.map = new Map(urls);
+        }
+        draft.map.delete(id);
+        draft.map.set(id, url);
+        lodById.set(id, lodLevel);
+      };
+
+      for (const { id, url, lodLevel, sourcePath, mtimeMs } of entries) {
         if (!url) {
           continue;
         }
-        const prevLod = lodById.get(id);
-        // Never downgrade an already-cached higher-res thumbnail (e.g. lod1/lod2)
-        // when the canvas requests lod0 at low zoom.
-        if (prevLod !== undefined && LOD_RANK[lodLevel] < LOD_RANK[prevLod]) {
-          continue;
-        }
         const normPath = normalizeThumbPath(sourcePath ?? pathById.get(id));
+        const incomingMtime = typeof mtimeMs === 'number' && Number.isFinite(mtimeMs) ? mtimeMs : 0;
         if (normPath) {
           const prevByPath = urlByPath.get(normPath);
-          if (!prevByPath || LOD_RANK[lodLevel] >= LOD_RANK[prevByPath.lodLevel]) {
-            urlByPath.set(normPath, { url, lodLevel });
+          const isNewerByPath = incomingMtime > 0 && incomingMtime > (prevByPath?.mtimeMs ?? 0);
+          if (
+            !prevByPath ||
+            isNewerByPath ||
+            (incomingMtime === (prevByPath.mtimeMs ?? 0) &&
+              LOD_RANK[lodLevel] >= LOD_RANK[prevByPath.lodLevel])
+          ) {
+            urlByPath.set(normPath, { url, lodLevel, mtimeMs: incomingMtime });
           }
-          pathById.set(id, normPath);
         }
-        if (urls.get(id) === url && prevLod === lodLevel) {
-          continue;
+        applyToId(id, url, lodLevel, mtimeMs, normPath);
+        // Propagate fresh thumbnail to any sibling alias sharing the same sourcePath.
+        if (normPath) {
+          const siblings = idsByPath.get(normPath);
+          if (siblings && siblings.size > 1) {
+            for (const siblingId of siblings) {
+              if (siblingId !== id) {
+                applyToId(siblingId, url, lodLevel, mtimeMs, normPath);
+              }
+            }
+          }
         }
-        if (!next) {
-          next = new Map(urls);
-        }
-        next.delete(id);
-        next.set(id, url);
-        lodById.set(id, lodLevel);
       }
-      if (!next) {
+      const updated = draft.map;
+      if (!updated) {
         return;
       }
-      while (next.size > 800) {
-        const oldest = next.keys().next().value;
+      while (updated.size > 800) {
+        const oldest = updated.keys().next().value;
         if (!oldest) {
           break;
         }
-        next.delete(oldest);
+        const oldUrl = updated.get(oldest);
+        updated.delete(oldest);
         lodById.delete(oldest);
+        mtimeById.delete(oldest);
+        staleIds.delete(oldest);
+        requested.delete(oldest);
         const oldPath = pathById.get(oldest);
         pathById.delete(oldest);
-        if (oldPath && urlByPath.get(oldPath)?.url === urls.get(oldest)) {
-          urlByPath.delete(oldPath);
+        if (oldPath) {
+          const set = idsByPath.get(oldPath);
+          set?.delete(oldest);
+          if (set && set.size === 0) idsByPath.delete(oldPath);
+          if (urlByPath.get(oldPath)?.url === oldUrl) {
+            urlByPath.delete(oldPath);
+          }
         }
-        requested.delete(oldest);
       }
-      urls = next;
-      for (const listener of listeners) {
-        listener();
+      urls = updated;
+      notify();
+    },
+    invalidateChanges: (changes) => {
+      if (changes.length === 0) {
+        return [];
       }
+      let nextUrls: Map<string, string> | null = null;
+      const toRefresh: IndexedEntrySummary[] = [];
+      const seenRefresh = new Set<string>();
+
+      for (const change of changes) {
+        const normPath = normalizeThumbPath(change.path);
+        const knownIds = new Set<string>();
+        if (normPath) {
+          const byPath = idsByPath.get(normPath);
+          if (byPath) {
+            for (const id of byPath) knownIds.add(id);
+          }
+        }
+        if (change.entry?.id && (urls.has(change.entry.id) || requested.has(change.entry.id))) {
+          knownIds.add(change.entry.id);
+        }
+
+        if (change.kind === 'removed') {
+          if (normPath) {
+            urlByPath.delete(normPath);
+            idsByPath.delete(normPath);
+          }
+          for (const id of knownIds) {
+            if (urls.has(id)) {
+              if (!nextUrls) nextUrls = new Map(urls);
+              nextUrls.delete(id);
+            }
+            lodById.delete(id);
+            mtimeById.delete(id);
+            pathById.delete(id);
+            requested.delete(id);
+            staleIds.delete(id);
+          }
+          continue;
+        }
+
+        if (normPath) {
+          urlByPath.delete(normPath);
+        }
+        if (knownIds.size === 0) {
+          continue;
+        }
+
+        const entry = change.entry;
+        const incomingMtime = entry?.mtimeMs ?? 0;
+        let needsRefresh = false;
+        for (const id of knownIds) {
+          const cachedMtime = mtimeById.get(id) ?? 0;
+          if (incomingMtime > 0 && cachedMtime === incomingMtime && !staleIds.has(id)) {
+            continue;
+          }
+          requested.delete(id);
+          staleIds.add(id);
+          needsRefresh = true;
+        }
+
+        if (
+          needsRefresh &&
+          entry &&
+          entry.kind === 'image' &&
+          entry.mimeType !== 'image/svg+xml' &&
+          !entry.path.toLowerCase().endsWith('.svg') &&
+          !seenRefresh.has(entry.id)
+        ) {
+          seenRefresh.add(entry.id);
+          if (normPath) {
+            registerPathId(entry.id, normPath);
+          }
+          toRefresh.push(entry);
+        }
+      }
+
+      if (nextUrls) {
+        urls = nextUrls;
+        notify();
+      }
+      return toRefresh;
     },
     filterUnrequested: (entries) => {
       const tasks: ThumbTaskDescriptor[] = [];
@@ -289,44 +447,60 @@ export function createLazyThumbStore(): LazyThumbStore {
         }
         const normPath = normalizeThumbPath(entry.path);
         if (normPath) {
-          pathById.set(entry.id, normPath);
+          registerPathId(entry.id, normPath);
         }
-        if (urls.has(entry.id) || requested.has(entry.id)) {
+        const entryMtime = typeof entry.mtimeMs === 'number' && Number.isFinite(entry.mtimeMs) ? entry.mtimeMs : 0;
+        const cachedMtime = mtimeById.get(entry.id) ?? 0;
+        const isStale = staleIds.has(entry.id) || (entryMtime > 0 && cachedMtime > 0 && entryMtime > cachedMtime);
+        const alreadyRequested =
+          !staleIds.has(entry.id) && requested.has(entry.id) && requested.get(entry.id) === entryMtime;
+        if (alreadyRequested) {
           continue;
         }
-        // Reuse an already-decoded thumbnail for the same sourcePath (e.g. from
+        if (!isStale && urls.has(entry.id)) {
+          continue;
+        }
+        // Reuse an already-decoded fresh thumbnail for the same sourcePath (e.g. from
         // a canvas node or dragged-out ref card) with zero extra backend decode.
         const sharedByPath = normPath ? urlByPath.get(normPath) : undefined;
-        if (sharedByPath && LOD_RANK[sharedByPath.lodLevel] >= LOD_RANK.lod1) {
+        if (
+          !isStale &&
+          sharedByPath &&
+          LOD_RANK[sharedByPath.lodLevel] >= LOD_RANK.lod1 &&
+          (entryMtime === 0 || sharedByPath.mtimeMs >= entryMtime)
+        ) {
           if (!nextUrls) {
             nextUrls = new Map(urls);
           }
           nextUrls.set(entry.id, sharedByPath.url);
           lodById.set(entry.id, sharedByPath.lodLevel);
+          if (sharedByPath.mtimeMs > 0) {
+            mtimeById.set(entry.id, sharedByPath.mtimeMs);
+          }
           reusedAny = true;
           continue;
         }
-        requested.add(entry.id);
+        staleIds.delete(entry.id);
+        requested.set(entry.id, entryMtime);
         tasks.push({
           id: entry.id,
           sourcePath: entry.path,
           archiveSource: null,
-          mtimeMs: entry.mtimeMs,
+          mtimeMs: entryMtime,
           targetLod: 'lod1',
         });
       }
       if (reusedAny && nextUrls) {
         urls = nextUrls;
-        for (const listener of listeners) {
-          listener();
-        }
+        notify();
       }
       return tasks;
     },
     releaseRequested: (ids) => {
       for (const id of ids) {
-        if (!urls.has(id)) {
-          requested.delete(id);
+        requested.delete(id);
+        if (urls.has(id)) {
+          staleIds.add(id);
         }
       }
     },

@@ -116,11 +116,12 @@ export function QuickPeekPopover({
         if (cancelled) {
           return;
         }
-        setLazyState({
-          requestKey:path,
+        setLazyState((prev) => ({
+          requestKey: path,
           entries: page.entries,
           total: page.totalCount,
-        });
+          ...(prev.requestKey === path ? {} : {}),
+        }));
       })
       .catch(() => {
         if (!cancelled) {

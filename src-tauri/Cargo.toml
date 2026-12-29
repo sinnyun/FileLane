@@ -47,7 +47,17 @@ rfd = "0.15"
 tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Registry",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
 rf-win = { git = "https://github.com/gelenmedya/rustyfiles", rev = "f64254b4266e63ea3f983492613996b239dc37a7" }
 rf-core = { git = "https://github.com/gelenmedya/rustyfiles", rev = "f64254b4266e63ea3f983492613996b239dc37a7" }
 

@@ -8,6 +8,7 @@ import type {
   IndexedEntrySummary,
   Point2D,
 } from '@shared/domain';
+import type { IpcEventMap } from '@shared/protocol';
 
 import type { FileStatusLike, FolderFoldViewLike } from '../logic/services';
 
@@ -109,7 +110,10 @@ export interface WorkspaceActions {
     parentPath: string,
     offset?: number,
     limit?: number,
+    options?: { silent?: boolean },
   ) => Promise<FolderChildrenPage>;
+  /** Subscribes to live filesystem change batches for incremental folder updates. */
+  subscribeFsChanges?: (listener: (payload: IpcEventMap['fs:items-changed']) => void) => () => void;
   /** Requests low-res thumbnails on demand for currently visible folder preview entries. */
   requestFolderThumbnails: (entries: readonly IndexedEntrySummary[], label?: string) => void;
   /** Returns immutable snapshot map of loaded lazy thumbnail URLs by entry id. */

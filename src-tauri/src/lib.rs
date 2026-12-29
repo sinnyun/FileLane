@@ -137,6 +137,20 @@ fn init_tracing() {
         .try_init();
 }
 
+/// Check whether FileLane was launched as an elevated helper subcommand
+/// (e.g. `--elevated-ntfs-lock <manifest.json> <result.json>`) and run it before
+/// initializing Tauri/WebView2.
+pub fn try_run_elevated_helper() -> Option<i32> {
+    #[cfg(all(windows, feature = "plugin-project-library"))]
+    {
+        return plugins::project_library::archive::lock::try_run_elevated_cli();
+    }
+    #[cfg(not(all(windows, feature = "plugin-project-library")))]
+    {
+        None
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_tracing();
@@ -206,6 +220,8 @@ pub fn run() {
                     k.shutdown().await;
                 });
             }
+            #[cfg(windows)]
+            rf_win::look::pdf::end_process_after_use(0);
         }
     });
 }

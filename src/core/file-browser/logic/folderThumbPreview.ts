@@ -1,0 +1,324 @@
+import type { Context } from 'cordis';
+import type { FsChangeEvent, IndexedEntrySummary } from '@shared/domain';
+import { defaultNormalizePath } from './format';
+
+export const MAX_FOLDER_PREVIEW_IMAGES = 4;
+
+const MAX_SCAN_DIRS = 8;
+const MAX_SCAN_DEPTH = 2;
+const SCAN_PAGE_LIMIT = 60;
+const MAX_CONCURRENT_SCANS = 3;
+const MAX_CACHE_ENTRIES = 300;
+const MAX_THUMB_URL_ENTRIES = 512;
+const ERROR_RETRY_MS = 15_000;
+
+export type FolderChildrenFetcher = (
+  parentPath: string,
+  offset: number,
+  limit: number,
+) => Promise<{ entries: IndexedEntrySummary[]; totalCount: number }>;
+
+interface CacheEntry {
+  status: 'done' | 'error';
+  images: IndexedEntrySummary[];
+  /** Normalized folder paths scanned to derive this result (for targeted invalidation). */
+  scannedDirs: string[];
+  retryAfter?: number;
+}
+
+const previewCache = new Map<string, CacheEntry>();
+const inFlight = new Map<string, Promise<IndexedEntrySummary[]>>();
+const thumbUrlCache = new Map<string, string>();
+const invalidationListeners = new Set<() => void>();
+const contextWatchers = new WeakMap<Context, { count: number; dispose: () => void }>();
+
+let activeScans = 0;
+const scanQueue: Array<() => void> = [];
+
+function enqueueScan<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const run = () => {
+      activeScans += 1;
+      void task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeScans -= 1;
+          const next = scanQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeScans < MAX_CONCURRENT_SCANS) {
+      run();
+    } else {
+      scanQueue.push(run);
+    }
+  });
+}
+
+export function isSvgPreviewEntry(entry: Pick<IndexedEntrySummary, 'mimeType' | 'path' | 'name'>): boolean {
+  return (
+    entry.mimeType === 'image/svg+xml' ||
+    entry.path.toLowerCase().endsWith('.svg') ||
+    entry.name.toLowerCase().endsWith('.svg')
+  );
+}
+
+function touchCache(key: string, entry: CacheEntry) {
+  previewCache.delete(key);
+  previewCache.set(key, entry);
+  while (previewCache.size > MAX_CACHE_ENTRIES) {
+    const oldest = previewCache.keys().next().value;
+    if (oldest === undefined) break;
+    previewCache.delete(oldest);
+  }
+}
+
+export function getCachedFolderPreviewEntries(
+  folderPath: string,
+  maxImages = MAX_FOLDER_PREVIEW_IMAGES,
+): IndexedEntrySummary[] | null {
+  const key = defaultNormalizePath(folderPath);
+  if (!key) return null;
+  const cached = previewCache.get(key);
+  if (!cached) return null;
+  if (cached.status === 'error') {
+    if (Date.now() < (cached.retryAfter ?? 0)) {
+      return [];
+    }
+    previewCache.delete(key);
+    return null;
+  }
+  touchCache(key, cached);
+  return cached.images.slice(0, maxImages);
+}
+
+export function getFolderThumbCacheKey(entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs'>): string {
+  return `${entry.id}::${entry.mtimeMs ?? 0}`;
+}
+
+export function getCachedFolderThumbUrl(
+  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs'>,
+): string | undefined {
+  const key = getFolderThumbCacheKey(entry);
+  const url = thumbUrlCache.get(key);
+  if (!url) return undefined;
+  thumbUrlCache.delete(key);
+  thumbUrlCache.set(key, url);
+  return url;
+}
+
+export function rememberFolderThumbUrl(
+  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs'>,
+  url: string,
+) {
+  if (!url || url.startsWith('blob:')) return;
+  const key = getFolderThumbCacheKey(entry);
+  thumbUrlCache.delete(key);
+  thumbUrlCache.set(key, url);
+  while (thumbUrlCache.size > MAX_THUMB_URL_ENTRIES) {
+    const oldest = thumbUrlCache.keys().next().value;
+    if (oldest === undefined) break;
+    thumbUrlCache.delete(oldest);
+  }
+}
+
+export function deleteCachedFolderThumbUrl(
+  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs'>,
+) {
+  thumbUrlCache.delete(getFolderThumbCacheKey(entry));
+}
+
+function parentDirKey(normPath: string): string {
+  const slash = normPath.lastIndexOf('/');
+  if (slash <= 0) return '';
+  return normPath.slice(0, slash);
+}
+
+export function invalidateFolderPreviewForChanges(
+  changes: readonly FsChangeEvent[],
+  rescanRequired = false,
+): void {
+  if (rescanRequired) {
+    if (previewCache.size > 0) {
+      previewCache.clear();
+      notifyInvalidation();
+    }
+    return;
+  }
+  if (changes.length === 0 || previewCache.size === 0) return;
+
+  const affectedDirs = new Set<string>();
+  for (const change of changes) {
+    const norm = defaultNormalizePath(change.path);
+    if (!norm) continue;
+    affectedDirs.add(norm);
+    const parent = parentDirKey(norm);
+    if (parent) {
+      affectedDirs.add(parent);
+      const grandParent = parentDirKey(parent);
+      if (grandParent) affectedDirs.add(grandParent);
+    }
+  }
+  if (affectedDirs.size === 0) return;
+
+  let invalidated = false;
+  for (const [key, entry] of previewCache) {
+    if (
+      affectedDirs.has(key) ||
+      entry.scannedDirs.some((dir) => affectedDirs.has(dir))
+    ) {
+      previewCache.delete(key);
+      invalidated = true;
+    }
+  }
+  if (invalidated) {
+    notifyInvalidation();
+  }
+}
+
+function notifyInvalidation() {
+  for (const listener of invalidationListeners) {
+    listener();
+  }
+}
+
+export function subscribeFolderPreviewInvalidation(
+  listener: () => void,
+  ctx?: Context,
+): () => void {
+  invalidationListeners.add(listener);
+  let watcherEntry: { count: number; dispose: () => void } | undefined;
+  if (ctx) {
+    watcherEntry = contextWatchers.get(ctx);
+    if (!watcherEntry) {
+      const dispose = ctx.on('fs:items-changed', ({ changes, rescanRequired }) => {
+        invalidateFolderPreviewForChanges(changes, rescanRequired);
+      });
+      watcherEntry = { count: 0, dispose };
+      contextWatchers.set(ctx, watcherEntry);
+    }
+    watcherEntry.count += 1;
+  }
+  return () => {
+    invalidationListeners.delete(listener);
+    if (ctx && watcherEntry) {
+      watcherEntry.count -= 1;
+      if (watcherEntry.count <= 0) {
+        watcherEntry.dispose();
+        contextWatchers.delete(ctx);
+      }
+    }
+  };
+}
+
+/**
+ * Bounded shallow-first BFS that finds up to `MAX_FOLDER_PREVIEW_IMAGES`
+ * representative image entries inside `folderPath` (preferring raster images,
+ * falling back to SVGs if no raster images are found within the scan budget).
+ */
+export function loadFolderPreviewEntries(
+  folderPath: string,
+  listChildren: FolderChildrenFetcher,
+  maxImages = MAX_FOLDER_PREVIEW_IMAGES,
+): Promise<IndexedEntrySummary[]> {
+  const key = defaultNormalizePath(folderPath);
+  if (!key) return Promise.resolve([]);
+
+  const cached = previewCache.get(key);
+  if (cached) {
+    if (cached.status === 'done') {
+      touchCache(key, cached);
+      return Promise.resolve(cached.images.slice(0, maxImages));
+    }
+    if (Date.now() < (cached.retryAfter ?? 0)) {
+      return Promise.resolve([]);
+    }
+    previewCache.delete(key);
+  }
+
+  const pending = inFlight.get(key);
+  if (pending) {
+    return pending.then((images) => images.slice(0, maxImages));
+  }
+
+  const task = enqueueScan(async () => {
+    const queue: Array<{ path: string; depth: number }> = [{ path: folderPath, depth: 0 }];
+    const visited = new Set<string>();
+    const scannedDirs: string[] = [];
+    const rasterImages: IndexedEntrySummary[] = [];
+    const svgImages: IndexedEntrySummary[] = [];
+    let failedRoot = false;
+
+    while (
+      queue.length > 0 &&
+      visited.size < MAX_SCAN_DIRS &&
+      rasterImages.length < MAX_FOLDER_PREVIEW_IMAGES
+    ) {
+      const current = queue.shift()!;
+      const normDir = defaultNormalizePath(current.path);
+      if (!normDir || visited.has(normDir)) continue;
+      visited.add(normDir);
+      scannedDirs.push(normDir);
+
+      try {
+        const page = await listChildren(current.path, 0, SCAN_PAGE_LIMIT);
+        for (const entry of page.entries) {
+          if (entry.kind === 'image') {
+            if (isSvgPreviewEntry(entry)) {
+              if (svgImages.length < MAX_FOLDER_PREVIEW_IMAGES) {
+                svgImages.push(entry);
+              }
+            } else if (rasterImages.length < MAX_FOLDER_PREVIEW_IMAGES) {
+              rasterImages.push(entry);
+              if (rasterImages.length >= MAX_FOLDER_PREVIEW_IMAGES) {
+                break;
+              }
+            }
+          } else if (entry.kind === 'folder' && current.depth < MAX_SCAN_DEPTH) {
+            queue.push({ path: entry.path, depth: current.depth + 1 });
+          }
+        }
+      } catch {
+        if (current.depth === 0) {
+          failedRoot = true;
+          break;
+        }
+      }
+    }
+
+    if (failedRoot) {
+      touchCache(key, {
+        status: 'error',
+        images: [],
+        scannedDirs,
+        retryAfter: Date.now() + ERROR_RETRY_MS,
+      });
+      return [];
+    }
+
+    const images = [...rasterImages];
+    for (const svg of svgImages) {
+      if (images.length >= MAX_FOLDER_PREVIEW_IMAGES) break;
+      images.push(svg);
+    }
+
+    touchCache(key, {
+      status: 'done',
+      images,
+      scannedDirs,
+    });
+    return images;
+  }).finally(() => {
+    inFlight.delete(key);
+  });
+
+  inFlight.set(key, task);
+  return task.then((images) => images.slice(0, maxImages));
+}
+
+export function clearFolderPreviewCache(): void {
+  previewCache.clear();
+  inFlight.clear();
+  thumbUrlCache.clear();
+  scanQueue.length = 0;
+}

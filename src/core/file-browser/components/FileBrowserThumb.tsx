@@ -3,6 +3,7 @@ import type { Context } from 'cordis';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { BridgeService } from '../../services/bridge.service';
 import { FileThumbFallback } from './FileThumbFallback';
+import { FolderThumb } from './FolderThumb';
 import { mediaCategoryOf } from '../logic/media-formats';
 import type { FileBrowserItem } from '../types';
 
@@ -23,6 +24,8 @@ export interface FileBrowserThumbProps {
     | 'blob'
   >;
   className?: string;
+  /** Use compact single-image preview for small list/detail rows. */
+  compact?: boolean;
 }
 
 const THUMB_CATEGORIES = new Set(['image', 'video', 'design', 'document']);
@@ -57,7 +60,7 @@ export function FileBrowserThumb(props: FileBrowserThumbProps) {
 
 type ResolvedProps = FileBrowserThumbProps & { cacheKey: string };
 
-function ResolvedThumb({ cacheKey, ctx, bridge, item, className }: ResolvedProps) {
+function ResolvedThumb({ cacheKey, ctx, bridge, item, className, compact }: ResolvedProps) {
   const [warm, setWarm] = useState(() => recentThumbs.get(cacheKey)?.getAttribute('src'));
   const candidates = item?.cachedThumbUrls ?? [];
   const resolvedBridge = bridge ?? ctx?.bridge;
@@ -76,9 +79,22 @@ function ResolvedThumb({ cacheKey, ctx, bridge, item, className }: ResolvedProps
       </div>
     );
   }
-  const props = { cacheKey, ctx, item, className };
+  const props = { cacheKey, ctx, item, className, compact };
   if (candidates.length && resolvedBridge) {
     return <CachedThumb {...props} candidates={candidates} bridge={resolvedBridge} />;
+  }
+  if (item?.isDir && !item.offline && item.path && resolvedBridge) {
+    return (
+      <div className={className ? `fl-fb-thumb ${className}` : 'fl-fb-thumb'}>
+        <FolderThumb
+          folderPath={item.path}
+          ctx={ctx}
+          bridge={resolvedBridge}
+          compact={compact}
+          size={compact ? 20 : undefined}
+        />
+      </div>
+    );
   }
   return <LazyThumb {...props} bridge={resolvedBridge} />;
 }
@@ -96,6 +112,8 @@ function CachedThumb({
   ctx?: Context;
   item?: FileBrowserThumbProps['item'];
   className?: string;
+  /** Use compact single-image preview for small list/detail rows. */
+  compact?: boolean;
 }) {
   const [idx, setIdx] = useState(0);
   if (idx >= candidates.length) {
@@ -155,7 +173,12 @@ function LazyThumb({ cacheKey, ctx, bridge, item, className }: ResolvedProps) {
       const dispose = ctx.on('thumb:batch-ready', ({ items }) => {
         const ready = items.find((entry) => entry.id === id && entry.lodLevel === 'lod1');
         if (ready) {
-          setSrc(ready.cachePath ? bridge.toAssetUrl(ready.cachePath) : (ready.assetUrl ?? ''));
+          const version = ready.mtimeMs ?? item.mtimeMs;
+          setSrc(
+            ready.cachePath
+              ? bridge.toAssetUrl(ready.cachePath, version && version > 0 ? version : undefined)
+              : (ready.assetUrl ?? ''),
+          );
           dispose();
         }
       });

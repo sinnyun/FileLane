@@ -1,0 +1,157 @@
+.fl-folder-organize {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.fl-folder-organize-select,
+.fl-folder-organize-btn {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--border, #2b2f3a) 85%, transparent);
+  background: var(--secondary, #1f232c);
+  color: var(--card-foreground, #e6e9ef);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.fl-folder-organize-select:hover:not(:disabled),
+.fl-folder-organize-btn:hover:not(:disabled) {
+  border-color: var(--ring, #4b5568);
+  background: var(--accent, #2a3040);
+}
+
+.fl-folder-organize-select:focus-visible,
+.fl-folder-organize-btn:focus-visible {
+  outline: 2px solid var(--ring, #5b9dff);
+  outline-offset: 1px;
+}
+
+.fl-folder-organize-select:disabled,
+.fl-folder-organize-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.fl-folder-organize-dir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 0 5px;
+  font-weight: 700;
+}
+
+.fl-folder-organize-status {
+  font-size: 10px;
+  color: var(--muted-foreground, #98a2b3);
+  white-space: nowrap;
+}
+
+[data-workbench-detail='overview'] .fl-folder-organize {
+  display: none;
+}
+
+/* Grouped sections inside FolderNode */
+.fl-rf-folder-grouped {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 3px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.fl-rf-folder-group-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fl-rf-folder-group-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--secondary, #1f232c) 68%, transparent);
+  color: var(--card-foreground, #e6e9ef);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fl-rf-folder-group-heading:hover {
+  background: color-mix(in srgb, var(--primary, #5b9dff) 14%, var(--secondary, #1f232c));
+}
+
+.fl-rf-folder-group-heading:focus-visible {
+  outline: 2px solid var(--ring, #5b9dff);
+  outline-offset: -2px;
+}
+
+.fl-rf-folder-group-caret {
+  flex-shrink: 0;
+  width: 10px;
+  text-align: center;
+  color: var(--muted-foreground, #98a2b3);
+}
+
+.fl-rf-folder-group-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl-rf-folder-group-meta {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted-foreground, #98a2b3);
+  font-variant-numeric: tabular-nums;
+}
+
+.fl-rf-folder-grid--grouped {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding-right: 0;
+}
+
+.fl-rf-folder-list--grouped {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.fl-rf-folder-stack--grouped {
+  flex: 0 0 auto;
+  min-height: 120px;
+  height: 152px;
+}
+
+@media (forced-colors: active) {
+  .fl-folder-organize-select:focus-visible,
+  .fl-folder-organize-btn:focus-visible,
+  .fl-rf-folder-group-heading:focus-visible {
+    outline-color: Highlight;
+  }
+}

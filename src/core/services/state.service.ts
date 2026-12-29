@@ -195,7 +195,7 @@ export class BatchDiffBuffer {
 
   enqueuePatches(
     patches: Array<{ id: string } & Partial<CanvasItem>>,
-    options?: { transient?: boolean },
+    options?: { transient?: boolean; steady?: boolean },
   ): void {
     if (this.disposed || patches.length === 0) {
       return;
@@ -216,7 +216,11 @@ export class BatchDiffBuffer {
       const existingPatch = this.pendingPatches.get(id);
       this.pendingPatches.set(id, existingPatch ? { ...existingPatch, ...rest } : rest);
     }
-    this.scheduleFastFlush();
+    if (options?.steady) {
+      this.scheduleSteadyFlush();
+    } else {
+      this.scheduleFastFlush();
+    }
   }
 
   enqueueDeletes(ids: string[], options?: { transient?: boolean }): void {
@@ -234,89 +238,101 @@ export class BatchDiffBuffer {
     this.scheduleFastFlush();
   }
 
-  enqueueChanges(changes: FsChangeEvent[], entryToItem: (entry: IndexedEntrySummary) => CanvasItem): void {
-    if (this.disposed || changes.length === 0) {
+  enqueueChanges(
+    changes: FsChangeEvent[],
+    entryToItem: (entry: IndexedEntrySummary) => CanvasItem,
+    rescanRequired = false,
+  ): void {
+    if (this.disposed || (changes.length === 0 && !rescanRequired)) {
       return;
     }
     const normalizePath = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-    const parentOf = (p: string) => {
-      const norm = normalizePath(p);
-      const slash = norm.lastIndexOf('/');
-      return slash > 0 ? norm.slice(0, slash) : '';
-    };
 
     const items = this.store.getState().items;
     const itemsByPath = new Map<string, string[]>();
-    const lazyFolderIdsByPath = new Map<string, string[]>();
+    const lazyFolderIds: string[] = [];
     for (const [id, item] of items) {
       if (item.sourcePath) {
         const key = normalizePath(item.sourcePath);
-        const ids=itemsByPath.get(key)??[];
+        const ids = itemsByPath.get(key) ?? [];
         ids.push(id);
-        itemsByPath.set(key,ids);
+        itemsByPath.set(key, ids);
         if (
+          rescanRequired &&
           (item.kind === 'folder' || item.kind === 'group') &&
           item.metadata.lazyDirectory === true
         ) {
-          const list = lazyFolderIdsByPath.get(key) ?? [];
-          list.push(id);
-          lazyFolderIdsByPath.set(key, list);
+          lazyFolderIds.push(id);
         }
       }
     }
 
-    const touchedFolderIds = new Set<string>();
+    const patches: Array<{ id: string } & Partial<CanvasItem>> = [];
 
     for (const change of changes) {
       if (isInternalMetadataPath(change.path)) {
         continue;
       }
       const pathKey = normalizePath(change.path);
-      const parentKey = parentOf(change.path);
-      for (const folderId of lazyFolderIdsByPath.get(parentKey) ?? []) {
-        touchedFolderIds.add(folderId);
-      }
-
-      const instances=itemsByPath.get(pathKey)??(change.entry && items.has(change.entry.id)?[change.entry.id]:[]);
-      if(!instances.length)continue;
-      const incoming=change.entry?entryToItem(change.entry):null;
-      for(const existingId of instances){
-        const existing=items.get(existingId);
-        if(!existing || existing.archiveSource)continue;
-        if(change.kind==='removed'){
-          this.enqueuePatches([{id:existingId,metadata:{...existing.metadata,diskMissing:true}}],{transient:true});
-        } else if(change.entry && incoming){
-          this.enqueuePatches([{
-            id:existingId,
-            title:existing.title===existing.sourcePath?.split(/[\\/]/).pop()?incoming.title:existing.title,
-            mimeType:incoming.mimeType,
-            metadata:{...existing.metadata,diskMissing:false,size:change.entry.size,mtimeMs:change.entry.mtimeMs},
-          }],{transient:true});
+      const instances =
+        itemsByPath.get(pathKey) ?? (change.entry && items.has(change.entry.id) ? [change.entry.id] : []);
+      if (!instances.length) continue;
+      const incoming = change.entry ? entryToItem(change.entry) : null;
+      for (const existingId of instances) {
+        const existing = items.get(existingId);
+        if (!existing || existing.archiveSource) continue;
+        if (change.kind === 'removed') {
+          if (existing.metadata.diskMissing !== true) {
+            patches.push({ id: existingId, metadata: { ...existing.metadata, diskMissing: true } });
+          }
+        } else if (change.entry && incoming) {
+          const nextTitle =
+            existing.title === existing.sourcePath?.split(/[\\/]/).pop() ? incoming.title : existing.title;
+          const nextMimeType = incoming.mimeType ?? existing.mimeType;
+          const changed =
+            nextTitle !== existing.title ||
+            nextMimeType !== existing.mimeType ||
+            existing.metadata.diskMissing === true ||
+            existing.metadata.size !== change.entry.size ||
+            existing.metadata.mtimeMs !== change.entry.mtimeMs;
+          if (changed) {
+            patches.push({
+              id: existingId,
+              title: nextTitle,
+              mimeType: nextMimeType,
+              metadata: {
+                ...existing.metadata,
+                diskMissing: false,
+                size: change.entry.size,
+                mtimeMs: change.entry.mtimeMs,
+              },
+            });
+          }
         }
       }
     }
 
-    for (const folderId of touchedFolderIds) {
-      const folder = items.get(folderId);
-      if (!folder) {
-        continue;
-      }
-      const nextRev =
-        (typeof folder.metadata.scanRevision === 'number' ? folder.metadata.scanRevision : 0) + 1;
-      this.enqueuePatches(
-        [
-          {
-            id: folderId,
-            metadata: {
-              ...folder.metadata,
-              scanRevision: nextRev,
-            },
+    if (rescanRequired) {
+      for (const folderId of lazyFolderIds) {
+        const folder = items.get(folderId);
+        if (!folder) {
+          continue;
+        }
+        const nextRev =
+          (typeof folder.metadata.scanRevision === 'number' ? folder.metadata.scanRevision : 0) + 1;
+        patches.push({
+          id: folderId,
+          metadata: {
+            ...folder.metadata,
+            scanRevision: nextRev,
           },
-        ],
-        { transient: true },
-      );
+        });
+      }
     }
-    this.scheduleSteadyFlush();
+
+    if (patches.length > 0) {
+      this.enqueuePatches(patches, { transient: true, steady: true });
+    }
   }
 
   hasPending(): boolean {
@@ -1316,10 +1332,10 @@ export class StateService extends Service {
           this.enqueueDeletes(unlockedIds);
           this.flush();
         }),
-        this.ctx.on('fs:items-changed', ({ rootPath, changes }) => {
+        this.ctx.on('fs:items-changed', ({ rootPath, changes, rescanRequired }) => {
           const active = this.store.getState().rootPath;
           if(active && rootPath && active.replaceAll('\\','/').toLowerCase()!==rootPath.replaceAll('\\','/').toLowerCase())return;
-          this.buffer.enqueueChanges(changes, (entry) => this.indexedEntryToCanvasItem(entry));
+          this.buffer.enqueueChanges(changes, (entry) => this.indexedEntryToCanvasItem(entry), rescanRequired);
         }),
       ];
 

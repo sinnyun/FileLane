@@ -1,10 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use cordis::Context;
 use image::ImageEncoder;
@@ -75,7 +75,7 @@ impl ThumbWorkerRuntime {
         let dispatcher_project_root = Arc::clone(&project_root);
         let dispatcher_project_epoch = Arc::clone(&project_epoch);
         let failed_cache = Arc::new(RwLock::new(HashSet::<String>::new()));
-        let hit_cache = Arc::new(RwLock::new(HashSet::<(PathBuf, u64)>::new()));
+        let hit_cache = Arc::new(RwLock::new(HashMap::<PathBuf, (u64, u64)>::new()));
         let (prewarm_tx, prewarm_rx) = mpsc::channel::<ThumbJob>();
 
         let prewarm_ctx = ctx.clone();
@@ -176,6 +176,23 @@ fn is_stale_project(job: &ThumbJob, project_epoch: &AtomicU64) -> bool {
     job.background && job.project_epoch != 0 && job.project_epoch != project_epoch.load(Ordering::Acquire)
 }
 
+fn source_stamp(task: &ThumbTaskDescriptor) -> (u64, u64) {
+    if task.archive_source.is_none()
+        && let Some(src) = task.source_path.as_deref()
+        && let Ok(meta) = std::fs::metadata(src)
+    {
+        let disk_mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+            .unwrap_or(0);
+        return (task.mtime_ms.max(disk_mtime), meta.len());
+    }
+    (task.mtime_ms, 0)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_dispatcher_loop(
     pool: rayon::ThreadPool,
     ctx: Context,
@@ -186,7 +203,7 @@ fn run_dispatcher_loop(
     tx: mpsc::Sender<ThumbJobResult>,
     prewarm_tx: mpsc::Sender<ThumbJob>,
     failed_cache: Arc<RwLock<HashSet<String>>>,
-    hit_cache: Arc<RwLock<HashSet<(PathBuf, u64)>>>,
+    hit_cache: Arc<RwLock<HashMap<PathBuf, (u64, u64)>>>,
 ) {
     while let Some(job) = queue.pop_next() {
         if (!job.background && queue.is_stale(job.generation))
@@ -204,9 +221,10 @@ fn run_dispatcher_loop(
             .or_else(|| project_root.read().ok().and_then(|g| g.clone()));
         let out_path =
             cache::resolve_cache_path(&cache_dir, active_project_root.as_deref(), &job.task);
+        let (effective_mtime, source_size) = source_stamp(&job.task);
         if hit_cache
             .read()
-            .is_ok_and(|guard| guard.contains(&(out_path.clone(), job.task.mtime_ms)))
+            .is_ok_and(|guard| guard.get(&out_path) == Some(&(effective_mtime, source_size)))
         {
             if !job.silent {
                 let _ = tx.send(ThumbJobResult {
@@ -217,6 +235,7 @@ fn run_dispatcher_loop(
                         lod_level: job.task.target_lod,
                         cache_path: out_path.to_string_lossy().to_string(),
                         asset_url: None,
+                        mtime_ms: Some(effective_mtime),
                     },
                 });
             }
@@ -227,8 +246,13 @@ fn run_dispatcher_loop(
         // and offload cache misses to the dedicated 1-thread prewarm worker so foreground
         // viewport/folder jobs always have the full rayon pool available.
         if job.silent {
-            if cache::is_fresh(&out_path, job.task.mtime_ms) {
-                record_hit(&hit_cache, out_path, job.task.mtime_ms);
+            let size_changed = hit_cache.read().is_ok_and(|guard| {
+                guard.get(&out_path).is_some_and(|&(_, prev_size)| {
+                    prev_size != 0 && source_size != 0 && prev_size != source_size
+                })
+            });
+            if !size_changed && cache::is_fresh(&out_path, effective_mtime) {
+                record_hit(&hit_cache, out_path, effective_mtime, source_size);
                 continue;
             }
             let _ = prewarm_tx.send(job);
@@ -272,8 +296,18 @@ fn run_prewarm_loop(
     project_epoch: Arc<AtomicU64>,
     tx: mpsc::Sender<ThumbJobResult>,
     failed_cache: Arc<RwLock<HashSet<String>>>,
-    hit_cache: Arc<RwLock<HashSet<(PathBuf, u64)>>>,
+    hit_cache: Arc<RwLock<HashMap<PathBuf, (u64, u64)>>>,
 ) {
+    // Match RustyFiles's background I/O + CPU priority so silent prewarming yields
+    // disk bandwidth to active design-tool saves and foreground viewport decoding.
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+        };
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN as i32);
+    }
+
     while let Ok(job) = rx.recv() {
         if queue.is_shutdown() {
             break;
@@ -310,12 +344,17 @@ fn record_failed(failed_cache: &RwLock<HashSet<String>>, key: String) {
     }
 }
 
-fn record_hit(hit_cache: &RwLock<HashSet<(PathBuf, u64)>>, path: PathBuf, mtime_ms: u64) {
+fn record_hit(
+    hit_cache: &RwLock<HashMap<PathBuf, (u64, u64)>>,
+    path: PathBuf,
+    mtime_ms: u64,
+    size: u64,
+) {
     if let Ok(mut guard) = hit_cache.write() {
         if guard.len() >= MAX_HIT_CACHE {
             guard.clear();
         }
-        guard.insert((path, mtime_ms));
+        guard.insert(path, (mtime_ms, size));
     }
 }
 
@@ -352,6 +391,7 @@ fn larger_cached_preview(
 }
 
 /// Returns `true` when actual image decoding/encoding work was performed (cache miss).
+#[allow(clippy::too_many_arguments)]
 fn process_job(
     ctx: &Context,
     queue: &PriorityThumbQueue,
@@ -360,7 +400,7 @@ fn process_job(
     job: ThumbJob,
     tx: &mpsc::Sender<ThumbJobResult>,
     failed_cache: &RwLock<HashSet<String>>,
-    hit_cache: &RwLock<HashSet<(PathBuf, u64)>>,
+    hit_cache: &RwLock<HashMap<PathBuf, (u64, u64)>>,
 ) -> bool {
     if (!job.background && queue.is_stale(job.generation)) || queue.is_shutdown() {
         return false;
@@ -379,8 +419,14 @@ fn process_job(
         return false;
     }
     let out_path = cache::resolve_cache_path(cache_dir, project_root, &job.task);
-    if cache::is_fresh(&out_path, job.task.mtime_ms) {
-        record_hit(hit_cache, out_path.clone(), job.task.mtime_ms);
+    let (effective_mtime, source_size) = source_stamp(&job.task);
+    let size_changed = hit_cache.read().is_ok_and(|guard| {
+        guard.get(&out_path).is_some_and(|&(_, prev_size)| {
+            prev_size != 0 && source_size != 0 && prev_size != source_size
+        })
+    });
+    if !size_changed && cache::is_fresh(&out_path, effective_mtime) {
+        record_hit(hit_cache, out_path.clone(), effective_mtime, source_size);
         if !job.silent {
             let _ = tx.send(ThumbJobResult {
                 generation: job.generation,
@@ -390,6 +436,7 @@ fn process_job(
                     lod_level: job.task.target_lod,
                     cache_path: out_path.to_string_lossy().to_string(),
                     asset_url: None,
+                    mtime_ms: Some(effective_mtime),
                 },
             });
         }
@@ -397,9 +444,10 @@ fn process_job(
     }
 
     let fail_key = format!(
-        "{}:{}",
+        "{}:{}:{}",
         job.task.source_path.as_deref().unwrap_or(""),
-        job.task.mtime_ms
+        effective_mtime,
+        source_size
     );
     if !fail_key.starts_with(':')
         && failed_cache
@@ -410,13 +458,25 @@ fn process_job(
     }
 
     let max_dim = cache::target_max_dim(job.task.target_lod);
-    let decoded = match larger_cached_preview(cache_dir, project_root, &job.task)
-        .map_or_else(|| decode_source(ctx, &job, max_dim), Ok)
+    let mut reuse_task = job.task.clone();
+    reuse_task.mtime_ms = effective_mtime;
+    let decoded = match if size_changed {
+        None
+    } else {
+        larger_cached_preview(cache_dir, project_root, &reuse_task)
+    }
+    .map_or_else(|| decode_source(ctx, &job, max_dim), Ok)
     {
         Ok(img) => img,
         Err(err) => {
             tracing::debug!(id = %job.task.id, error = %err, "thumbnail unavailable");
-            if !fail_key.starts_with(':') {
+            let err_lower = err.to_ascii_lowercase();
+            let transient_lock = err_lower.contains("os error 32")
+                || err_lower.contains("os error 33")
+                || err_lower.contains("sharing violation")
+                || err_lower.contains("lock violation")
+                || err_lower.contains("being used by another process");
+            if !fail_key.starts_with(':') && !transient_lock {
                 record_failed(failed_cache, fail_key);
             }
             return true;
@@ -459,7 +519,7 @@ fn process_job(
         return true;
     }
 
-    record_hit(hit_cache, out_path.clone(), job.task.mtime_ms);
+    record_hit(hit_cache, out_path.clone(), effective_mtime, source_size);
 
     if job.silent || (!job.background && queue.is_stale(job.generation)) || queue.is_shutdown() {
         return true;
@@ -473,6 +533,7 @@ fn process_job(
             lod_level: job.task.target_lod,
             cache_path: out_path.to_string_lossy().to_string(),
             asset_url: None,
+            mtime_ms: Some(effective_mtime),
         },
     });
     true

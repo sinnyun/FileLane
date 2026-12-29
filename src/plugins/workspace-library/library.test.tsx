@@ -519,6 +519,68 @@ it('supports library-wide batch unlock for migration via 防删锁与迁移 dial
   expect((await screen.findAllByText(/已完成整库解锁/)).length).toBeGreaterThan(0);
 });
 
+it('does not mark failed projects as locked when batch lockLibrary fails or partially succeeds', async () => {
+  const projA = merge('D:/库/项目甲', {
+    files: [{ relPath: '项目甲.zpaq', size: 512, mtimeMs: 10 }],
+    meta: {
+      tags: [],
+      summary: '',
+      projectType: '',
+      archive: {
+        mode: 'archived',
+        archiveFileName: '项目甲.zpaq',
+        versions: 1,
+        volumeCount: 1,
+        protectedLock: false,
+      },
+      groups: [{ files: [{ relPath: '图1.psd', size: 1024, mtimeMs: 10 }] }],
+    },
+  });
+  const projB = merge('D:/库/项目乙', {
+    files: [{ relPath: '项目乙.zpaq', size: 512, mtimeMs: 10 }],
+    meta: {
+      tags: [],
+      summary: '',
+      projectType: '',
+      archive: {
+        mode: 'archived',
+        archiveFileName: '项目乙.zpaq',
+        versions: 1,
+        volumeCount: 1,
+        protectedLock: false,
+      },
+      groups: [{ files: [{ relPath: '图2.psd', size: 1024, mtimeMs: 10 }] }],
+    },
+  });
+  vi.mocked(get).mockResolvedValue({
+    libs: [{ name: '同步归档库', path: 'D:/库', projects: [projA, projB] }],
+  });
+
+  const kernel = createDesktopKernel();
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async () => ({
+    message: '整库上锁失败：2 个项目未能设置 NTFS 防删锁（请查看下方明细）',
+    processedProjects: 0,
+    processedFiles: 0,
+    skippedProjects: 2,
+    projectLockStates: {
+      'D:/库/项目甲': false,
+      'D:/库/项目乙': false,
+    },
+  }));
+
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  expect(await screen.findByText('项目甲')).toBeTruthy();
+  expect(screen.queryByText(/🔒 已归档锁定/)).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '防删锁与迁移' }));
+  fireEvent.click(await screen.findByRole('button', { name: /整库批量上锁/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认整库批量上锁' }));
+
+  expect((await screen.findAllByText(/整库上锁失败/)).length).toBeGreaterThan(0);
+  // Cards MUST NOT falsely flip to locked when lockLibrary failed!
+  expect(screen.queryByText(/🔒 已归档锁定/)).toBeNull();
+});
+
 it('aligns .filelane/thumbs long-path truncation budget with Rust backend', () => {
   const projectPath = 'D:/' + 'a'.repeat(150);
   const rel = '海报/主视觉/' + '设计定稿_'.repeat(10) + 'KV.psd';

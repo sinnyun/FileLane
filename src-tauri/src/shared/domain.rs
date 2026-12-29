@@ -179,6 +179,8 @@ pub struct ThumbReadyItem {
     pub lod_level: LodLevel,
     pub cache_path: String,
     pub asset_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtime_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

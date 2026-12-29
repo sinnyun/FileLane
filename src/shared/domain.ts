@@ -135,6 +135,7 @@ export interface ThumbReadyItem {
   lodLevel: LODLevel;
   cachePath: string;
   assetUrl: string | null;
+  mtimeMs?: number;
 }
 
 export interface ArchiveEntry {

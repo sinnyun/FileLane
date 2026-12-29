@@ -2,7 +2,62 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use crate::shared::domain::CanvasItemKind;
+
 use super::{disk_cache, win_path};
+
+/// Classify a filesystem path into a [`CanvasItemKind`] and optional MIME type.
+///
+/// Shared between `fs_indexer` and `fs_watcher` so live watcher updates never
+/// downgrade design/PSD/RAW entries from `CanvasItemKind::Image` to `File`.
+pub fn classify_entry(path: &Path, is_dir: bool) -> (CanvasItemKind, Option<String>) {
+    if is_dir {
+        return (CanvasItemKind::Folder, None);
+    }
+
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase());
+
+    match ext.as_deref() {
+        #[cfg(windows)]
+        Some(ext) if rf_win::design::is_design_ext(ext) => (
+            CanvasItemKind::Image,
+            Some("application/x-filelane-design".into()),
+        ),
+        #[cfg(windows)]
+        Some("psd" | "psb" | "pdd") => (
+            CanvasItemKind::Image,
+            Some("image/vnd.adobe.photoshop".into()),
+        ),
+        #[cfg(windows)]
+        Some(ext) if rf_win::look::decode::is_raw(ext) => (CanvasItemKind::Image, None),
+        Some("jpg" | "jpeg") => (CanvasItemKind::Image, Some("image/jpeg".to_string())),
+        Some("png") => (CanvasItemKind::Image, Some("image/png".to_string())),
+        Some("webp") => (CanvasItemKind::Image, Some("image/webp".to_string())),
+        Some("gif") => (CanvasItemKind::Image, Some("image/gif".to_string())),
+        Some("bmp") => (CanvasItemKind::Image, Some("image/bmp".to_string())),
+        Some("ico") => (CanvasItemKind::Image, Some("image/x-icon".to_string())),
+        Some("svg") => (CanvasItemKind::Image, Some("image/svg+xml".to_string())),
+        Some("avif") => (CanvasItemKind::Image, Some("image/avif".to_string())),
+        Some("tif" | "tiff") => (CanvasItemKind::Image, Some("image/tiff".to_string())),
+        Some("zip") => (CanvasItemKind::Archive, Some("application/zip".to_string())),
+        Some("7z") => (
+            CanvasItemKind::Archive,
+            Some("application/x-7z-compressed".to_string()),
+        ),
+        Some("rar") => (
+            CanvasItemKind::Archive,
+            Some("application/vnd.rar".to_string()),
+        ),
+        Some("pdf") => (CanvasItemKind::File, Some("application/pdf".to_string())),
+        Some("json") => (CanvasItemKind::File, Some("application/json".to_string())),
+        Some("md") => (CanvasItemKind::File, Some("text/markdown".to_string())),
+        Some("txt" | "log" | "csv") => (CanvasItemKind::File, Some("text/plain".to_string())),
+        _ => (CanvasItemKind::File, None),
+    }
+}
 
 /// Returns `true` when `path` can be decoded by either native design/shell previewers
 /// or the raster `image` crate.
@@ -10,14 +65,85 @@ pub fn is_decodable_raster_path(path: &str) -> bool {
     let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) else {
         return true;
     };
+    let lower = ext.to_ascii_lowercase();
     #[cfg(windows)]
-    if rf_win::design::is_design_ext(&ext.to_ascii_lowercase()) {
+    if rf_win::design::is_design_ext(&lower)
+        || rf_win::look::decode::is_raw(&lower)
+        || matches!(lower.as_str(), "psd" | "psb" | "pdd" | "pdf")
+    {
         return true;
     }
     !matches!(
-        ext.to_ascii_lowercase().as_str(),
+        lower.as_str(),
         "svg" | "ai" | "cdr" | "pdf" | "eps" | "blend" | "blend1"
     )
+}
+
+/// Notify Windows Shell and `rf_win::thumbs` that `path` changed on disk so
+/// stale Explorer / `rf_win` cached thumbnails are invalidated immediately.
+pub fn notify_shell_item_changed(path: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use std::sync::Arc;
+        use windows_sys::Win32::UI::Shell::{
+            SHCNE_UPDATEITEM, SHCNF_FLUSHNOWAIT, SHCNF_PATHW, SHChangeNotify,
+        };
+
+        let os_path = win_path::to_os_path(path);
+        if let (Some(parent), Some(name)) = (os_path.parent(), os_path.file_name()) {
+            let name_arc: Arc<str> = Arc::from(name.to_string_lossy().as_ref());
+            rf_win::thumbs::refresh_named_pictures(parent, &[name_arc]);
+        }
+        let wide: Vec<u16> = os_path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        // SAFETY: `wide` is NUL-terminated UTF-16 valid for the duration of the call.
+        unsafe {
+            SHChangeNotify(
+                SHCNE_UPDATEITEM as i32,
+                SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                wide.as_ptr().cast(),
+                std::ptr::null(),
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+    }
+}
+
+#[cfg(windows)]
+fn pdf_first_page(path: &Path, max_dim: u32) -> Option<image::DynamicImage> {
+    let p = path.to_path_buf();
+    // Windows.Data.Pdf wants an MTA thread (same pattern as rf-win/src/thumbs.rs).
+    let bgra = std::thread::spawn(move || -> Option<rf_win::thumbs::Bgra> {
+        let pdf = rf_win::look::pdf::Pdf::open(&p, None).ok()?;
+        let (w, h) = pdf.page_size(0).ok()?;
+        let width = if h > w {
+            (max_dim as f32 * w / h.max(1.0)).round() as u32
+        } else {
+            max_dim
+        };
+        pdf.render(0, width.max(16)).ok()
+    })
+    .join()
+    .ok()
+    .flatten()?;
+    from_bgra(bgra)
+}
+
+#[cfg(windows)]
+fn starts_with_pdf_header(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 5];
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && &head == b"%PDF-"
 }
 
 /// Decode raw image bytes (e.g. from an archive entry) via the `image` crate.
@@ -81,7 +207,7 @@ pub fn decode_path_preview(path: &Path, max_dim: u32) -> Result<image::DynamicIm
     }
     #[cfg(windows)]
     {
-        use rf_win::{dc_thumb, design, embedded_thumb, psd_thumb, thumbs};
+        use rf_win::{dc_thumb, design, embedded_thumb, look, pane_picture, psd_thumb, thumbs};
         // Windows Shell COM APIs (SHCreateItemFromParsingName / IShellItemImageFactory)
         // reject forward-slash paths with E_INVALIDARG, whereas fs_indexer normalizes
         // paths to '/'. Canonicalize via `win_path::to_os_path` before any Shell/WIC call.
@@ -101,58 +227,75 @@ pub fn decode_path_preview(path: &Path, max_dim: u32) -> Result<image::DynamicIm
             .to_ascii_lowercase();
         let design_file = design::is_design_ext(&ext);
         let photoshop = psd_thumb::handles(path);
+        let raw_file = look::decode::is_raw(&ext);
+        let is_pdf = ext == "pdf";
+        let wic_raster = pane_picture::handles(path);
         let native_only = design_file
             || photoshop
+            || raw_file
+            || is_pdf
             || matches!(
                 ext.as_str(),
-                "arw"
-                    | "cr2"
-                    | "cr3"
-                    | "nef"
-                    | "dng"
-                    | "avif"
-                    | "pdf"
-                    | "mp4"
-                    | "mov"
-                    | "indd"
-                    | "blend"
-                    | "max"
-                    | "eps"
-                    | "cdr"
-                    | "ai"
+                "avif" | "mp4" | "mov" | "indd" | "blend" | "max" | "eps" | "cdr" | "ai"
             );
-        // Lazy iteration is important: a sufficient cache hit must not launch a provider.
-        let cached = std::iter::once_with(|| {
-            thumbs::get_image(path, max_dim, thumbs::Kind::CachedThumbnail)
-                .ok()
-                .and_then(from_bgra)
-        });
-        let embedded = std::iter::once_with(|| {
-            if photoshop {
-                psd_thumb::thumbnail(path, max_dim).and_then(from_bgra)
-            } else if embedded_thumb::handles(path) {
-                embedded_thumb::thumbnail(path, max_dim).and_then(from_bgra)
-            } else {
-                None
+
+        // Decode directly from the current file on disk BEFORE ever consulting Windows
+        // Shell (`thumbs::picture_only`), matching RustyFiles's own fast pipeline:
+        // 1. Never returns stale Windows Explorer `thumbcache_*.db` pixels after a save.
+        // 2. Runs in parallel across workers without Shell COM serialization or foreign DLL crashes.
+        let design_or_pdf = std::iter::once_with(|| {
+            if design_file {
+                if let Some(img) = design::preview(path) {
+                    return Some(image::DynamicImage::ImageRgba8(img));
+                }
+                if ext == "ai" && starts_with_pdf_header(path) {
+                    return pdf_first_page(path, max_dim);
+                }
+                return None;
             }
+            if is_pdf {
+                return pdf_first_page(path, max_dim);
+            }
+            None
+        });
+        let photoshop_or_raw = std::iter::once_with(|| {
+            if photoshop {
+                return psd_thumb::thumbnail(path, max_dim).and_then(from_bgra);
+            }
+            if raw_file {
+                if embedded_thumb::handles(path)
+                    && let Some(img) = embedded_thumb::thumbnail(path, max_dim).and_then(from_bgra)
+                {
+                    return Some(img);
+                }
+                return look::decode::decode_raw_preview(path, max_dim)
+                    .and_then(|d| d.frames.into_iter().next())
+                    .and_then(|(bgra, _)| from_bgra(bgra));
+            }
+            None
         });
         let dc = std::iter::once_with(|| dc_thumb::thumbnail(path, max_dim).and_then(from_bgra));
-        let design = std::iter::once_with(|| {
-            if design_file {
-                design::preview(path).map(image::DynamicImage::ImageRgba8)
+        let wic = std::iter::once_with(|| {
+            if wic_raster {
+                pane_picture::decode(path, max_dim).ok().and_then(from_bgra)
             } else {
                 None
             }
         });
-        let shell =
-            std::iter::once_with(|| thumbs::picture_only(path, max_dim).and_then(from_bgra));
+        let shell = std::iter::once_with(|| {
+            // Skip Shell for common rasters already decoded via WIC or when native formats succeeded.
+            if wic_raster {
+                return None;
+            }
+            thumbs::picture_only(path, max_dim).and_then(from_bgra)
+        });
         select_preview(
             max_dim,
             || image::image_dimensions(path).ok().map(|(w, h)| w.max(h)),
-            cached
-                .chain(embedded)
+            design_or_pdf
+                .chain(photoshop_or_raw)
                 .chain(dc)
-                .chain(design)
+                .chain(wic)
                 .chain(shell)
                 .flatten(),
             || {
@@ -317,5 +460,38 @@ mod preview_tests {
             p.to_string_lossy(),
             r"D:\桌面文件夹\套图0306\整体\蜀都EC12.jpg"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn recognizes_extended_raw_and_pdf_for_native_preview() {
+        for raw in ["photo.raf", "shot.orf", "frame.rw2", "pic.pef", "sony.arw"] {
+            let (kind, _) = classify_entry(Path::new(raw), false);
+            assert_eq!(kind, CanvasItemKind::Image, "expected {raw} to be Image");
+            assert!(is_decodable_raster_path(raw));
+        }
+        assert!(is_decodable_raster_path("spec.pdf"));
+        assert!(is_decodable_raster_path("poster.ai"));
+        assert!(is_decodable_raster_path("layout.cdr"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn decode_path_preview_reads_updated_disk_pixels_immediately() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("edited.png");
+        let red = image::RgbaImage::from_pixel(32, 32, image::Rgba([220, 20, 20, 255]));
+        red.save(&file).unwrap();
+        let first = decode_path_preview(&file, 128).unwrap().to_rgba8();
+        let p1 = first.get_pixel(16, 16);
+        assert!(p1[0] > 180 && p1[2] < 60, "expected red pixel, got {p1:?}");
+
+        // Overwrite with blue and immediately decode again: must never return stale cached pixels.
+        let blue = image::RgbaImage::from_pixel(32, 32, image::Rgba([20, 40, 230, 255]));
+        blue.save(&file).unwrap();
+        notify_shell_item_changed(&file);
+        let second = decode_path_preview(&file, 128).unwrap().to_rgba8();
+        let p2 = second.get_pixel(16, 16);
+        assert!(p2[2] > 180 && p2[0] < 60, "expected blue pixel, got {p2:?}");
     }
 }

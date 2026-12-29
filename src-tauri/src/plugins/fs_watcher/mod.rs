@@ -6,8 +6,6 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 
 use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
-use notify_debouncer_mini::Debouncer;
-use notify_debouncer_mini::notify::RecommendedWatcher;
 
 use crate::core::{BoxFuture, BridgeRegistry, EventBus, IndexUpdateService};
 use crate::shared::protocol::{
@@ -15,9 +13,9 @@ use crate::shared::protocol::{
     WatchDirectoryResponse, commands,
 };
 
-use self::debouncer::create_debouncer;
+use self::debouncer::{WatchedDirectory, create_debouncer};
 
-type WatcherMap = Arc<Mutex<HashMap<String, Debouncer<RecommendedWatcher>>>>;
+type WatcherMap = Arc<Mutex<HashMap<String, WatchedDirectory>>>;
 
 /// Backend `cordis-rs` plugin watching workspace directories with a 300ms
 /// debouncer and pushing `fs:items-changed` events without cross-plugin imports.

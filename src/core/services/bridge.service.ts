@@ -112,23 +112,31 @@ export class BridgeService extends Service {
     return this.invokeMock(command, request);
   }
 
-  toAssetUrl(localPath: string): string {
+  toAssetUrl(localPath: string, version?: number): string {
     if (!localPath) {
       return '';
     }
+    let url = localPath;
     if (
-      localPath.startsWith('http://') ||
-      localPath.startsWith('https://') ||
-      localPath.startsWith('data:') ||
-      localPath.startsWith('blob:') ||
-      localPath.startsWith('asset://')
+      !localPath.startsWith('http://') &&
+      !localPath.startsWith('https://') &&
+      !localPath.startsWith('data:') &&
+      !localPath.startsWith('blob:') &&
+      !localPath.startsWith('asset://')
     ) {
-      return localPath;
+      url = this.isTauri() ? convertFileSrc(localPath) : localPath;
     }
-    if (this.isTauri()) {
-      return convertFileSrc(localPath);
+    if (
+      typeof version === 'number' &&
+      Number.isFinite(version) &&
+      version > 0 &&
+      !url.startsWith('data:') &&
+      !url.startsWith('blob:')
+    ) {
+      const sep = url.includes('?') ? '&' : '?';
+      return `${url}${sep}v=${Math.trunc(version)}`;
     }
-    return localPath;
+    return url;
   }
 
   async startEventBridge(): Promise<() => void> {

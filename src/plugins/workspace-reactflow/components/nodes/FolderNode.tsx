@@ -22,7 +22,9 @@ import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
 import { VirtualScrollGrid, type VirtualViewportStats } from '@shared/VirtualScrollGrid';
 import { BaseCanvasNode, NodeKindIcon } from './BaseCanvasNode';
+import { formatFileSize, FolderThumb, FolderThumbCollage } from '@core/file-browser';
 import { FileThumbFallback } from '@core/file-browser/components/FileThumbFallback';
+import { listFolderGroups, type FolderListingEntry } from '@core/browser-workspace/logic/folderListing';
 import { FileCoverFlow } from '@shared/FileCoverFlow';
 import { FileProgress } from './FileProgress';
 import { FolderReferenceMarker } from './FolderReferenceMarker';
@@ -33,7 +35,27 @@ import { bindFolderBlankDragGuard, isBlankFolderDragHit } from '../folderBlankDr
 import { applyGridOrder, fileKey, physicalFile, readGridOrder } from '../../logic/folderGrid';
 import { WorkbenchPaneMenu } from './WorkbenchPaneMenu';
 import { FolderGridSizeSlider } from './FolderGridSizeSlider';
+import { FolderOrganizeControls } from './FolderOrganizeControls';
 import { FOLDER_GRID_SIZE_KEY, readFolderGridSize, folderGridMetrics } from '../../logic/folderGridSize';
+import {
+  FOLDER_GROUP_BY_KEY,
+  FOLDER_SORT_BY_KEY,
+  FOLDER_SORT_DIR_KEY,
+  groupFolderItems,
+  hasExplicitFolderSort,
+  readFolderGroupBy,
+  readFolderSortBy,
+  readFolderSortDir,
+  sortFolderItems,
+  type FolderGroupBy,
+  type FolderItemGroup,
+  type FolderSortDir,
+  type FolderSortField,
+} from '../../logic/folderOrganization';
+import {
+  applyIncrementalFolderChanges,
+  mergePreservingEntries,
+} from '../../logic/folderIncremental';
 import {
   getFormatBadge,
   indexedEntryToPreviewItem,
@@ -50,6 +72,8 @@ export type FolderViewMode = 'grid' | 'free' | 'stack' | 'list' | 'equal' | 'mas
 const FOLDER_LIST_ROW_HEIGHT = 26;
 const FOLDER_LIST_GAP = 6;
 const LAZY_PAGE_SIZE = 60;
+const ORGANIZED_PAGE_SIZE = 500;
+const GROUP_RENDER_STEP = 180;
 
 function isFolderViewMode(val: unknown): val is FolderViewMode {
   return (
@@ -82,6 +106,91 @@ const EMPTY_THUMB_MAP: ReadonlyMap<string, string> = new Map();
 const EMPTY_FOCUS_ITEMS:readonly CanvasItem[]=[];
 const noopAppearanceSubscribe=()=>()=>{};
 const emptyAppearanceRevision=()=>0;
+
+const CanvasSubFolderThumb = memo(function CanvasSubFolderThumb({
+  folder,
+  listChildren,
+  compact = false,
+  size,
+}: {
+  folder: CanvasItem;
+  listChildren: (
+    parentPath: string,
+    offset: number,
+    limit: number,
+  ) => Promise<{ entries: IndexedEntrySummary[]; totalCount: number }>;
+  compact?: boolean;
+  size?: number;
+}) {
+  const actions = useWorkspaceActions();
+  const [discovered, setDiscovered] = useState<readonly IndexedEntrySummary[]>([]);
+  const maxImages = compact ? 1 : 4;
+
+  const handleDiscovered = useCallback(
+    (entries: readonly IndexedEntrySummary[]) => {
+      setDiscovered(entries);
+      if (entries.length > 0) {
+        actions.requestFolderThumbnails(entries, folder.title);
+      }
+    },
+    [actions, folder.title],
+  );
+
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      discovered.length > 0 ? actions.subscribeLazyThumbs(listener) : () => {},
+    [actions, discovered.length],
+  );
+
+  const urlSnapshot = useSyncExternalStore(
+    subscribe,
+    () => {
+      if (discovered.length === 0) return '';
+      const urls: string[] = [];
+      for (const entry of discovered) {
+        const url = actions.getLazyThumbUrl(entry.id, entry.path);
+        if (url) urls.push(url);
+      }
+      return urls.join('\n');
+    },
+    () => '',
+  );
+
+  const externalUrls = useMemo(
+    () => (urlSnapshot ? urlSnapshot.split('\n') : []),
+    [urlSnapshot],
+  );
+
+  const virtualUrls = useMemo(() => {
+    if (folder.sourcePath) return [];
+    const direct = actions.getChildItems(folder.id);
+    const urls: string[] = [];
+    for (const child of direct) {
+      if (child.kind !== 'image') continue;
+      const url = child.displayUrl ?? actions.getLazyThumbUrl(child.id, child.sourcePath);
+      if (url) urls.push(url);
+      if (urls.length >= maxImages) break;
+    }
+    return urls;
+  }, [actions, folder.id, folder.sourcePath, maxImages]);
+
+  if (!folder.sourcePath) {
+    return <FolderThumbCollage urls={virtualUrls} compact={compact} size={size} />;
+  }
+
+  return (
+    <FolderThumb
+      folderPath={folder.sourcePath}
+      compact={compact}
+      size={size}
+      maxImages={maxImages}
+      listChildren={listChildren}
+      externalThumbMode
+      externalUrls={externalUrls}
+      onEntriesDiscovered={handleDiscovered}
+    />
+  );
+});
 
 export interface FolderNodeProps {
   item: CanvasItem;
@@ -117,6 +226,11 @@ export const FolderNode = memo(function FolderNode({
   const wheelRoot=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>wheelRoot.current?bindFolderWheel(wheelRoot.current):undefined,[]);
   const { listFolderChildren } = actions;
+  const listSilentChildren = useCallback(
+    (parentPath: string, offset: number, limit: number) =>
+      listFolderChildren(parentPath, offset, limit, { silent: true }),
+    [listFolderChildren],
+  );
   const workbench=actions.folderWorkbench;
   const workbenchPane=workbench?.getPane(item.id);
   const allowBlankNodeDrag=Boolean(selected&&!workbenchPane&&!isItemLocked(item));
@@ -136,6 +250,13 @@ export const FolderNode = memo(function FolderNode({
   const viewMode: FolderViewMode = isFolderViewMode(item.metadata.viewMode)
     ? item.metadata.viewMode
     : 'grid';
+  const groupBy: FolderGroupBy = readFolderGroupBy(item.metadata);
+  const sortBy: FolderSortField = readFolderSortBy(item.metadata);
+  const sortDir: FolderSortDir = readFolderSortDir(item.metadata);
+  const isGrouped = groupBy !== 'none';
+  const folderGrouped = groupBy === 'folder';
+  const explicitSort = hasExplicitFolderSort(item.metadata);
+  const hasCustomSort = sortBy !== 'name' || sortDir !== 'asc';
   const gridSession=`${actions.getGridProject?.()??0}:${item.id}`;
   const persistedGridSize=readFolderGridSize(item.metadata);
   const [gridSizeDraft,setGridSizeDraft]=useState<{session:string;size:number}|null>(null);
@@ -147,6 +268,22 @@ export const FolderNode = memo(function FolderNode({
     if(gridSession!==`${actions.getGridProject?.()??0}:${item.id}`||isItemLocked(item)||size===persistedGridSize)return;
     actions.updateItemMetadata(item.id,{[FOLDER_GRID_SIZE_KEY]:size});
   };
+  const handleGroupByChange=useCallback((next:FolderGroupBy)=>{
+    if(isItemLocked(item)||next===groupBy)return;
+    actions.updateItemMetadata(item.id,{[FOLDER_GROUP_BY_KEY]:next});
+  },[actions,groupBy,item]);
+  const handleSortByChange=useCallback((next:FolderSortField)=>{
+    if(isItemLocked(item)||next===sortBy)return;
+    const patch:Record<string,string|number|boolean|null|undefined>={[FOLDER_SORT_BY_KEY]:next};
+    if(readGridOrder(item.metadata.gridItemOrder).length>0)patch.gridItemOrder='';
+    actions.updateItemMetadata(item.id,patch);
+  },[actions,item,sortBy]);
+  const handleSortDirChange=useCallback((next:FolderSortDir)=>{
+    if(isItemLocked(item)||next===sortDir)return;
+    const patch:Record<string,string|number|boolean|null|undefined>={[FOLDER_SORT_DIR_KEY]:next};
+    if(readGridOrder(item.metadata.gridItemOrder).length>0)patch.gridItemOrder='';
+    actions.updateItemMetadata(item.id,patch);
+  },[actions,item,sortDir]);
 
   const isLazyDirectory = item.metadata.lazyDirectory === true && Boolean(item.sourcePath);
   const isExpandedSubfolder = item.metadata.expandedSubfolder === true;
@@ -161,46 +298,131 @@ export const FolderNode = memo(function FolderNode({
   }, [item.title]);
 
   const activeBrowsePath = isLazyDirectory&&!pathStatus ? (workbenchPane?.path ?? item.sourcePath ?? '') : '';
-  const requestKey = activeBrowsePath ? `${activeBrowsePath}::${scanRevision}` : '';
+  const pathKey = activeBrowsePath ? `${activeBrowsePath}::${folderGrouped ? 'folder' : 'direct'}` : '';
+  const [silentRefreshTick, setSilentRefreshTick] = useState(0);
+  const requestKey = pathKey ? `${pathKey}::${scanRevision}::${silentRefreshTick}` : '';
+  const preferLargePageRef = useRef(isGrouped || hasCustomSort);
+  useLayoutEffect(() => {
+    preferLargePageRef.current = isGrouped || hasCustomSort;
+  }, [isGrouped, hasCustomSort]);
   const [lazyState, setLazyState] = useState<{
+    pathKey: string;
     requestKey: string;
-    entries: IndexedEntrySummary[];
+    entries: FolderListingEntry[];
     totalCount: number;
     recursiveCount: number;
+    loadingFolders?: boolean;
     readError?:boolean;
   }>({
+    pathKey: '',
     requestKey: '',
     entries: [],
     totalCount: 0,
     recursiveCount: 0,
   });
+  const lazyStateRef = useRef(lazyState);
+  useLayoutEffect(() => {
+    lazyStateRef.current = lazyState;
+  }, [lazyState]);
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Lazily fetch the initial page; additional pages load seamlessly as the user scrolls.
+  // Refreshing the same `pathKey` preserves currently rendered entries (no wipe/loading flash).
   useEffect(() => {
-    if (!requestKey || !activeBrowsePath) {
+    if (!requestKey || !pathKey || !activeBrowsePath) {
       return;
     }
     let cancelled = false;
-    void listFolderChildren(activeBrowsePath, 0, LAZY_PAGE_SIZE)
+    const isSamePathRefresh = lazyStateRef.current.pathKey === pathKey && lazyStateRef.current.entries.length > 0;
+    if (folderGrouped) {
+      void listFolderGroups(
+        activeBrowsePath,
+        (parentPath, pageOffset) =>
+          listFolderChildren(parentPath, pageOffset, ORGANIZED_PAGE_SIZE, { silent: isSamePathRefresh }),
+        () => cancelled,
+        (batch) => {
+          if (cancelled || isSamePathRefresh) return;
+          setLazyState((prev) => {
+            const base = prev.requestKey === requestKey ? prev.entries : [];
+            const seen = new Set(base.map((e) => e.id));
+            const appended = batch.filter((e) => !seen.has(e.id));
+            const nextEntries = appended.length > 0 ? [...base, ...appended] : base;
+            return {
+              pathKey,
+              requestKey,
+              entries: nextEntries,
+              totalCount: nextEntries.length,
+              recursiveCount: nextEntries.length,
+              loadingFolders: true,
+            };
+          });
+        },
+      )
+        .then((allEntries) => {
+          if (cancelled) return;
+          setLazyState((prev) => {
+            const merged = prev.pathKey === pathKey
+              ? mergePreservingEntries(prev.entries, allEntries)
+              : allEntries;
+            return {
+              pathKey,
+              requestKey,
+              entries: merged,
+              totalCount: merged.length,
+              recursiveCount: merged.length,
+              loadingFolders: false,
+            };
+          });
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setLazyState({
+              pathKey,
+              requestKey,
+              entries: [],
+              totalCount: 0,
+              recursiveCount: 0,
+              loadingFolders: false,
+              readError: true,
+            });
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    const baseLimit = preferLargePageRef.current ? ORGANIZED_PAGE_SIZE : LAZY_PAGE_SIZE;
+    const pageLimit = isSamePathRefresh
+      ? Math.min(ORGANIZED_PAGE_SIZE, Math.max(baseLimit, lazyStateRef.current.entries.length))
+      : baseLimit;
+    void listFolderChildren(activeBrowsePath, 0, pageLimit, { silent: isSamePathRefresh })
       .then((page) => {
         if (cancelled) {
           return;
         }
-        setLazyState({
-          requestKey,
-          entries: page.entries,
-          totalCount: page.totalCount,
-          recursiveCount: page.totalRecursiveCount,
+        setLazyState((prev) => {
+          const merged = prev.pathKey === pathKey
+            ? mergePreservingEntries(prev.entries, page.entries)
+            : page.entries;
+          return {
+            pathKey,
+            requestKey,
+            entries: merged,
+            totalCount: page.totalCount,
+            recursiveCount: page.totalRecursiveCount,
+            loadingFolders: false,
+          };
         });
       })
       .catch(() => {
         if (!cancelled) {
           setLazyState({
+            pathKey,
             requestKey,
             entries: [],
             totalCount: 0,
             recursiveCount: 0,
+            loadingFolders: false,
             readError: true,
           });
         }
@@ -208,20 +430,67 @@ export const FolderNode = memo(function FolderNode({
     return () => {
       cancelled = true;
     };
-  }, [listFolderChildren, activeBrowsePath, requestKey]);
+  }, [listFolderChildren, activeBrowsePath, pathKey, requestKey, folderGrouped]);
 
-  const lazyMatched = Boolean(requestKey) && lazyState.requestKey === requestKey;
+  // Apply live filesystem edits incrementally in place so saving/editing a file
+  // updates only the affected entry & thumbnail without wiping or reloading the folder.
+  useEffect(() => {
+    if (!isLazyDirectory || !activeBrowsePath || !pathKey || !actions.subscribeFsChanges) {
+      return;
+    }
+    return actions.subscribeFsChanges(({ changes, rescanRequired }) => {
+      if (rescanRequired) {
+        setSilentRefreshTick((tick) => tick + 1);
+        return;
+      }
+      if (changes.length === 0) {
+        return;
+      }
+      const prev = lazyStateRef.current;
+      if (prev.pathKey !== pathKey) {
+        return;
+      }
+      const result = applyIncrementalFolderChanges(prev, activeBrowsePath, folderGrouped, changes);
+      if (result.changed) {
+        setLazyState((cur) => {
+          if (cur.pathKey !== pathKey) {
+            return cur;
+          }
+          const applied = applyIncrementalFolderChanges(cur, activeBrowsePath, folderGrouped, changes);
+          if (!applied.changed) {
+            return cur;
+          }
+          return {
+            ...cur,
+            entries: applied.entries,
+            totalCount: applied.totalCount,
+            recursiveCount: applied.recursiveCount,
+          };
+        });
+      }
+      if (result.updatedImageEntries.length > 0) {
+        actions.requestFolderThumbnails(result.updatedImageEntries, folderTitleRef.current);
+      }
+      if (result.needsSilentReload) {
+        setSilentRefreshTick((tick) => tick + 1);
+      }
+    });
+  }, [actions, activeBrowsePath, folderGrouped, isLazyDirectory, pathKey]);
+
+  const lazyMatched = Boolean(pathKey) && lazyState.pathKey === pathKey;
   const lazyEntries = useMemo(
     () => (lazyMatched ? lazyState.entries : []),
     [lazyMatched, lazyState.entries],
   );
   const lazyTotalCount = lazyMatched ? lazyState.totalCount : 0;
   const lazyRecursiveCount = lazyMatched ? lazyState.recursiveCount : 0;
-  const lazyLoading = Boolean(requestKey) && !lazyMatched;
+  const lazyLoading = Boolean(pathKey) && !lazyMatched;
+  const loadingFolders = folderGrouped && (lazyLoading || (lazyMatched && lazyState.loadingFolders === true));
 
   const loadMore = useCallback(() => {
     if (
       !isLazyDirectory ||
+      folderGrouped ||
       !requestKey ||
       !activeBrowsePath ||
       loadingMore ||
@@ -231,19 +500,21 @@ export const FolderNode = memo(function FolderNode({
       return;
     }
     setLoadingMore(true);
-    void listFolderChildren(activeBrowsePath, lazyEntries.length, LAZY_PAGE_SIZE)
+    const pageLimit = isGrouped || hasCustomSort ? ORGANIZED_PAGE_SIZE : LAZY_PAGE_SIZE;
+    void listFolderChildren(activeBrowsePath, lazyEntries.length, pageLimit)
       .then((page) => {
         setLazyState((prev) => {
-          if (prev.requestKey !== requestKey) {
+          if (prev.pathKey !== pathKey) {
             return prev;
           }
           const seen = new Set(prev.entries.map((e) => e.id));
           const appended = page.entries.filter((e) => !seen.has(e.id));
           return {
-            requestKey,
+            ...prev,
             entries: appended.length > 0 ? [...prev.entries, ...appended] : prev.entries,
             totalCount: page.totalCount,
             recursiveCount: page.totalRecursiveCount,
+            loadingFolders: false,
           };
         });
         setLoadingMore(false);
@@ -254,11 +525,80 @@ export const FolderNode = memo(function FolderNode({
   }, [
     listFolderChildren,
     activeBrowsePath,
+    folderGrouped,
+    hasCustomSort,
+    isGrouped,
     isLazyDirectory,
     lazyEntries.length,
     lazyMatched,
     lazyTotalCount,
     loadingMore,
+    pathKey,
+    requestKey,
+  ]);
+
+  // When switching to non-default sort or grouping on a partially-loaded lazy folder,
+  // top up to ORGANIZED_PAGE_SIZE so sorting/grouping covers the directory cleanly.
+  const topUpRequestRef = useRef('');
+  useEffect(() => {
+    if (
+      !isLazyDirectory ||
+      folderGrouped ||
+      !(isGrouped || hasCustomSort) ||
+      !activeBrowsePath ||
+      !requestKey ||
+      !lazyMatched ||
+      loadingMore ||
+      lazyEntries.length >= lazyTotalCount ||
+      lazyEntries.length >= ORGANIZED_PAGE_SIZE
+    ) {
+      return;
+    }
+    const topUpKey = `${requestKey}::${lazyEntries.length}`;
+    if (topUpRequestRef.current === topUpKey) {
+      return;
+    }
+    topUpRequestRef.current = topUpKey;
+    let cancelled = false;
+    const remaining = ORGANIZED_PAGE_SIZE - lazyEntries.length;
+    void listFolderChildren(activeBrowsePath, lazyEntries.length, remaining)
+      .then((page) => {
+        if (cancelled) return;
+        setLazyState((prev) => {
+          if (prev.pathKey !== pathKey) {
+            return prev;
+          }
+          const seen = new Set(prev.entries.map((e) => e.id));
+          const appended = page.entries.filter((e) => !seen.has(e.id));
+          return {
+            ...prev,
+            entries: appended.length > 0 ? [...prev.entries, ...appended] : prev.entries,
+            totalCount: page.totalCount,
+            recursiveCount: page.totalRecursiveCount,
+            loadingFolders: false,
+          };
+        });
+      })
+      .catch(() => {
+        if (topUpRequestRef.current === topUpKey) {
+          topUpRequestRef.current = '';
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeBrowsePath,
+    folderGrouped,
+    hasCustomSort,
+    isGrouped,
+    isLazyDirectory,
+    lazyEntries.length,
+    lazyMatched,
+    lazyTotalCount,
+    listFolderChildren,
+    loadingMore,
+    pathKey,
     requestKey,
   ]);
 
@@ -352,11 +692,13 @@ export const FolderNode = memo(function FolderNode({
   }, [lazyEntries]);
 
   // Request thumbnails strictly for currently visible items reported by the virtual scroller.
+  // Passing all visible image entries lets `lazyThumbStore.filterUnrequested` skip fresh
+  // items in O(1) while catching stale/modified `mtimeMs` entries cleanly.
   const handleVisibleItemsChange = useCallback(
     (visible: readonly CanvasItem[]) => {
       const needed: IndexedEntrySummary[] = [];
       for (const child of visible) {
-        if (child.kind !== 'image' || child.displayUrl) {
+        if (child.kind !== 'image') {
           continue;
         }
         const lazyEntry = lazyEntryByIdRef.current.get(child.id);
@@ -417,11 +759,11 @@ export const FolderNode = memo(function FolderNode({
     const managed = Boolean(workbenchPane);
     lastSizing.current = { id: item.id, count: totalCount, ready: countsReady, policy: sizePolicy, managed };
     if (old?.id === item.id && old.count === totalCount && old.ready === countsReady && old.policy === sizePolicy && old.managed === managed) return;
-    if (!countsReady || sizePolicy !== 'auto' || paneOpen || workbenchPane) {
+    if (!countsReady || sizePolicy !== 'auto' || paneOpen || workbenchPane || folderGrouped) {
       return;
     }
     actions.applyFolderAutoSize(item.id, totalCount);
-  }, [actions, countsReady, item.id, sizePolicy, totalCount, paneOpen, workbenchPane]);
+  }, [actions, countsReady, folderGrouped, item.id, sizePolicy, totalCount, paneOpen, workbenchPane]);
 
   const mainItems = useMemo(() => pane?.filterMain(previewList) ?? previewList, [pane, previewList]);
   const mainCount = totalCount - (previewList.length - mainItems.length);
@@ -440,25 +782,118 @@ export const FolderNode = memo(function FolderNode({
     return { heroChild: hero, displayItems: hero ? visible.filter((c) => c.id !== hero.id) : visible };
   }, [intelRootPath, intelView, item.metadata.proportional, mainItems]);
 
-  const displayItems=useMemo(()=>workbenchPane
-    ?applyGridOrder(unsortedItems,fileKey,readGridOrder(item.metadata.gridItemOrder))
-    :unsortedItems,[workbenchPane,unsortedItems,item.metadata.gridItemOrder]);
-  const browseItems=useMemo(()=>heroChild?[heroChild,...displayItems]:displayItems,[heroChild,displayItems]);
+  const displayItems = useMemo(() => {
+    const base = explicitSort || isGrouped ? sortFolderItems(unsortedItems, sortBy, sortDir) : unsortedItems;
+    if (workbenchPane && !isGrouped) {
+      const savedOrder = readGridOrder(item.metadata.gridItemOrder);
+      if (savedOrder.length > 0) {
+        return applyGridOrder(base, fileKey, savedOrder);
+      }
+    }
+    return base;
+  }, [workbenchPane, explicitSort, isGrouped, unsortedItems, sortBy, sortDir, item.metadata.gridItemOrder]);
+
+  const groupSession = `${gridSession}::${activeBrowsePath}::${groupBy}`;
+  const [groupUiState, setGroupUiState] = useState<{
+    session: string;
+    closed: string[];
+    limit: number;
+  }>({ session: groupSession, closed: [], limit: GROUP_RENDER_STEP });
+  const closedGroups = useMemo(
+    () => (groupUiState.session === groupSession ? groupUiState.closed : []),
+    [groupUiState, groupSession],
+  );
+  const groupLimit = groupUiState.session === groupSession ? groupUiState.limit : GROUP_RENDER_STEP;
+
+  const groupedBuckets = useMemo<FolderItemGroup[]>(
+    () => (isGrouped ? groupFolderItems(displayItems, groupBy, activeBrowsePath || item.sourcePath) : []),
+    [isGrouped, displayItems, groupBy, activeBrowsePath, item.sourcePath],
+  );
+
+  const toggleGroupCollapsed = useCallback(
+    (key: string) => {
+      setGroupUiState((prev) => {
+        const baseClosed = prev.session === groupSession ? prev.closed : [];
+        const baseLimit = prev.session === groupSession ? prev.limit : GROUP_RENDER_STEP;
+        const nextClosed = baseClosed.includes(key)
+          ? baseClosed.filter((k) => k !== key)
+          : [...baseClosed, key];
+        return { session: groupSession, closed: nextClosed, limit: baseLimit };
+      });
+    },
+    [groupSession],
+  );
+
+  const handleToggleAllGroups = useCallback(() => {
+    setGroupUiState((prev) => {
+      const baseClosed = prev.session === groupSession ? prev.closed : [];
+      const baseLimit = prev.session === groupSession ? prev.limit : GROUP_RENDER_STEP;
+      return {
+        session: groupSession,
+        closed: baseClosed.length > 0 ? [] : groupedBuckets.map((b) => b.key),
+        limit: baseLimit,
+      };
+    });
+  }, [groupSession, groupedBuckets]);
+
+  const visibleGroupedSlice = useMemo(() => {
+    if (!isGrouped) return [];
+    const out: CanvasItem[] = [];
+    let remaining = groupLimit;
+    for (const bucket of groupedBuckets) {
+      if (remaining <= 0) break;
+      if (closedGroups.includes(bucket.key)) continue;
+      const slice = bucket.items.slice(0, remaining);
+      remaining -= slice.length;
+      for (const child of slice) out.push(child);
+    }
+    return out;
+  }, [isGrouped, groupedBuckets, closedGroups, groupLimit]);
+
+  useEffect(() => {
+    if (isGrouped && visibleGroupedSlice.length > 0) {
+      handleVisibleItemsChange(visibleGroupedSlice);
+    }
+  }, [isGrouped, visibleGroupedSlice, handleVisibleItemsChange]);
+
+  const flatDisplayItems = isGrouped ? visibleGroupedSlice : displayItems;
+  const browseItems = useMemo(
+    () => (heroChild ? [heroChild, ...flatDisplayItems] : flatDisplayItems),
+    [heroChild, flatDisplayItems],
+  );
   const referenceMarker=folderReferenceMarker(item,actions.getCanvasRootPath?.());
   const externalReference=referenceMarker==='external';
   const folderUnavailable=(!!workbenchPane||externalReference)&&(!!pathStatus||(lazyMatched&&!!lazyState.readError));
   const focusItems=useMemo(()=>pane?.getPaneItems?.(previewList,resolvePreview)??EMPTY_FOCUS_ITEMS,[pane,previewList,resolvePreview]);
-  const orderedFocusItems=useMemo(()=>workbenchPane?applyGridOrder(focusItems,fileKey,readGridOrder(item.metadata.gridItemOrder)):focusItems,
-    [focusItems,workbenchPane,item.metadata.gridItemOrder]);
-  const grid=useFolderGrid(item,browseItems,actions,!!workbenchPane&&!folderUnavailable,loadMore,isLazyDirectory&&lazyEntries.length<lazyTotalCount,orderedFocusItems);
+  const orderedFocusItems=useMemo(()=>{
+    const base = explicitSort ? sortFolderItems(focusItems, sortBy, sortDir) : focusItems;
+    if (workbenchPane) {
+      const savedOrder = readGridOrder(item.metadata.gridItemOrder);
+      if (savedOrder.length > 0) {
+        return applyGridOrder(base, fileKey, savedOrder);
+      }
+    }
+    return base;
+  },[focusItems,explicitSort,sortBy,sortDir,workbenchPane,item.metadata.gridItemOrder]);
+  const grid=useFolderGrid(item,browseItems,actions,!!workbenchPane&&!folderUnavailable,loadMore,isLazyDirectory&&!folderGrouped&&lazyEntries.length<lazyTotalCount,orderedFocusItems);
   const isLensDimmed = Boolean(
     intelView?.activeMaterialLens && intelView.lensMatchedRelPaths.size === 0,
   );
 
   // Dynamic count of items NOT currently shown in the folder node's visible area.
   const heroVisibleCount = heroChild ? 1 : 0;
-  const shownCount =
-    viewMode === 'grid' || viewMode === 'list'
+  const foldedGroupedCount = useMemo(
+    () =>
+      isGrouped
+        ? groupedBuckets
+            .filter((bucket) => closedGroups.includes(bucket.key))
+            .reduce((sum, bucket) => sum + bucket.items.length, 0)
+        : 0,
+    [isGrouped, groupedBuckets, closedGroups],
+  );
+  const shownCount = isGrouped
+    ? Math.min(totalCount, heroVisibleCount + visibleGroupedSlice.length + foldedGroupedCount)
+    : viewMode === 'grid' || viewMode === 'list'
       ? Math.min(totalCount, heroVisibleCount + viewportStats.visibleCount)
       : viewMode === 'stack'
         ? Math.min(totalCount, heroVisibleCount + Math.min(9, displayItems.length))
@@ -604,6 +1039,10 @@ export const FolderNode = memo(function FolderNode({
           {isStacked && covers ? (
             <FileCoverFlow canvasWheelBoundary variant="mini" items={covers}
               cover={path => ({id:path, name:path.split('/').pop() ?? path, url:previewUrls.get(path)})}/>
+          ) : isSubFolder ? (
+            <span className="fl-rf-folder-fallback fl-rf-folder-fallback--folder">
+              <CanvasSubFolderThumb folder={child} listChildren={listSilentChildren} />
+            </span>
           ) : child.kind === 'image' && child.displayUrl ? (
             <img
               src={child.displayUrl}
@@ -614,7 +1053,7 @@ export const FolderNode = memo(function FolderNode({
             />
           ) : (
             <span className="fl-rf-folder-fallback">
-              <FileThumbFallback isDir={isSubFolder} name={child.title} />
+              <FileThumbFallback isDir={false} name={child.title} />
             </span>
           )}
           {progress}
@@ -673,7 +1112,11 @@ export const FolderNode = memo(function FolderNode({
         onDoubleClick={(event) => handleChildDoubleClick(child, event)}
       >
         <span className="fl-rf-folder-list-thumb">
-          {child.kind === 'image' && child.displayUrl ? (
+          {isSubFolder ? (
+            <span className="fl-rf-folder-fallback fl-rf-folder-fallback--folder">
+              <CanvasSubFolderThumb folder={child} listChildren={listSilentChildren} compact size={18} />
+            </span>
+          ) : child.kind === 'image' && child.displayUrl ? (
             <img
               src={child.displayUrl}
               alt={child.title}
@@ -683,7 +1126,7 @@ export const FolderNode = memo(function FolderNode({
             />
           ) : (
             <span className="fl-rf-folder-fallback">
-              <FileThumbFallback isDir={isSubFolder} name={child.title} size={18} />
+              <FileThumbFallback isDir={false} name={child.title} size={18} />
             </span>
           )}
         </span>
@@ -845,6 +1288,155 @@ export const FolderNode = memo(function FolderNode({
     );
   };
 
+  const renderGroupedView = (
+    buckets: readonly FolderItemGroup[],
+    renderAction?: (child: CanvasItem) => ReactNode,
+  ) => {
+    if (buckets.length === 0) {
+      return null;
+    }
+    let remaining = groupLimit;
+    return (
+      <div
+        className="fl-rf-folder-grouped"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          if (el.scrollTop + el.clientHeight > el.scrollHeight - 240) {
+            setGroupUiState((prev) => {
+              const baseClosed = prev.session === groupSession ? prev.closed : [];
+              const baseLimit = prev.session === groupSession ? prev.limit : GROUP_RENDER_STEP;
+              if (baseLimit >= displayItems.length) return prev;
+              return { session: groupSession, closed: baseClosed, limit: baseLimit + GROUP_RENDER_STEP };
+            });
+            if (isLazyDirectory && !folderGrouped && lazyEntries.length < lazyTotalCount) {
+              loadMore();
+            }
+          }
+        }}
+      >
+        {buckets.map((bucket) => {
+          if (bucket.items.length === 0) return null;
+          const folded = closedGroups.includes(bucket.key);
+          if (!folded && remaining <= 0) return null;
+          const slice = folded ? [] : bucket.items.slice(0, remaining);
+          remaining -= slice.length;
+          return (
+            <section
+              key={bucket.key}
+              className="fl-rf-folder-group-section"
+              data-folder-group={bucket.key}
+            >
+              <button
+                type="button"
+                className="fl-rf-folder-group-heading nodrag nopan"
+                aria-expanded={!folded}
+                onPointerDown={(event) => event.stopPropagation()}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggleGroupCollapsed(bucket.key);
+                }}
+              >
+                <span className="fl-rf-folder-group-caret" aria-hidden="true">
+                  {folded ? '▸' : '▾'}
+                </span>
+                <span className="fl-rf-folder-group-title">{bucket.title}</span>
+                <span className="fl-rf-folder-group-meta">
+                  · {bucket.items.length}
+                  {bucket.totalBytes > 0 ? ` · ${formatFileSize(bucket.totalBytes)}` : ''}
+                </span>
+              </button>
+              {!folded && slice.length > 0 ? (
+                viewMode === 'list' ? (
+                  <div className="fl-rf-folder-list fl-rf-folder-list--grouped">
+                    {slice.map((child) => renderListRow(child, renderAction?.(child)))}
+                  </div>
+                ) : viewMode === 'stack' ? (
+                  <div className="fl-rf-folder-stack fl-rf-folder-stack--grouped">
+                    <FileCoverFlow
+                      canvasWheelBoundary
+                      variant="compact"
+                      cardClass="fl-rf-folder-stack-card nodrag nopan"
+                      items={slice}
+                      cover={(child) => ({
+                        id: child.id,
+                        name: child.title,
+                        url: child.displayUrl,
+                        format: isFolderItem(child) ? '目录' : getFormatBadge(child)?.label,
+                      })}
+                      onVisible={handleVisibleItemsChange}
+                      cardData={workbenchPane ? grid.attrs : undefined}
+                      revealId={grid.reveal ? slice.find((f) => fileKey(f) === grid.reveal)?.id : undefined}
+                      onChoose={(child, event) => {
+                        if (workbenchPane) {
+                          if (!event?.currentTarget.closest('[data-wb-relations-active="true"]')) {
+                            grid.choose(child, event);
+                          }
+                          return;
+                        }
+                        if (child.sourcePath && !isFolderItem(child)) {
+                          actions.inspectFileInLineage(child.sourcePath, false);
+                        }
+                      }}
+                      onContextMenu={grid.contextMenu}
+                      onOpen={handleChildDoubleClick}
+                      onDragFile={(child, event) => grid.start(child, event)}
+                      renderOverlay={(child) => {
+                        const { button, progress, highlighted } = filePresentation(child);
+                        return (
+                          <>
+                            {highlighted && <span className="fl-cover-linked" data-linked="true" />}
+                            {progress}
+                            {button}
+                            {renderAction?.(child)}
+                          </>
+                        );
+                      }}
+                    />
+                  </div>
+                ) : viewMode === 'free' ? (
+                  <div className="fl-rf-folder-free">
+                    {slice.map((child, idx) =>
+                      renderTile(
+                        child,
+                        idx % 3 === 1
+                          ? 'fl-rf-folder-tile--free-tilt-a'
+                          : idx % 3 === 2
+                            ? 'fl-rf-folder-tile--free-tilt-b'
+                            : 'fl-rf-folder-tile--free-flat',
+                        renderAction?.(child),
+                      ),
+                    )}
+                  </div>
+                ) : viewMode === 'equal' ? (
+                  <div className="fl-rf-folder-equal">
+                    {slice.map((child) =>
+                      renderTile(child, 'fl-rf-folder-tile--equal', renderAction?.(child)),
+                    )}
+                  </div>
+                ) : viewMode === 'masonry' ? (
+                  <div className="fl-rf-folder-masonry">
+                    {slice.map((child, idx) =>
+                      renderTile(
+                        child,
+                        idx % 2 === 0 ? 'fl-rf-folder-tile--tall' : 'fl-rf-folder-tile--short',
+                        renderAction?.(child),
+                      ),
+                    )}
+                  </div>
+                ) : (
+                  <div className="fl-rf-folder-grid fl-rf-folder-grid--grouped">
+                    {slice.map((child) => renderTile(child, '', renderAction?.(child)))}
+                  </div>
+                )
+              ) : null}
+            </section>
+          );
+        })}
+      </div>
+    );
+  };
+
   const topPane=Boolean(!folderUnavailable&&pane?.placement==='top');
   const folderChrome=<>
           <div className="fl-rf-folder-header">
@@ -958,23 +1550,43 @@ export const FolderNode = memo(function FolderNode({
             </div>
           </div>
 
-          {workbenchPane||viewMode==='grid'?<div className="fl-folder-display-meta">
+          <div className="fl-folder-display-meta">
             {workbenchPane?<div className="fl-workbench-source" title={workbenchPane.path}>
               {appearance?<span className="fl-workbench-depth" aria-label={appearance.depthLabel}>{appearance.depthLabel}</span>:null}
               <span className="fl-workbench-path">{workbenchPane.path}</span>
             </div>:null}
+            <FolderOrganizeControls
+              id={item.id}
+              title={item.title}
+              groupBy={groupBy}
+              sortBy={sortBy}
+              sortDir={sortDir}
+              hasCollapsedGroups={closedGroups.length > 0}
+              canToggleAllGroups={groupedBuckets.length > 0}
+              loadingFolders={loadingFolders}
+              disabled={isItemLocked(item) || folderUnavailable}
+              onGroupByChange={handleGroupByChange}
+              onSortByChange={handleSortByChange}
+              onSortDirChange={handleSortDirChange}
+              onToggleAllGroups={handleToggleAllGroups}
+            />
             {viewMode==='grid'?<FolderGridSizeSlider key={gridSession} id={item.id} title={item.title}
               persisted={persistedGridSize} value={gridSize} effective={gridMetrics.size}
               disabled={isItemLocked(item)||folderUnavailable}
               onPreview={previewGridSize} onCommit={saveGridSize}/>:null}
-          </div>:null}
+          </div>
   </>;
   const renderedPane=!folderUnavailable&&pane?.render({
           item, actions, previews: previewList, resolvePreview, documentEpoch:actions.getGridProject?.(),
           allowBlankNodeDrag,
           renderKindIcon: (kind, size) => <NodeKindIcon kind={kind} size={size} />,
-          renderCollection: (items, renderAction,scroll) =>
-            renderCollectionView(workbenchPane?applyGridOrder(items,fileKey,readGridOrder(item.metadata.gridItemOrder)):items,items.length,{renderAction,scroll}),
+          renderCollection: (items, renderAction,scroll) => {
+            const base = explicitSort ? sortFolderItems(items, sortBy, sortDir) : items;
+            const ordered = workbenchPane && readGridOrder(item.metadata.gridItemOrder).length > 0
+              ? applyGridOrder(base, fileKey, readGridOrder(item.metadata.gridItemOrder))
+              : base;
+            return renderCollectionView(ordered, items.length, { renderAction, scroll });
+          },
         });
 
   return (
@@ -1088,8 +1700,8 @@ export const FolderNode = memo(function FolderNode({
               {retrying?'正在检查…':'重新检查路径'}</button>
           </div> : mainCount === 0 || previewList.length === 0 ? (
             <div className="fl-rf-folder-empty">
-              {lazyLoading ? (
-                <span>正在读取当前目录…</span>
+              {lazyLoading || loadingFolders ? (
+                <span>{folderGrouped ? '正在读取子文件夹…' : '正在读取当前目录…'}</span>
               ) : previewList.length > 0 ? (
                 <span>{pane?.emptyMessage ?? '暂无文件'}</span>
               ) : item.sourcePath ? (
@@ -1110,11 +1722,13 @@ export const FolderNode = memo(function FolderNode({
                 </div>
               ) : null}
 
-              {/* Unified Virtualized Cards Area (files + subfolders rendered identically) */}
-              {renderCollectionView(displayItems, mainCount, {
-                onViewportStats: handleViewportStatsChange,
-                onEnd: isLazyDirectory && lazyEntries.length<lazyTotalCount ? loadMore : undefined,
-              })}
+              {/* Unified Cards Area (grouped sections or virtualized flat list/grid) */}
+              {isGrouped
+                ? renderGroupedView(groupedBuckets)
+                : renderCollectionView(displayItems, mainCount, {
+                    onViewportStats: handleViewportStatsChange,
+                    onEnd: isLazyDirectory && !folderGrouped && lazyEntries.length<lazyTotalCount ? loadMore : undefined,
+                  })}
             </div>
           )}
 
@@ -1130,7 +1744,8 @@ export const FolderNode = memo(function FolderNode({
                 ? '正在加载更多…'
                 : `当前视野外还有 ${notVisibleCount} 项 · 滚动或在右侧浏览`}
             </button>
-          ) : (viewMode === 'grid' || viewMode === 'list') &&
+          ) : !isGrouped &&
+            (viewMode === 'grid' || viewMode === 'list') &&
             (activeTier.scrolls || viewportStats.atEnd) &&
             mainCount > 20 ? (
             <div className="fl-rf-folder-more is-at-end">

@@ -211,10 +211,22 @@ export const BrowserPane = memo(function BrowserPane({
   useEffect(() => {
     if (!currentPath) return;
     const normCurrent = defaultNormalizePath(currentPath);
-    const dispose = kernel.ctx.on('fs:items-changed', ({ rootPath }) => {
-      const changed = defaultNormalizePath(rootPath);
-      const prefix = normCurrent.endsWith('/') ? normCurrent : `${normCurrent}/`;
-      if (changed === normCurrent || (folderGrouped && changed.startsWith(prefix))) {
+    const prefix = normCurrent.endsWith('/') ? normCurrent : `${normCurrent}/`;
+    const dispose = kernel.ctx.on('fs:items-changed', ({ rootPath, changes, rescanRequired }) => {
+      if (rescanRequired) {
+        const changedRoot = defaultNormalizePath(rootPath);
+        if (normCurrent === changedRoot || normCurrent.startsWith(`${changedRoot}/`)) {
+          void loadDirectory();
+        }
+        return;
+      }
+      const touchesCurrent = changes.some((change) => {
+        const changed = defaultNormalizePath(change.path);
+        const slash = changed.lastIndexOf('/');
+        const parent = slash > 0 ? changed.slice(0, slash) : '';
+        return parent === normCurrent || (folderGrouped && changed.startsWith(prefix));
+      });
+      if (touchesCurrent) {
         void loadDirectory();
       }
     });
