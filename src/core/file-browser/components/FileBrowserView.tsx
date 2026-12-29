@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LayoutGridIcon } from '@shared/icons';
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LayoutDashboardIcon, LayoutGridIcon } from '@shared/icons';
 import { createPortal } from 'react-dom';
 import { FileBrowserSearchField } from './FileBrowserSearchField';
 import { CommandMenu } from '../../shell/WorkspaceControls';
@@ -896,12 +896,9 @@ export function FileBrowserView({
 
           <CommandMenu
             popover
-            name={`排序与分组，${SORT_LABELS[sortBy]}${sortDir === 'asc' ? '升序' : '降序'}，${GROUP_LABELS[groupBy]}`}
+            name={`排序，${SORT_LABELS[sortBy]}${sortDir === 'asc' ? '升序' : '降序'}`}
             label={
               <>
-                {!inlineToolbar && groupBy !== 'none' && (
-                  <span className="fl-fb-group-label">{GROUP_LABELS[groupBy]}</span>
-                )}
                 {!inlineToolbar && SORT_LABELS[sortBy]}
                 {sortDir === 'asc' ? <ArrowUpIcon size={13} /> : <ArrowDownIcon size={13} />}
               </>
@@ -929,8 +926,49 @@ export function FileBrowserView({
               >
                 {sortDir === 'asc' ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />}
               </button>
-              {availableGroups.length > 1 && <span>分组</span>}
-              {availableGroups.length > 1 ? (
+              <div className="fl-fb-arrange-actions" role="group" aria-label="选择操作">
+                <button
+                  type="button"
+                  title="反选当前可见项 (Ctrl+Shift+A)"
+                  onClick={() =>
+                    updateSelection(
+                      new Set(flatVisibleOrder.filter((it) => !selectedIds.has(it.id)).map((it) => it.id)),
+                    )
+                  }
+                >
+                  反选
+                </button>
+                <button
+                  type="button"
+                  disabled={!(selectedItems.length === 1 && !selectedItems[0]!.isDir)}
+                  title="选中同扩展名的所有文件"
+                  onClick={() => {
+                    const ext = selectedItems[0]?.ext;
+                    if (ext === undefined) return;
+                    updateSelection(
+                      new Set(flatVisibleOrder.filter((it) => !it.isDir && it.ext === ext).map((it) => it.id)),
+                    );
+                  }}
+                >
+                  选同扩展名
+                </button>
+              </div>
+            </div>
+          </CommandMenu>
+
+          {availableGroups.length > 1 && (
+            <CommandMenu
+              popover
+              name={`分组，${GROUP_LABELS[groupBy]}`}
+              label={
+                <>
+                  <LayoutDashboardIcon size={15} />
+                  {!inlineToolbar && GROUP_LABELS[groupBy]}
+                </>
+              }
+            >
+              <div className="fl-fb-arrange fl-fb-group-options">
+                <span>分组</span>
                 <select
                   aria-label="分组"
                   value={groupBy}
@@ -942,43 +980,14 @@ export function FileBrowserView({
                     </option>
                   ))}
                 </select>
-              ) : null}
-
-              {isGrouped ? (
-                <button
-                  type="button"
-                  onClick={() => setClosedGroups(closedGroups.length ? [] : [...grouped.keys()])}
-                >
-                  {closedGroups.length ? '展开' : '折叠'}全部
-                </button>
-              ) : null}
-              <button
-                type="button"
-                title="反选当前可见项 (Ctrl+Shift+A)"
-                onClick={() =>
-                  updateSelection(
-                    new Set(flatVisibleOrder.filter((it) => !selectedIds.has(it.id)).map((it) => it.id)),
-                  )
-                }
-              >
-                反选
-              </button>
-              <button
-                type="button"
-                disabled={!(selectedItems.length === 1 && !selectedItems[0]!.isDir)}
-                title="选中同扩展名的所有文件"
-                onClick={() => {
-                  const ext = selectedItems[0]?.ext;
-                  if (ext === undefined) return;
-                  updateSelection(
-                    new Set(flatVisibleOrder.filter((it) => !it.isDir && it.ext === ext).map((it) => it.id)),
-                  );
-                }}
-              >
-                选同扩展名
-              </button>
-            </div>
-          </CommandMenu>
+                {isGrouped && (
+                  <button type="button" onClick={() => setClosedGroups(closedGroups.length ? [] : [...grouped.keys()])}>
+                    {closedGroups.length ? '展开' : '折叠'}全部
+                  </button>
+                )}
+              </div>
+            </CommandMenu>
+          )}
 
           {availableViews.length > 1 || (viewMode !== 'details' && viewMode !== 'list') ? (
             <CommandMenu popover name={`视图模式，${VIEW_LABELS[viewMode]}`} label={inlineToolbar ? <LayoutGridIcon size={15} /> : VIEW_LABELS[viewMode]}>

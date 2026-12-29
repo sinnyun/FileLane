@@ -41,7 +41,8 @@ it('moves overview and file searches into a single title host while retaining bo
   expect(within(commands).getByText('库管理')).toBeVisible();
   expect(within(commands).getByRole('button', { name: '任务记录' })).toBeVisible();
   const address = within(main).getByTestId('fb-address-bar');
-  expect(address.querySelector('summary[aria-label^="排序与分组"]')).not.toBeNull();
+  expect(address.querySelector('summary[aria-label^="排序，"]')).not.toBeNull();
+  expect(address.querySelector('summary[aria-label^="分组，"]')).toBeNull();
   expect(address.querySelector('summary[aria-label^="视图模式"]')).not.toBeNull();
   fireEvent.change(search(), { target: { value: 'Alpha' } });
   expect(within(main).queryByText('Beta')).toBeNull();
@@ -59,6 +60,7 @@ it('moves overview and file searches into a single title host while retaining bo
   expect(within(host).getAllByRole('searchbox')).toHaveLength(1);
   expect(search()).toHaveAttribute('placeholder', '搜索文件、文件夹、标签…');
   const detailAddress = within(main).getByTestId('fb-address-bar');
+  expect(detailAddress.querySelector('summary[aria-label^="分组，"]')).not.toBeNull();
   expect(within(detailAddress).getByLabelText('筛选与集合')).toBeVisible();
   fireEvent.change(search(), { target: { value: 'a.txt' } });
   expect(within(main).getByText('a.txt')).toBeVisible();

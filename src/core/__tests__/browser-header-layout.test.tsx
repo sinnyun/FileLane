@@ -110,7 +110,8 @@ it('keeps project, sort, view and recursive actions beside the right copy-path c
   expect(copy.nextElementSibling?.firstElementChild).toBe(project);
   expect(within(right).queryByRole('button', { name: '在项目画布中打开' })).toBeNull();
   expect(left.querySelector(':scope .fl-fb-root > .fl-fb-toolbar')).toBeNull();
-  expect(address.querySelector('summary[aria-label^="排序与分组"] svg')).not.toBeNull();
+  expect(address.querySelector('summary[aria-label^="排序，"] svg')).not.toBeNull();
+  expect(address.querySelector('summary[aria-label^="分组，"] svg')).not.toBeNull();
   expect(address.querySelector('summary[aria-label^="视图模式"] svg')).not.toBeNull();
   fireEvent.click(project);
   expect(onProject).toHaveBeenCalledWith(leftPath);
@@ -159,7 +160,7 @@ it('keeps both independent address rows mounted while the active pane changes se
   fireEvent.mouseDown(rightFile);
   fireEvent.click(rightFile);
   expect(screen.getByRole('group', { name: '编辑文件' })).toBeVisible();
-  const leftSort = leftAddress.querySelector('summary[aria-label^="排序与分组"]')!;
+  const leftSort = leftAddress.querySelector('summary[aria-label^="排序，"]')!;
   fireEvent.mouseDown(leftSort);
   expect(screen.queryByRole('group', { name: '编辑文件' })).toBeNull();
   expect(within(left).getByTestId('fb-address-bar')).toBe(leftAddress);

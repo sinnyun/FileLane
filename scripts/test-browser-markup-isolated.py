@@ -245,15 +245,15 @@ async def pane_controls(page, left, right, ok, issues, out):
         else:
             await expect(project).to_have_count(0)
         bounds=[]
-        for kind,rx in (("sort","排序"),("view","视图|查看方式"),("scope","当前层|子目录|递归")):
-            control=pane.locator('summary[aria-label^="排序与分组"]' if kind == "sort" else 'summary[aria-label^="视图模式"]') if kind in ("sort","view") else btn(rx)
+        for kind,rx in (("sort","排序"),("group","分组"),("view","视图|查看方式"),("scope","当前层|子目录|递归")):
+            control=pane.locator({'sort':'summary[aria-label^="排序，"]','group':'summary[aria-label^="分组，"]','view':'summary[aria-label^="视图模式"]'}[kind]) if kind in ("sort","group","view") else btn(rx)
             await expect(control).to_be_visible()
             assert await control.locator("svg").count(), (side,kind)
             assert await control.get_attribute("title"), (side,kind,"no tooltip")
             cr, rr = await geometry(copy), await geometry(control)
             assert rr["x"] >= cr["right"] - 2 and abs(rr["y"]+rr["h"]/2-cr["y"]-cr["h"]/2)<12,(side,kind,cr,rr)
             bounds.append(rr["w"])
-            if kind in ("sort","view"):
+            if kind in ("sort","group","view"):
                 await page.evaluate("""()=>{window.__markupEvents=[];if(window.__markupInstalled)return;window.__markupInstalled=true;for(const ev of ['pointerdown','pointerup','click'])document.addEventListener(ev,e=>{const t=e.target.closest('button,summary');window.__markupEvents.push([ev,t?.getAttribute('aria-label')||t?.title,e.clientX,e.clientY,t?.getBoundingClientRect().y])},true)}""")
                 await control.click()
                 if not await control.evaluate("(e)=>e.closest('details').open"):

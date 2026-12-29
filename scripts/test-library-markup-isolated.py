@@ -80,10 +80,11 @@ async def exercise(page,out,unused_record):
     query=header.locator("input[type=search]")
     await expect(query).to_be_visible(timeout=18000)
     await expect(query).to_be_editable()
-    sort=addr.locator('summary[aria-label^="排序与分组"]')
+    sort=addr.locator('summary[aria-label^="排序，"]')
+    group=addr.locator('summary[aria-label^="分组，"]')
     view=addr.locator('summary[aria-label^="视图模式"]')
     colfilter=addr.locator('summary[aria-label^="筛选与集合"]')
-    for control in (sort,view,colfilter):
+    for control in (sort,group,view,colfilter):
         await expect(control).to_be_visible()
         assert await control.locator("svg").count()
         assert await control.get_attribute("title")
@@ -93,7 +94,7 @@ async def exercise(page,out,unused_record):
     copy=addr.get_by_role("button",name="复制路径",exact=True)
     if await copy.count():
         cr=await ui.geometry(copy)
-        for control in (sort,view,colfilter):
+        for control in (sort,group,view,colfilter):
             rr=await ui.geometry(control)
             assert rr["x"]>=cr["right"]-1 and abs(rr["y"]+rr["h"]/2-cr["y"]-cr["h"]/2)<12,(cr,rr)
     assert not await lib.locator(".fl-fb-root input[type=search]").count(),"duplicate detail search"
