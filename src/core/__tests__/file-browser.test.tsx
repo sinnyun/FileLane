@@ -165,6 +165,66 @@ describe('FileBrowserView', () => {
     },
   ];
 
+  it.each(['details', 'grid', 'list', 'masonry', 'justified'] as const)(
+    'hands the visible selection to Windows once from %s, preserving internal transfers',
+    (viewMode) => {
+      const kernel = new FrontendKernel();
+      const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+      vi.spyOn(kernel.bridge, 'isTauri').mockReturnValue(true);
+      const drag = vi.fn().mockResolvedValue(false);
+      kernel.bridge.setMockHandler(IPC_COMMANDS.FS_DRAG, drag);
+      const move = vi.fn();
+      const original = document.elementFromPoint;
+      try {
+        const props = { ctx: kernel.ctx, bridge: kernel.bridge, viewMode, items: sampleItems };
+        const view = render(<>
+          <FileBrowserView {...props} onDropPaths={move} />
+          <FileBrowserView {...props} onDropPaths={move} />
+        </>);
+        const [pane, opposite] = view.container.querySelectorAll('.fl-fb-scroll');
+        const file = within(pane as HTMLElement).getByText('report.pdf');
+        const other = within(pane as HTMLElement).getByText('alpha.png');
+        const dest = within(opposite as HTMLElement).getByText('Assets');
+        document.elementFromPoint = () => dest;
+        fireEvent.click(other);
+        fireEvent.click(file, { ctrlKey: true });
+        const point = { buttons: 1, pointerId: 1, clientX: 100, clientY: 80 };
+        const down = () => fireEvent.pointerDown(file, { ...point, button: 0 });
+        const over = () => fireEvent.pointerMove(window, { ...point, clientX: 160 });
+        down();
+        fireEvent.pointerMove(window, { ...point, clientX: 101, altKey: true });
+        fireEvent.pointerUp(window, point);
+        down();
+        over();
+        fireEvent.keyDown(pane!, { key: 'Escape' });
+        fireEvent.pointerUp(window, point);
+        expect(move).not.toHaveBeenCalled();
+        expect(drag).not.toHaveBeenCalled();
+        down();
+        over();
+        fireEvent.pointerUp(window, { ...point, ctrlKey: true });
+        const paths = ['D:\\Demo\\alpha.png', 'D:\\Demo\\report.pdf'];
+        expect(move).toHaveBeenCalledWith(paths, 'D:\\Demo\\Assets', 'copy');
+        down();
+        over();
+        fireEvent.pointerMove(window, { ...point, clientX: window.innerWidth + 3 });
+        over();
+        fireEvent.pointerUp(window, point);
+        expect(drag).toHaveBeenCalledExactlyOnceWith({ paths });
+        expect(move).toHaveBeenCalledTimes(1);
+        expect(document.querySelector('[data-drag-hover], .fl-fb-drag-ghost')).toBeNull();
+        const folder = within(pane as HTMLElement).getByText('Assets');
+        fireEvent.pointerDown(folder, { ...point, button: 0 });
+        fireEvent.pointerMove(window, { ...point, altKey: true, clientX: 130 });
+        expect(drag).toHaveBeenLastCalledWith({ paths: ['D:\\Demo\\Assets'] });
+      } finally {
+        document.elementFromPoint = original;
+        platform.mockRestore();
+        kernel.dispose();
+      }
+    },
+  );
+
   it('switches view modes, filters by query, supports multi-select and inline rename', async () => {
     const onRenameItem = vi.fn();
     const onQuickLook = vi.fn();

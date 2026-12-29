@@ -53,7 +53,7 @@ pub struct Request {
     pub plan_action: String,
 }
 
-fn cached_preview(cache: &Path, target: &Path, rel: &str, entry: &Value) -> Result<PathBuf> {
+fn preview_path(cache: &Path, target: &Path, rel: &str, entry: &Value) -> Result<PathBuf> {
     if !safe(rel) {
         return Err("文件路径无效".into());
     }
@@ -70,10 +70,19 @@ fn cached_preview(cache: &Path, target: &Path, rel: &str, entry: &Value) -> Resu
     let dir = cache.join(&key);
     ensure_safe_dir(&dir)?;
     let out = dir.join(Path::new(rel).file_name().ok_or("无文件名")?);
+    if out.is_symlink() {
+        return Err("预览缓存路径无效".into());
+    }
+    Ok(out)
+}
+
+fn cached_preview(cache: &Path, target: &Path, rel: &str, entry: &Value) -> Result<PathBuf> {
+    let out = preview_path(cache, target, rel, entry)?;
+    let dir = out.parent().ok_or("无缓存目录")?;
     if out.is_file() && Some(out.metadata()?.len()) == entry["size"].as_u64() {
         return Ok(out);
     }
-    let stage = tempfile::tempdir_in(&dir)?;
+    let stage = tempfile::tempdir_in(dir)?;
     let tmp = stage.path().join("item");
     engine::extract_single_file(target, rel, stage.path(), &tmp)?;
     if !tmp.is_file() || tmp.is_symlink() || Some(tmp.metadata()?.len()) != entry["size"].as_u64() {
@@ -147,7 +156,7 @@ fn cache_stats(cache: &Path, limit: u64, keep: Option<&Path>) -> Result<Value> {
     let size_by_path: std::collections::HashMap<PathBuf, u64> =
         entries.into_iter().map(|(p, len, _)| (p, len)).collect();
     for path in victims {
-        if keep != Some(path.as_path()) && fs::remove_file(&path).is_ok() {
+        if keep != Some(path.as_path()) && !drag::protected(&path) && fs::remove_file(&path).is_ok() {
             if let Some(len) = size_by_path.get(&path) {
                 bytes = bytes.saturating_sub(*len);
             }
@@ -595,57 +604,7 @@ pub async fn handle_archive(
         .map_err(|e| e.to_string())?
 }
 
-/// Always offer copy-only data. The source may be an expiring preview cache entry.
-pub async fn handle_drag(
-    cache_dir: PathBuf,
-    root: PathBuf,
-    rel: String,
-) -> std::result::Result<(), String> {
-    #[cfg(not(windows))]
-    {
-        let _ = (cache_dir, root, rel);
-        Err("当前平台不支持原生文件拖放".into())
-    }
-    #[cfg(windows)]
-    {
-        if !safe(&rel) || !root.is_absolute() {
-            return Err("无效文件路径".into());
-        }
-        let button = rf_win::dnd::held_drag_button().ok_or("拖动已结束")?;
-        let cache = cache_dir.join("library-extract");
-        let path = tokio::task::spawn_blocking(move || -> Result<PathBuf> {
-            let live = root.join(&rel);
-            if live.is_file() && live.canonicalize()?.starts_with(root.canonicalize()?) {
-                return Ok(live);
-            }
-            let result = execute(
-                Request {
-                    action: "preview".into(),
-                    path: root,
-                    rel,
-                    limit: 512,
-                    ..Default::default()
-                },
-                &cache,
-            )?;
-            Ok(PathBuf::from(
-                result["path"].as_str().ok_or("无法提取归档文件")?,
-            ))
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
-        let path = crate::core::win_path::to_os_path(path);
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        rf_win::sta::run_drag(move |owner| {
-            let result = rf_win::dnd::drag_downloads(owner, 0, &[path], button)
-                .map(|_| ())
-                .map_err(|e| e.to_string());
-            let _ = sender.send(result);
-        });
-        receiver.await.map_err(|e| e.to_string())?
-    }
-}
+pub(super) mod drag;
 
 #[cfg(test)]
 mod tests {

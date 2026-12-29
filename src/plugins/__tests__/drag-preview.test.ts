@@ -148,7 +148,7 @@ describe('canvas drag preview session', () => {
       position: { x: 40, y: 80 },
       size: { width: 200, height: 120 },
       parentGroupId: null,
-      sourcePath: null,
+      sourcePath: kind === 'image' ? 'D:/素材/a.png' : null,
       mimeType: null,
       archiveSource: null,
       displayUrl: null,
@@ -233,6 +233,33 @@ describe('canvas drag preview session', () => {
       dispose,
     };
   }
+
+  it('hands a real file to Windows without committing the final node position', async () => {
+    const f = await fixture('image');
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    vi.spyOn(f.kernel.bridge, 'isTauri').mockReturnValue(true);
+    const drag = vi.fn().mockResolvedValue(false);
+    f.kernel.bridge.setMockHandler('fs:drag', drag);
+    try {
+      act(() => {
+        f.start();
+        f.move();
+        const edge = new MouseEvent('mousemove', { buttons: 1, clientX: -5, clientY: 200 });
+        f.hook.result.current.handleNodeDrag(edge, f.node, [f.node]);
+        f.hook.result.current.handleNodeDrag(edge, f.node, [f.node]);
+        f.move(f.raw, false);
+        f.stop();
+      });
+      expect(drag).toHaveBeenCalledExactlyOnceWith({ paths: ['D:/素材/a.png'] });
+      expect(f.card.style.translate).toBe('');
+      expect(f.kernel.state.getState().items.get('note')?.position).toEqual(f.note.position);
+      expect(f.activeDragIdsRef.current.size).toBe(0);
+      expect(f.emittedSizes.at(-1)).toBe(0);
+    } finally {
+      platform.mockRestore();
+      f.dispose();
+    }
+  });
 
   it('keeps core unchanged during preview and discards the trailing raw echo and stop after Escape', async () => {
     const f = await fixture();

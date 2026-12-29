@@ -277,6 +277,7 @@ export class BridgeService extends Service {
       }
       case IPC_COMMANDS.FS_UNWATCH_DIRECTORY:
         return { watching: false } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.FS_DRAG:
       case IPC_COMMANDS.FS_TOOLS:
         throw new Error('文件工具需要 Windows 桌面端');
       case IPC_COMMANDS.FS_COPY_ENTRY:

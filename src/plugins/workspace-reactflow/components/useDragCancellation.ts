@@ -136,5 +136,5 @@ export function useDragCancellation({
     };
   }, [ctx, cancelDrag, activeDragIdsRef, dragSnapCacheRef, clearPreview]);
 
-  return { beginDrag, finishDrag, filterCancelledChanges };
+  return { beginDrag, finishDrag, filterCancelledChanges, cancelDrag };
 }

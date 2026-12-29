@@ -3,6 +3,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { get, set } from 'idb-keyval';
 import { FrontendKernel } from '@core/kernel';
 import { IPC_COMMANDS, IPC_EVENTS } from '@shared/protocol';
+import { useState } from 'react';
+import { Files } from './components/Files';
+import { Host } from './components/host';
+import type { Entry } from './logic/model';
 import { LibraryWorkspace } from './index';
 import { buildReadableThumbRelPath } from './logic/archive';
 import { directoryListing, merge, matches, changes, join, type Library } from './logic/model';
@@ -25,6 +29,46 @@ const project = merge('D:\\库\\项目甲', {
   files: [file],
   meta: { tags: ['设计'], summary: '人工内容', projectType: '品牌' },
 });
+it('drags a mixed local and archive selection without collapsing it to the inspector entry', () => {
+  const kernel = createDesktopKernel();
+  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+  vi.spyOn(kernel.bridge, 'toAssetUrl').mockImplementation(path => path);
+  const drag = vi.fn().mockResolvedValue(true);
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_DRAG, drag);
+  const report = vi.fn();
+  const p = { ...project, files: [file, { ...file, relPath: '资料/归档.txt', offline: true }] };
+  function View() {
+    const [selected, select] = useState<Entry>();
+    return <Host.Provider value={kernel.ctx}>
+      <Files p={p} selected={selected} select={select} save={vi.fn()} action={vi.fn()}
+        back={vi.fn()} report={report} />
+    </Host.Provider>;
+  }
+  try {
+    render(<View />);
+    const first = screen.getByText('样本.txt');
+    fireEvent.click(first);
+    fireEvent.click(screen.getByText('归档.txt'), { ctrlKey: true });
+    expect(screen.getByTestId('fb-statusbar')).toHaveTextContent('已选 2 项');
+    fireEvent.pointerDown(first, { button: 0, pointerId: 3, clientX: 50, clientY: 60 });
+    fireEvent.pointerMove(window, { buttons: 1, pointerId: 3, clientX: 80, clientY: 60 });
+    expect(drag).toHaveBeenCalledExactlyOnceWith({
+      root: p.path, rels: expect.arrayContaining(['资料/样本.txt', '资料/归档.txt']), offline: true,
+    });
+    fireEvent.change(screen.getByLabelText('分组'), { target: { value: 'browse' } });
+    fireEvent.change(screen.getByPlaceholderText('搜索文件、文件夹、标签…'), { target: { value: '样本' } });
+    const folder = screen.getByText('资料');
+    fireEvent.pointerDown(folder, { button: 0, pointerId: 4, clientX: 50, clientY: 60 });
+    fireEvent.pointerMove(window, { buttons: 1, pointerId: 4, clientX: 76, clientY: 60 });
+    expect(drag).toHaveBeenLastCalledWith({
+      root: p.path, rels: ['资料'], offline: true, folderFiles: ['资料/样本.txt', '资料/归档.txt'],
+    });
+  } finally {
+    platform.mockRestore();
+    kernel.dispose();
+  }
+});
+
 it('checks changes separately from applying the new index and retains annotations', () => {
   const files = [{ ...file, size: 150 }];
   const pending = merge(project.path, { files }, project, true);

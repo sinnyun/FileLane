@@ -61,10 +61,11 @@ it('creates a connected file on drop and undoes the entire placement together', 
     }),
   );
   const placed = vi.fn();
+  let grid: import('../workspace-reactflow/logic/folderGrid').GridDragBatch | undefined;
   const view = render(
     <div data-canvas-drag-source="">
       <button
-        onPointerDown={(e) => hook.result.current.actions.startChildDrag('', child, e, placed)}
+        onPointerDown={(e) => hook.result.current.actions.startChildDrag('', child, e, placed, grid)}
       >
         drag
       </button>
@@ -106,6 +107,31 @@ it('creates a connected file on drop and undoes the entire placement together', 
     expect(kernel.state.undo()).toBe(true);
     expect(kernel.state.getState().items.size).toBe(0);
     expect(kernel.state.getState().relations.size).toBe(0);
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    const desktop = vi.spyOn(kernel.bridge, 'isTauri').mockReturnValue(true);
+    const native = vi.fn().mockResolvedValue(false);
+    kernel.bridge.setMockHandler('fs:drag', native);
+    try {
+      const batch = {
+        items: [child, { ...child, id: 'b', sourcePath: 'C:/Root/art/图.txt' }],
+        isCurrent: vi.fn(() => true), reorder: vi.fn(),
+      };
+      grid = batch;
+      for (const current of [false, true]) {
+        batch.isCurrent.mockReturnValue(current);
+        down();
+        fireEvent.pointerMove(window, { ...point, buttons: 1, altKey: true });
+        fireEvent.pointerUp(window, point);
+      }
+      expect(native).toHaveBeenCalledExactlyOnceWith({ paths: [child.sourcePath, 'C:/Root/art/图.txt'] });
+      expect(batch.reorder).not.toHaveBeenCalled();
+      expect(kernel.state.getState().items.size).toBe(0);
+      expect(placed).toHaveBeenCalledTimes(1);
+    } finally {
+      grid = undefined;
+      desktop.mockRestore();
+      platform.mockRestore();
+    }
     const secondDrop = { ...point, clientX: 860, clientY: 260 };
     down();
     fireEvent.pointerMove(window, secondDrop);

@@ -1,3 +1,5 @@
+import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
+import { useBrowserDrag } from '../../file-browser/components/useBrowserDrag';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
@@ -126,6 +128,9 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   const [renameDraft, setRenameDraft] = useState<string|null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const startDrag = useBrowserDrag(scrollerRef, currentPath, undefined,
+    canDragToWindows(kernel.bridge) ? items => dragPaths(kernel.ctx, items.map(it => it.path)) : undefined,
+  );
 
   const openColumnMenu = (
     item: FileBrowserItem | null,
@@ -488,6 +493,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                           type="button"
                           className={isSelected ? 'fl-bw-col-item is-selected' : 'fl-bw-col-item'}
                           title={entry.path}
+                          onPointerDown={event => startDrag(event, () => [item])}
                           onClick={() => {
                             if (isDir) {
                               onSelectItem(item);

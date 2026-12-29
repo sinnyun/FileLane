@@ -1,4 +1,6 @@
-import { memo } from 'react';
+import { memo, useRef } from 'react';
+import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
+import { useBrowserDrag } from '../../file-browser/components/useBrowserDrag';
 import type { Context } from 'cordis';
 import {
   CATEGORY_LABELS,
@@ -45,17 +47,30 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
   onTransferToOpposite,
   onPromoteToProject,
 }: BrowserPreviewPanelProps) {
+  const pane = useRef<HTMLElement | null>(null);
+  const native = canDragToWindows(bridge);
+  const startDrag = useBrowserDrag(pane, currentPath, undefined,
+    native ? items => dragPaths(ctx, items.map(it => it.path)) : undefined,
+  );
   const single = selectedItems.length === 1 ? selectedItems[0]! : null;
 
   return (
-    <aside className="fl-bw-preview" aria-label="预览与属性">
+    <aside ref={pane} className="fl-bw-preview" aria-label="预览与属性">
       <div className="fl-bw-preview-header">
         <strong>预览</strong>
+        {native && selectedItems.length > 0 && (
+          <button type="button" className="fl-bw-btn" title="拖到其他程序，保留原文件"
+            onPointerDown={event => startDrag(event, () => [...selectedItems])}>
+            拖出原文件
+          </button>
+        )}
       </div>
 
       {single ? (
         <div className="fl-bw-preview-body">
-          <div className="fl-bw-preview-media">
+          <div className="fl-bw-preview-media"
+            onDragStart={event => { if (native) event.preventDefault(); }}
+            onPointerDown={event => startDrag(event, () => [single])}>
             <FileBrowserThumb ctx={ctx} bridge={bridge} item={single} className="fl-bw-preview-thumb" />
           </div>
           <h4 className="fl-bw-preview-name" title={single.name}>

@@ -195,10 +195,14 @@ export function Files({
     return [...dirItems, ...fileItems];
   }, [directory, files, kernel.bridge, listing, p]);
 
-  const selectedIds = useMemo(
-    () => (selected ? new Set([selected.relPath]) : new Set<string>()),
-    [selected],
+  // The inspector has a single entry, but the file view owns the full selection.
+  const scope = JSON.stringify([p.path, group, directory, query, category, tag]);
+  const [selection, setSelection] = useState<{ scope: string; ids: Set<string>; primary?: string }>(
+    () => ({ scope, ids: new Set(selected ? [selected.relPath] : []), primary: selected?.relPath }),
   );
+  const selectedIds = selection.scope !== scope ? new Set<string>()
+    : selection.primary === selected?.relPath ? selection.ids
+    : new Set(selected ? [selected.relPath] : []);
 
   const breadcrumbs = useMemo<BreadcrumbSegment[]>(() => {
     const segs: BreadcrumbSegment[] = [
@@ -387,13 +391,10 @@ export function Files({
       zoom={zoom}
       onZoomChange={setZoom}
       selectedIds={selectedIds}
-      onSelectionChange={(_, picked) => {
-        const first = picked[0];
-        if (!first || first.isDir || isDirItemRaw(first.raw)) {
-          select(undefined);
-          return;
-        }
-        select(first.raw as Entry | undefined);
+      onSelectionChange={(ids, picked) => {
+        const first = picked.find(item => !item.isDir)?.raw as Entry | undefined;
+        setSelection({ scope, ids, primary: first?.relPath });
+        select(first);
       }}
       onOpenFolder={(item) => {
         if (isDirItemRaw(item.raw)) {
@@ -421,17 +422,44 @@ export function Files({
         const entry = item.raw as Entry | undefined;
         if (entry) action(entry, true);
       }}
+      onNativeFileDrag={(items) => {
+        // Archive folders can mix edited local files with offline members.
+        // Use the complete project index, including items hidden by the current filter.
+        const folders = new Set(items.filter(item => item.isDir).map(item => item.relPath!));
+        const prefix = directory ? directory + '/' : '';
+        const folderFiles: string[] = [];
+        const archived = new Set<string>();
+        if (folders.size) {
+          const parent = (file: Entry) => file.relPath.startsWith(prefix)
+            ? prefix + file.relPath.slice(prefix.length).split('/', 1)[0]
+            : '';
+          for (const file of p.files) {
+            if (!file.offline) continue;
+            const dirPath = parent(file);
+            if (folders.has(dirPath)) archived.add(dirPath);
+          }
+          if (archived.size) {
+            for (const file of p.files) {
+              if (archived.has(parent(file))) folderFiles.push(file.relPath);
+            }
+          }
+        }
+        const offline = archived.size > 0 || items.some(item => item.offline);
+        if (offline) report('正在准备归档文件…');
+        void kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_DRAG, {
+          root: p.path, rels: items.map(item => item.relPath!), offline,
+          ...(folderFiles.length ? { folderFiles } : {}),
+        }).then(dropped => {
+          if (offline) report(dropped ? '归档文件已交给目标程序' : '已取消拖动');
+        }).catch(err => report(String(err)));
+      }}
       onItemDragStart={(item, _all, e) => {
         if (isDirItemRaw(item.raw)) return;
         const f = item.raw as Entry | undefined;
         if (!f) return;
         if (isDesktop) {
           e.preventDefault();
-          if (f.offline) report('正在准备归档文件，请保持按住鼠标');
-          void kernel.bridge
-            .invoke(IPC_COMMANDS.LIBRARY_DRAG, { root: p.path, rel: f.relPath })
-            .then(() => report('拖动结束'))
-            .catch((err) => report(String(err)));
+          report('当前平台不支持原生文件拖放');
         } else if (f.blob) {
           e.dataTransfer.effectAllowed = 'copy';
           const url = URL.createObjectURL(f.blob);

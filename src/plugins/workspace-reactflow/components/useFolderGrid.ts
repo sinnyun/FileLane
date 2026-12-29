@@ -108,6 +108,7 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
     'data-wb-file-pane':managed&&physicalFile(f)?folder.id:undefined,
   });
   return {selectedSet,attrs,contextMenu,click,choose,start,keydown,reveal,
+    nativeFiles:values.filter(v=>selectedSet.has(fileKey(v))),
     nativeFile:values.find(v=>selectedSet.size===1&&selectedSet.has(fileKey(v))&&physicalFile(v)),
     clear:()=>setSelected(emptyGridSelection())};
 }

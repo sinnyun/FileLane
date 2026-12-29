@@ -100,7 +100,7 @@ impl Plugin for ProjectLibraryPlugin {
             move |req: LibraryDragRequest| {
                 let cache_dir = drag_cache.clone();
                 async move {
-                    archive::handle_drag(cache_dir, PathBuf::from(req.root), req.rel).await
+                    archive::drag::handle(cache_dir, req).await
                 }
             },
         );

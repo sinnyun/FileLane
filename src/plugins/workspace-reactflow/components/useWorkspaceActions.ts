@@ -9,6 +9,8 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { canDragToWindows, dragCanvasFiles, suppressDragClick, wantsWindowsDrag } from '@core/file-tools/nativeDrag';
+import { isDiskEntry } from '@shared/diskEntry';
 import { fileParent, pathKey, physicalFile } from '../logic/folderGrid';
 import { gridDropTarget } from './gridDropTarget';
 import { performGridTransfer, type GridTransferRequest } from './gridTransfer';
@@ -387,11 +389,15 @@ export function useWorkspaceActions({
           ctx.bridge.invoke(IPC_COMMANDS.FS_REVEAL_ENTRY,{path}).then(res=>res.revealed);
         void result.then(ok=>{if(!ok)ctx.ui.pushToast('系统未能打开该文件或位置','warning');}).catch(e=>ctx.ui.pushToast(String(e),'warning'));
       },
-      exportOriginalFile:(sourceFolderId,child)=>{
-        const folder=ctx.canvasState.getState().items.get(sourceFolderId);
-        if(!ctx.bridge.isTauri()||!physicalFile(child)||!child.sourcePath||!folder?.sourcePath||fileParent(child.sourcePath)!==pathKey(folder.sourcePath))return;
-        const rel=child.sourcePath.split(/[\\/]/).pop()!;
-        void ctx.bridge.invoke(IPC_COMMANDS.LIBRARY_DRAG,{root:folder.sourcePath,rel}).catch(e=>ctx.ui.pushToast(String(e),'warning'));
+      exportOriginalFile: !canDragToWindows(ctx.bridge) ? undefined : (sourceFolderId, children) => {
+        const folder = ctx.canvasState.getState().items.get(sourceFolderId);
+        if (!folder?.sourcePath) return;
+        const parent = pathKey(folder.sourcePath);
+        if (children.some(child => !isDiskEntry(child) || fileParent(child.sourcePath) !== parent)) {
+          ctx.ui.pushToast('文件已不在当前目录，请刷新后重试', 'warning');
+          return;
+        }
+        dragCanvasFiles(ctx, children);
       },
       startChildDrag: (sourceFolderId, childItem, event, onPlaced, grid) => {
         if (event.button !== 0) {
@@ -405,6 +411,8 @@ export function useWorkspaceActions({
         const sourceNodeEl = event.currentTarget.closest('.fl-rf-node, [data-canvas-drag-source]');
         const sourceEl = event.currentTarget;
         const sourceRect = sourceNodeEl?.getBoundingClientRect() ?? null;
+        const native = canDragToWindows(ctx.bridge) && isDiskEntry(childItem) && event.pointerType !== 'touch';
+        const epoch = ctx.canvasState.getDocumentEpoch();
         let dragging = false;
         let exitedFocus = false;
         let hoveredPaneEl: HTMLElement | null = null;
@@ -425,6 +433,7 @@ export function useWorkspaceActions({
           rect !== null && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 
         const cleanup = () => {
+          if (sourceEl.hasPointerCapture?.(event.pointerId)) sourceEl.releasePointerCapture(event.pointerId);
           clearPaneHover();updateHoverGrid();
           getFolderWorkbench(ctx)?.cancelDrag();
           window.removeEventListener('pointermove', onMove, true);
@@ -461,8 +470,17 @@ export function useWorkspaceActions({
               return;
             }
             dragging = true;
+            if (native && sourceEl.isConnected) sourceEl.setPointerCapture?.(event.pointerId);
           }
           moveEvent.preventDefault();
+          if (native && wantsWindowsDrag(moveEvent)) {
+            cleanup();
+            suppressDragClick();
+            if (ctx.canvasState.getDocumentEpoch() === epoch && (!grid || grid.isCurrent())) {
+              dragCanvasFiles(ctx, grid?.items ?? [childItem]);
+            }
+            return;
+          }
           const target = paneTarget(moveEvent);
           const world=screenToFlowPosition({x:moveEvent.clientX,y:moveEvent.clientY});
           const wb=getFolderWorkbench(ctx);

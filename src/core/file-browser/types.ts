@@ -135,6 +135,7 @@ export interface FileBrowserViewProps {
   onShowProperties?: (items: FileBrowserItem[]) => void;
 
   // Drag & Drop
+  onNativeFileDrag?: (items: FileBrowserItem[]) => void;
   onItemDragStart?: (
     item: FileBrowserItem,
     selectedItems: FileBrowserItem[],

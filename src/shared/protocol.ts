@@ -40,6 +40,7 @@ export const IPC_COMMANDS = {
   FS_LIST_DRIVES: 'fs:list-drives',
   FS_WATCH_DIRECTORY: 'fs:watch-directory',
   FS_UNWATCH_DIRECTORY: 'fs:unwatch-directory',
+  FS_DRAG: 'fs:drag',
   FS_TOOLS: 'fs:tools',
   FS_COPY_ENTRY: 'fs:copy-entry',
   FS_MOVE_ENTRY: 'fs:move-entry',
@@ -200,6 +201,10 @@ export interface IpcCommandMap {
     request: { rootPath?: string };
     response: { watching: boolean };
   };
+  [IPC_COMMANDS.FS_DRAG]: {
+    request: { paths: string[] };
+    response: boolean;
+  };
   [IPC_COMMANDS.FS_TOOLS]: {
     request: FileToolRequest;
     response: FileToolResult;
@@ -325,8 +330,8 @@ export interface IpcCommandMap {
     response: unknown;
   };
   [IPC_COMMANDS.LIBRARY_DRAG]: {
-    request: { root: string; rel: string };
-    response: void;
+    request: { root: string; rel: string } | { root: string; rels: string[]; offline: boolean; folderFiles?: string[] };
+    response: boolean;
   };
   [IPC_COMMANDS.LIBRARY_EAGLE]: {
     request: { action: string; root: string; rel?: string };

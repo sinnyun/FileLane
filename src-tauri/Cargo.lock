@@ -1930,7 +1930,7 @@ dependencies = [
 
 [[package]]
 name = "filelane"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cordis-rs",
  "ignore",
@@ -1955,6 +1955,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

@@ -11,6 +11,8 @@ import {
   type SetStateAction,
 } from 'react';
 import type { OnConnect, OnNodeDrag, OnNodesChange } from '@xyflow/react';
+import { canDragToWindows, dragCanvasFiles, wantsWindowsDrag } from '@core/file-tools/nativeDrag';
+import { isDiskEntry } from '@shared/diskEntry';
 import { useDragCancellation } from './useDragCancellation';
 import { useDragVisualFrame } from './useDragVisualFrame';
 import type { Context } from 'cordis';
@@ -83,7 +85,7 @@ export function useCanvasDragSync({
     setDropTargetFolderId,
   });
 
-  const { beginDrag, finishDrag, filterCancelledChanges } = useDragCancellation({
+  const { beginDrag, finishDrag, filterCancelledChanges, cancelDrag } = useDragCancellation({
     ctx,
     nodesRef,
     activeDragIdsRef,
@@ -379,13 +381,30 @@ export function useCanvasDragSync({
 
   const handleNodeDrag: OnNodeDrag<CanvasFlowNode> = useCallback((event,node,draggedNodes)=>{
     const service=getFolderWorkbench(ctx);
+    if (activeDragIdsRef.current.size && !('touches' in event) &&
+        wantsWindowsDrag(event) && canDragToWindows(ctx.bridge)) {
+      const items = ctx.canvasState.getState().items;
+      const dragged = Array.from(activeDragIdsRef.current, id => items.get(id));
+      if (dragged.every((item): item is CanvasItem => !!item) && dragged.some(isDiskEntry)) {
+        cancelDrag();
+        service?.cancelDrag();
+        // OLE takes mouse capture. Finish D3's active mouse gesture now so
+        // automatic panning and its window listeners cannot outlive the drag.
+        // Cancellation above discards both the final position echo and stop.
+        window.dispatchEvent(new MouseEvent('mouseup', {
+          view: event.view, clientX: event.clientX, clientY: event.clientY, button: 0,
+        }));
+        dragCanvasFiles(ctx, dragged);
+        return;
+      }
+    }
     if(!service||!screenToFlowPosition||draggedNodes.length>1||node.data.item.kind!=='folder')return;
     const touch='touches' in event?event.touches[0]:event;
     if(!touch)return;
     const b=containerRef?.current?.getBoundingClientRect();
     if(b&&(touch.clientX<b.left||touch.clientX>b.right||touch.clientY<b.top||touch.clientY>b.bottom)){service.cancelDrag();return;}
     service.previewDrag(node.data.item,screenToFlowPosition({x:touch.clientX,y:touch.clientY}));
-  },[ctx,screenToFlowPosition,containerRef]);
+  },[ctx,screenToFlowPosition,containerRef,activeDragIdsRef,cancelDrag]);
 
   const handleNodeDragStop: OnNodeDrag<CanvasFlowNode> = useCallback(
     (_event, node, draggedNodes) => {

@@ -28,6 +28,7 @@ pub mod commands {
     pub const FS_LIST_DRIVES: &str = "fs:list-drives";
     pub const FS_WATCH_DIRECTORY: &str = "fs:watch-directory";
     pub const FS_UNWATCH_DIRECTORY: &str = "fs:unwatch-directory";
+    pub const FS_DRAG: &str = "fs:drag";
     pub const FS_TOOLS: &str = "fs:tools";
     pub const FS_COPY_ENTRY: &str = "fs:copy-entry";
     pub const FS_MOVE_ENTRY: &str = "fs:move-entry";
@@ -570,7 +571,14 @@ pub struct LibraryExtractRequest {
 #[serde(rename_all = "camelCase")]
 pub struct LibraryDragRequest {
     pub root: String,
-    pub rel: String,
+    #[serde(default)]
+    pub rel: Option<String>,
+    #[serde(default)]
+    pub rels: Vec<String>,
+    #[serde(default)]
+    pub folder_files: Vec<String>,
+    #[serde(default)]
+    pub offline: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

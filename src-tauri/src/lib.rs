@@ -158,6 +158,7 @@ pub fn run() {
                 rf_win::fastcopy::set_journal_dir(config_dir.join("transfers"));
                 if let Some(handle) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
                     core::file_tools::set_window(handle.0 as isize);
+                    core::file_drag::initialize(handle.0 as isize);
                 }
             }
             let kernel = Arc::new(

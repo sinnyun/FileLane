@@ -718,7 +718,7 @@ function BrowserWorkspaceView({
             ctx={kernel.ctx}
             bridge={kernel.bridge}
             currentPath={activePath}
-            selectedItems={activeSelection.items}
+            selectedItems={activeSelection.scope === activeScope ? activeSelection.items : []}
             folderSummary={activeSelection.summary}
             isDualMode={isDual}
             onQuickLook={handleQuickLook}

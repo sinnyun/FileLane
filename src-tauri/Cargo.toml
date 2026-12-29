@@ -1,6 +1,6 @@
 [package]
 name = "filelane"
-version = "0.1.0"
+version = "0.1.1"
 description = "FileLane dual-end symmetric Cordis microkernel desktop spatial canvas"
 authors = ["FileLane"]
 license = "MIT"
@@ -47,9 +47,12 @@ rfd = "0.15"
 tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
 rf-win = { git = "https://github.com/gelenmedya/rustyfiles", rev = "f64254b4266e63ea3f983492613996b239dc37a7" }
 rf-core = { git = "https://github.com/gelenmedya/rustyfiles", rev = "f64254b4266e63ea3f983492613996b239dc37a7" }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_UI_Shell", "Win32_Graphics_Gdi"] }
 
 [features]
 default = [

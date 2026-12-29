@@ -1,5 +1,6 @@
 pub mod bridge;
 pub mod disk_cache;
+pub mod file_drag;
 pub mod fs_walk;
 pub mod host;
 pub mod kernel;

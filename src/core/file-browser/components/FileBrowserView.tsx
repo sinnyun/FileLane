@@ -35,6 +35,8 @@ import {
 } from '../types';
 import { AddressBreadcrumbBar, type AddressBreadcrumbBarHandle } from './AddressBreadcrumbBar';
 import { FileBrowserThumb } from './FileBrowserThumb';
+import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
+import { useBrowserDrag } from './useBrowserDrag';
 import '../file-browser.css';
 
 const DEFAULT_VIEWS: readonly FileBrowserViewMode[] = [
@@ -152,6 +154,7 @@ export function FileBrowserView({
   onCreateFolder,
   onCopyPaths,
   onShowProperties,
+  onNativeFileDrag,
   onItemDragStart,
   onDropPaths,
   renderItemMeta,
@@ -652,6 +655,23 @@ export function FileBrowserView({
     }
   };
 
+  const nativeStart = canDragToWindows(bridge) && ctx
+    ? onNativeFileDrag ?? ((entries: FileBrowserItem[]) => dragPaths(ctx, entries.map(it => it.path)))
+    : undefined;
+  const startPointerDrag = useBrowserDrag(scrollRef, resetKey, onDropPaths, nativeStart);
+  const dragProps = (item: FileBrowserItem) => ({
+    'data-drop-dir': item.isDir ? item.path : undefined,
+    draggable: !nativeStart && renamingId !== item.id,
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      if (renamingId === item.id) return;
+      startPointerDrag(event, () => selectedIds.has(item.id) ? selectedItems : [item]);
+    },
+    onDragStart: (event: DragEvent<HTMLElement>) => {
+      if (nativeStart || renamingId === item.id) event.preventDefault();
+      else handleDragStartInternal(item, event);
+    },
+  });
+
   const handleDragStartInternal = (item: FileBrowserItem, event: DragEvent<HTMLElement>) => {
     const dragging = selectedIds.has(item.id) ? selectedItems : [item];
     if (onItemDragStart) {
@@ -992,8 +1012,7 @@ export function FileBrowserView({
                               .join(' ')}
                             aria-selected={selected}
                             title={item.path}
-                            draggable={renamingId !== item.id}
-                            onDragStart={(e) => handleDragStartInternal(item, e)}
+                            {...dragProps(item)}
                             onDragOver={(e) => {
                               if (!item.isDir || !onDropPaths) return;
                               if (Array.from(e.dataTransfer.types).includes(FILE_BROWSER_DRAG_MIME)) {
@@ -1085,8 +1104,7 @@ export function FileBrowserView({
                             .join(' ')}
                           aria-pressed={selected}
                           title={item.relPath || item.path}
-                          draggable={renamingId !== item.id}
-                          onDragStart={(e) => handleDragStartInternal(item, e)}
+                          {...dragProps(item)}
                           onDragOver={(e) => {
                             if (!item.isDir || !onDropPaths) return;
                             if (Array.from(e.dataTransfer.types).includes(FILE_BROWSER_DRAG_MIME)) {
@@ -1176,6 +1194,9 @@ export function FileBrowserView({
                 {clipboard.mode === 'cut' ? '已剪切' : '已复制'} {clipboard.paths.length} 项
               </span>
             ) : null}
+            {nativeStart && <span title="原文件保留在原位置，按 Esc 取消">
+              {onDropPaths ? '拖到窗口外或按 Alt 拖出' : '拖到其他程序'}
+            </span>}
             {statusExtra}
           </div>
         </div>

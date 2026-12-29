@@ -1,6 +1,8 @@
 import { flushSync } from 'react-dom';
 import { watchNotePaperSkin } from './notePaperSkin';
 import { NoteOverviewContext, NoteOverviewStore, noteHitId } from './noteOverviewStore';
+import { canDragToWindows, dragCanvasFiles } from '@core/file-tools/nativeDrag';
+import { isDiskEntry } from '@shared/diskEntry';
 import { mapNodeClass, settleIncidentPreview, type DragPreview } from './dragPreview';
 import * as prefs from '../settings';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -1125,6 +1127,25 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
               )}
             </ViewportPortal>
             <Panel position="bottom-left" className="fl-rf-quick-bar nodrag nopan">
+              {canDragToWindows(ctx.bridge) && state.selection.size > 0 &&
+                Array.from(state.selection).every(id => {
+                  const item = state.items.get(id);
+                  return item && isDiskEntry(item);
+                }) && (
+                  <button
+                    type="button"
+                    className="fl-rf-quick-pill"
+                    draggable
+                    title="按住拖到其他程序，或按 Alt 拖动文件卡片"
+                    onDragStart={event => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      dragCanvasFiles(ctx, Array.from(state.selection, id => state.items.get(id)!));
+                    }}
+                  >
+                    拖出原文件{state.selection.size > 1 ? ' × ' + state.selection.size : ''}
+                  </button>
+                )}
               <FileTools
                 addNote={(text) => {
                   const source = state.items.get(Array.from(state.selection)[0]!);
@@ -1286,6 +1307,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 </h2>
                 <p className="m-0 text-xs leading-relaxed text-muted-foreground">
                   添加文件夹与节点，拖拽圆点即可建立关系连线。
+                  {canDragToWindows(ctx.bridge) && '把文件卡片拖到窗口外，或按住 Alt 拖到其他程序，原文件保留在原位置。'}
                   {ctx.bridge.isTauri() && '拖入文件夹移动文件，按住 Ctrl 拖入可复制。'}按{' '}
                   <kbd className="rounded border border-border bg-popover px-1 py-0.5 font-mono text-[10px]">
                     Ctrl+K

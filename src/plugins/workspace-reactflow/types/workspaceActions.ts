@@ -82,7 +82,7 @@ export interface WorkspaceActions {
     onPlaced?: () => void,
     grid?: import('../logic/folderGrid').GridDragBatch,
   ) => void;
-  exportOriginalFile?: (folderId:string,child:CanvasItem)=>void;
+  exportOriginalFile?: (folderId: string, children: readonly CanvasItem[]) => void;
   openFolderMenu?: (ownerId:string,path:string,items:readonly CanvasItem[],event:React.MouseEvent<HTMLElement>)=>void;
   accessOriginalFile?: (folderId:string,child:CanvasItem,op:'open'|'reveal')=>void;
   /** Creates an independent reference card on the canvas while keeping the original inside the folder. */

@@ -1073,10 +1073,10 @@ export const FolderNode = memo(function FolderNode({
               onClick={e=>{e.stopPropagation();if(grid.nativeFile)actions.accessOriginalFile?.(item.id,grid.nativeFile,'open');}}>打开</button>
               <button aria-label="在资源管理器中显示" title="在资源管理器中显示位置" type="button"
               onClick={e=>{e.stopPropagation();if(grid.nativeFile)actions.accessOriginalFile?.(item.id,grid.nativeFile,'reveal');}}>位置</button></>:null}
-            {grid.nativeFile&&physicalFile(grid.nativeFile)&&actions.exportOriginalFile?<button type="button" draggable
-              title="按住拖到其他程序，只导出这个原文件的副本" aria-label="拖出原文件"
+            {grid.nativeFiles.length>0&&grid.nativeFiles.every(physicalFile)&&actions.exportOriginalFile?<button type="button" draggable
+              title="按住拖到其他程序，原文件保留在原位置" aria-label="拖出原文件"
               onPointerDown={e=>e.stopPropagation()}
-              onDragStart={e=>{e.preventDefault();e.stopPropagation();if(grid.nativeFile)actions.exportOriginalFile?.(item.id,grid.nativeFile);}}>拖出原文件</button>:null}
+              onDragStart={e=>{e.preventDefault();e.stopPropagation();actions.exportOriginalFile?.(item.id,grid.nativeFiles);}}>拖出原文件</button>:null}
             <button type="button" aria-label="清除文件选择" onClick={e=>{e.stopPropagation();grid.clear();}}>清除</button>
           </div>:null}
           {folderUnavailable ? <div className="fl-rf-folder-empty" role="status" data-workbench-path-status={pathStatus??'unavailable'}>

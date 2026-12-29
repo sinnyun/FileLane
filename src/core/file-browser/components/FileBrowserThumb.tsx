@@ -64,7 +64,7 @@ function ResolvedThumb({ cacheKey, ctx, bridge, item, className }: ResolvedProps
   if (warm) {
     return (
       <div className={className ? `fl-fb-thumb ${className}` : 'fl-fb-thumb'}>
-        <img
+        <img draggable={false}
           alt=""
           src={warm}
           onLoad={() => rememberThumb(cacheKey, warm)}
@@ -106,7 +106,7 @@ function CachedThumb({
   const url = candidates[idx]!;
   return (
     <div className={className ? `fl-fb-thumb ${className}` : 'fl-fb-thumb'}>
-      <img
+      <img draggable={false}
         loading="lazy"
         alt=""
         src={url}
@@ -205,7 +205,7 @@ function LazyThumb({ cacheKey, ctx, bridge, item, className }: ResolvedProps) {
   return (
     <div className={className ? `fl-fb-thumb ${className}` : 'fl-fb-thumb'} ref={ref}>
       {src ? (
-        <img
+        <img draggable={false}
           src={src}
           onLoad={() => rememberThumb(cacheKey, src)}
           alt=""
