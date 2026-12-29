@@ -1,3 +1,4 @@
+pub(crate) mod admin_mode;
 pub mod bridge;
 pub mod disk_cache;
 pub mod file_drag;
@@ -7,6 +8,7 @@ pub mod kernel;
 pub mod preview;
 pub mod services;
 pub mod shell_menu;
+mod system_quicklook;
 pub mod transfer;
 pub mod win_path;
 mod workspace_publish;

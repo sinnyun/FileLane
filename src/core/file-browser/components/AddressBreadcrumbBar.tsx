@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { forwardRef, memo, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import ArrowLeftIcon from 'kubai-icons-react/line/icons/arrow-left';
 import ArrowRightIcon from 'kubai-icons-react/line/icons/arrow-right';
@@ -325,7 +326,7 @@ export const AddressBreadcrumbBar = memo(
                                         onNavigate(sub.path);
                                       }}
                                     >
-                                      <span className="fl-fb-popover-text">{sub.label}</span>
+                                      <MiddleEllipsis className="fl-fb-popover-text" text={sub.label} title={sub.path} style={{flex:"1 1 0"}}/>
                                     </button>
                                   ))
                                 )}

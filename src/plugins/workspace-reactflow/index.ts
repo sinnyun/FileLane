@@ -1,4 +1,4 @@
-import {openQuickLook} from '@core/services/quickLook';
+import {isSystemQuickLookItem,openQuickLook,openSystemQuickLook} from '@core/services/quickLook';
 import { createElement } from 'react';
 import { EdgeAppearanceToolbar } from './components/EdgeAppearanceToolbar';
 import {canvasSettings} from './settings';
@@ -46,19 +46,21 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
         order: 3,
         group: 'inspect',
         when: ({ items, hasFileMenu }) =>
-          !hasFileMenu && items.length === 1 &&
-          (items[0]!.kind === 'image' ||
-            items[0]!.kind === 'file' ||
-            items[0]!.kind === 'note' ||
-            items[0]!.kind === 'archive'),
+          !hasFileMenu && items.length === 1 && isSystemQuickLookItem(items[0]),
         onSelect: (targetIds) => {
           const itemId = targetIds[0];
           const item = itemId ? ctx.canvasState.getState().items.get(itemId) : undefined;
-          if (!item) {
-            return;
-          }
-          void openQuickLook(ctx,item);
+          if (isSystemQuickLookItem(item)) void openSystemQuickLook(ctx,item.sourcePath);
         },
+      });
+      // Explicit internal viewing remains available for virtual/note nodes;
+      // it is not a fallback for a missing system previewer or a Space shortcut.
+      const disposeInternalLook=ctx.ui.registerContextMenuItem({
+        id:'rf-node-internal-preview',label:'内置预览',order:4,group:'inspect',
+        when:({items,hasFileMenu})=>!hasFileMenu&&items.length===1&&!isSystemQuickLookItem(items[0])&&
+          (items[0]?.kind==='note'||Boolean(items[0]?.archiveSource)),
+        onSelect:(ids)=>{const item=ids[0]?ctx.canvasState.getState().items.get(ids[0]):undefined;
+          if(item)void openQuickLook(ctx,item);},
       });
 
       const disposeExpandArchive = ctx.ui.registerContextMenuItem({
@@ -84,6 +86,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
       return () => {
         disposeExpandArchive();
         disposeQuickLook();
+        disposeInternalLook();
         disposeEdgeAppearance();
         disposeWorkspace();
       };

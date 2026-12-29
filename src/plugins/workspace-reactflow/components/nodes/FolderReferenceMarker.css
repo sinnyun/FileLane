@@ -1,11 +1,11 @@
 /* Encodes reference identity in shape and text rather than replacing the
- * user/project's own color scheme. Workbench family outlines remain external. */
+ * user/project's own color scheme. Managed panes use the family-colored base border instead. */
 [data-folder-reference] {
   position:relative;
   --fl-reference-ink:var(--card-foreground,#e6e9ef);
   --fl-reference-line:color-mix(in srgb,var(--card-foreground,#e6e9ef) 66%,var(--card,#20242a));
 }
-[data-folder-reference]::after{
+[data-folder-reference]:not([data-workbench-pane])::after{
   content:"";
   position:absolute;
   inset:3px 3px 3px 4px;
@@ -14,11 +14,7 @@
   pointer-events:none;
   z-index:2;
 }
-[data-folder-reference][data-workbench-pane]::after{
-  /* The solid color rail/outline remains authoritative for the root family. */
-  border-left:0;
-}
-[data-folder-reference="reference"]::after{
+[data-folder-reference="reference"]:not([data-workbench-pane])::after{
   border-style:dotted;
 }
 .fl-folder-reference-marker{
@@ -35,7 +31,7 @@
 .fl-folder-reference-marker[data-compact=true]{font-size:min(19px,calc(11px * var(--fl-reference-ui,var(--fl-wb-ui,1))));gap:1px;padding:1px 3px;}
 .fl-folder-reference-marker[data-compact=true] svg{width:min(17px,calc(12px * var(--fl-reference-ui,var(--fl-wb-ui,1))));height:min(17px,calc(12px * var(--fl-reference-ui,var(--fl-wb-ui,1))));}
 @media (forced-colors:active){
-  [data-folder-reference]::after,.fl-folder-reference-marker{border-color:CanvasText;}
+  [data-folder-reference]:not([data-workbench-pane])::after,.fl-folder-reference-marker{border-color:CanvasText;}
   .fl-folder-reference-marker{background:Canvas;color:CanvasText;}
 }
 

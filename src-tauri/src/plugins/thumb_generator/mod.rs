@@ -66,6 +66,23 @@ impl Plugin for ThumbGeneratorPlugin {
             .map_err(io::Error::other)?,
         );
 
+        let cache_runtime = Arc::clone(&runtime);
+        let global_dir = paths.cache_dir.join("thumbnails");
+        let dispose_cache = bridge.register_typed(commands::THUMB_CACHE, move |req: cache::CacheRequest| {
+            let dir = global_dir.clone();
+            let workers = Arc::clone(&cache_runtime);
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    let clear = matches!(req, cache::CacheRequest::Clear);
+                    let result = cache::manage_global(&dir, clear);
+                    if clear {
+                        workers.forget_global_hits(&dir);
+                    }
+                    result.map_err(|err| err.to_string())
+                }).await.map_err(|err| err.to_string())?
+            }
+        });
+
         let viewport_queue = Arc::clone(&queue);
         let viewport_runtime = Arc::clone(&runtime);
         let dispose_viewport = bridge.register_typed(
@@ -129,6 +146,7 @@ impl Plugin for ThumbGeneratorPlugin {
 
         let _ = ctx
             .effect(move || async move {
+                dispose_cache();
                 dispose_viewport();
                 dispose_batch();
                 dispose_project_root();

@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
 pub(crate) fn scan(path: &Path, root: bool) -> std::io::Result<Value> {
+    crate::core::fs_walk::check_library_ancestors(path)?;
     let base = path.canonicalize()?;
     let policy = WalkPolicy::library_project();
 
@@ -45,6 +46,43 @@ pub(crate) fn scan(path: &Path, root: bool) -> std::io::Result<Value> {
 
     let meta = super::archive::catalog(&base)?;
     Ok(json!({ "files": items, "meta": meta }))
+}
+
+/// Batch protection uses a non-recursive inventory; never silently presents
+/// an unreadable or unclassified project directory as successfully processed.
+pub(crate) fn scan_lock_projects(root: &Path) -> std::io::Result<Vec<(String, Result<(), String>)>> {
+    scan_lock_projects_with(root, crate::core::fs_walk::library_entry_kind)
+}
+
+fn scan_lock_projects_with(
+    root: &Path,
+    inspect: impl Fn(&Path) -> std::io::Result<crate::core::fs_walk::LibraryEntryKind>,
+) -> std::io::Result<Vec<(String, Result<(), String>)>> {
+    use crate::core::fs_walk::{check_library_ancestors, LibraryEntryKind};
+    check_library_ancestors(root)?;
+    let policy = WalkPolicy::library_project();
+    let mut candidates = Vec::new();
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?; // a directory enumeration error has no reliable project name
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            candidates.push((name.to_string_lossy().into_owned(), Err("目录名称无法表示，未执行操作".to_owned())));
+            continue;
+        };
+        if !policy.allows_entry_name(name, true, false) { continue; }
+        let result = match entry.file_type() {
+            Err(e) => Err(e.to_string()),
+            Ok(ft) if ft.is_symlink() || !ft.is_dir() => continue,
+            Ok(_) => match inspect(&entry.path()) {
+                Ok(LibraryEntryKind::Allowed) => Ok(()),
+                Ok(LibraryEntryKind::Redirect) => continue,
+                Err(e) => Err(format!("无法核验项目目录，未执行操作：{e}")),
+            }
+        };
+        candidates.push((name.to_owned(), result));
+    }
+    candidates.sort_by_cached_key(|entry| entry.0.to_lowercase());
+    Ok(candidates)
 }
 
 pub async fn handle_scan(path: String, root: bool) -> Result<Value, String> {
@@ -105,6 +143,27 @@ mod tests {
         assert_eq!(project["files"][0]["relPath"], "sub/a.txt");
         assert_eq!(project["files"][0]["size"], 3);
     }
+    #[test]
+    fn lock_scan_separates_unverifiable_candidates_from_excluded_redirects() {
+        use crate::core::fs_walk::LibraryEntryKind;
+        let tmp = tempfile::tempdir().unwrap();
+        for name in ["A", "B", "C", ".git"] {
+            fs::create_dir(tmp.path().join(name)).unwrap();
+        }
+        let items = scan_lock_projects_with(tmp.path(), |p| {
+            match p.file_name().unwrap().to_str().unwrap() {
+                "A" => Ok(LibraryEntryKind::Allowed),
+                "B" => Ok(LibraryEntryKind::Redirect),
+                "C" => Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+                _ => panic!("excluded directory should not be queried"),
+            }
+        }).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0], ("A".into(), Ok(())));
+        assert_eq!(items[1].0, "C");
+        assert!(items[1].1.is_err());
+    }
+
     #[test]
     #[ignore = "requires FILELANE_READONLY_LIBRARY"]
     fn read_only_library_smoke() {

@@ -1,10 +1,13 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useState, useRef } from 'react';
 import type { Context } from 'cordis';
 import { IPC_COMMANDS, IPC_EVENTS } from '@shared/protocol';
 import { merge, size, total, type Entry, type Project, type Scan } from '../logic/model';
 import type { useLibrary } from '../logic/store';
 import { isProjectArchiveVolumeFileName } from '../logic/archive';
+import { batchOutcome, lockEvidence, lockKey, lockView, projectLockView, withEvidence } from '../logic/lockEvidence';
 import type {
+  ArchiveLockStatus,
   ActiveMountInfo,
   WorkflowPlan,
   WorkflowProgressSnapshot,
@@ -80,7 +83,8 @@ interface ArchiveResult {
   processedFiles?: number;
   skippedProjects?: number;
   projectLockStates?: Record<string, boolean>;
-  lockStatus?: import('../types').ArchiveLockStatus;
+  projectLockStatuses?: Record<string, ArchiveLockStatus>;
+  lockStatus?: ArchiveLockStatus;
   orphans?: { relPath: string; size: number }[];
   snapshot?: WorkflowProgressSnapshot | null;
   winfsp?: {
@@ -194,6 +198,7 @@ export function useArchive(
   const [progressOpen, setProgressOpen] = useState(false);
 
   const stop = useRef(false);
+  const hasQueueControls = useRef(true);
   const pause = useRef(false);
   const [paused, setPaused] = useState(false);
   const [cancelled, setCancelled] = useState(false);
@@ -303,6 +308,17 @@ export function useArchive(
     return mountInfos.find((m) => normalizePathKey(m.path) === k);
   }
 
+  async function readLock(p: Project) {
+    try { return (await archiveRequest(kernel, 'lockStatus', p))?.lockStatus; }
+    catch { return undefined; }
+  }
+
+  function applySingle(p: Project, evidence: ArchiveLockStatus) {
+    store.patch([p], current => ({
+      archiveInfo: current.archiveInfo ? withEvidence(current.archiveInfo, evidence) : undefined,
+    }));
+  }
+
   async function execute() {
     if (!job || running) return;
     const { items, action, file, folderRel, libraryRoot, libraryName } = job;
@@ -313,6 +329,8 @@ export function useArchive(
     const chosenRemovals = [...selectedRemovals];
     const chosenConfirmedPermanent = confirmedPermanent;
 
+    hasQueueControls.current = !['lock', 'unlock', 'lockLibrary', 'unlockLibrary'].includes(action) ||
+      items.length > 1;
     setJob(undefined);
     stop.current = false;
     pause.current = false;
@@ -339,10 +357,16 @@ export function useArchive(
     let currentLocalTaskId = '';
     let currentStartedAt = Date.now();
     let stage = '';
+    let progressPath = '';
+    let lockProgressClosed = false;
+    const singleLock = action === 'lock' || action === 'unlock';
+    const trackLock = singleLock || action === 'lockLibrary' || action === 'unlockLibrary';
 
     const disposeProgress = kernel.on(IPC_EVENTS.LIBRARY_PROGRESS, (payload) => {
       if (!active || !stage || pause.current || stop.current) return;
       const snap = payload?.snapshot as WorkflowProgressSnapshot | null | undefined;
+      if (trackLock && (lockProgressClosed || !snap || snap.workflow !== action ||
+          lockKey(snap.projectPath ?? '') !== lockKey(progressPath) || snap.updatedAt < currentStartedAt)) return;
       if (snap && snap.status && snap.status !== 'idle') {
         if (currentLocalTaskId) {
           upsertTask({
@@ -380,6 +404,7 @@ export function useArchive(
         }
         currentStartedAt = Date.now();
         currentLocalTaskId = `ui_${action}_${currentStartedAt}`;
+        progressPath = libraryRoot;
         stage = labels[action] + ' · ' + (libraryName || libraryRoot);
         store.setStatus(stage);
         upsertTask({
@@ -401,70 +426,65 @@ export function useArchive(
         const res = await archiveRequest(kernel, action, undefined, undefined, scriptDest, {
           pathOverride: libraryRoot,
         });
-        const msg = res?.message || labels[action] + '完成';
-        if (res?.snapshot) {
-          upsertTask({
-            ...res.snapshot,
-            taskId: currentLocalTaskId,
-            startedAt: currentStartedAt,
-            finishedAt: Date.now(),
-          });
-        } else {
-          upsertTask({
-            taskId: currentLocalTaskId,
-            workflow: action,
-            title: labels[action],
-            projectName: libraryName || libraryRoot,
-            projectPath: libraryRoot,
-            status: 'succeeded',
-            message: msg,
-            currentStep: 0,
-            steps: [],
-            counts: { total: 1, processed: 1, protected: 0, reclaimed: 0, skipped: 0, conflicts: 0 },
-            issues: [],
-            nextAction: null,
-            updatedAt: Date.now(),
-            startedAt: currentStartedAt,
-            finishedAt: Date.now(),
-          });
-        }
-        // Update in-memory lock flags ONLY from actual verified per-project lock states
-        if (action === 'lockLibrary' || action === 'unlockLibrary') {
-          const libProjects =
-            store.libs.find((l) => normalizePathKey(l.path) === normalizePathKey(libraryRoot))
-              ?.projects ?? [];
-          const archivedInLib = libProjects.filter((item) => item.archive);
-          const rawStates = res?.projectLockStates;
-          if (archivedInLib.length && rawStates && typeof rawStates === 'object') {
-            const stateByPath = new Map<string, boolean>();
-            for (const [k, v] of Object.entries(rawStates)) {
-              if (typeof v === 'boolean') stateByPath.set(normalizePathKey(k), v);
-            }
-            const toPatch = archivedInLib.filter((item) =>
-              stateByPath.has(normalizePathKey(item.path)),
-            );
-            if (toPatch.length) {
-              store.patch(toPatch, (current) => {
-                const actual = stateByPath.get(normalizePathKey(current.path));
-                return {
-                  archiveInfo:
-                    current.archiveInfo && typeof actual === 'boolean'
-                      ? { ...current.archiveInfo, protectedLock: actual }
-                      : current.archiveInfo,
-                };
-              });
-            }
-          } else if (
-            archivedInLib.length &&
-            (res?.skippedProjects ?? 0) === 0 &&
-            res?.processedProjects !== 0
-          ) {
-            store.patch(archivedInLib, (current) => ({
-              archiveInfo: current.archiveInfo
-                ? { ...current.archiveInfo, protectedLock: action === 'lockLibrary' }
-                : undefined,
-            }));
+        lockProgressClosed = true;
+        const lockingBatch = action === 'lockLibrary' || action === 'unlockLibrary';
+        const targets = store.libs.find(l => lockKey(l.path) === lockKey(libraryRoot))
+          ?.projects.filter(p => p.archive) ?? [];
+        const outcome = lockingBatch ? batchOutcome(res, action === 'lockLibrary', {
+          root: libraryRoot, expected: targets.map(p => p.path),
+        }) : {
+          status: res?.snapshot?.status ?? 'succeeded',
+          message: res?.message || res?.snapshot?.message || labels[action] + '完成',
+        };
+        const { status, message: msg } = outcome;
+        // A resolved IPC call need not mean a successful operation.
+        if (status !== 'succeeded') {
+          failed = true;
+          setRetry(job);
+          if (status === 'cancelled' || (status === 'warning' && res?.processedProjects === 0 && res?.skippedProjects === 0)) {
+            kernel.tasks.cancelTask(task, msg);
+          } else {
+            kernel.tasks.failTask(task, msg);
           }
+        } else {
+          kernel.tasks.updateTask(task, { detail: msg });
+        }
+        const finishedAt = Date.now();
+        const snap = res?.snapshot;
+        const retryHint = status === 'succeeded' ? snap?.nextAction : {
+          message: snap?.nextAction?.message || '检查明细后，可重新核验并执行此操作。',
+          action: 'retry', label: '重试',
+        };
+        upsertTask({
+          workflow: action, title: labels[action],
+          projectName: libraryName || libraryRoot, projectPath: libraryRoot,
+          steps: [], currentStep: 0, issues: [],
+          counts: {
+            total: (res?.processedProjects ?? 0) + (res?.skippedProjects ?? 0),
+            processed: res?.processedProjects ?? 0, protected: 0, reclaimed: 0,
+            skipped: res?.skippedProjects ?? 0, conflicts: 0,
+          },
+          ...snap,
+          taskId: currentLocalTaskId, status, message: msg, nextAction: retryHint,
+          ...(lockingBatch && snap?.steps ? { steps: snap.steps.map(step =>
+            step.status === 'active' ? { ...step, status: status === 'failed' ? 'failed' as const : 'warning' as const } : step) } : {}),
+          startedAt: currentStartedAt, updatedAt: finishedAt, finishedAt,
+        });
+        if (lockingBatch) {
+          const evidence = lockEvidence(res);
+          // Older or incomplete IPC results: refresh only missing known cards; this readback
+          // cannot promote an unverified *operation* to a successful batch.
+          for (const p of targets) {
+            const path = lockKey(p.path);
+            if (evidence.has(path)) continue;
+            const inspected = await readLock(p);
+            if (inspected) evidence.set(path, inspected);
+          }
+          store.patch(targets.filter(p => evidence.has(lockKey(p.path))), current => ({
+            archiveInfo: current.archiveInfo
+              ? withEvidence(current.archiveInfo, evidence.get(lockKey(current.path))!)
+              : current.archiveInfo,
+          }));
         }
         store.setStatus(msg);
         return;
@@ -496,6 +516,8 @@ export function useArchive(
         const title =
           labels[action] + ' · ' + (completed + 1) + ' / ' + items.length + ' · ' + p.name;
         stage = title;
+        progressPath = p.path;
+        lockProgressClosed = false;
         store.setStatus(title);
 
         currentStartedAt = Date.now();
@@ -537,6 +559,16 @@ export function useArchive(
             removePaths: action === 'append' ? chosenRemovals : undefined,
             relOverride: action === 'extractFolder' ? folderRel : undefined,
           });
+          lockProgressClosed = true;
+          if (singleLock) {
+            const evidence = result?.lockStatus;
+            if (evidence) applySingle(p, evidence);
+            if (!evidence || lockView(evidence) !== (action === 'lock' ? 'locked' : 'unlocked') ||
+                (result.snapshot && result.snapshot.status !== 'succeeded')) {
+              throw new Error(evidence?.reason || (result?.snapshot?.status === 'failed' ? result.snapshot.message : '') ||
+                '未核验全部防删锁状态，不能确认操作成功。');
+            }
+          }
           message = result?.message || labels[action];
           committed = true;
 
@@ -581,13 +613,6 @@ export function useArchive(
                 : undefined,
             }));
           }
-          if ((action === 'lock' || action === 'unlock') && result?.lockStatus) {
-            store.patch([p], (current) => ({
-              archiveInfo: current.archiveInfo
-                ? { ...current.archiveInfo, protectedLock: result.lockStatus!.locked }
-                : undefined,
-            }));
-          }
           if (action === 'append' && chosenRemovals.length) {
             store.patch([p], (current) => ({
               markedRemove: (current.markedRemove ?? []).filter(
@@ -599,13 +624,19 @@ export function useArchive(
             await refreshMountStatus();
           }
         } catch (error) {
+          lockProgressClosed = true;
+          if (singleLock) {
+            const actual = await readLock(p);
+            if (actual) applySingle(p, actual);
+          }
           const errMsg = String(error);
           failures.push(p.name + ' · ' + errMsg);
           if (!committed) retryItems.push(p);
           const snap = (await kernel.bridge
             .invoke(IPC_COMMANDS.LIBRARY_PROGRESS_SNAPSHOT, {})
             .catch(() => null)) as WorkflowProgressSnapshot | null;
-          if (snap && snap.projectPath === p.path && snap.status === 'failed') {
+          if (snap && lockKey(snap.projectPath ?? '') === lockKey(p.path) && snap.status === 'failed' &&
+              (!singleLock || (snap.workflow === action && snap.updatedAt >= currentStartedAt))) {
             upsertTask({
               ...snap,
               taskId: currentLocalTaskId,
@@ -633,7 +664,7 @@ export function useArchive(
               },
               issues: [{ kind: 'error', path: p.name, message: errMsg }],
               nextAction: {
-                message: '本次操作已中止，源文件未受损；处理问题后可重试',
+                message: singleLock ? '检查目录与分卷的权限后可重试。' : '本次操作已中止，源文件未受损；处理问题后可重试',
                 action: 'retry',
                 label: '重试',
               },
@@ -645,7 +676,7 @@ export function useArchive(
         }
 
         if (
-          !['verify', 'save', 'export', 'mount', 'history', 'unmount'].includes(action)
+          !singleLock && !['verify', 'save', 'export', 'mount', 'history', 'unmount'].includes(action)
         ) {
           try {
             const scanned = (await kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_SCAN, {
@@ -673,6 +704,27 @@ export function useArchive(
         );
       }
     } catch (e) {
+      lockProgressClosed = true;
+      if (currentLocalTaskId && (action === 'lockLibrary' || action === 'unlockLibrary')) {
+        const finishedAt = Date.now();
+        setWorkflowTasks((prev) =>
+          prev.map((entry) =>
+            entry.taskId === currentLocalTaskId
+              ? {
+                  ...entry,
+                  status: 'failed',
+                  message: String(e),
+                  nextAction: { message: '检查权限后可重试。', action: 'retry', label: '重试' },
+                  steps: entry.steps.map((step) =>
+                    step.status === 'active' ? { ...step, status: 'failed', detail: String(e) } : step,
+                  ),
+                  updatedAt: finishedAt,
+                  finishedAt,
+                }
+              : entry,
+          ),
+        );
+      }
       setRetry({ ...job, items: items.slice(completed) });
       failed = true;
       kernel.tasks.failTask(task, String(e));
@@ -692,6 +744,22 @@ export function useArchive(
   }
 
   function triggerNextAction(task: WorkflowTaskRecord, action: string) {
+    if (action === 'retry' && (task.workflow === 'lockLibrary' || task.workflow === 'unlockLibrary')) {
+      const lib = store.libs.find(l => lockKey(l.path) === lockKey(task.projectPath));
+      if (lib) {
+        reportResult('');
+        openConfirm({ items: [], action: task.workflow, libraryRoot: lib.path, libraryName: lib.name });
+      }
+      return;
+    }
+    if (action === 'retry' && (task.workflow === 'lock' || task.workflow === 'unlock')) {
+      const item = store.libs.flatMap(l => l.projects).find(p => lockKey(p.path) === lockKey(task.projectPath));
+      if (item) {
+        reportResult('');
+        openConfirm({ items: [item], action: task.workflow });
+      }
+      return;
+    }
     if (action === 'retry' && retry) {
       reportResult('');
       openConfirm(retry);
@@ -740,6 +808,7 @@ export function useArchive(
   function panel(p: Project) {
     const delta = p.delta;
     const archive = p.archiveInfo;
+    const lockState = projectLockView(archive);
     const bytes = archive?.archiveBytes ?? 0;
     const original = total(p.files);
     const activeMount = findMountFor(p);
@@ -796,27 +865,28 @@ export function useArchive(
                 : ''}
             </small>
 
-            <div
-              className={
-                archive?.protectedLock ? 'lib-lock-banner is-locked' : 'lib-lock-banner'
-              }
-            >
+            <div className={lockState === 'locked' ? 'lib-lock-banner is-locked' : 'lib-lock-banner'}>
               <small>
-                {archive?.protectedLock ? (
-                  <>
-                    <b>🔒 NTFS 防删锁已开启</b>
-                    <br />
-                    同步软件可正常读取上传，外部删除/修改/重命名已禁止
-                  </>
-                ) : (
-                  <>
-                    <b>🔓 归档未上防删锁</b>
-                    <br />
-                    开启后可防外部与同步软件误删，本软件写入时会自动临解回锁
-                  </>
-                )}
+                <b>{{
+                  locked: '🔒 NTFS 防删锁已开启',
+                  unlocked: '🔓 归档未上防删锁',
+                  partial: '⚠ 防删锁只部分生效',
+                  unknown: '防删锁状态待核验',
+                  unsupported: '当前位置不支持防删锁',
+                }[lockState]}</b>
+                <br />
+                {archive?.lockStatus?.reason || {
+                  locked: '允许读取与同步上传，已保护的分卷不能被删除、修改或重命名。',
+                  unlocked: '开启后可防止误删归档分卷。',
+                  partial: '项目目录和分卷的权限不一致。可重新上锁，或在迁移前重新解除。',
+                  unknown: '尚未确认目录和全部分卷的权限；请勿据此迁移项目。',
+                  unsupported: '请检查存储位置和文件系统。',
+                }[lockState]}
               </small>
-              {archive?.protectedLock ? button('unlock', [p]) : button('lock', [p])}
+              {lockState !== 'unsupported' && <>
+                {lockState !== 'locked' && button('lock', [p])}
+                {lockState !== 'unlocked' && button('unlock', [p])}
+              </>}
             </div>
 
             {delta && (
@@ -840,7 +910,7 @@ export function useArchive(
                     </summary>
                     {list.slice(0, 80).map((v) => (
                       <div key={v.relPath} className="lib-file-line">
-                        {v.relPath}
+                        <MiddleEllipsis text={v.relPath}/>
                       </div>
                     ))}
                     {list.length > 80 && <small>…另有 {list.length - 80} 个文件</small>}
@@ -1117,13 +1187,13 @@ export function useArchive(
                         <div className="lib-item-list">
                           {plan.added.map((f) => (
                             <div key={'a:' + f.relPath}>
-                              <span>＋ {f.relPath}</span>
+                              <MiddleEllipsis text={"＋ "+f.relPath} title={f.relPath}/>
                               <small>{size(f.size)}</small>
                             </div>
                           ))}
                           {plan.modified.map((f) => (
                             <div key={'m:' + f.relPath}>
-                              <span>～ {f.relPath}</span>
+                              <MiddleEllipsis text={"～ "+f.relPath} title={f.relPath}/>
                               <small>
                                 {size(f.size)} {f.reason ? `· ${f.reason}` : ''}
                               </small>
@@ -1154,10 +1224,10 @@ export function useArchive(
                                   )
                                 }
                               />
-                              <span>
-                                {item.relPath}
+                              <span style={{flex:"1 1 0",minWidth:0}}>
+                                <MiddleEllipsis text={item.relPath}/>
                                 {item.suspectedRenameTo && (
-                                  <small> · 疑似已重命名为 {item.suspectedRenameTo}</small>
+                                  <small> · 疑似已重命名为 <MiddleEllipsis text={item.suspectedRenameTo}/></small>
                                 )}
                               </span>
                             </label>
@@ -1226,7 +1296,7 @@ export function useArchive(
                         <div className="lib-item-list">
                           {protectedItems.map((item) => (
                             <div key={item.relPath}>
-                              <span>🛡 {item.relPath}</span>
+                              <MiddleEllipsis text={"🛡 "+item.relPath} title={item.relPath}/>
                               <small>
                                 {item.state === 'added' ? '本地新增' : '本地已修改'} ·{' '}
                                 {size(item.size)}
@@ -1308,7 +1378,7 @@ export function useArchive(
                   {filteredDeletable.length > 0 ? (
                     filteredDeletable.map((item) => (
                       <div key={item.relPath}>
-                        <code>{item.relPath}</code>
+                        <code><MiddleEllipsis text={item.relPath}/></code>
                         <small>{size(item.size)}</small>
                       </div>
                     ))
@@ -1368,7 +1438,7 @@ export function useArchive(
                     ) : (
                       orphanPreview.map((item) => (
                         <div key={item.relPath}>
-                          <code>{item.relPath}</code>
+                          <code><MiddleEllipsis text={item.relPath}/></code>
                           <small>{size(item.size)}</small>
                         </div>
                       ))
@@ -1384,7 +1454,7 @@ export function useArchive(
             )}
             {job.action === 'unlock' && (
               <p>
-                将解除本项目 `.zpaq` 分卷的 NTFS 防删锁，解除后你可以自由移动、剪切或迁移该项目文件夹。
+                将尝试解除本项目的 FileLane NTFS 防删锁并核验结果。只有确认已解除后，再检查 Windows 或同步软件的其他权限、占用及同步状态，确认可安全移动或迁移。
               </p>
             )}
             {job.action === 'lockLibrary' && (
@@ -1394,12 +1464,12 @@ export function useArchive(
             )}
             {job.action === 'unlockLibrary' && (
               <p>
-                将一键解除项目库「{job.libraryName}」内所有归档分卷的 NTFS 防删锁，便于你整体剪切、复制或迁移整个项目库。迁移完成后建议重新执行「整库批量上锁」。
+                将批量尝试解除项目库「{job.libraryName}」内可识别的 FileLane NTFS 防删锁。请确认整库结果，并检查 Windows 或同步软件的其他权限、占用及同步状态后再迁移；迁移完成后建议重新执行「整库批量上锁」。
               </p>
             )}
             {job.action === 'exportUnlockScript' && (
               <p>
-                将导出一个零依赖的纯 Windows 原生解锁脚本（`FileLane-一键解锁归档库.cmd`）。即使将来不使用或卸载 FileLane，双击该脚本也能一键解锁整个项目库。
+                导出的脚本使用 Windows 自带的 PowerShell，不需要安装 FileLane，也不会自动请求管理员权限。它只解除清单内可验证的本地 NTFS 防删锁；无法确认来源的权限、重解析路径和云占位文件会被跳过并列出，可回到 FileLane 中处理。
               </p>
             )}
             {job.action === 'clear' && (
@@ -1487,7 +1557,7 @@ export function useArchive(
     clearWorkflowHistory: () =>
       setWorkflowTasks((prev) => prev.filter((t) => t.status === 'running')),
     triggerNextAction,
-    queue: running && (
+    queue: running && hasQueueControls.current && (
       <>
         <button
           disabled={cancelled}

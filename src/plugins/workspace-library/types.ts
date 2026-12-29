@@ -71,6 +71,7 @@ export interface ArchiveInfo {
   compressionMethod?: string;
   volumesDigest?: string;
   protectedLock?: boolean;
+  lockStatus?: ArchiveLockStatus;
 }
 
 export interface ArchiveLockStatus {
@@ -79,6 +80,7 @@ export interface ArchiveLockStatus {
   lockedCount: number;
   totalCount: number;
   partial: boolean;
+  unknown?: boolean;
   reason?: string | null;
 }
 

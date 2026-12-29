@@ -99,6 +99,9 @@ import {
   type RenderOverlays,
 } from './workspaceHelpers';
 import { folderFitTarget } from './folderBlankDrag';
+import { useOpenFolderInBrowser } from '@core/browser-workspace';
+import { FolderBrowserOverlay } from './FolderBrowserOverlay';
+import { isFocusedFolderCurrent, type FocusedFolderRequest } from '../logic/folderBrowserFocus';
 
 const DASHED_CONNECTION_STYLE = { strokeDasharray: CANVAS_EDGE_DASH_PATTERN };
 
@@ -392,6 +395,14 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const getIntelRevision = useCallback(() => (intelApi ? intelApi.getRevision() : 0), [intelApi]);
   useSyncExternalStore(subscribeIntel, getIntelRevision, getIntelRevision);
   const [focusedContainerId, setFocusedContainerId] = useState<string | null>(null);
+  const [focusedFolderBrowser,setFocusedFolderBrowser]=useState<FocusedFolderRequest|null>(null);
+  const openBrowsePath=useOpenFolderInBrowser();
+  const currentEpoch=ctx.canvasState.getDocumentEpoch();
+  const activeFocusedFolder=focusedFolderBrowser&&isFocusedFolderCurrent(focusedFolderBrowser,state.items.get(focusedFolderBrowser.itemId),currentEpoch)
+    ?focusedFolderBrowser:null;
+  useEffect(()=>{
+    if(focusedFolderBrowser&&!activeFocusedFolder)setFocusedFolderBrowser(null);
+  },[focusedFolderBrowser,activeFocusedFolder]);
   useEffect(() => {
     const fine = window.matchMedia?.('(hover: hover) and (pointer: fine)');
     const sync = () => noteOverview.configure(Boolean(fine?.matches) &&
@@ -453,7 +464,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   // Escape exits Focus Mode cleanly.
   useEffect(() => {
-    if (quickPeek || !focusedContainerId) {
+    if (activeFocusedFolder || quickPeek || !focusedContainerId) {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
@@ -469,7 +480,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focusedContainerId, fitView, quickPeek, intelApi]);
+  }, [focusedContainerId, fitView, quickPeek, intelApi, activeFocusedFolder]);
 
   // Sync from core state. During a drag core doesn't commit, so local snapped
   // positions persist until drag stop.
@@ -922,6 +933,10 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       lazyThumbStore,
       dropTargetFolderId,
       focusedContainerId,
+      focusedFolderBrowser:activeFocusedFolder,
+      setFocusedFolderBrowser,
+      openBrowsePath,
+      singleSelectedId:state.selection.size===1?[...state.selection][0]!:null,
       handleExpandArchive,
       fitView,
       screenToFlowPosition,
@@ -933,7 +948,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       setChildDragGhost,
     });
 
-  const focusedContainerIdRef = useRef<string | null>(focusedContainerId);
+  const focusedContainerIdRef = useRef<string | null>(activeFocusedFolder?.itemId??focusedContainerId);
   const actionsRef = useRef(actions);
   useEffect(
     () =>
@@ -943,9 +958,9 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     [ctx],
   );
   useEffect(() => {
-    focusedContainerIdRef.current = focusedContainerId;
+    focusedContainerIdRef.current = activeFocusedFolder?.itemId??focusedContainerId;
     actionsRef.current = actions;
-  }, [actions, focusedContainerId]);
+  }, [actions, focusedContainerId, activeFocusedFolder]);
 
   // Subfolder expand/collapse intents emitted by the left canvas directory tree.
   useEffect(() => {
@@ -1126,7 +1141,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             onMoveEnd={handleMoveEnd}
             minZoom={0.05}
             maxZoom={8}
-            deleteKeyCode={['Backspace', 'Delete']}
+            deleteKeyCode={activeFocusedFolder?null:['Backspace', 'Delete']}
             defaultViewport={{
               x: state.viewport.x,
               y: state.viewport.y,
@@ -1397,6 +1412,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           />
         ) : null}
 
+        {activeFocusedFolder?<FolderBrowserOverlay key={activeFocusedFolder.epoch+'|'+activeFocusedFolder.itemId+'|'+activeFocusedFolder.path}
+          ctx={ctx} request={activeFocusedFolder} onClose={()=>setFocusedFolderBrowser(null)}/>:null}
         {gridTransfer ? <FolderGridTransfer request={gridTransfer} finish={finishGridTransfer}/> : null}
         {childDragGhost ? (
           <div

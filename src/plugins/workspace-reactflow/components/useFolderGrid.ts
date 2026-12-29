@@ -7,6 +7,7 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
    managed:boolean, loadNext:(()=>void)|undefined, hasMore:boolean, focusValues:readonly CanvasItem[]=[]) {
   const [selected,setSelected]=useState(emptyGridSelection);
   const [reveal,setReveal]=useState<string|null>(null);
+  const [marqueePreview,setMarqueePreview]=useState<Set<string>|null>(null);
   const pageRequest=useRef('');
   const values=useMemo(()=>[...mainValues,...focusValues],[mainValues,focusValues]);
   const order=useMemo(()=>values.map(fileKey),[values]);
@@ -21,8 +22,9 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false};},[]);
   const [selectionScope,setSelectionScope]=useState(scope);
-  if(selectionScope!==scope){setSelectionScope(scope);setSelected(emptyGridSelection());setReveal(null);}
+  if(selectionScope!==scope){setSelectionScope(scope);setSelected(emptyGridSelection());setReveal(null);setMarqueePreview(null);}
   const selectedSet=useMemo(()=>{const bag=new Set(order);return new Set(selected.keys.filter(k=>bag.has(k)));},[selected,order]);
+  const visibleSelectedSet=marqueePreview??selectedSet;
   useEffect(()=>{
     if(!managed)return;
     const listen=(event:Event)=>{
@@ -43,7 +45,7 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
     const key=fileKey(child);
     setReveal(null);
     setSelected(s=>chooseGridFile(s,groupOrder(key),key,Boolean(mods.ctrlKey||mods.metaKey),Boolean(mods.shiftKey)));
-    if(!mods.ctrlKey&&!mods.metaKey&&!mods.shiftKey&&physicalFile(child)&&child.sourcePath)actions.inspectFileInLineage(child.sourcePath,false);
+    if(!mods.ctrlKey&&!mods.metaKey&&!mods.shiftKey&&(managed?physicalFile(child):child.kind!=='folder'&&child.kind!=='group')&&child.sourcePath)actions.inspectFileInLineage(child.sourcePath,false);
   };
   const relationMode=(child:CanvasItem,el:HTMLElement)=>managed&&physicalFile(child)&&!!el.closest('[data-wb-relations-active="true"]');
   const click=(child:CanvasItem,e:MouseEvent<HTMLElement>)=>{e.stopPropagation();if(!relationMode(child,e.currentTarget))choose(child,e);};
@@ -67,8 +69,19 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
       },
     });
   };
+  const quickLook=(event:KeyboardEvent<HTMLElement>)=>{
+    if(event.key!==' '||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||
+      selectedSet.size!==1||!actions.quickLookOriginalFile||
+      event.currentTarget.closest('[data-wb-relations-active="true"]'))return false;
+    const file=values.find(v=>selectedSet.has(fileKey(v))&&physicalFile(v));
+    if(!file)return false;
+    event.preventDefault();event.stopPropagation();
+    if(!event.repeat)actions.quickLookOriginalFile(file);
+    return true;
+  };
   const keydown=(child:CanvasItem,event:KeyboardEvent<HTMLElement>,cols:number)=>{
-    if(event.target!==event.currentTarget||!managed||relationMode(child,event.currentTarget))return;
+    if(event.target!==event.currentTarget||relationMode(child,event.currentTarget))return;
+    if(quickLook(event))return;
     const handled=()=>{event.preventDefault();event.stopPropagation();};
     const groupKeys=groupOrder(fileKey(child));
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='a'){handled();setSelected({keys:[...new Set(groupKeys)],anchor:fileKey(child)});return;}
@@ -77,7 +90,7 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
       const offset=({ArrowLeft:-1,ArrowRight:1,ArrowUp:-Math.max(1,cols),ArrowDown:Math.max(1,cols)} as Record<string,number>)[event.key]??0;
       const i=event.key==='Home'?0:event.key==='End'?groupKeys.length-1:Math.max(0,Math.min(groupKeys.length-1,at+offset));
       const dest=groupKeys[i];if(!dest)return;
-      const body=event.currentTarget.closest<HTMLElement>('[data-grid-drop-folder],[data-working-folder]');
+      const body=event.currentTarget.closest<HTMLElement>('[data-grid-drop-folder],[data-working-folder],.fl-rf-folder-content');
       if(event.shiftKey||(!event.ctrlKey&&!event.metaKey))setSelected(s=>chooseGridFile(s,groupKeys,dest,!!(event.shiftKey&&(event.ctrlKey||event.metaKey)),event.shiftKey));
       setReveal(dest);requestAnimationFrame(()=>{
         if(!mounted.current||latest.current.scope!==scope||!body?.isConnected)return;
@@ -96,20 +109,30 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
     event.stopPropagation();
     const key=fileKey(child);
     const section=focusKeys.has(key)?focusValues:mainValues;
-    const preserve=managed&&selectedSet.has(key);
+    const preserve=selectedSet.has(key);
     const items=preserve?section.filter(f=>selectedSet.has(fileKey(f))):[child];
-    if(managed&&!preserve)setSelected({keys:[key],anchor:key});
+    if(!preserve)setSelected({keys:[key],anchor:key});
     actions.openFolderMenu?.(folder.id,folder.sourcePath??'',items,event);
   };
   const attrs=(f:CanvasItem)=>({
     'data-grid-key':fileKey(f),
-    'data-grid-selected':selectedSet.has(fileKey(f))?'true':undefined,
+    'data-grid-selected':visibleSelectedSet.has(fileKey(f))?'true':undefined,
     'data-wb-file-path':managed&&physicalFile(f)?f.sourcePath??undefined:undefined,
     'data-wb-file-pane':managed&&physicalFile(f)?folder.id:undefined,
   });
-  return {selectedSet,attrs,contextMenu,click,choose,start,keydown,reveal,
+  function marquee(keys:string[], inFocus:boolean, phase:'preview'|'commit'|'cancel'){
+    if(phase==='cancel'){setMarqueePreview(null);return;}
+    const section=inFocus?focusOrder:mainOrder;
+    const selectedKeys=new Set(keys);
+    const next=section.filter(key=>selectedKeys.has(key));
+    if(phase==='preview'){setMarqueePreview(new Set(next));return;}
+    setMarqueePreview(null);setReveal(null);
+    setSelected({keys:next,anchor:next.at(-1)??null});
+  }
+  return {selectedSet,visibleSelectedSet,attrs,contextMenu,click,choose,start,keydown,reveal,marquee,quickLook,
+    selectAll:(inFocus:boolean)=>marquee(inFocus?focusOrder:mainOrder,inFocus,'commit'),
     nativeFiles:values.filter(v=>selectedSet.has(fileKey(v))),
     nativeFile:values.find(v=>selectedSet.size===1&&selectedSet.has(fileKey(v))&&physicalFile(v)),
-    clear:()=>setSelected(emptyGridSelection())};
+    clear:()=>{setMarqueePreview(null);setSelected(emptyGridSelection());}};
 }
 

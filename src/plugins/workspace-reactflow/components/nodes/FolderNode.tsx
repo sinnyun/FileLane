@@ -1,3 +1,5 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
+import { FolderBrowserToolbarAction } from './FolderBrowserToolbarAction';
 import {
   memo,
   useCallback,
@@ -31,11 +33,14 @@ import { FolderReferenceMarker } from './FolderReferenceMarker';
 import { folderReferenceMarker } from '../../logic/folderReferenceMarker';
 import { useFolderGrid } from '../useFolderGrid';
 import { bindFolderWheel } from '../folderWheelRouting';
-import { bindFolderBlankDragGuard, isBlankFolderDragHit } from '../folderBlankDrag';
+import { folderMarqueeViewport, isBlankFolderDragHit } from '../folderBlankDrag';
+import { bindMarqueeSelection } from '@shared/marqueeSelection';
 import { applyGridOrder, fileKey, physicalFile, readGridOrder } from '../../logic/folderGrid';
 import { WorkbenchPaneMenu } from './WorkbenchPaneMenu';
 import { FolderGridSizeSlider } from './FolderGridSizeSlider';
 import { FolderOrganizeControls } from './FolderOrganizeControls';
+import { VersionFrameGrid } from './VersionFrameGrid';
+import { FOLDER_VERSION_DISPLAY_KEY, readFolderVersionDisplay, versionBlocks, versionMembership } from '../../logic/folderVersionDisplay';
 import { FOLDER_GRID_SIZE_KEY, readFolderGridSize, folderGridMetrics } from '../../logic/folderGridSize';
 import {
   FOLDER_GROUP_BY_KEY,
@@ -233,9 +238,7 @@ export const FolderNode = memo(function FolderNode({
   );
   const workbench=actions.folderWorkbench;
   const workbenchPane=workbench?.getPane(item.id);
-  const allowBlankNodeDrag=Boolean(selected&&!workbenchPane&&!isItemLocked(item));
-  const allowBlankLayoutDrag=Boolean(selected&&workbenchPane&&!isItemLocked(item));
-  useLayoutEffect(()=>allowBlankNodeDrag&&wheelRoot.current?bindFolderBlankDragGuard(wheelRoot.current):undefined,[allowBlankNodeDrag]);
+
   useSyncExternalStore(workbenchPane&&workbench?workbench.subscribeAppearance:noopAppearanceSubscribe,
     workbenchPane&&workbench?workbench.getAppearanceRevision:emptyAppearanceRevision,
     emptyAppearanceRevision);
@@ -254,6 +257,13 @@ export const FolderNode = memo(function FolderNode({
   const sortBy: FolderSortField = readFolderSortBy(item.metadata);
   const sortDir: FolderSortDir = readFolderSortDir(item.metadata);
   const isGrouped = groupBy !== 'none';
+  const versionDisplay=readFolderVersionDisplay(item.metadata);
+  const framedVersions=versionDisplay==='framed'&&viewMode==='grid'&&!isGrouped;
+  const membership=useMemo(()=>versionMembership(intelRootPath,intelView),[intelRootPath,intelView]);
+  const hiddenCount=framedVersions
+    ? [...intelView?.hiddenRelPaths??[]].filter(path=>!membership.lookupRelative(path)).length
+    : intelView?.hiddenCount??0;
+
   const folderGrouped = groupBy === 'folder';
   const explicitSort = hasExplicitFolderSort(item.metadata);
   const hasCustomSort = sortBy !== 'name' || sortDir !== 'asc';
@@ -771,16 +781,16 @@ export const FolderNode = memo(function FolderNode({
   const { heroChild, displayItems: unsortedItems } = useMemo(() => {
     const visible = intelView?.hiddenRelPaths.size ? mainItems.filter((child) => {
       const rel = toRelPath(intelRootPath, child.sourcePath);
-      return isFolderItem(child) || !rel || !intelView.hiddenRelPaths.has(rel);
+      return isFolderItem(child) || !rel || !intelView.hiddenRelPaths.has(rel) || (framedVersions&&!!membership.lookup(child));
     }) : mainItems;
     const hero =
       item.metadata.proportional === true
-        ? visible.find((c) => !isFolderItem(c) && c.metadata.hero === true) ??
-          visible.find((c) => c.kind === 'image') ??
+        ? visible.find((c) => !isFolderItem(c) && (!framedVersions||!membership.lookup(c)) && c.metadata.hero === true) ??
+          visible.find((c) => c.kind === 'image' && (!framedVersions||!membership.lookup(c))) ??
           null
-        : visible.find((c) => !isFolderItem(c) && c.metadata.hero === true) ?? null;
+        : visible.find((c) => !isFolderItem(c) && (!framedVersions||!membership.lookup(c)) && c.metadata.hero === true) ?? null;
     return { heroChild: hero, displayItems: hero ? visible.filter((c) => c.id !== hero.id) : visible };
-  }, [intelRootPath, intelView, item.metadata.proportional, mainItems]);
+  }, [intelRootPath, intelView, item.metadata.proportional, mainItems, framedVersions, membership]);
 
   const displayItems = useMemo(() => {
     const base = explicitSort || isGrouped ? sortFolderItems(unsortedItems, sortBy, sortDir) : unsortedItems;
@@ -858,8 +868,11 @@ export const FolderNode = memo(function FolderNode({
 
   const flatDisplayItems = isGrouped ? visibleGroupedSlice : displayItems;
   const browseItems = useMemo(
-    () => (heroChild ? [heroChild, ...flatDisplayItems] : flatDisplayItems),
-    [heroChild, flatDisplayItems],
+    () => {
+      const ordered=framedVersions?versionBlocks(flatDisplayItems,membership).flatMap(block=>block.files):flatDisplayItems;
+      return heroChild?[heroChild,...ordered]:ordered;
+    },
+    [heroChild, flatDisplayItems,framedVersions,membership],
   );
   const referenceMarker=folderReferenceMarker(item,actions.getCanvasRootPath?.());
   const externalReference=referenceMarker==='external';
@@ -870,12 +883,30 @@ export const FolderNode = memo(function FolderNode({
     if (workbenchPane) {
       const savedOrder = readGridOrder(item.metadata.gridItemOrder);
       if (savedOrder.length > 0) {
-        return applyGridOrder(base, fileKey, savedOrder);
+        const ordered=applyGridOrder(base, fileKey, savedOrder);
+        return framedVersions?versionBlocks(ordered,membership).flatMap(block=>block.files):ordered;
       }
     }
-    return base;
-  },[focusItems,explicitSort,sortBy,sortDir,workbenchPane,item.metadata.gridItemOrder]);
+    return framedVersions?versionBlocks(base,membership).flatMap(block=>block.files):base;
+  },[focusItems,explicitSort,sortBy,sortDir,workbenchPane,item.metadata.gridItemOrder,framedVersions,membership]);
   const grid=useFolderGrid(item,browseItems,actions,!!workbenchPane&&!folderUnavailable,loadMore,isLazyDirectory&&!folderGrouped&&lazyEntries.length<lazyTotalCount,orderedFocusItems);
+  const marqueeScope=JSON.stringify([gridSession,item.sourcePath,activeBrowsePath,viewMode,groupBy,sortBy,sortDir,
+    closedGroups,item.metadata.gridItemOrder,versionDisplay,item.metadata.workingOpen,item.metadata.workingHeight,gridMetrics.size,
+    item.size.width,item.size.height,folderUnavailable,Boolean(workbenchPane)]);
+  const marqueeLive=useRef({grid,scope:marqueeScope,folderUnavailable});
+  useLayoutEffect(()=>{marqueeLive.current={grid,scope:marqueeScope,folderUnavailable};},[grid,marqueeScope,folderUnavailable]);
+  useLayoutEffect(()=>{
+    const root=wheelRoot.current;if(!root)return;
+    return bindMarqueeSelection(root,{
+      resolveViewport:event=>marqueeLive.current.folderUnavailable||root.closest('[data-wb-relations-active="true"]')
+        ?null:folderMarqueeViewport(root,event),
+      itemSelector:'[data-grid-key]',
+      itemKey:el=>el.dataset.gridKey,
+      getSelection:()=>marqueeLive.current.grid.selectedSet,
+      onSelectionChange:(keys,viewport,phase)=>marqueeLive.current.grid.marquee(keys,Boolean(viewport.closest('[data-working-folder]')),phase),
+      scope:()=>marqueeLive.current.scope,
+    });
+  },[]);
   const isLensDimmed = Boolean(
     intelView?.activeMaterialLens && intelView.lensMatchedRelPaths.size === 0,
   );
@@ -907,7 +938,7 @@ export const FolderNode = memo(function FolderNode({
     (expandedKeySet.has(child.id.toLowerCase()) ||
       (Boolean(child.sourcePath) && expandedKeySet.has(previewKey(child))));
 
-  const isFocused = actions.focusedContainerId === item.id;
+  const isFocused = actions.focusedContainerId === item.id || actions.focusedFolderId === item.id;
 
   const handleToggleFocus = (event: MouseEvent<HTMLButtonElement>): void => {
     stopNodeEvent(event);
@@ -962,11 +993,12 @@ export const FolderNode = memo(function FolderNode({
     const members = group?.members ?? (atlas ? [...new Set([...atlas.memberRelPaths, ...versions])] : versions);
     const matching = (path: string) => intelView.activeMaterialLens
       ? intelView.lensMatchedRelPaths.has(path) : intelView.inspectedRelPath === path;
-    const highlighted = matching(rel) || members.some((p) => intelView.hiddenRelPaths.has(p) && matching(p));
+    const independentlyShown=framedVersions&&!!membership.lookup(child);
+    const highlighted = matching(rel) || (!independentlyShown&&members.some((p) => intelView.hiddenRelPaths.has(p) && matching(p)));
     const status = intelView.fileStatusByRelPath.get(rel);
     const stage = status?.stage ?? intelView.stage;
     const count = members.filter((m) => m !== rel).length;
-    const stacked = members.some((m) => intelView.hiddenRelPaths.has(m));
+    const stacked = !independentlyShown&&members.some((m) => intelView.hiddenRelPaths.has(m));
     const progress = <FileProgress status={status} stage={stage} />;
     const groupName = group?.label ?? (atlas ? '图集' : '版本');
     const button = count > 0 && (
@@ -1022,16 +1054,12 @@ export const FolderNode = memo(function FolderNode({
         title={title}
         {...grid.attrs(child)}
         onContextMenu={event=>grid.contextMenu(child,event)}
-        role={workbenchPane?'option':undefined}
-        aria-selected={workbenchPane?grid.selectedSet.has(fileKey(child)):undefined}
-        tabIndex={workbenchPane?0:undefined}
+        role="option"
+        aria-selected={grid.visibleSelectedSet.has(fileKey(child))}
+        tabIndex={0}
         onKeyDown={event=>grid.keydown(child,event,viewMode==='grid'?viewportStats.columns:1)}
         onPointerDown={(event) => grid.start(child,event)}
-        onClick={(event) => {
-          if(workbenchPane){grid.click(child,event);return;}
-          event.stopPropagation();
-          if (!isSubFolder && child.sourcePath) actions.inspectFileInLineage(child.sourcePath, false);
-        }}
+        onClick={(event) => grid.click(child,event)}
         onDoubleClick={(event) => handleChildDoubleClick(child, event)}
       >
         <div className="fl-rf-folder-tile-thumb-wrap">
@@ -1073,7 +1101,7 @@ export const FolderNode = memo(function FolderNode({
           {itemAction}
           </div>
         </div>
-        <span className="fl-rf-folder-tile-name">{child.title}</span>
+        <MiddleEllipsis className="fl-rf-folder-tile-name" text={child.title}/>
       </div>
     );
   };
@@ -1099,16 +1127,12 @@ export const FolderNode = memo(function FolderNode({
         }
         {...grid.attrs(child)}
         onContextMenu={event=>grid.contextMenu(child,event)}
-        role={workbenchPane?'option':undefined}
-        aria-selected={workbenchPane?grid.selectedSet.has(fileKey(child)):undefined}
-        tabIndex={workbenchPane?0:undefined}
+        role="option"
+        aria-selected={grid.visibleSelectedSet.has(fileKey(child))}
+        tabIndex={0}
         onKeyDown={event=>grid.keydown(child,event,viewMode==='grid'?viewportStats.columns:1)}
         onPointerDown={(event) => grid.start(child,event)}
-        onClick={(event) => {
-          if(workbenchPane){grid.click(child,event);return;}
-          event.stopPropagation();
-          if (!isSubFolder && child.sourcePath) actions.inspectFileInLineage(child.sourcePath, false);
-        }}
+        onClick={(event) => grid.click(child,event)}
         onDoubleClick={(event) => handleChildDoubleClick(child, event)}
       >
         <span className="fl-rf-folder-list-thumb">
@@ -1130,7 +1154,7 @@ export const FolderNode = memo(function FolderNode({
             </span>
           )}
         </span>
-        <span className="fl-rf-folder-list-name">{child.title}</span>
+        <MiddleEllipsis className="fl-rf-folder-list-name" text={child.title}/>
         {progress}
         {button}
         {badge ? (
@@ -1200,11 +1224,10 @@ export const FolderNode = memo(function FolderNode({
             })}
             onVisible={handleVisibleItemsChange}
             onEnd={options?.onEnd}
-            cardData={workbenchPane?grid.attrs:undefined}
+            cardData={grid.attrs}
             revealId={grid.reveal?items.find(f=>fileKey(f)===grid.reveal)?.id:undefined}
             onChoose={(child,event) => {
-              if(workbenchPane){if(!event?.currentTarget.closest('[data-wb-relations-active="true"]'))grid.choose(child,event);return;}
-              if (child.sourcePath && !isFolderItem(child)) actions.inspectFileInLineage(child.sourcePath,false);
+              if(!workbenchPane||!event?.currentTarget.closest('[data-wb-relations-active="true"]'))grid.choose(child,event);
             }}
             onContextMenu={grid.contextMenu}
             onOpen={handleChildDoubleClick}
@@ -1266,6 +1289,14 @@ export const FolderNode = memo(function FolderNode({
         </div>
       );
     }
+
+    if(framedVersions) return <VersionFrameGrid items={items} membership={membership}
+      size={gridMetrics.size} rowHeight={gridMetrics.rowHeight} gap={gridMetrics.gap}
+      reveal={grid.reveal} renderItem={child=>renderTile(child,'',renderAction?.(child))}
+      onVisibleItemsChange={handleVisibleItemsChange} onViewportStatsChange={options?.onViewportStats}
+      onEndReached={options?.onEnd}
+      initialScrollTop={options?.scroll?.initialScrollTop??(options?.onViewportStats?workbenchPane?.scrollTop:undefined)}
+      onScrollTopChange={options?.scroll?.onScrollTopChange??(options?.onViewportStats&&workbenchPane?(top)=>actions.folderWorkbench?.recordScroll(item.id,top):undefined)} />;
 
     return (
       <VirtualScrollGrid
@@ -1365,18 +1396,10 @@ export const FolderNode = memo(function FolderNode({
                         format: isFolderItem(child) ? '目录' : getFormatBadge(child)?.label,
                       })}
                       onVisible={handleVisibleItemsChange}
-                      cardData={workbenchPane ? grid.attrs : undefined}
+                      cardData={grid.attrs}
                       revealId={grid.reveal ? slice.find((f) => fileKey(f) === grid.reveal)?.id : undefined}
                       onChoose={(child, event) => {
-                        if (workbenchPane) {
-                          if (!event?.currentTarget.closest('[data-wb-relations-active="true"]')) {
-                            grid.choose(child, event);
-                          }
-                          return;
-                        }
-                        if (child.sourcePath && !isFolderItem(child)) {
-                          actions.inspectFileInLineage(child.sourcePath, false);
-                        }
+                        if(!workbenchPane||!event?.currentTarget.closest('[data-wb-relations-active="true"]'))grid.choose(child,event);
                       }}
                       onContextMenu={grid.contextMenu}
                       onOpen={handleChildDoubleClick}
@@ -1443,12 +1466,10 @@ export const FolderNode = memo(function FolderNode({
             <span className="fl-rf-folder-icon">
               <FolderIcon size={15} />
             </span>
-            <span className={'fl-rf-folder-title'+(workbenchPane?' fl-workbench-handle nodrag nopan':'')} title={workbenchPane ? item.title+' · 拖动标题移动分区（不移动文件）' : item.sourcePath || item.title}
+            <MiddleEllipsis text={item.title} className={'fl-rf-folder-title'+(workbenchPane?' fl-workbench-handle nodrag nopan':'')} title={workbenchPane ? item.title+' · 拖动标题移动分区（不移动文件）' : item.title+(item.sourcePath&&item.sourcePath!==item.title?' · '+item.sourcePath:'')}
               tabIndex={workbenchPane?0:undefined}
               onKeyDown={workbenchPane?event=>{if(event.key==='Escape'){event.stopPropagation();actions.folderWorkbench?.cancelDrag();}}:undefined}
-              onPointerDown={workbenchPane?event=>actions.startWorkbenchDrag?.(item,event):undefined}>
-              {item.title}
-            </span>
+              onPointerDown={workbenchPane?event=>actions.startWorkbenchDrag?.(item,event):undefined}/>
             {referenceMarker?<FolderReferenceMarker kind={referenceMarker} path={item.sourcePath} confirmedPath={workbenchPane?.path} compact={item.size.width<220}/>:null}
             {intelView && intelView.stage !== 'other' && item.sourcePath ? (
               <button
@@ -1484,8 +1505,8 @@ export const FolderNode = memo(function FolderNode({
               <span
                 className="fl-rf-folder-count"
                 title={
-                  intelView && intelView.hiddenCount > 0
-                    ? `精简视图显示 ${intelView.visibleCount} / ${totalCount} 项（已折叠 ${intelView.hiddenCount} 项）`
+                  hiddenCount > 0
+                    ? `显示 ${Math.max(0,totalCount-hiddenCount)} / ${totalCount} 项（已折叠 ${hiddenCount} 项）`
                     : recursiveTotal > totalCount
                       ? `当前层 ${totalCount} 项（含子目录共 ${recursiveTotal} 项）`
                       : `${totalCount} 个子项`
@@ -1493,8 +1514,8 @@ export const FolderNode = memo(function FolderNode({
               >
                 {intelView?.activeMaterialLens
                   ? `透镜 ${intelView.lensMatchedRelPaths.size}/${totalCount}`
-                  : intelView && intelView.hiddenCount > 0
-                    ? `${Math.max(0, totalCount - intelView.hiddenCount)}/${totalCount}`
+                  : hiddenCount > 0
+                    ? `${Math.max(0, totalCount - hiddenCount)}/${totalCount}`
                     : recursiveTotal > totalCount
                       ? `${totalCount}/${recursiveTotal}`
                       : totalCount}
@@ -1570,6 +1591,15 @@ export const FolderNode = memo(function FolderNode({
               onSortDirChange={handleSortDirChange}
               onToggleAllGroups={handleToggleAllGroups}
             />
+            <span className="fl-folder-organize nodrag nopan" onPointerDown={event=>event.stopPropagation()}
+              onMouseDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}>
+              <select className="fl-folder-organize-select" aria-label="版本显示" data-folder-version-display={item.id}
+                title={viewMode!=='grid'||isGrouped?'同框展开仅用于未分组的网格视图；其他排列保留原折叠方式':'版本与相关文件可折叠为一张卡，或在统一边框中分别显示'}
+                value={versionDisplay} disabled={isItemLocked(item)||folderUnavailable||viewMode!=='grid'||isGrouped}
+                onChange={event=>actions.updateItemMetadata(item.id,{[FOLDER_VERSION_DISPLAY_KEY]:event.target.value})}>
+                <option value="folded">版本折叠</option><option value="framed">同框展开</option>
+              </select>
+            </span>
             {viewMode==='grid'?<FolderGridSizeSlider key={gridSession} id={item.id} title={item.title}
               persisted={persistedGridSize} value={gridSize} effective={gridMetrics.size}
               disabled={isItemLocked(item)||folderUnavailable}
@@ -1578,7 +1608,6 @@ export const FolderNode = memo(function FolderNode({
   </>;
   const renderedPane=!folderUnavailable&&pane?.render({
           item, actions, previews: previewList, resolvePreview, documentEpoch:actions.getGridProject?.(),
-          allowBlankNodeDrag,
           renderKindIcon: (kind, size) => <NodeKindIcon kind={kind} size={size} />,
           renderCollection: (items, renderAction,scroll) => {
             const base = explicitSort ? sortFolderItems(items, sortBy, sortDir) : items;
@@ -1594,6 +1623,8 @@ export const FolderNode = memo(function FolderNode({
       item={item}
       selected={selected}
       lineageRole={lineageRole}
+      className={workbenchPane ? 'fl-rf-workbench-pane' + (referenceMarker ? ' fl-rf-workbench-pane--' + referenceMarker : '') : undefined}
+      style={workbenchPane && appearance ? { '--fl-wb-accent': appearance.accent, '--fl-wb-border': appearance.border } as CSSProperties : undefined}
       showFormatBadge={false}
       resizer={
         <NodeResizer
@@ -1614,6 +1645,7 @@ export const FolderNode = memo(function FolderNode({
       }
       toolbarActions={
           <>
+            <FolderBrowserToolbarAction item={item} selected={selected}/>
             <select aria-label="显示方式" title="文件夹显示方式" value={viewMode}
               className="fl-rf-toolbar-btn nodrag nopan" disabled={isItemLocked(item)}
               onMouseDown={event=>event.stopPropagation()}
@@ -1651,14 +1683,18 @@ export const FolderNode = memo(function FolderNode({
         }
       >
         <div ref={wheelRoot} className="fl-rf-folder-split"
-          data-folder-blank-drag={allowBlankNodeDrag?'native':allowBlankLayoutDrag?'layout':undefined}
-          tabIndex={allowBlankLayoutDrag?-1:undefined}
-          onPointerDown={event=>{
-            if(!allowBlankLayoutDrag||event.button!==0||event.pointerType==='touch'||
-              event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||
-              event.currentTarget.closest('[data-wb-relations-active="true"]')||
-              !isBlankFolderDragHit(event.currentTarget,event.target,event))return;
-            actions.startWorkbenchDrag?.(item,event);
+          data-folder-blank-marquee={!folderUnavailable?true:undefined}
+          tabIndex={-1}
+          onKeyDown={event=>{
+            if(!(event.target instanceof HTMLElement)||!event.target.matches('.fl-rf-folder-split,.fl-rf-folder-content,.fl-rf-folder-empty,[data-grid-key]'))return;
+            if(grid.quickLook(event))return;
+            if(event.target.matches('[data-grid-key]'))return;
+            if(event.key==='Escape'&&grid.selectedSet.size){event.stopPropagation();grid.clear();return;}
+            if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='a'){
+              event.preventDefault();event.stopPropagation();grid.selectAll(Boolean(event.target.closest('[data-working-folder]')));return;
+            }
+            if(grid.selectedSet.size&&(['Delete','Backspace','F2'].includes(event.key)||
+              ((event.ctrlKey||event.metaKey)&&['c','v','x','d'].includes(event.key.toLowerCase()))))event.stopPropagation();
           }}
           onContextMenu={event=>{
             if(!folderUnavailable&&activeBrowsePath&&
@@ -1679,7 +1715,7 @@ export const FolderNode = memo(function FolderNode({
         {topPane?<><div className="fl-rf-folder-chrome">{folderChrome}</div>{renderedPane}</>:null}
         <div data-folder-pane-main={pane&&!folderUnavailable?item.id:undefined} data-grid-drop-folder={workbenchPane&&!folderUnavailable?item.id:undefined} data-stage={intelView?.stage} className={isLensDimmed ? 'fl-rf-folder-body is-lens-dimmed' : 'fl-rf-folder-body'}>
           {!topPane&&folderChrome}
-          {workbenchPane && !folderUnavailable && grid.selectedSet.size>0 ? <div className="fl-grid-selection nodrag nopan" aria-label="文件选择操作">
+          {!folderUnavailable && grid.selectedSet.size>0 ? <div className="fl-grid-selection nodrag nopan" aria-label="文件选择操作">
             <span aria-live="polite">已选 {grid.selectedSet.size} 项</span>
             {grid.nativeFile&&actions.accessOriginalFile?<><button aria-label="打开原文件" title="使用系统默认应用打开" type="button"
               onClick={e=>{e.stopPropagation();if(grid.nativeFile)actions.accessOriginalFile?.(item.id,grid.nativeFile,'open');}}>打开</button>
@@ -1691,7 +1727,7 @@ export const FolderNode = memo(function FolderNode({
               onDragStart={e=>{e.preventDefault();e.stopPropagation();actions.exportOriginalFile?.(item.id,grid.nativeFiles);}}>拖出原文件</button>:null}
             <button type="button" aria-label="清除文件选择" onClick={e=>{e.stopPropagation();grid.clear();}}>清除</button>
           </div>:null}
-          {folderUnavailable ? <div className="fl-rf-folder-empty" role="status" data-workbench-path-status={pathStatus??'unavailable'}>
+          {folderUnavailable ? <div className="fl-rf-folder-empty nodrag nopan" tabIndex={-1} role="status" data-workbench-path-status={pathStatus??'unavailable'}>
             <span>{pathStatus==='unverified'?'目录路径待确认，已保留原引用':'目录暂不可用，已保留引用'}</span>
             <small title={workbenchPane?.path??item.sourcePath??undefined}>{workbenchPane?.path??item.sourcePath}</small>
             <button type="button" className="fl-btn nodrag nopan" disabled={retrying}
@@ -1699,7 +1735,7 @@ export const FolderNode = memo(function FolderNode({
                 else actions.updateItemMetadata(item.id,{scanRevision:scanRevision+1});}}>
               {retrying?'正在检查…':'重新检查路径'}</button>
           </div> : mainCount === 0 || previewList.length === 0 ? (
-            <div className="fl-rf-folder-empty">
+            <div className="fl-rf-folder-empty nodrag nopan" tabIndex={-1}>
               {lazyLoading || loadingFolders ? (
                 <span>{folderGrouped ? '正在读取子文件夹…' : '正在读取当前目录…'}</span>
               ) : previewList.length > 0 ? (
@@ -1713,8 +1749,8 @@ export const FolderNode = memo(function FolderNode({
               )}
             </div>
           ) : (
-            <div role={workbenchPane?'listbox':undefined} aria-label={workbenchPane?item.title+' 文件网格':undefined}
-              aria-multiselectable={workbenchPane?true:undefined} className={'fl-rf-folder-content nopan'+(allowBlankNodeDrag?'':' nodrag')}>
+            <div role="listbox" aria-label={item.title+' 文件网格'} tabIndex={-1}
+              aria-multiselectable className="fl-rf-folder-content nodrag nopan">
               {/* Proportional Hero Asset */}
               {heroChild ? (
                 <div className="fl-rf-folder-hero">

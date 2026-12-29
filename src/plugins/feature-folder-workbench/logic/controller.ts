@@ -8,9 +8,11 @@ import type { FolderWorkbenchDocument } from '../types';
 import { registerDiskHistoryRebaser } from '@core/file-tools/sync';
 import { rebaseWorkbenchHistory } from './sourcePathHistory';
 import { folderPathKey } from './layoutModel';
+import { expansionBlocker } from './expansionClearance';
+import { resizeEdge, resizeProportional } from './proportionalResize';
 import {
   createLayout, decodeLayout, layoutFrames, previewDrop, expandChild, removePane,
-  resizeOuter, resizeDivider, setPaneView,
+  resizeDivider, setPaneView,
   type WorkbenchLayout, type DropTarget, type FolderPane,
 } from './layout';
 
@@ -299,11 +301,21 @@ export function createWorkbenchController(ctx: Context) {
       const real=resolve(child,parentId);
       if (!real) return true;
       if (ids.has(real.id)) { ctx.canvasState.setSelection([real.id],false); return true; }
-      const next=expandChild(current,parentId,{kind:'folder',id:real.id,path:real.sourcePath!});
-      if (next!==current) {
-        commit(next,ctx.canvasState.getState().items.has(real.id)?[]:[real]);
+      let blocked=false;
+      const state=ctx.canvasState.getState();
+      const pane:FolderPane={kind:'folder',id:real.id,path:real.sourcePath!};
+      // Prefer the saved slot, then try other sides rather than moving free cards.
+      for (const side of [undefined,'bottom','right','left','top'] as const) {
+        const next=expandChild(current,parentId,pane,side);
+        if(next===current) continue;
+        if(expansionBlocker(current,next,state.items.values(),id=>id===real.id||ids.has(id)||hidden.has(id))) {
+          blocked=true; continue;
+        }
+        commit(next,state.items.has(real.id)?[]:[real]);
         ctx.canvasState.setSelection([real.id],false);
+        return true;
       }
+      if(blocked) ctx.ui.pushToast('无法展开：旁边有画布节点，请先留出空间。原布局未改变。','warning');
       return true;
     },
     isDropRegion(point) {const layout=getDocument();return Boolean(layout&&workbenchDropTarget(layout,point));},
@@ -468,7 +480,8 @@ export function createWorkbenchController(ctx: Context) {
     beginResize: (cleanup:()=>void)=>{cancel();releaseGesture=cleanup;},
     previewResize(layout:WorkbenchLayout,kind:'right'|'bottom'|'corner',point:Point2D) {
       if(layout!==getDocument())return;
-      setPreview({layout:resizeOuter(layout,kind==='bottom'?layout.width:point.x,kind==='right'?layout.height:point.y)});
+      setPreview({layout:kind==='corner' ? resizeProportional(layout,point.x,point.y) :
+        resizeEdge(layout,kind==='right'?'x':'y',kind==='right'?point.x:point.y)});
     },
     previewDivider(layout:WorkbenchLayout,id:string,coordinate:number) {if(layout===getDocument())setPreview({layout:resizeDivider(layout,id,coordinate)});},
     finishResize() {if(preview && preview.layout!==getDocument())commit(preview.layout); cancel();},

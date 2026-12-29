@@ -1,3 +1,5 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
+import { mediaPreview, showMetadata } from '../../services/filePreferences';
 import { memo, useRef } from 'react';
 import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
 import { useBrowserDrag } from '../../file-browser/components/useBrowserDrag';
@@ -47,6 +49,8 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
   onTransferToOpposite,
   onPromoteToProject,
 }: BrowserPreviewPanelProps) {
+  const [media] = mediaPreview.useValue();
+  const [metadata] = showMetadata.useValue();
   const pane = useRef<HTMLElement | null>(null);
   const native = canDragToWindows(bridge);
   const startDrag = useBrowserDrag(pane, currentPath, undefined,
@@ -68,15 +72,15 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
 
       {single ? (
         <div className="fl-bw-preview-body">
-          <div className="fl-bw-preview-media"
+          {media && <div className="fl-bw-preview-media"
             onDragStart={event => { if (native) event.preventDefault(); }}
             onPointerDown={event => startDrag(event, () => [single])}>
             <FileBrowserThumb ctx={ctx} bridge={bridge} item={single} className="fl-bw-preview-thumb" />
-          </div>
+          </div>}
           <h4 className="fl-bw-preview-name" title={single.name}>
-            {single.name}
+            <MiddleEllipsis text={single.name}/>
           </h4>
-          <dl className="fl-bw-preview-meta">
+          {metadata && <dl className="fl-bw-preview-meta">
             <dt>类型</dt>
             <dd>
               {single.isDir
@@ -101,7 +105,7 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
             <dd className="fl-bw-preview-path" title={single.path}>
               {single.path}
             </dd>
-          </dl>
+          </dl>}
 
           <div className="fl-bw-preview-actions">
             {!single.isDir ? (
@@ -179,7 +183,7 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
         </div>
       ) : (
         <div className="fl-bw-preview-body">
-          <h4 className="fl-bw-preview-name">{currentPath ? getPathLeaf(currentPath) : '浏览工作空间'}</h4>
+          <h4 className="fl-bw-preview-name">{currentPath ? <MiddleEllipsis text={getPathLeaf(currentPath)} title={currentPath}/> : "浏览工作空间"}</h4>
           {currentPath ? (
             <>
               <dl className="fl-bw-preview-meta">

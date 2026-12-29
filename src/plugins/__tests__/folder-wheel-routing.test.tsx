@@ -54,19 +54,39 @@ it('routes by the actual hovered branch, never by the other pane or by the enclo
   dispose();expect(event(focus.target,60).defaultPrevented).toBe(false);
   expect(canvas).toHaveBeenCalledTimes(6);
 });
-it('uses the closest real scrolling ancestor and passes the next wheel in the exhausted direction',()=>{
+it('contains wheel in the closest actual scroll viewport even at both exhausted ends',()=>{
   const {root,canvas,dispose}=fixture();
   const {region,scroller,target}=branch(root,200,90);
   geometry(region,100,220,30);
   expect(event(target,35).defaultPrevented).toBe(true);expect(scroller.scrollTop).toBe(100);
   expect(region.scrollTop).toBe(30);expect(canvas).not.toHaveBeenCalled();
-  event(target,35);expect(region.scrollTop).toBe(65);expect(scroller.scrollTop).toBe(100);
-  event(target,80);expect(region.scrollTop).toBe(120);expect(canvas).not.toHaveBeenCalled();
-  expect(event(target,10).defaultPrevented).toBe(false);expect(canvas).toHaveBeenCalledTimes(1);
-  event(target,-120);expect(scroller.scrollTop).toBe(0);expect(region.scrollTop).toBe(120);
-  event(target,-200);expect(region.scrollTop).toBe(0);
-  expect(event(target,-10).defaultPrevented).toBe(false);expect(canvas).toHaveBeenCalledTimes(2);
+  expect(event(target,35).defaultPrevented).toBe(true);
+  expect(event(target,80).defaultPrevented).toBe(true);
+  expect(region.scrollTop).toBe(30);expect(scroller.scrollTop).toBe(100);
+  expect(canvas).not.toHaveBeenCalled();
+  expect(event(target,-120).defaultPrevented).toBe(true);expect(scroller.scrollTop).toBe(0);
+  expect(event(target,-200).defaultPrevented).toBe(true);
+  expect(event(target,-10).defaultPrevented).toBe(true);
+  expect(scroller.scrollTop).toBe(0);expect(region.scrollTop).toBe(30);expect(canvas).not.toHaveBeenCalled();
+  // Content changes can remove the inner overflow. Now the enclosing actual
+  // scroll viewport (not a sibling) owns the wheel.
+  geometry(scroller,100,100);
+  expect(event(target,80).defaultPrevented).toBe(true);expect(region.scrollTop).toBe(110);
+  expect(canvas).not.toHaveBeenCalled();
   dispose();
+});
+it('contains wheel on top and bottom of one overflowing branch without affecting its independent sibling',()=>{
+  const {root,canvas,dispose}=fixture();
+  const focus=branch(root,350,0),main=branch(root,420,320);
+  expect(event(focus.target,-120).defaultPrevented).toBe(true);
+  expect(event(main.target,120).defaultPrevented).toBe(true);
+  expect(focus.scroller.scrollTop).toBe(0);expect(main.scroller.scrollTop).toBe(320);
+  expect(canvas).not.toHaveBeenCalled();
+  expect(event(main.target,-70).defaultPrevented).toBe(true);
+  expect(main.scroller.scrollTop).toBe(250);expect(focus.scroller.scrollTop).toBe(0);
+  expect(event(focus.target,70).defaultPrevented).toBe(true);
+  expect(focus.scroller.scrollTop).toBe(70);expect(main.scroller.scrollTop).toBe(250);
+  expect(canvas).not.toHaveBeenCalled();dispose();
 });
 it('preserves pinch modifiers and directional horizontal, line/page input',()=>{
   const {root,canvas,dispose}=fixture();
@@ -79,6 +99,17 @@ it('preserves pinch modifiers and directional horizontal, line/page input',()=>{
   event(target,1,{deltaMode:2});expect(scroller.scrollTop).toBe(216);
   event(target,30,{shiftKey:true});expect(scroller.scrollLeft).toBe(30);expect(scroller.scrollTop).toBe(216);
   event(target,1,{deltaX:40});expect(scroller.scrollLeft).toBe(70);
+  event(target,0,{deltaX:600});expect(scroller.scrollLeft).toBe(400);
+  expect(event(target,0,{deltaX:25}).defaultPrevented).toBe(true);
+  expect(scroller.scrollLeft).toBe(400);expect(scroller.scrollTop).toBe(216);
+  event(target,0,{deltaX:-500});expect(scroller.scrollLeft).toBe(0);
+  expect(event(target,-25,{shiftKey:true}).defaultPrevented).toBe(true);
+  expect(scroller.scrollLeft).toBe(0);
+  // A vertical-only viewport contains Shift/trackpad input on the unavailable
+  // axis rather than allowing a surprising canvas zoom.
+  geometry(scroller,100,800,216);
+  expect(event(target,0,{deltaX:30}).defaultPrevented).toBe(true);
+  expect(scroller.scrollTop).toBe(216);expect(scroller.scrollLeft).toBe(0);
   expect(canvas).toHaveBeenCalledTimes(2);
   expect(folderWheelIntent({deltaX:0,deltaY:0,deltaMode:0,shiftKey:false,ctrlKey:false,metaKey:false})).toBeNull();
   dispose();

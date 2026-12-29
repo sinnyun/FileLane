@@ -7,6 +7,10 @@ export interface SettingsSection {
   id: string;
   title: string;
   order?: number;
+  description?: string;
+  keywords?: readonly string[];
+  backup?: { read: () => unknown; prepare: (value: unknown) => () => void };
+  reset?: () => void;
   fields?: readonly SettingField[];
   component?: ComponentType<{ ctx: Context }>;
 }

@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { getProjectIntelligenceLike } from '../logic/intelMerge';
 import { ObjectLinks } from './ObjectLinks';
 import type { Context } from 'cordis';
@@ -270,9 +271,7 @@ export function BottomLineagePanel({
       >
         <div className="fl-rf-lineage-card-head">
           <LineageThumb ctx={ctx} item={node.item} />
-          <span className="fl-rf-lineage-card-title" title={node.item.title}>
-            {node.item.title}
-          </span>
+          <MiddleEllipsis className="fl-rf-lineage-card-title" text={node.item.title}/>
           <span className="fl-rf-lineage-hop">{hopLabel}</span>
         </div>
         {node.parentDirLabel ? (
@@ -365,9 +364,7 @@ export function BottomLineagePanel({
             {materialDetails && <button type="button" role="tab" aria-selected={mode==='materials'} className="fl-rf-quick-pill" onClick={()=>setMode('materials')}>物料详情</button>}
             {ctx && <button type="button" role="tab"  aria-selected={mode === 'objects'} className="fl-rf-quick-pill" onClick={()=>setMode('objects')}>文件关系</button>}
           </div>
-          <span className="fl-rf-bottom-lineage-center"  title={centerItem?.title ?? '未选择对象'}>
-            {centerItem ? `中心：${centerItem.title}` : '未选择对象'}
-          </span>
+          <MiddleEllipsis className="fl-rf-bottom-lineage-center" text={centerItem ? `中心：${centerItem.title}` : '未选择对象'} title={centerItem?.title ?? '未选择对象'}/>
           <button
             type="button"
             className={pinnedCenterId ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
@@ -518,7 +515,7 @@ export function BottomLineagePanel({
                                 style={{ background: layerMeta.color }}
                               />
                               <span className="fl-rf-lineage-edge-names">
-                                {src?.title ?? edge.sourceId} → {dst?.title ?? edge.targetId}
+                                <MiddleEllipsis className="fl-rf-relation-filename" text={src?.title ?? edge.sourceId}/> → <MiddleEllipsis className="fl-rf-relation-filename" text={dst?.title ?? edge.targetId}/>
                               </span>
                                {edge.id.startsWith('object-link:') ? <button className="fl-rf-lineage-mini-btn" onClick={()=>setMode('objects')}>{edge.label} · 文件关系</button> : intelMeta ? (
                                 <>
@@ -648,9 +645,7 @@ export function BottomLineagePanel({
                       <div key={cmp.id} onPointerDown={(event) => dragFile(event, cmp)} className="fl-rf-lineage-compare-card">
                         <div className="fl-rf-lineage-card-head">
                           <LineageThumb ctx={ctx} item={cmp} />
-                          <span className="fl-rf-lineage-card-title" title={cmp.title}>
-                            {cmp.title}
-                          </span>
+                          <MiddleEllipsis className="fl-rf-lineage-card-title" text={cmp.title}/>
                           <span className="fl-rf-lineage-cmp-badge">对照</span>
                         </div>
                         <div className="fl-rf-lineage-card-actions">
@@ -707,8 +702,8 @@ export function BottomLineagePanel({
                     }
                     onClick={() => setSelectedPairKey(grp.key)}
                   >
-                    <span className="truncate">
-                      {grp.sourceDirLabel} → {grp.targetDirLabel}
+                    <span className="fl-rf-dirpair-filenames">
+                      <MiddleEllipsis className="fl-rf-relation-filename" text={grp.sourceDirLabel}/> → <MiddleEllipsis className="fl-rf-relation-filename" text={grp.targetDirLabel}/>
                     </span>
                     <span className="fl-rf-dirpair-count">{grp.pairs.length}</span>
                   </button>

@@ -442,6 +442,8 @@
 }
 
 .fl-fb-root .fl-fb-card-title {
+  width: 100%;
+  min-width: 0;
   font-size: 12px;
   font-weight: 500;
 }
@@ -488,6 +490,7 @@
 }
 
 .fl-fb-root .fl-fb-grid[data-view='list'] .fl-fb-card-title {
+  width: auto;
   padding: 0;
   flex: 1 1 0;
 }
@@ -520,6 +523,9 @@
 /* ── Details Table View ── */
 .fl-fb-root .fl-fb-details-table {
   width: 100%;
+  /* Reserve name space before metadata, even in split-pane widths. At very
+     narrow sizes the existing scroll surface exposes all columns horizontally. */
+  min-width: 344px;
   border-collapse: collapse;
   font-size: 12px;
   table-layout: fixed;
@@ -559,16 +565,20 @@
   background: var(--fl-accent-soft);
 }
 
+.fl-fb-root .fl-fb-col-name {
+  width: auto; /* take the remaining width */
+}
+
 .fl-fb-root .fl-fb-col-size {
-  width: 100px;
+  width: clamp(60px, 14%, 100px);
 }
 
 .fl-fb-root .fl-fb-col-type {
-  width: 100px;
+  width: clamp(54px, 13%, 100px);
 }
 
 .fl-fb-root .fl-fb-col-date {
-  width: 142px;
+  width: clamp(88px, 23%, 142px);
 }
 
 .fl-fb-root .fl-fb-row {
@@ -625,6 +635,8 @@
 }
 
 .fl-fb-root .fl-fb-row-name {
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -641,6 +653,17 @@
   border: 1px solid var(--fl-border);
   color: var(--fl-text-muted);
   flex-shrink: 0;
+}
+
+/* A long status badge must not consume the name's allocated column. */
+.fl-fb-root .fl-fb-row-name-cell .fl-fb-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 35%;
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fl-fb-root .fl-fb-badge.is-accent {

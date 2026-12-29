@@ -30,6 +30,9 @@ export interface CollapsedChild {
   readonly path: string;
   readonly side: Side;
   readonly ratio: number;
+  /** Last visible grid size; legacy v1 records have only a ratio. */
+  readonly size?: Size;
+  readonly anchorId?: string;
 }
 export interface FolderPane {
   readonly kind: 'folder';
@@ -47,6 +50,9 @@ export interface Split {
   readonly cut: number;
   /** Only top-level splits have a gap; omitted in legacy and internal splits. */
   readonly gap?: typeof TOP_LEVEL_GAP;
+  /** First minus second cross-axis span. A shorter row/column ends at its
+   * original grid boundary instead of stretching when its neighbor grows. */
+  readonly crossDifference?: number;
   readonly first: WorkbenchTree;
   readonly second: WorkbenchTree;
 }
@@ -112,14 +118,17 @@ export const splitGap = (split: Split): number => split.gap ?? 0;
 
 export function splitRects(rect: Rect, split: Split): [Rect, Rect] {
   const gap = splitGap(split);
+  const difference = split.crossDifference ?? 0;
+  const firstInset = Math.max(0, -difference);
+  const secondInset = Math.max(0, difference);
   return split.axis === 'x'
     ? [
-        { ...rect, width: split.cut },
-        { ...rect, x: rect.x + split.cut + gap, width: rect.width - split.cut - gap },
+        { ...rect, width: split.cut, height: rect.height - firstInset },
+        { ...rect, x: rect.x + split.cut + gap, width: rect.width - split.cut - gap, height: rect.height - secondInset },
       ]
     : [
-        { ...rect, height: split.cut },
-        { ...rect, y: rect.y + split.cut + gap, height: rect.height - split.cut - gap },
+        { ...rect, height: split.cut, width: rect.width - firstInset },
+        { ...rect, y: rect.y + split.cut + gap, height: rect.height - split.cut - gap, width: rect.width - secondInset },
       ];
 }
 
@@ -147,7 +156,13 @@ export function fitCuts(tree: WorkbenchTree, rect: Rect): WorkbenchTree {
   const extent = along(rect, tree.axis) - splitGap(tree);
   const cut = clamp(tree.cut, along(minimum(tree.first), tree.axis),
     extent - along(minimum(tree.second), tree.axis));
-  const adjusted = cut === tree.cut ? tree : { ...tree, cut };
+  const other = tree.axis === 'x' ? 'y' : 'x';
+  const span = along(rect, other);
+  const diff = tree.crossDifference ?? 0;
+  const crossDifference = clamp(diff, along(minimum(tree.first), other) - span,
+    span - along(minimum(tree.second), other));
+  const adjusted = cut === tree.cut && diff === crossDifference ? tree :
+    { ...tree, cut, ...(crossDifference !== diff ? { crossDifference } : {}) };
   const [a, b] = splitRects(rect, adjusted);
   const first = fitCuts(tree.first, a);
   const second = fitCuts(tree.second, b);

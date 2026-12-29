@@ -96,6 +96,7 @@ pub fn start_scan(
         run_scan_blocking(
             task_id,
             root_path,
+            req.excluded_dirs,
             initial_window_limit,
             max_chunk_size,
             arena,
@@ -112,6 +113,7 @@ pub fn start_scan(
 fn run_scan_blocking(
     task_id: String,
     root_path: String,
+    excluded_dirs: Vec<String>,
     initial_window_limit: usize,
     max_chunk_size: usize,
     arena: SharedIndexArena,
@@ -149,12 +151,12 @@ fn run_scan_blocking(
 
     let walker_handle = std::thread::spawn(move || {
         #[cfg(windows)]
-        if let Some(dir)=cache && super::incremental::stream(&walker_root,&dir,&walker_cancel,&tx){return}
+        if excluded_dirs.is_empty() && let Some(dir)=cache && super::incremental::stream(&walker_root,&dir,&walker_cancel,&tx){return}
         #[cfg(not(windows))]
         let _=cache;
         walk_streaming(
             &walker_root,
-            WalkPolicy::workspace_index(),
+            WalkPolicy { excluded_dirs, ..WalkPolicy::workspace_index() },
             walker_cancel,
             move |entry| {
                 let raw = RawScannedEntry {

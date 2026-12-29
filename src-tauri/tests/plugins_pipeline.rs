@@ -150,6 +150,7 @@ async fn fs_scan_is_non_blocking_and_queryable() {
     let root_path = scan_dir.path().to_string_lossy().into_owned();
 
     let scan_req = ScanDirectoryRequest {
+        excluded_dirs: Vec::new(),
         root_path: root_path.clone(),
         initial_window_limit: Some(100),
         max_chunk_size: Some(25),
@@ -558,6 +559,7 @@ async fn fs_list_children_returns_shallow_paginated_entries_and_ignores_lane_dir
         .invoke(
             commands::FS_SCAN_DIRECTORY,
             serde_json::to_value(ScanDirectoryRequest {
+                excluded_dirs: Vec::new(),
                 root_path: root_path.clone(),
                 initial_window_limit: Some(500),
                 max_chunk_size: Some(200),
@@ -673,6 +675,7 @@ async fn bench_real_folder_pipeline() {
         .invoke(
             commands::FS_SCAN_DIRECTORY,
             serde_json::to_value(ScanDirectoryRequest {
+                excluded_dirs: Vec::new(),
                 root_path: target.clone(),
                 initial_window_limit: Some(500),
                 max_chunk_size: Some(200),
@@ -1276,6 +1279,7 @@ async fn project_intelligence_returns_default_rules_and_analyzes_indexed_project
         .invoke(
             commands::FS_SCAN_DIRECTORY,
             serde_json::to_value(ScanDirectoryRequest {
+                excluded_dirs: Vec::new(),
                 root_path: root_path.clone(),
                 initial_window_limit: Some(100),
                 max_chunk_size: Some(50),

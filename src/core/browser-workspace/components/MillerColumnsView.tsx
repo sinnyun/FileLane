@@ -1,3 +1,5 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
+import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
 import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
 import { useBrowserDrag } from '../../file-browser/components/useBrowserDrag';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
@@ -116,6 +118,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   pendingSelectPath,
   onPendingSelectConsumed,
 }: MillerColumnsViewProps) {
+  const [showExtensions] = extensions.useValue();
   const completePath = useCallback(async (query:string) => {
     if(!kernel.bridge.isTauri?.())return [];
     return (await kernel.bridge.invoke(IPC_COMMANDS.FS_TOOLS,{op:'complete',query,hidden:showHidden})).paths ?? [];
@@ -201,7 +204,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
       const input = renameInputRef.current;
       if (!input) return;
       input.focus();
-      const stem = getFileStem(target.name, target.isDir);
+      const stem = selectExtension.value ? target.name : getFileStem(target.name, target.isDir);
       input.setSelectionRange(0, stem.length);
     }, 0);
   }, [renamingItemId, allLoadedItems]);
@@ -236,7 +239,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
         target.tagName === 'TEXTAREA' ||
         target.tagName === 'SELECT' ||
         target.isContentEditable);
-    if (e.key === 'F5') {
+    if (shortcuts.refresh.matches(e)) {
       e.preventDefault();
       onRefresh();
       return;
@@ -244,7 +247,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     if (isEditable) return;
 
     const picked = selectedItem ? [selectedItem] : [];
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+    if (shortcuts.create.matches(e)) {
       if (currentPath) {
         e.preventDefault();
         onCreateFolder(currentPath);
@@ -280,7 +283,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
       onPaste?.(selectedItem?.isDir ? selectedItem.path : currentPath);
       return;
     }
-    if (e.key === 'F2' && selectedItem) {
+    if (shortcuts.rename.matches(e) && selectedItem) {
       e.preventDefault();
       onRenameRequest?.(selectedItem);
       return;
@@ -425,7 +428,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                 className={isLastCol ? 'fl-bw-column is-active' : 'fl-bw-column'}
               >
                 <div className="fl-bw-column-header" title={seg.path}>
-                  <span className="truncate">{seg.label}</span>
+                  <MiddleEllipsis className="truncate" text={seg.label} title={seg.path} style={{flex:"1 1 0"}}/>
                   {rawEntries.length<(totals.get(key)??0)?<button className="fl-bw-btn" disabled={isLoading} onClick={()=>void loadNext(key,seg.path,rawEntries)}>更多 {rawEntries.length}/{totals.get(key)}</button>:<small>{filtered.length}</small>}
                 </div>
                 <div
@@ -507,14 +510,15 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                           }}
                           onContextMenu={(e) => openColumnMenu(item, seg.path, e)}
                           onKeyDown={(e) => {
-                            if (e.key === ' ' && !isDir) {
+                            if (shortcuts.preview.matches(e) && !isDir && isSelected) {
                               e.preventDefault();
-                              onQuickLook(item);
+                              e.stopPropagation();
+                              if(!e.repeat)onQuickLook(item);
                             }
                           }}
                         >
                           {isDir ? <FolderIcon size={13} /> : <FileIcon size={13} />}
-                          <span className="fl-bw-col-item-name">{entry.name}</span>
+                          <MiddleEllipsis className="fl-bw-col-item-name" text={showExtensions ? entry.name : getFileStem(entry.name, isDir)} title={entry.name} aria-label={entry.name}/>
                           {isDir ? (
                             <ChevronRightIcon size={11} />
                           ) : (

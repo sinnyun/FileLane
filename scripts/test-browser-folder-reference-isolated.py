@@ -25,7 +25,7 @@ parser.add_argument("--edge-routes",action="store_true",help="Also verify per-pr
 parser.add_argument("--wheel",action="store_true",help="Also verify native wheel routing at small folders, internal overflow, scroll bounds and blank canvas")
 parser.add_argument("--edge-only",action="store_true",help="Resume a prior verified synthetic fixture for the native edge test only")
 parser.add_argument("--wheel-only",action="store_true",help="Resume a prior verified synthetic fixture for the native wheel test only")
-parser.add_argument("--blank-drag",action="store_true",help="Also test real selected folder blank-area dragging")
+parser.add_argument("--blank-drag",action="store_true",help="Also test file marquee and explicit folder-title dragging")
 parser.add_argument("--drag-only",action="store_true",help="Resume a prior verified synthetic fixture for blank-area dragging only")
 parser.add_argument("--external-badge",action="store_true",help="Also verify new external-folder distinct visuals, joining workbench, and cold reload")
 parser.add_argument("--badge-only",action="store_true",help="Resume the synthetic fixture for external-folder badge verification only")
@@ -543,8 +543,9 @@ async def wheel_case(page,out):
         while (await state(loc))["top"]>1:
             old=await state(loc);n=await wheel(loc,which,-120)
             assert n["top"]<old["top"] and await stable_camera(page)==cam
-        z=await zoom();n=await wheel(loc,which,-120);await stable_camera(page)
-        assert n["top"]<1 and await zoom()>z
+        n=await wheel(loc,which,-120)
+        assert n["top"]<1 and await stable_camera(page)==cam
+        assert (await state(other))["top"]==other_initial["top"]
         # Refitting only now is explicit, outside the tested gesture.
         await page.locator(".react-flow__controls-fitview").click();await stable_camera(page)
         cam=await stable_camera(page)
@@ -556,9 +557,10 @@ async def wheel_case(page,out):
             assert await stable_camera(page)==cam,"Same wheel both moved internal grid and canvas"
         bottom=await state(loc)
         assert bottom["max"]-bottom["top"]<1
-        z=await zoom();n=await wheel(loc,which,120);await stable_camera(page)
-        assert n["max"]-n["top"]<1 and await zoom()<z
-        print("WHEEL",which,"internal both dirs, top/bottom canvas handoff",initial,bottom,flush=True)
+        n=await wheel(loc,which,120)
+        assert n["max"]-n["top"]<1 and await stable_camera(page)==cam
+        assert (await state(other))["top"]==other_initial["top"]
+        print("WHEEL",which,"internal both dirs, top/bottom contained without canvas zoom",initial,bottom,flush=True)
         # Reset the internal list using real wheel in the other direction,
         # so the next collection truly starts at its own zero.
         await page.locator(".react-flow__controls-fitview").click();await stable_camera(page)
@@ -624,7 +626,7 @@ async def wheel_case(page,out):
     z=await zoom();await page.mouse.wheel(0,120);await stable_camera(page);assert await zoom()<z
     assert document(a)["items"]==before["items"] and document(a)["relations"]==before["relations"]
     verify_source_files(json.loads((out/"source-before.json").read_text(encoding="utf8")),fingerprints(FIXTURE["root"]))
-    print("WHEEL PASS: no-overflow and blank canvas zoom both directions, independent main/focus scroll both directions, boundary handoff with no double effect",flush=True)
+    print("WHEEL PASS: no-overflow and blank canvas zoom both directions, independent main/focus scroll both directions, edge containment with no canvas zoom or double effect",flush=True)
 
 async def run_divider(page,out):
     from filelane_transparent_divider_acceptance import run

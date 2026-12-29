@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from 'react';
 import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
 import LayersIcon from 'kubai-icons-react/line/icons/layers';
@@ -422,7 +423,7 @@ export function QuickPeekPopover({
                     >
                       +引用
                     </button>
-                    <span className="fl-rf-quickpeek-img-name truncate">{child.title}</span>
+                    <MiddleEllipsis className="fl-rf-quickpeek-img-name" text={child.title}/>
                   </div>
                 );
               }}

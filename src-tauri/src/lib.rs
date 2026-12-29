@@ -141,6 +141,16 @@ fn init_tracing() {
 /// (e.g. `--elevated-ntfs-lock <manifest.json> <result.json>`) and run it before
 /// initializing Tauri/WebView2.
 pub fn try_run_elevated_helper() -> Option<i32> {
+    // Internal helper arguments are never interpreted as a normal app launch,
+    // even when malformed or when the project-library feature is absent.
+    let args: Vec<_> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "--elevated-ntfs-lock") && args.len() != 4 {
+        return Some(2);
+    }
+    #[cfg(not(all(windows, feature = "plugin-project-library")))]
+    if args.get(1).is_some_and(|a| a == "--elevated-ntfs-lock") {
+        return Some(2);
+    }
     #[cfg(all(windows, feature = "plugin-project-library"))]
     {
         return plugins::project_library::archive::lock::try_run_elevated_cli();
@@ -153,11 +163,15 @@ pub fn try_run_elevated_helper() -> Option<i32> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    let Some(admin_mode) = core::admin_mode::AdminMode::startup(context.config()) else {
+        return;
+    };
     init_tracing();
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
+        .setup(move |app| {
             let cache_dir = app
                 .path()
                 .app_cache_dir()
@@ -191,6 +205,7 @@ pub fn run() {
                 Arc::new(TauriQuickAccessProvider::new(app.handle().clone())),
             );
 
+            admin_mode.clone().register(&kernel);
             let boot_kernel = Arc::clone(&kernel);
             tauri::async_runtime::spawn(async move {
                 if let Err(err) = boot_kernel.boot_configured_plugins().await {
@@ -203,7 +218,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![ipc_invoke]);
 
-    let app = match builder.build(tauri::generate_context!()) {
+    let app = match builder.build(context) {
         Ok(app) => app,
         Err(err) => {
             tracing::error!(error = %err, "error while building FileLane Tauri application");

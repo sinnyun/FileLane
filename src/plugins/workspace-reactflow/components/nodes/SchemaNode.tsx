@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { Position } from '@xyflow/react';
 import type { CanvasItem } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
@@ -52,9 +53,7 @@ export function SchemaNode({ item, schema, selected = false, lineageRole }: Sche
           style={{ height: schema.headerHeight }}
         >
           <span className="fl-rf-kind-pill fl-rf-kind-pill--schema">{schema.kindLabel}</span>
-          <span className="fl-rf-schema-title truncate" title={schema.title}>
-            {schema.title}
-          </span>
+          <MiddleEllipsis className="fl-rf-schema-title" text={schema.title}/>
         </DatabaseSchemaNodeHeader>
         <DatabaseSchemaNodeBody className="fl-rf-schema-rows">
           {schema.rows.map((row) => {

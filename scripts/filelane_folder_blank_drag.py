@@ -1,4 +1,4 @@
-"""Private native smoke for actual selected-folder blank-region dragging."""
+"""Private native smoke for blank-region file marquee and explicit folder-title dragging."""
 import json
 from playwright.async_api import expect
 
@@ -17,7 +17,7 @@ async def run(page,out,api):
         else:
             await title.click()
         await expect(page.locator(f'.react-flow__node[data-id="{id_}"].selected')).to_have_count(1,timeout=7000)
-        await expect(n.locator(".fl-rf-folder-split")).to_have_attribute("data-folder-blank-drag","layout" if id_.startswith("existing-managed") else "native")
+        await expect(n.locator(".fl-rf-folder-split")).to_have_attribute("data-folder-blank-marquee","true")
         return n
     async def region_point(n,id_,focus=False):
         selector=".fl-working .fl-rf-folder-content" if focus else ".fl-rf-folder-body .fl-rf-folder-content"
@@ -34,32 +34,53 @@ async def run(page,out,api):
                     print("BLANK target",id_,focus,actual,xy,flush=True)
                     return xy
         raise AssertionError(f"Cannot expose true blank {'focus' if focus else 'main'} region of {id_}")
-    async def pointer(start,end,cancel=False,preview=False):
+    async def pointer(start,end,cancel=False,preview=False,marquee=False):
         await page.mouse.move(*start);await page.mouse.down()
         try:
             await page.mouse.move(*end,steps=14)
             if preview:
                 await expect(page.get_by_test_id("workbench-preview")).to_be_visible(timeout=7000)
                 await page.screenshot(path=out/"24-folder-managed-preview.png")
+            if marquee:
+                await expect(page.locator("[data-marquee-overlay]")).to_be_visible(timeout=7000)
+                assert await page.get_by_test_id("workbench-preview").count()==0
             if cancel:await page.keyboard.press("Escape")
         finally:await page.mouse.up()
-    async def move_free(id_,use_focus,image):
+    async def marquee_files(id_,use_focus,image):
         n=await selected(id_)
         old=api.document(a);start=await region_point(n,id_,use_focus)
-        viewport=await canvas.bounding_box();assert viewport
-        dx=-45 if start[0]+65>viewport["x"]+viewport["width"] else 45
-        target=(start[0]+dx,start[1]+20)
+        area=n.locator((".fl-working" if use_focus else ".fl-rf-folder-body")+" .fl-rf-folder-content").first
+        tiles=area.locator("[data-grid-key]")
+        target=key=None
+        for i in range(await tiles.count()):
+            tile=tiles.nth(i);b=await tile.bounding_box()
+            if not b:continue
+            xy=(b["x"]+b["width"]*.5,b["y"]+b["height"]*.5)
+            hit=await page.evaluate("([x,y]) => document.elementFromPoint(x,y)?.closest('[data-grid-key]')?.dataset.gridKey",xy)
+            if hit and abs(xy[0]-start[0])>8 and abs(xy[1]-start[1])>8:
+                target,key=xy,hit;break
+        assert target and key,"No visible file for actual marquee"
         camera=await api.stable_camera(page)
-        await pointer(start,target)
-        after=await api.persist(page,a,lambda d:at(d,id_)["position"]!=at(old,id_)["position"])
-        assert after["relations"]==old["relations"]
-        assert at(after,id_)["size"]==at(old,id_)["size"]
-        assert at(after,id_)["metadata"]==at(old,id_)["metadata"]
-        assert all(at(after,i["id"])["position"]==i["position"] for i in old["items"] if i["id"]!=id_)
+        await pointer(start,target,marquee=True)
+        await expect(area.locator("[data-grid-selected=true]").first).to_be_visible(timeout=7000)
+        assert key in await area.locator("[data-grid-selected=true]").evaluate_all("els=>els.map(e=>e.dataset.gridKey)")
+        await page.wait_for_timeout(500)
+        after=api.document(a)
+        assert after["relations"]==old["relations"] and after["extensions"]==old["extensions"]
+        assert all(at(after,i["id"])["position"]==i["position"] for i in old["items"])
         assert await api.stable_camera(page)==camera
         await page.screenshot(path=out/image)
-    await move_free("existing-free-ref",False,"22-folder-blank-main-drag.png")
-    await move_free("wheel-mix-upper",True,"23-folder-blank-focus-drag.png")
+    await marquee_files("existing-free-ref",False,"22-folder-marquee-main.png")
+    await marquee_files("wheel-mix-upper",True,"23-folder-marquee-focus.png")
+    await marquee_files("existing-managed-ref",False,"24-folder-marquee-managed.png")
+    # Free folders still move with their own title, never by sweeping the files.
+    free=await selected("existing-free-ref");box=await free.locator(".fl-rf-folder-title").first.bounding_box();assert box
+    start=(box["x"]+box["width"]*.45,box["y"]+box["height"]*.5)
+    old=api.document(a);camera=await api.stable_camera(page)
+    await pointer(start,(start[0]+35,start[1]+18))
+    after=await api.persist(page,a,lambda d:at(d,"existing-free-ref")["position"]!=at(old,"existing-free-ref")["position"])
+    assert after["relations"]==old["relations"] and await api.stable_camera(page)==camera
+    assert all(at(after,i["id"])["position"]==i["position"] for i in old["items"] if i["id"]!="existing-free-ref")
     # The selected folder's overflow scrollbar is not a drag surface.
     scroll_node=await selected("wheel-mix-upper")
     grid=scroll_node.locator(".fl-rf-folder-body .fl-rf-folder-grid--virtual").first
@@ -102,9 +123,10 @@ async def run(page,out,api):
     assert added(fresh)[-1]["metadata"].get("isRef") is True
     assert at(fresh,"existing-free-ref")["position"]==original_position
     await page.screenshot(path=out/"24b-folder-file-card-reference.png")
-    # Managed partition blank uses the managed layout route, not free node drag.
+    # Managed partition movement is now explicit: drag its title, not its file region.
     managed=await selected("existing-managed-ref")
-    start=await region_point(managed,"existing-managed-ref")
+    box=await managed.locator(".fl-rf-folder-title").first.bounding_box();assert box
+    start=(box["x"]+box["width"]*.5,box["y"]+box["height"]*.5)
     target_box=await node("existing-managed-ref-2").bounding_box();assert target_box
     end=(target_box["x"]+target_box["width"]*.5,target_box["y"]+target_box["height"]*.5)
     before=api.document(a);camera=await api.stable_camera(page)
@@ -118,7 +140,8 @@ async def run(page,out,api):
     # Repeat the same physically verified managed gesture, this time releasing
     # onto the other pane so the controller genuinely commits a swap.
     managed=await selected("existing-managed-ref")
-    start=await region_point(managed,"existing-managed-ref")
+    box=await managed.locator(".fl-rf-folder-title").first.bounding_box();assert box
+    start=(box["x"]+box["width"]*.5,box["y"]+box["height"]*.5)
     target_box=await node("existing-managed-ref-2").bounding_box();assert target_box
     end=(target_box["x"]+target_box["width"]*.5,target_box["y"]+target_box["height"]*.5)
     await pointer(start,end,preview=True)
@@ -132,4 +155,4 @@ async def run(page,out,api):
     restored=await api.persist(page,a,lambda d:d["extensions"]==before["extensions"])
     assert {i["id"]:i["position"] for i in restored["items"]}=={i["id"]:i["position"] for i in before["items"]}
     api.verify_source_files(json.loads((out/"source-before.json").read_text(encoding="utf8")),api.fingerprints(api.FIXTURE["root"]))
-    print("BLANK DRAG PASS: physical selected free folder main/focus blank moves only folder; card creates original reference; managed preview cancel, exact source files",flush=True)
+    print("MARQUEE PASS: free/managed main and focus blanks select actual files without folder movement; title drags and managed swap/Escape remain independent, original file reference preserved",flush=True)

@@ -1,3 +1,5 @@
+import { selectExtension } from '../services/filePreferences';
+import { getFileStem } from '../file-browser/logic/format';
 import { useContext, type ReactNode } from 'react';
 import type { FrontendKernel } from '../kernel/kernel';
 import { Operations, useOperations } from './useFileOperations';
@@ -32,7 +34,12 @@ function FileOperationsHost({ kernel, children }: ScopeProps) {
           aria-label="名称"
           placeholder={dialog.item ? '输入新名称' : '输入文件夹名称…'}
           value={dialog.name}
-          onFocus={(e) => e.target.select()}
+          onFocus={(e) => {
+            const end = dialog.item && !selectExtension.value
+              ? getFileStem(dialog.name, dialog.item.isDir).length
+              : dialog.name.length;
+            e.target.setSelectionRange(0, end);
+          }}
           onChange={(e) => setDialog({ ...dialog, name: e.target.value })}
         />
         <div className="fl-bw-modal-actions">

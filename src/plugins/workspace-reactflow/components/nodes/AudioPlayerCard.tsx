@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { CanvasItem } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
@@ -115,7 +116,7 @@ export function AudioPlayerCard({ item, selected, lineageRole }: AudioPlayerCard
             })}
           </div>
           <div className="fl-rf-audio-meta">
-            <span className="truncate">{item.title}</span>
+            <MiddleEllipsis className="fl-rf-audio-file-name" text={item.title}/>
             <span className="fl-rf-audio-time">
               {formatSeconds(elapsed)} / {formatSeconds(totalSec)}
             </span>

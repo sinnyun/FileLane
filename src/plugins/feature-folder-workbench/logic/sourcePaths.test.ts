@@ -71,7 +71,8 @@ describe('confirmed directory hierarchy path synchronization',()=>{
       'H-independent':['F:/project/B/history',null],A:[A.path,null],B:[B.path,null],C:[C.path,null],
     });
     expect(find(result.layout,'H').pane.view?.scrollTop).toBe(50);
-    expect(find(result.layout,'C').rect).toEqual(find(old,'C').rect);
+    const c=find(old,'C').rect;
+    expect(find(result.layout,'C').rect).toEqual({...c,x:c.x+320});
     expect(new Set(layoutFrames(result.layout).panes.map(f=>f.pane.id))).toEqual(new Set(layoutFrames(old).panes.map(f=>f.pane.id)));
     valid(result.layout);
   });
@@ -97,7 +98,7 @@ describe('confirmed directory hierarchy path synchronization',()=>{
     const result=rebase(closed,{[H.path]:'F:/project/B/history'},{H:'A'},[folder('H',H.path)]);
     expect(result.closed).toEqual({H:'B'});
     expect(find(result.layout,'A').pane.collapsed?.some(e=>e.path===H.path)).toBe(false);
-    expect(find(result.layout,'B').pane.collapsed).toContainEqual({path:'F:/project/B/history',side:'bottom',ratio:.5});
+    expect(find(result.layout,'B').pane.collapsed).toEqual([{...find(closed,'A').pane.collapsed![0]!,path:'F:/project/B/history'}]);
     const opened=expandChild(result.layout,'B',pane('H','F:/project/B/history'));
     expect(find(opened,'H').parentId).toBe('B');
     valid(opened);

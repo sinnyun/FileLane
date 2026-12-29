@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -76,7 +77,7 @@ export function WorkbenchPaneMenu({ id, title, nested, focused, onFocus, onRemov
           }
         } else { e.stopPropagation(); }
       }}>
-      <div className="fl-wb-menu-label" title={title}>{title}</div>
+      <MiddleEllipsis className="fl-wb-menu-label" text={title}/>
       <button type="button" aria-label={focused ? '退出聚焦' : '聚焦'}
         onClick={event => { closeAndReturn(); onFocus(event); }}>{focused ? '退出聚焦' : '聚焦此分区'}</button>
       {[roleAction,relationAction].map(action=>action?<button type="button" key={action.label} onClick={()=>{closeAndReturn();action.run();}}>{action.label}</button>:null)}

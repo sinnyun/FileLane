@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
 import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
@@ -522,7 +523,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
               <FolderIcon size={13} />
             )}
           </span>
-          <span className="fl-tree-label truncate">{node.title}</span>
+          <MiddleEllipsis className="fl-tree-label truncate" text={node.title} title={node.item.sourcePath??node.title}/>
           {node.childCount > 0 ? <span className="fl-tree-count">{node.childCount}</span> : null}
           {isSubfolder && node.parentFolderId ? (
             node.isExpandedOnCanvas ? (

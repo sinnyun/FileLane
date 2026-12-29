@@ -1,3 +1,4 @@
+import { defaultView, defaultSort, defaultDirection, defaultGroup, defaultZoom, restoreTabs } from './tabSettings';
 import {
   createNavigationHistory,
   defaultNormalizePath,
@@ -37,11 +38,11 @@ export function createDefaultTab(path = ''): BrowserTabState {
     id: makeTabId(),
     path,
     history: createNavigationHistory(path),
-    viewMode: 'details',
-    sortBy: 'name',
-    sortDir: 'asc',
-    groupBy: 'none',
-    zoom: 140,
+    viewMode: defaultView.value,
+    sortBy: defaultSort.value,
+    sortDir: defaultDirection.value,
+    groupBy: defaultGroup.value,
+    zoom: defaultZoom.value,
     query: '',
   };
 }
@@ -78,7 +79,7 @@ export function loadBrowserWorkspaceState(): BrowserWorkspaceState {
     const parsed = JSON.parse(raw) as Partial<BrowserWorkspaceState>;
     const fallback = createInitialWorkspaceState();
     const hydratePane = (pane: BrowserPaneState | undefined, defaultPane: BrowserPaneState): BrowserPaneState => {
-      if (!pane || !Array.isArray(pane.tabs) || pane.tabs.length === 0) {
+      if (!restoreTabs.value || !pane || !Array.isArray(pane.tabs) || pane.tabs.length === 0) {
         return defaultPane;
       }
       const tabs = pane.tabs.map((t) => ({

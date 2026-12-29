@@ -51,6 +51,7 @@ export interface FolderFoldView {
   /** Primary file relPath -> hidden member relPaths (always populated for `×N` badges). */
   groups?: Map<string,{members:string[]; label:string}>;
   foldHiddenByPrimary: Map<string, string[]>;
+  separateMembers?: ReadonlySet<string>;
   /** Cover file relPath -> sequence atlas group (always populated for `图集 N张` badges). */
   atlasByCover: Map<string, SequenceAtlasGroup>;
   /** Per-file status lookup by relPath. */

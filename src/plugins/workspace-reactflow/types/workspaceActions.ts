@@ -67,6 +67,12 @@ export interface WorkspaceActions {
   exitFocus: () => void;
   /** Currently focused container ID, if any. */
   focusedContainerId: string | null;
+  /** A real folder opened in an independent browser overlay, without canvas focus geometry. */
+  focusedFolderId?: string | null;
+  canOpenFolderInBrowser?: (itemId:string)=>boolean;
+  openFolderInBrowser?: (itemId:string)=>void;
+  /** Explicit Space preview of the physical file currently selected inside a folder. */
+  quickLookOriginalFile?: (item:CanvasItem)=>void;
   /** Folder currently targeted by a dragged node (soft blue halo). */
   dropTargetFolderId: string | null;
   /** Opens the unified QuickPeekPopover (folder peek or version cover picker). */
@@ -168,6 +174,7 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   focusContainer: () => {},
   exitFocus: () => {},
   focusedContainerId: null,
+  focusedFolderId: null,
   dropTargetFolderId: null,
   openQuickPeek: () => {},
   toggleSideExpand: () => {},

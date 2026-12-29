@@ -1,9 +1,10 @@
+import { confirmDelete, confirmMove, warnExtension } from '../services/filePreferences';
+import { getFileExtension } from '../file-browser/logic/format';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { IPC_COMMANDS, type DiskChange } from '@shared/protocol';
-import type { CanvasItem } from '@shared/domain';
 import type { FileBrowserClipboardState, FileBrowserItem } from '../file-browser';
 import type { FrontendKernel } from '../kernel/kernel';
-import { openQuickLook } from '../services/quickLook';
+import { openSystemQuickLook } from '../services/quickLook';
 import { syncDisk } from './sync';
 import { useTransfer } from './useTransfer';
 
@@ -47,32 +48,10 @@ export function useOperations(kernel: FrontendKernel) {
 
   const handleQuickLook = useCallback(
     (item: FileBrowserItem) => {
-      const previewItem: CanvasItem = {
-        id: item.id,
-        kind: item.isDir
-          ? 'folder'
-          : item.category === 'image'
-            ? 'image'
-            : item.category === 'archive'
-              ? 'archive'
-              : 'file',
-        title: item.name,
-        sourcePath: item.path,
-        archiveSource: null,
-        mimeType: null,
-        position: { x: 0, y: 0 },
-        size: { width: 400, height: 300 },
-        rotation: 0,
-        zIndex: 0,
-        parentGroupId: null,
-        displayUrl: null,
-        loadedLod: 'original',
-        metadata: {
-          size: item.size,
-          mtimeMs: item.mtimeMs,
-        },
-      };
-      void openQuickLook(kernel.ctx, previewItem);
+      // This shared file-operation action represents the system QuickLook
+      // command, never the separate built-in image/text/archive preview.
+      if (item.isDir || !/^(?:[a-z]:[\\/]|\\\\|\/)/i.test(item.path)) return;
+      void openSystemQuickLook(kernel.ctx,item.path);
     },
     [kernel.ctx],
   );
@@ -107,6 +86,13 @@ export function useOperations(kernel: FrontendKernel) {
 
   const handleRenameItem = useCallback(
     async (item: FileBrowserItem, newName: string) => {
+      if (
+        !item.isDir &&
+        warnExtension.value &&
+        getFileExtension(item.name) !== getFileExtension(newName) &&
+        !window.confirm('更改扩展名可能导致文件无法正常打开。仍要重命名为「' + newName + '」吗？')
+      )
+        return;
       try {
         const renamed = await kernel.bridge.invoke(IPC_COMMANDS.FS_RENAME_ENTRY, {
           sourcePath: item.path,
@@ -127,8 +113,12 @@ export function useOperations(kernel: FrontendKernel) {
     (items: readonly FileBrowserItem[], permanent = false, onDeleted?: () => void) => {
       if (items.length === 0) return;
       if (
-        permanent &&
-        !window.confirm(`确定要永久删除选中的 ${items.length} 项吗？此操作无法撤销。`)
+        (permanent || confirmDelete.value) &&
+        !window.confirm(
+          !permanent
+            ? '确定将选中的 ' + items.length + ' 项移入回收站吗？'
+            : `确定要永久删除选中的 ${items.length} 项吗？此操作无法撤销。`,
+        )
       ) {
         return;
       }
@@ -199,6 +189,12 @@ export function useOperations(kernel: FrontendKernel) {
       clearSystemClipboard = false,
     ) => {
       if (sourcePaths.length === 0 || !targetDir) return;
+      if (
+        mode === 'move' &&
+        confirmMove.value &&
+        !window.confirm('确定将 ' + sourcePaths.length + ' 项移动到「' + targetDir + '」吗？')
+      )
+        return;
       if (kernel.bridge.isTauri?.() && /Win/i.test(navigator.platform)) {
         await startTransfer(sourcePaths, targetDir, mode, clearSystemClipboard);
         return;

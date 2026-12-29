@@ -36,6 +36,10 @@ export { FolderGlyph } from './FileThumbFallback';
 // React-owned DOM nodes or temporary object URLs from the web file picker.
 const recentThumbs = new Map<string, HTMLImageElement>();
 
+export function forgetRecentThumbs() {
+  recentThumbs.clear();
+}
+
 function rememberThumb(key: string, url: string) {
   if (!key || url.startsWith('blob:')) return;
   const image = recentThumbs.get(key) ?? new Image();

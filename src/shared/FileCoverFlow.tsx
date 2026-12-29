@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from './MiddleEllipsis';
 import {
   useCallback,
   useEffect,
@@ -233,7 +234,7 @@ export function FileCoverFlow<T>({
       ) : (
         <>
           <span className="fl-cover-format">{formatLabel(file)}</span>
-          {!mini && <span className="fl-cover-label">{file.caption ?? file.name}</span>}
+          {!mini && <MiddleEllipsis className="fl-cover-label" text={file.caption??file.name} title={file.name} aria-label={file.name}/> }
         </>
       );
       cards.push(
@@ -305,9 +306,7 @@ export function FileCoverFlow<T>({
         ‹
       </button>
       {!full && (
-        <span className="fl-cover-filename" title={selected.name}>
-          {selected.name}
-        </span>
+        <MiddleEllipsis className="fl-cover-filename" text={selected.name} style={{flex:"1 1 0"}}/>
       )}
       <span className="fl-cover-count">
         {current + 1} / {count}
@@ -399,9 +398,7 @@ export function FileCoverFlow<T>({
                     <span className="fl-cover-format">{formatLabel(file)}</span>
                   )}
                 </span>
-                <span className="fl-cover-tile-name" dir="auto">
-                  {file.name}
-                </span>
+                <MiddleEllipsis className="fl-cover-tile-name" dir="auto" text={file.name}/>
               </>,
             );
           }}
@@ -413,7 +410,7 @@ export function FileCoverFlow<T>({
         <>
           {full && (
             <div className="fl-cover-description" aria-live="polite">
-              <strong title={selected.name}>{selected.name}</strong>
+              <strong title={selected.name}><MiddleEllipsis text={selected.name}/></strong>
               {renderDetails?.(active)}
             </div>
           )}

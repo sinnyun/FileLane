@@ -1,3 +1,5 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
+import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
 import {
   useCallback,
   useEffect,
@@ -37,6 +39,8 @@ import { AddressBreadcrumbBar, type AddressBreadcrumbBarHandle } from './Address
 import { FileBrowserThumb } from './FileBrowserThumb';
 import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
 import { useBrowserDrag } from './useBrowserDrag';
+import { isBrowserBackground, useBrowserMarquee } from './useBrowserMarquee';
+import { marqueeScrollbarHit } from '@shared/marqueeSelection';
 import '../file-browser.css';
 
 const DEFAULT_VIEWS: readonly FileBrowserViewMode[] = [
@@ -134,6 +138,9 @@ export function FileBrowserView({
   showSearchInput = true,
   zoom: controlledZoom,
   onZoomChange,
+  middleFileNames = true,
+  marqueeEnabled = false,
+  blankDoubleClickUp = false,
   selectedIds: controlledSelectedIds,
   onSelectionChange,
   clipboard,
@@ -142,6 +149,7 @@ export function FileBrowserView({
   onOpenFolder,
   onOpenItem,
   onQuickLook,
+  systemQuickLook = false,
   onItemContextMenu,
   onBackgroundContextMenu,
   onRenameItem,
@@ -164,6 +172,7 @@ export function FileBrowserView({
   className,
   statusExtra,
 }: FileBrowserViewProps) {
+  const [showExtensions] = extensions.useValue();
   const [innerView, setInnerView] = useState<FileBrowserViewMode>(availableViews[0] ?? 'grid');
   const [innerSortBy, setInnerSortBy] = useState<FileBrowserSortField>('name');
   const [innerSortDir, setInnerSortDir] = useState<FileBrowserSortDir>('asc');
@@ -330,6 +339,22 @@ export function FileBrowserView({
     [visibleItems, selectedIds],
   );
 
+  const displayedSelection = useBrowserMarquee(scrollRef,{
+    enabled:marqueeEnabled&&!loading&&!error&&!renamingId,
+    // Changes to directory, tab or view geometry cancel an old drag.
+    // Pagination is intentionally excluded: autoscroll may mount more items.
+    scope:JSON.stringify([resetKey,viewMode,sortBy,sortDir,groupBy,query,closedGroups,zoom]),
+    selection:selectedIds,
+    commit:keys=>{
+      const available=new Set(items.map(item=>item.id));
+      const next=new Set(keys.filter(key=>available.has(key)));
+      let anchor:string|null=null;
+      for(const item of flatVisibleOrder)if(next.has(item.id))anchor=item.id;
+      anchorIdRef.current=anchor;
+      if(next.size!==selectedIds.size||[...next].some(key=>!selectedIds.has(key)))updateSelection(next);
+    },
+  });
+
   const [editingId,setEditingId]=useState(renamingId);
   if(editingId!==renamingId){
     setEditingId(renamingId);
@@ -347,7 +372,7 @@ export function FileBrowserView({
       const input = renameInputRef.current;
       if (!input) return;
       input.focus();
-      const stem = getFileStem(target.name, target.isDir);
+      const stem = selectExtension.value ? target.name : getFileStem(target.name, target.isDir);
       input.setSelectionRange(0, stem.length);
     }, 0);
   }, [renamingId, items]);
@@ -444,7 +469,7 @@ export function FileBrowserView({
       searchInputRef.current?.select();
       return;
     }
-    if (event.key === 'F5' && navigation?.onRefresh) {
+    if (shortcuts.refresh.matches(event) && navigation?.onRefresh) {
       event.preventDefault();
       navigation.onRefresh();
       return;
@@ -465,20 +490,30 @@ export function FileBrowserView({
       return;
     }
 
+    if (event.key === 'Escape' && target===searchInputRef.current && query) {
+      event.preventDefault();
+      setQuery('');
+      return;
+    }
     if (isEditable) {
       return;
     }
 
+    // A focused browser is hosted by a dialog. Consume Escape only when
+    // actually clearing a browser action; a subsequent Escape may close it.
     if (event.key === 'Escape') {
       if (renamingId) {
+        event.preventDefault();
         setRenamingId(null);
         return;
       }
       if (query) {
+        event.preventDefault();
         setQuery('');
         return;
       }
       if (selectedIds.size > 0) {
+        event.preventDefault();
         updateSelection(new Set());
         return;
       }
@@ -497,7 +532,7 @@ export function FileBrowserView({
       return;
     }
 
-    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'n') {
+    if (shortcuts.create.matches(event)) {
       if (onCreateFolder) {
         event.preventDefault();
         onCreateFolder();
@@ -555,7 +590,7 @@ export function FileBrowserView({
       return;
     }
 
-    if (event.key === 'F2' && onRenameItem && selectedItems.length === 1) {
+    if (shortcuts.rename.matches(event) && onRenameItem && selectedItems.length === 1) {
       event.preventDefault();
       setRenamingId(selectedItems[0]!.id);
       return;
@@ -567,10 +602,27 @@ export function FileBrowserView({
       return;
     }
 
-    if (event.key === ' ' && onQuickLook && selectedItems.length > 0) {
-      event.preventDefault();
-      onQuickLook(selectedItems[0]!);
-      return;
+    if (shortcuts.preview.matches(event) && onQuickLook) {
+      if(systemQuickLook){
+        const pane=scrollRef.current;
+        const control=target?.closest('button, a, [role=button], thead, .fl-fb-group-heading, .fl-fb-load-more');
+        // Toolbar buttons, search, inline editors and group controls retain
+        // their own Space activation; only the actual file area owns Preview.
+        if(!target||!pane?.contains(target)||(control&&!control.matches('.fl-fb-card,.fl-fb-row')))return;
+        if(!selectedIds.size)return;
+        event.preventDefault();
+        event.stopPropagation();
+        if(!event.repeat&&selectedIds.size===1&&selectedItems.length===1&&!selectedItems[0]!.isDir)
+          onQuickLook(selectedItems[0]!);
+        return;
+      }
+      // The reusable archive/library view has its own explicit internal
+      // preview/navigation callback, independent of the system service.
+      if(selectedItems.length>0&&!event.repeat){
+        event.preventDefault();
+        onQuickLook(selectedItems[0]!);
+        return;
+      }
     }
 
     if (event.altKey && event.key === 'Enter' && onShowProperties) {
@@ -704,7 +756,7 @@ export function FileBrowserView({
   const renderBadge = (item: FileBrowserItem) => {
     if (!item.badge) return null;
     const toneClass = item.badgeTone ? `is-${item.badgeTone}` : '';
-    return <span className={`fl-fb-badge ${toneClass}`}>{item.badge}</span>;
+    return <span className={`fl-fb-badge ${toneClass}`} title={item.badge}>{item.badge}</span>;
   };
 
   const renderRenameOrTitle = (item: FileBrowserItem, titleClassName: string) => {
@@ -732,7 +784,9 @@ export function FileBrowserView({
         />
       );
     }
-    return <span className={titleClassName}>{item.name}</span>;
+    const name=showExtensions ? item.name : getFileStem(item.name, item.isDir);
+    return middleFileNames ? <MiddleEllipsis text={name} className={titleClassName} title={item.name} aria-label={item.name}/>
+      : <span className={titleClassName} title={item.name}>{name}</span>;
   };
 
   // Status bar aggregates
@@ -865,22 +919,21 @@ export function FileBrowserView({
           }
         }}
         onClick={(e) => {
-          const target = e.target;
-          const isBlank = !(
-            target instanceof Element &&
-            target.closest('.fl-fb-row, .fl-fb-card, thead, .fl-fb-group-heading, .fl-fb-load-more, input, button, a')
-          );
+          const isBlank = isBrowserBackground(e.target);
           if (isBlank && selectedIds.size > 0) {
             updateSelection(new Set());
           }
         }}
+        onDoubleClick={(e)=>{
+          if(!blankDoubleClickUp||!navigation?.canGoUp||e.button!==0||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||
+            !isBrowserBackground(e.target)||marqueeScrollbarHit(e.currentTarget,e.clientX,e.clientY))return;
+          e.preventDefault();
+          e.stopPropagation();
+          navigation.onGoUp();
+        }}
         onContextMenu={(e) => {
           if (!onBackgroundContextMenu) return;
-          const target = e.target;
-          const isBlank = !(
-            target instanceof Element &&
-            target.closest('.fl-fb-row, .fl-fb-card, thead, .fl-fb-group-heading, .fl-fb-load-more, input, button, a')
-          );
+          const isBlank = isBrowserBackground(e.target);
           if (isBlank) {
             e.preventDefault();
             onBackgroundContextMenu(e);
@@ -956,7 +1009,7 @@ export function FileBrowserView({
                   <table className="fl-fb-details-table">
                     <thead>
                       <tr>
-                        <th>
+                        <th className="fl-fb-col-name">
                           <button
                             type="button"
                             className="fl-fb-col-sort-btn"
@@ -996,9 +1049,12 @@ export function FileBrowserView({
                     </thead>
                     <tbody>
                       {slice.map((item) => {
-                        const selected = selectedIds.has(item.id);
+                        const selected = displayedSelection.has(item.id);
                         const isCut = Boolean(cutPathSet?.has(defaultNormalizePath(item.path)));
                         const isDrop = dropTargetId === item.id;
+                        const dateLabel=formatFileDate(item.mtimeMs);
+                        const typeLabel=item.isDir?'文件夹':item.ext?item.ext.toUpperCase():CATEGORY_LABELS[item.category];
+                        const sizeLabel=item.isDir?(item.itemCount!==undefined?`${item.itemCount} 项`:'—'):formatFileSize(item.size);
                         return (
                           <tr
                             key={item.id}
@@ -1011,6 +1067,7 @@ export function FileBrowserView({
                               .filter(Boolean)
                               .join(' ')}
                             aria-selected={selected}
+                            data-marquee-key={marqueeEnabled?item.id:undefined}
                             title={item.path}
                             {...dragProps(item)}
                             onDragOver={(e) => {
@@ -1041,7 +1098,7 @@ export function FileBrowserView({
                               if (!onItemContextMenu) return;
                               e.preventDefault();
                               e.stopPropagation();
-                              if (!selected) {
+                              if (!selectedIds.has(item.id)) {
                                 anchorIdRef.current = item.id;
                                 updateSelection(new Set([item.id]));
                               }
@@ -1061,21 +1118,9 @@ export function FileBrowserView({
                                 {renderBadge(item)}
                               </div>
                             </td>
-                            <td>{formatFileDate(item.mtimeMs)}</td>
-                            <td>
-                              {item.isDir
-                                ? '文件夹'
-                                : item.ext
-                                  ? item.ext.toUpperCase()
-                                  : CATEGORY_LABELS[item.category]}
-                            </td>
-                            <td>
-                              {item.isDir
-                                ? item.itemCount !== undefined
-                                  ? `${item.itemCount} 项`
-                                  : '—'
-                                : formatFileSize(item.size)}
-                            </td>
+                            <td title={dateLabel}>{dateLabel}</td>
+                            <td title={typeLabel}>{typeLabel}</td>
+                            <td title={sizeLabel}>{sizeLabel}</td>
                           </tr>
                         );
                       })}
@@ -1088,7 +1133,7 @@ export function FileBrowserView({
                     style={{ '--tile': `${zoom}px` } as CSSProperties}
                   >
                     {slice.map((item) => {
-                      const selected = selectedIds.has(item.id);
+                      const selected = displayedSelection.has(item.id);
                       const isCut = Boolean(cutPathSet?.has(defaultNormalizePath(item.path)));
                       const isDrop = dropTargetId === item.id;
                       return (
@@ -1104,6 +1149,7 @@ export function FileBrowserView({
                             .filter(Boolean)
                             .join(' ')}
                           aria-pressed={selected}
+                          data-marquee-key={marqueeEnabled?item.id:undefined}
                           title={item.relPath || item.path}
                           {...dragProps(item)}
                           onDragOver={(e) => {
@@ -1134,7 +1180,7 @@ export function FileBrowserView({
                             if (!onItemContextMenu) return;
                             e.preventDefault();
                             e.stopPropagation();
-                            if (!selected) {
+                            if (!selectedIds.has(item.id)) {
                               anchorIdRef.current = item.id;
                               updateSelection(new Set([item.id]));
                             }

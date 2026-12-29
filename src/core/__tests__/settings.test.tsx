@@ -1,5 +1,21 @@
+import { exportSettings, prepareImport } from '@plugins/ui-settings/logic/backup';
+import { toolbar, extensions, fileSections, shortcuts } from '../services/filePreferences';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, it, expect } from 'vitest';
+import {
+  createInitialWorkspaceState,
+  loadBrowserWorkspaceState,
+  saveBrowserWorkspaceState,
+  addTabToPane,
+} from '../browser-workspace/logic/store';
+import { IPC_COMMANDS } from '@shared/protocol';
+import {
+  newTabFolders,
+  fullPath,
+  restoreTabs,
+  tabSettings,
+  defaultView,
+} from '../browser-workspace/logic/tabSettings';
 import { FrontendKernel } from '../kernel';
 import { TitleBar } from '../shell/TitleBar';
 import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
@@ -35,6 +51,37 @@ it('collects live plugin settings beside the title before opening workspaces', a
     const initial = hidden.checked;
     fireEvent.click(hidden);
     expect(hidden.checked).toBe(!initial);
+    const search = (value: string) =>
+      fireEvent.change(panel.getByRole('searchbox'), { target: { value } });
+    search('瀑布流');
+    choose('标签页');
+    expect(panel.queryByLabelText('标签显示完整路径')).toBeNull();
+    fireEvent.change(panel.getByLabelText('默认视图'), { target: { value: 'masonry' } });
+    expect(createInitialWorkspaceState().panes.left.tabs[0]?.viewMode).toBe('masonry');
+    search('不存在的配置');
+    choose('清除搜索');
+    choose('恢复本页默认值');
+    choose('取消');
+    expect(defaultView.value).toBe('masonry');
+    choose('恢复本页默认值');
+    choose('确认恢复');
+    expect(defaultView.value).toBe('details');
+    choose('文件浏览');
+    expect((panel.getByLabelText('显示隐藏文件') as HTMLInputElement).checked).toBe(!initial);
+    choose('工具栏');
+    const bar = document.querySelector('.fl-bw-commandbar')!;
+    expect(bar.textContent).toContain('新建文件夹');
+    fireEvent.click(panel.getByLabelText('新建文件夹'));
+    expect(bar.textContent).not.toContain('新建文件夹');
+    choose('恢复本页默认值');
+    choose('确认恢复');
+    expect(toolbar.create.value).toBe(true);
+    expect(bar.textContent).toContain('新建文件夹');
+    const sections = kernel.ui.getSnapshot().settings;
+    const backup = JSON.stringify(exportSettings(sections));
+    expect(backup).toContain('ui-theme');
+    expect(backup).not.toContain('recents');
+    expect(prepareImport(backup, sections).names).toContain('外观');
     choose('项目画布');
     fireEvent.change(panel.getByLabelText('交互预设'), { target: { value: 'mindmap' } });
     expect(localStorage.getItem('filelane.canvas.profile')).toBe('mindmap');
@@ -53,5 +100,100 @@ it('collects live plugin settings beside the title before opening workspaces', a
   } finally {
     cleanup();
     await kernel.dispose();
+  }
+});
+
+it('applies defaults only to new tabs and preserves favorites and recents without session restore', () => {
+  try {
+    const original = createInitialWorkspaceState('D:/Work');
+    original.favorites = [{ path: 'D:/Work', label: 'Work', groupId: null }];
+    defaultView.change('grid');
+    const next = addTabToPane(original, 'left', 'D:/Other');
+    saveBrowserWorkspaceState(next);
+    expect(loadBrowserWorkspaceState().panes.left.tabs.map((t) => t.viewMode)).toEqual([
+      'details',
+      'grid',
+    ]);
+    restoreTabs.change(false);
+    const fresh = loadBrowserWorkspaceState();
+    expect(fresh.panes.left.tabs).toHaveLength(1);
+    expect(fresh.panes.right.tabs[0]?.path).toBe('');
+    expect(fresh.favorites).toEqual(original.favorites);
+    expect(fresh.recents).toEqual(original.recents);
+  } finally {
+    tabSettings.reset?.();
+    localStorage.clear();
+  }
+});
+
+it('opens a folder in a separate tab with the full path when enabled', async () => {
+  const kernel = new FrontendKernel();
+  await kernel.boot({ loadConfig: false });
+  try {
+    const state = createInitialWorkspaceState('D:/Work');
+    state.layoutMode = 'single';
+    saveBrowserWorkspaceState(state);
+    const folder = 'D:/Work/Docs';
+    kernel.bridge.setMockHandler(IPC_COMMANDS.FS_LIST_CHILDREN, async ({ parentPath }) => {
+      const entries =
+        parentPath === folder
+          ? []
+          : [
+              {
+                id: folder,
+                name: 'Docs',
+                path: folder,
+                kind: 'folder' as const,
+                size: 0,
+                mtimeMs: 0,
+                mimeType: null,
+              },
+            ];
+      return {
+        parentPath,
+        entries,
+        totalCount: entries.length,
+        directFolderCount: entries.length,
+        directFileCount: 0,
+        totalRecursiveCount: entries.length,
+      };
+    });
+    newTabFolders.change(true);
+    fullPath.change(true);
+    render(<BrowserWorkspace kernel={kernel} />);
+    const pane = within(await screen.findByTestId('bw-pane-left'));
+    fireEvent.doubleClick(await pane.findByText('Docs'));
+    expect(pane.getAllByRole('tab')).toHaveLength(2);
+    expect(pane.getByRole('tab', { selected: true })).toHaveTextContent(folder);
+    expect(pane.getByRole('tab', { selected: false })).toHaveTextContent('D:/Work');
+  } finally {
+    cleanup();
+    tabSettings.reset?.();
+    localStorage.clear();
+    await kernel.dispose();
+  }
+});
+
+it('validates the entire settings backup before changing any preference', () => {
+  const snapshot = exportSettings(fileSections);
+  const raw = JSON.stringify(snapshot);
+  try {
+    extensions.change(false);
+    shortcuts.refresh.change('off');
+    snapshot.data['file-search'] = { 搜索结果上限: '999999' };
+    expect(() => prepareImport(JSON.stringify(snapshot), fileSections)).toThrow();
+    expect(extensions.value).toBe(false);
+    expect(shortcuts.refresh.value).toBe('off');
+    expect(() =>
+      prepareImport(JSON.stringify({ ...snapshot, version: 20 }), fileSections),
+    ).toThrow();
+    const pending = prepareImport(raw, fileSections);
+    expect(extensions.value).toBe(false);
+    pending.apply();
+    expect(extensions.value).toBe(true);
+    expect(shortcuts.refresh.value).toBe('F5');
+  } finally {
+    extensions.reset();
+    shortcuts.refresh.reset();
   }
 });

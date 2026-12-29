@@ -41,6 +41,7 @@ pub struct ThumbWorkerRuntime {
     queue: Arc<PriorityThumbQueue>,
     project_root: Arc<RwLock<Option<PathBuf>>>,
     project_epoch: Arc<AtomicU64>,
+    hits: Arc<RwLock<HashMap<PathBuf, (u64, u64)>>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -85,6 +86,7 @@ impl ThumbWorkerRuntime {
         let prewarm_project_epoch = Arc::clone(&project_epoch);
         let prewarm_tx_result = tx.clone();
         let prewarm_failed = Arc::clone(&failed_cache);
+        let hits = Arc::clone(&hit_cache);
         let prewarm_hits = Arc::clone(&hit_cache);
         let prewarm_handle = std::thread::Builder::new()
             .name("filelane-thumb-prewarm".to_string())
@@ -134,8 +136,15 @@ impl ThumbWorkerRuntime {
             queue,
             project_root,
             project_epoch,
+            hits,
             threads: Mutex::new(vec![dispatcher_handle, prewarm_handle, emitter_handle]),
         })
+    }
+
+    pub fn forget_global_hits(&self, dir: &std::path::Path) {
+        if let Ok(mut hits) = self.hits.write() {
+            hits.retain(|path, _| !path.starts_with(dir));
+        }
     }
 
     pub fn project_context(&self) -> (Option<PathBuf>, u64) {

@@ -99,10 +99,10 @@ export class BridgeService extends Service {
     }
 
     if (this.isTauri()) {
-      // These two Rust handlers deserialize unit (`(): null`), not an empty map.
+      // These Rust handlers deserialize unit (`(): null`), not an empty map.
       // Keep all other command payload formats unchanged.
       const isUnit = command === IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG ||
-        command === IPC_COMMANDS.HOST_GET_INFO;
+        command === IPC_COMMANDS.HOST_GET_INFO || command === IPC_COMMANDS.HOST_GET_ADMIN_MODE;
       return tauriInvoke<IpcCommandMap[K]['response']>('ipc_invoke', {
         command,
         payload: isUnit ? null : request ?? {},
@@ -231,6 +231,8 @@ export class BridgeService extends Service {
         this.mockWorkspaces.set(payload.path, payload.document);
         return { saved: true, path: payload.path } as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.HOST_SYSTEM_QUICKLOOK:
+        throw new Error('系统 QuickLook 需要 Windows 桌面版，网页模式无法调用');
       case IPC_COMMANDS.HOST_OPEN_QUICKLOOK: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.HOST_OPEN_QUICKLOOK]['request'];
         this.ctx.emit('quicklook:target-changed', { item: payload.item });
@@ -331,6 +333,8 @@ export class BridgeService extends Service {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.THUMB_REQUEST_BATCH]['request'];
         return { queued: payload.items.length } as IpcCommandMap[K]['response'];
       }
+      case IPC_COMMANDS.THUMB_CACHE:
+        throw new Error('磁盘缓存管理仅在桌面端可用');
       case IPC_COMMANDS.THUMB_SET_PROJECT_ROOT: {
         const payload =
           request as IpcCommandMap[typeof IPC_COMMANDS.THUMB_SET_PROJECT_ROOT]['request'];

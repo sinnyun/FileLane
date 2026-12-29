@@ -1,3 +1,5 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
+import { autoplay } from '../services/filePreferences';
 import { useEffect, useState } from 'react';
 import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -68,6 +70,7 @@ export function QuickLookWindow() {
     let unlisten: (() => void) | undefined;
     const show = (item: CanvasItem | null) => {
       clearTimeout(timeout);
+      autoplay.refresh();
       setTarget(item);
       setWaiting(false);
       requestId = null;
@@ -156,7 +159,9 @@ export function QuickLookWindow() {
   return (
     <div className="fl-quicklook" data-testid="quicklook-window">
       <header className="fl-quicklook-header">
-        <span className="fl-quicklook-title">{target ? target.title : '快速预览'}</span>
+        {target && (target.sourcePath || target.archiveSource) ?
+          <MiddleEllipsis className="fl-quicklook-title" text={target.title} style={{flex:"1 1 0"}}/> :
+          <span className="fl-quicklook-title">{target ? target.title : '快速预览'}</span>}
         <span className="fl-fallback-meta">按 Esc 关闭</span>
       </header>
 
@@ -177,14 +182,14 @@ export function QuickLookWindow() {
             {target.metadata.textPreview}
           </pre>
         ) : target.mimeType?.startsWith('video/') && previewUrl ? (
-          <video controls src={previewUrl} style={{ maxWidth: '100%', maxHeight: '100%' }} />
+          <video autoPlay={autoplay.value} controls src={previewUrl} style={{ maxWidth: '100%', maxHeight: '100%' }} />
         ) : target.mimeType?.startsWith('audio/') && previewUrl ? (
-          <audio controls src={previewUrl} />
+          <audio autoPlay={autoplay.value} controls src={previewUrl} />
         ) : isImage && previewUrl ? (
           <img src={previewUrl} alt={target.title} className="fl-quicklook-image" />
         ) : (
           <div className="fl-fallback-empty">
-            <strong>{target.title}</strong>
+            <strong style={{minWidth:0,maxWidth:"100%"}}>{target.sourcePath||target.archiveSource?<MiddleEllipsis text={target.title}/>:target.title}</strong>
             <span>
               {needsNativePreview(target)
                 ? waiting

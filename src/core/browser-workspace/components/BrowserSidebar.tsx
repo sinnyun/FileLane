@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { memo, useCallback, useEffect, useState, type MouseEvent } from 'react';
 import ChevronDownIcon from 'kubai-icons-react/line/icons/chevron-down';
 import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
@@ -224,7 +225,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
               }}
             >
               <FolderIcon size={13} />
-              <span className="truncate">{dir.name}</span>
+              <MiddleEllipsis className="truncate" text={dir.name} title={dir.path} style={{flex:"1 1 0"}}/>
             </button>
           </div>
           {renderTreeNodes(dir.path, depth + 1)}
@@ -689,7 +690,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
                   }}
                 >
                   <FolderIcon size={13} />
-                  <span className="truncate">{getPathLeaf(recentPath)}</span>
+                  <MiddleEllipsis className="truncate" text={getPathLeaf(recentPath)} title={recentPath} style={{flex:"1 1 0"}}/>
                 </button>
               </div>
             );

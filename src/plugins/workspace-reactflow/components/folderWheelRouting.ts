@@ -19,19 +19,13 @@ function overflowAllows(style: CSSStyleDeclaration, axis: Axis): boolean {
     (!overflow && /^(auto|scroll|overlay)$/.test(style.overflow));
 }
 
-function canScroll(element: HTMLElement, intent: Intent): boolean {
-  const { axis, delta } = intent;
+function hasScrollOverflow(element: HTMLElement, axis: Axis): boolean {
   const length = axis === 'x' ? element.clientWidth : element.clientHeight;
   const extent = axis === 'x' ? element.scrollWidth : element.scrollHeight;
-  const position = axis === 'x' ? element.scrollLeft : element.scrollTop;
-  const max = extent - length;
-  if (length <= 0 || max <= EDGE_EPSILON) return false;
-  // A single native wheel event must have exactly one owner.
-  if (delta > 0 ? position >= max - EDGE_EPSILON : position <= EDGE_EPSILON) return false;
-  return overflowAllows(getComputedStyle(element), axis);
+  return length > 0 && extent - length > EDGE_EPSILON && overflowAllows(getComputedStyle(element), axis);
 }
 
-type WheelOwner = { kind: 'scroll' | 'deck'; element: HTMLElement; intent: Intent };
+type WheelOwner = { kind: 'scroll' | 'deck' | 'contain'; element: HTMLElement; intent: Intent };
 
 export function findFolderWheelOwner(root: HTMLElement, target: EventTarget | null, event: WheelIntent): WheelOwner | null {
   const intent = folderWheelIntent(event);
@@ -40,6 +34,7 @@ export function findFolderWheelOwner(root: HTMLElement, target: EventTarget | nu
   // Each actual hover region is isolated. Never look in a sibling grid/focus pane.
   if (!region || !root.contains(region) || region.closest('.fl-rf-folder-split') !== root) return null;
 
+  let otherAxisOwner: HTMLElement | undefined;
   for (let el: Element | null = target; el; el = el.parentElement) {
     if (el instanceof HTMLElement) {
       if (el.hasAttribute('data-folder-wheel-deck') &&
@@ -47,11 +42,18 @@ export function findFolderWheelOwner(root: HTMLElement, target: EventTarget | nu
         // The deck's own native listener owns actual cover navigation.
         return { kind: 'deck', element: el, intent };
       }
-      if (canScroll(el, intent)) return { kind: 'scroll', element: el, intent };
+      // A real scrolling viewport keeps the wheel at both ends of its range.
+      // It must not fall through to an ancestor or the camera on the next tick.
+      if (hasScrollOverflow(el, intent.axis)) return { kind: 'scroll', element: el, intent };
+      if (!otherAxisOwner && hasScrollOverflow(el, intent.axis === 'x' ? 'y' : 'x')) {
+        otherAxisOwner = el;
+      }
     }
     if (el === region) break;
   }
-  return null;
+  // Orthogonal trackpad/Shift motion over a scrolling viewport cannot
+  // scroll on that axis, but is still part of the viewport's wheel session.
+  return otherAxisOwner ? { kind: 'contain', element: otherAxisOwner, intent } : null;
 }
 
 /** Convert line/page devices into CSS scroll units without involving camera scale. */
@@ -65,8 +67,9 @@ function pixelDelta(event: WheelEvent, owner: WheelOwner): number {
   return delta;
 }
 
-/** Install ahead of XYFlow's bubbling d3 wheel listener. Non-scrollable events
- * are untouched so the engine receives the original delta/modifiers. */
+/** Install ahead of XYFlow's bubbling d3 wheel listener. Ordinary wheel
+ * input stays with a viewport that actually overflows, even at its edges.
+ * Non-scrollable areas and explicit canvas zoom modifiers are untouched. */
 export function bindFolderWheel(root: HTMLElement): () => void {
   const wheel = (event: WheelEvent) => {
     if (event.defaultPrevented) return;
@@ -77,6 +80,7 @@ export function bindFolderWheel(root: HTMLElement): () => void {
     // An uncancelable browser wheel can still perform its native scroll, never canvas zoom.
     if (!event.cancelable) return;
     event.preventDefault();
+    if (owner.kind === 'contain') return;
     const amount = pixelDelta(event, owner);
     const el = owner.element;
     if (owner.intent.axis === 'x') el.scrollLeft = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + amount));

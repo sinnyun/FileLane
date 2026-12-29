@@ -8,12 +8,15 @@ use crate::shared::domain::{
 
 pub mod commands {
     pub const HOST_GET_INFO: &str = "host:get-info";
+    pub const HOST_GET_ADMIN_MODE: &str = "host:get-admin-mode";
+    pub const HOST_SET_ADMIN_MODE: &str = "host:set-admin-mode";
     pub const HOST_FILE_IDENTITIES: &str = "host:file-identities";
     pub const HOST_OPEN_WORKSPACE: &str = "host:open-workspace";
     pub const HOST_SAVE_WORKSPACE: &str = "host:save-workspace";
     pub const HOST_READ_PLUGINS_CONFIG: &str = "host:read-plugins-config";
     pub const HOST_WRITE_PLUGINS_CONFIG: &str = "host:write-plugins-config";
     pub const HOST_SET_BACKEND_PLUGIN: &str = "host:set-backend-plugin";
+    pub const HOST_SYSTEM_QUICKLOOK: &str = "host:system-quicklook";
     pub const HOST_OPEN_QUICKLOOK: &str = "host:open-quicklook";
     pub const HOST_GET_QUICKLOOK: &str = "host:get-quicklook";
     pub const HOST_CLOSE_QUICKLOOK: &str = "host:close-quicklook";
@@ -52,6 +55,7 @@ pub mod commands {
 
     pub const THUMB_SET_PRIORITY_VIEWPORT: &str = "thumb:set-priority-viewport";
     pub const THUMB_REQUEST_BATCH: &str = "thumb:request-batch";
+    pub const THUMB_CACHE: &str = "thumb:cache";
     pub const THUMB_SET_PROJECT_ROOT: &str = "thumb:set-project-root";
 
     pub const ARCHIVE_LIST_ENTRIES: &str = "archive:list-entries";
@@ -198,6 +202,8 @@ pub struct MoveEntryResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanDirectoryRequest {
+    #[serde(default)]
+    pub excluded_dirs: Vec<String>,
     pub root_path: String,
     pub initial_window_limit: Option<usize>,
     pub max_chunk_size: Option<usize>,

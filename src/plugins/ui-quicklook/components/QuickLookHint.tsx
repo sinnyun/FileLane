@@ -1,3 +1,4 @@
+import { shortcuts } from '@core/services/filePreferences';
 import { useSyncExternalStore } from 'react';
 import EyeIcon from 'kubai-icons-react/line/icons/eye';
 import type { Context } from 'cordis';
@@ -10,12 +11,13 @@ export interface QuickLookHintProps {
 }
 
 export function QuickLookHint({ hasSelection, onTrigger }: QuickLookHintProps) {
+  shortcuts.preview.useValue();
   return (
     <button
       type="button"
       className="fl-btn fl-toolbar-btn fl-quicklook-btn"
       disabled={!hasSelection}
-      title="预览所选项目（空格键）"
+      title={'用系统 QuickLook 预览所选文件' + shortcuts.preview.getHint()}
       onClick={onTrigger}
     >
       <EyeIcon size={14} />

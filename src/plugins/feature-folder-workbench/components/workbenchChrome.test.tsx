@@ -5,6 +5,8 @@ import { keyboardResizeDelta, bindWorkbenchZoom } from './workbenchChrome';
 import { WorkbenchLayer } from './WorkbenchLayer';
 import { createWorkbenchController } from '../logic/controller';
 import { layoutFrames } from '../logic/layout';
+import { resizeProportional } from '../logic/proportionalResize';
+import { IPC_COMMANDS } from '@shared/protocol';
 import type { CanvasItem } from '@shared/domain';
 
 afterEach(cleanup);
@@ -93,6 +95,59 @@ it('only top-level gutters hide their grip; pointer and keyboard still resize wi
     expect(ctrl.getDocument()?.width).toBe(before.width);
     expect(ctrl.getDocument()?.height).toBe(before.height);
     expect(fitRegion).not.toHaveBeenCalled();
+    view.unmount();
+  }finally{ctrl.dispose();kernel.dispose();}
+});
+it('the real corner pointer handler previews from its initial document, commits once, and survives undo and reopen',async()=>{
+  const folder=(id:string,path:string):CanvasItem=>({id,kind:'folder',title:id,sourcePath:path,archiveSource:null,
+    mimeType:null,position:{x:100,y:100},size:{width:300,height:200},rotation:0,zIndex:1,parentGroupId:null,
+    displayUrl:null,loadedLod:'lod0',metadata:{sizePolicy:'manual',folderGridTileSize:104}});
+  const kernel=new FrontendKernel();await kernel.boot({loadConfig:false});
+  const ctrl=createWorkbenchController(kernel.ctx),state=kernel.state;
+  try{
+    const a=folder('A','C:/test/A'),b=folder('B','D:/test/B');
+    const free:CanvasItem={...folder('free','D:/free'),kind:'note',sourcePath:null,position:{x:2600,y:1800}};
+    state.loadWorkspaceDocument({...state.toWorkspaceDocument(),rootPath:'C:/test',items:[a,b,free],
+      relations:[{id:'r',sourceId:'A',targetId:'free',kind:'reference',label:'original'}]});
+    ctrl.service.add(a);ctrl.service.add(b);ctrl.service.openChild(a.id,folder('child','C:/test/A/child'));
+    const before=ctrl.getDocument()!,camera=state.getState().viewport,relations=state.getState().relations;
+    const initial=state.getState(),past=state.getHistoryState().pastCount;
+    const fitRegion=vi.fn(),toWorld=(p:{x:number;y:number})=>p;
+    const view=render(<div className="react-flow__viewport"><WorkbenchLayer ctx={kernel.ctx}
+      canvas={{fitRegion,toWorld,bounds:()=>null}} controller={ctrl}/></div>);
+    const corner=view.getByTestId('workbench-resize-corner');
+    const start={clientX:before.width,clientY:before.height};
+    const end={clientX:before.width+120,clientY:before.height+80};
+    fireEvent.pointerDown(corner,{...start,button:0,pointerId:20});
+    fireEvent.pointerMove(window,{clientX:start.clientX+40,clientY:start.clientY+13,pointerId:20});
+    expect(ctrl.getPreview()).not.toBeNull();
+    fireEvent.pointerMove(window,{...end,pointerId:20});
+    const expected=resizeProportional(before,end.clientX,end.clientY);
+    expect(ctrl.getPreview()?.layout).toEqual(expected);
+    expect(state.getState()).toBe(initial);
+    expect(state.getHistoryState().pastCount).toBe(past);
+    fireEvent.pointerUp(window,{...end,pointerId:20});
+    expect(state.getHistoryState().pastCount).toBe(past+1);
+    expect(ctrl.getDocument()).toEqual(expected);
+    for(const frame of layoutFrames(expected).panes){
+      expect(state.getState().items.get(frame.pane.id)).toMatchObject({position:{x:frame.rect.x,y:frame.rect.y},
+        size:{width:frame.rect.width,height:frame.rect.height}});
+    }
+    expect(state.getState().viewport).toBe(camera);
+    expect(state.getState().relations).toEqual(relations);
+    expect(state.getState().items.get(free.id)).toEqual(free);
+    expect(state.getState().items.get(a.id)?.metadata.folderGridTileSize).toBe(104);
+    expect(fitRegion).not.toHaveBeenCalled();
+    const saved=state.toWorkspaceDocument();
+    expect(state.undo()).toBe(true);
+    expect(ctrl.getDocument()).toEqual(before);
+    expect(state.redo()).toBe(true);
+    expect(ctrl.getDocument()).toEqual(expected);
+    await kernel.bridge.invoke(IPC_COMMANDS.HOST_SAVE_WORKSPACE,{path:'resize-test',document:saved});
+    const reopened=await kernel.bridge.invoke(IPC_COMMANDS.HOST_OPEN_WORKSPACE,{path:'resize-test'});
+    state.clearWorkspace();state.loadWorkspaceDocument(reopened);
+    expect(ctrl.getDocument()).toEqual(expected);
+    expect(state.getState().items.get(free.id)).toEqual(free);
     view.unmount();
   }finally{ctrl.dispose();kernel.dispose();}
 });

@@ -189,6 +189,7 @@ export interface FolderFoldViewLike {
   hiddenRelPaths: Set<string>;
   groups?: Map<string,{members:string[]; label:string}>;
   foldHiddenByPrimary: Map<string, string[]>;
+  separateMembers?: ReadonlySet<string>;
   atlasByCover: Map<string, { coverRelPath: string; count: number; prefix: string; memberRelPaths: string[] }>;
   activeMaterialLens: string | null;
   lensMatchedRelPaths: Set<string>;

@@ -303,6 +303,8 @@
 }
 
 .fl-rf-folder-title {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--card-foreground, #e6e9ef);
@@ -365,9 +367,9 @@
 .fl-rf-folder-split .fl-rf-folder-list--virtual {
   overscroll-behavior: contain;
 }
-[data-folder-blank-drag] :is(.fl-rf-folder-content,.fl-rf-folder-empty) {cursor:grab;}
-[data-folder-blank-drag] :is(.fl-rf-folder-content,.fl-rf-folder-empty):active {cursor:grabbing;}
-[data-folder-blank-drag] :is(.fl-rf-folder-content,.fl-rf-folder-empty) :is(button,input,select,a) {cursor:pointer;}
+[data-folder-blank-marquee] :is(.fl-rf-folder-content,.fl-rf-folder-empty) {cursor:default;}
+[data-folder-blank-marquee] :is(.fl-rf-folder-content,.fl-rf-folder-empty) :is(button,input,select,a) {cursor:pointer;}
+[data-folder-blank-marquee] .fl-rf-folder-body {position:relative;}
 /* Anchor NodeResizer inside .fl-rf-node so it shares the exact same compositor layer & transform. */
 .fl-rf-resizer-anchor {
   position: absolute;
@@ -680,6 +682,8 @@
 }
 
 .fl-rf-card-title {
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
   font-weight: 500;
   color: var(--card-foreground, #e6e9ef);
@@ -1198,3 +1202,7 @@
 .fl-rf-folder-tile.is-stacked .fl-cover-scene { margin-block: 13px; }
 .fl-rf-folder-tile.is-stacked .fl-rf-folder-tile-badge { display:none; }
 
+
+.fl-rf-floating-label:has(.fl-rf-floating-file-name) {display:flex;align-items:center;gap:3px;}
+.fl-rf-floating-file-name,.fl-rf-audio-file-name {flex:1;min-width:0;}
+.fl-rf-floating-label > .fl-rf-ref-pill,.fl-rf-audio-meta > .fl-rf-audio-time {flex-shrink:0;}

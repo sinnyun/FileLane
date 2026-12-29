@@ -21,12 +21,15 @@ import type {
 
 export const IPC_COMMANDS = {
   HOST_GET_INFO: 'host:get-info',
+  HOST_GET_ADMIN_MODE: 'host:get-admin-mode',
+  HOST_SET_ADMIN_MODE: 'host:set-admin-mode',
   HOST_FILE_IDENTITIES: 'host:file-identities',
   HOST_OPEN_WORKSPACE: 'host:open-workspace',
   HOST_SAVE_WORKSPACE: 'host:save-workspace',
   HOST_READ_PLUGINS_CONFIG: 'host:read-plugins-config',
   HOST_WRITE_PLUGINS_CONFIG: 'host:write-plugins-config',
   HOST_SET_BACKEND_PLUGIN: 'host:set-backend-plugin',
+  HOST_SYSTEM_QUICKLOOK: 'host:system-quicklook',
   HOST_OPEN_QUICKLOOK: 'host:open-quicklook',
   HOST_GET_QUICKLOOK: 'host:get-quicklook',
   HOST_CLOSE_QUICKLOOK: 'host:close-quicklook',
@@ -62,6 +65,7 @@ export const IPC_COMMANDS = {
   SHELL_INVOKE_VERB: 'shell:invoke-verb',
   THUMB_SET_PRIORITY_VIEWPORT: 'thumb:set-priority-viewport',
   THUMB_REQUEST_BATCH: 'thumb:request-batch',
+  THUMB_CACHE: 'thumb:cache',
   THUMB_SET_PROJECT_ROOT: 'thumb:set-project-root',
   ARCHIVE_LIST_ENTRIES: 'archive:list-entries',
   INTEL_ANALYZE_PROJECT: 'intel:analyze-project',
@@ -94,7 +98,17 @@ export type IpcEventName = (typeof IPC_EVENTS)[keyof typeof IPC_EVENTS];
 
 export interface EmptyRequest {}
 
+export interface AdminModeStatus {
+  supported: boolean;
+  enabled: boolean;
+  currentElevated: boolean;
+  startupError?: string;
+  unavailableReason?: string;
+}
+
 export interface IpcCommandMap {
+  [IPC_COMMANDS.HOST_GET_ADMIN_MODE]: { request: EmptyRequest | void; response: AdminModeStatus };
+  [IPC_COMMANDS.HOST_SET_ADMIN_MODE]: { request: { enabled: boolean }; response: AdminModeStatus };
   [IPC_COMMANDS.HOST_GET_INFO]: {
     request: EmptyRequest | void;
     response: HostInfo;
@@ -123,6 +137,7 @@ export interface IpcCommandMap {
     request: { pluginId: string; enabled: boolean };
     response: { pluginId: string; enabled: boolean; active: boolean };
   };
+  [IPC_COMMANDS.HOST_SYSTEM_QUICKLOOK]: { request: { path: string }; response: { sent: boolean } };
   [IPC_COMMANDS.HOST_OPEN_QUICKLOOK]: {
     request: { item: CanvasItem };
     response: { opened: boolean; windowLabel: string };
@@ -146,7 +161,7 @@ export interface IpcCommandMap {
     };
   };
   [IPC_COMMANDS.FS_SCAN_DIRECTORY]: {
-    request: { rootPath: string; initialWindowLimit?: number; maxChunkSize?: number };
+    request: { rootPath: string; excludedDirs?: string[]; initialWindowLimit?: number; maxChunkSize?: number };
     response: { taskId: string; rootPath: string };
   };
   [IPC_COMMANDS.FS_CANCEL_SCAN]: {
@@ -240,6 +255,10 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.THUMB_REQUEST_BATCH]: {
     request: { generation?: number; items: ThumbTaskDescriptor[]; silent?: boolean };
     response: { queued: number };
+  };
+  [IPC_COMMANDS.THUMB_CACHE]: {
+    request: { action: 'stats' | 'clear' };
+    response: { files: number; bytes: number; removed: number; failed: number };
   };
   [IPC_COMMANDS.THUMB_SET_PROJECT_ROOT]: {
     request: { rootPath: string | null };

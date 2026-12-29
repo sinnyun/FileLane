@@ -1,12 +1,18 @@
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { ThemeSettingsPanel } from './components/ThemeSettingsPanel';
-import { createThemeController, disposeThemeController } from './logic/controller';
+import { createThemeController, disposeThemeController, themeBackup } from './logic/controller';
 import { uiThemeManifest } from './manifest';
 
 export const uiThemePlugin: FrontendPluginDefinition = {
   inject: ['ui'],
   manifest: uiThemeManifest,
-  settings: { title: '外观', order: 10, component: ThemeSettingsPanel },
+  settings: (ctx) => ({
+    backup: themeBackup(ctx),
+    title: '外观',
+    keywords: ['预设主题', '强调色', '通用圆角', '分类圆角', '重置主题'],
+    order: 10,
+    component: ThemeSettingsPanel,
+  }),
   apply(ctx) {
     ctx.effect(() => {
       const api = createThemeController(ctx);

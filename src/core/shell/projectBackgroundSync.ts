@@ -1,3 +1,4 @@
+import { excludedDirectories, prewarmThumbs } from '../services/filePreferences';
 import type { Context } from 'cordis';
 import type { IndexedEntrySummary, ThumbTaskDescriptor } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -106,7 +107,7 @@ export function startProjectBackgroundSync({
   };
 
   const enqueueBackgroundThumbs = (entries: readonly IndexedEntrySummary[]) => {
-    if (disposed || entries.length === 0) {
+    if (disposed || !prewarmThumbs.value || entries.length === 0) {
       return;
     }
     const candidates = entries.filter(isThumbPrewarmCandidate);
@@ -204,14 +205,16 @@ export function startProjectBackgroundSync({
       }
       uiTaskId = tasks.startTask({
         category: 'thumbnail',
-        title: `后台预热缩略图 · ${projectName}`,
-        detail: '等待画布优先提取完成后自动填充…',
+        title: `后台扫描项目 · ${projectName}`,
+        detail: '正在建立文件索引…',
         total: 0,
         completed: 0,
       });
+      const excludedDirs = excludedDirectories();
       void bridge
         .invoke(IPC_COMMANDS.FS_SCAN_DIRECTORY, {
           rootPath,
+          ...(excludedDirs.length ? { excludedDirs } : {}),
         })
         .then((res) => {
           if (disposed) {

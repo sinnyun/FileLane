@@ -36,3 +36,6 @@
 .fl-wb-rel-list{display:flex;flex-direction:column;gap:5px;max-height:290px;overflow:auto;}
 .fl-wb-rel-record{display:flex;flex-direction:column;text-align:left;gap:3px;min-width:0;}
 .fl-wb-rel-record span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%;}
+
+.fl-wb-rel-filename-pair {display:flex;align-items:center;gap:4px;}
+.fl-wb-rel-filename-pair .fl-wb-rel-filename {flex:1;min-width:0;font-weight:600;}

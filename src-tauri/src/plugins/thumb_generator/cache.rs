@@ -203,6 +203,75 @@ pub fn prune_cache_dir(cache_dir: &Path, limit_bytes: u64) -> usize {
     removed
 }
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub enum CacheRequest {
+    Stats,
+    Clear,
+}
+
+#[derive(Default, serde::Serialize)]
+pub struct CacheStats {
+    files: usize,
+    bytes: u64,
+    removed: usize,
+    failed: usize,
+}
+
+fn real_dir(path: &Path) -> std::io::Result<bool> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return Ok(false);
+        }
+    }
+    Ok(meta.is_dir())
+}
+
+// Only the global hash-based layout is managed here. Never follow project paths.
+pub fn manage_global(dir: &Path, clear: bool) -> std::io::Result<CacheStats> {
+    let mut stats = CacheStats::default();
+    if !real_dir(dir)? {
+        return Ok(stats);
+    }
+    for tier in ["lod0", "lod1", "lod2", "original"] {
+        let folder = dir.join(tier);
+        if !real_dir(&folder)? {
+            continue;
+        }
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("png")
+                || !path.file_stem().and_then(|s| s.to_str())
+                    .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                || !entry.file_type()?.is_file()
+            {
+                continue;
+            }
+            let size = entry.metadata()?.len();
+            if clear {
+                match fs::remove_file(path) {
+                    Ok(()) => {
+                        stats.removed += 1;
+                        continue;
+                    }
+                    Err(_) => stats.failed += 1,
+                }
+            }
+            stats.files += 1;
+            stats.bytes += size;
+        }
+    }
+    Ok(stats)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,6 +340,20 @@ mod tests {
             resolve_cache_path(global.path(), Some(proj.path()), &external),
             cache_path(global.path(), &external)
         );
+    }
+
+    #[test]
+    fn clear_only_global_hash_thumbnails() {
+        let dir = tempfile::tempdir().unwrap();
+        let lod = dir.path().join("lod1");
+        fs::create_dir(&lod).unwrap();
+        let cached = lod.join(format!("{}.png", "b".repeat(64)));
+        fs::write(&cached, b"png").unwrap();
+        fs::write(lod.join("private.png"), b"original").unwrap();
+        assert_eq!(manage_global(dir.path(), false).unwrap().bytes, 3);
+        assert_eq!(manage_global(dir.path(), true).unwrap().removed, 1);
+        assert!(lod.join("private.png").exists());
+        assert!(!cached.exists());
     }
 
     #[test]

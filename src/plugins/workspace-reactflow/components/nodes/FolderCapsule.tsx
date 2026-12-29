@@ -1,3 +1,5 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
+import { FolderBrowserToolbarAction } from './FolderBrowserToolbarAction';
 import { memo, useSyncExternalStore } from 'react';
 import FolderIcon from 'kubai-icons-react/line/icons/folder';
 import type { CanvasItem } from '@shared/domain';
@@ -30,6 +32,8 @@ export const FolderCapsule = memo(function FolderCapsule({
       className="fl-rf-folder-capsule"
       showFormatBadge={false}
       toolbarActions={
+        <>
+        <FolderBrowserToolbarAction item={item} selected={selected}/>
         <button
           type="button"
           className="fl-rf-toolbar-btn"
@@ -42,6 +46,7 @@ export const FolderCapsule = memo(function FolderCapsule({
         >
           展开文件夹
         </button>
+        </>
       }
     >
       <div className="fl-rf-folder-capsule-content" data-folder-reference={referenceMarker??undefined} data-stage={view?.stage}
@@ -51,7 +56,7 @@ export const FolderCapsule = memo(function FolderCapsule({
         {view && (view.stage === 'production' || view.stage === 'order') && (
           <span className="fl-capsule-stage">{view.stageLabel}</span>
         )}
-        <span className="fl-rf-folder-capsule-title">{item.title}</span>
+        <MiddleEllipsis className="fl-rf-folder-capsule-title" text={item.title}/>
         {referenceMarker?<FolderReferenceMarker kind={referenceMarker} path={item.sourcePath} compact/>:null}
         <button
           type="button"

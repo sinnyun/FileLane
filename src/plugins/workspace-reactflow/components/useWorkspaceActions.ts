@@ -44,6 +44,9 @@ import {
   type LazyThumbStore,
 } from './workspaceHelpers';
 
+import { folderBrowserRequest, type FocusedFolderRequest } from '../logic/folderBrowserFocus';
+import { openSystemQuickLook } from '@core/services/quickLook';
+
 export interface UseWorkspaceActionsParams {
   ctx: Context;
   containerRef: RefObject<HTMLDivElement | null>;
@@ -51,6 +54,10 @@ export interface UseWorkspaceActionsParams {
   lazyThumbStore: LazyThumbStore;
   dropTargetFolderId: string | null;
   focusedContainerId: string | null;
+  focusedFolderBrowser?: FocusedFolderRequest | null;
+  setFocusedFolderBrowser?: Dispatch<SetStateAction<FocusedFolderRequest | null>>;
+  openBrowsePath?: (path:string)=>void;
+  singleSelectedId?: string | null;
   handleExpandArchive: (itemId: string, archivePath: string) => void;
   fitView: (options?: {
     nodes?: Array<{ id: string }>;
@@ -73,6 +80,10 @@ export function useWorkspaceActions({
   lazyThumbStore,
   dropTargetFolderId,
   focusedContainerId,
+  focusedFolderBrowser,
+  setFocusedFolderBrowser,
+  openBrowsePath,
+  singleSelectedId,
   handleExpandArchive,
   fitView,
   screenToFlowPosition,
@@ -344,16 +355,39 @@ export function useWorkspaceActions({
       },
       branchItem: (itemId) => { branchItem(ctx, itemId); },
       focusContainer: (itemId) => {
+        const item=ctx.canvasState.getState().items.get(itemId);
+        if(!item)return;
+        if(item.kind==='folder'){
+          const request=folderBrowserRequest(item,ctx.canvasState.getDocumentEpoch());
+          if(!request){ctx.ui.pushToast('此文件夹没有可浏览的真实目录路径','warning');return;}
+          setQuickPeek(null);setSideExpandFolderId(null);
+          setFocusedFolderBrowser?.(current=>current?.itemId===request.itemId&&current.path===request.path&&current.epoch===request.epoch?current:request);
+          return;
+        }
+        setFocusedFolderBrowser?.(null);
         setFocusedContainerId(itemId);
         setQuickPeek(null);
         void fitView({ nodes: [{ id: itemId }], padding: 0.35, duration: 220 });
       },
       exitFocus: () => {
+        if(focusedFolderBrowser){setFocusedFolderBrowser?.(null);return;}
         setFocusedContainerId(null);
         void fitView({ padding: 0.2, duration: 220 });
       },
       focusedContainerId,
+      focusedFolderId: focusedFolderBrowser?.itemId??null,
+      canOpenFolderInBrowser: itemId=>Boolean(openBrowsePath&&singleSelectedId===itemId&&
+        folderBrowserRequest(ctx.canvasState.getState().items.get(itemId),ctx.canvasState.getDocumentEpoch())),
+      openFolderInBrowser: itemId=>{
+        const live=ctx.canvasState.getState();
+        if(live.selection.size!==1||!live.selection.has(itemId))return;
+        const request=folderBrowserRequest(live.items.get(itemId),ctx.canvasState.getDocumentEpoch());
+        if(request&&openBrowsePath)openBrowsePath(request.path);
+      },
       dropTargetFolderId,
+      quickLookOriginalFile: item=>{
+        if(physicalFile(item)&&item.sourcePath)void openSystemQuickLook(ctx,item.sourcePath);
+      },
       openQuickPeek: (request) => {
         setQuickPeek(request);
       },
@@ -893,6 +927,10 @@ export function useWorkspaceActions({
       dropTargetFolderId,
       fitView,
       focusedContainerId,
+      focusedFolderBrowser,
+      setFocusedFolderBrowser,
+      openBrowsePath,
+      singleSelectedId,
       handleExpandArchive,
       lazyThumbStore,
       screenToFlowPosition,

@@ -1,3 +1,4 @@
+import { indexBuild, prewarmThumbs } from '../services/filePreferences';
 import { describe, expect, it, vi } from 'vitest';
 import type { Context } from 'cordis';
 import type { IndexedEntrySummary } from '@shared/domain';
@@ -86,6 +87,50 @@ describe('projectBackgroundSync', () => {
     expect(isThumbPrewarmCandidate(psd)).toBe(true);
     expect(isThumbPrewarmCandidate(internalThumb)).toBe(false);
     expect(isThumbPrewarmCandidate(dir)).toBe(false);
+  });
+
+  it('keeps indexing without prewarming and sends only enabled exclusions', async () => {
+    vi.useFakeTimers();
+    const { ctx, emit } = createFakeCtx();
+    const invoke = vi.fn(async () => ({ taskId: 'test' }));
+    indexBuild.change(true);
+    prewarmThumbs.change(false);
+    const dispose = startProjectBackgroundSync({
+      ctx,
+      tasks: createFakeTasks(),
+      bridge: { invoke } as unknown as BridgeService,
+      rootPath: 'D:/Work',
+      projectName: 'Work',
+      idleDelayMs: 10,
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(15);
+      expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.FS_SCAN_DIRECTORY, {
+        rootPath: 'D:/Work',
+        excludedDirs: ['dist', 'build', 'target'],
+      });
+      emit('fs:chunk-ready', {
+        rootPath: 'D:/Work',
+        taskId: 'test',
+        entries: [
+          {
+            id: 'a',
+            name: 'a.png',
+            kind: 'image',
+            path: 'D:/Work/a.png',
+            size: 100,
+            mtimeMs: 10,
+            mimeType: 'image/png',
+          },
+        ],
+      });
+      expect(invoke).not.toHaveBeenCalledWith(IPC_COMMANDS.THUMB_REQUEST_BATCH, expect.anything());
+    } finally {
+      dispose();
+      vi.useRealTimers();
+      indexBuild.reset();
+      prewarmThumbs.reset();
+    }
   });
 
   it('watches directory, prewarms thumbnails in background, and reacts to live changes', async () => {

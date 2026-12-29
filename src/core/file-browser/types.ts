@@ -106,7 +106,14 @@ export interface FileBrowserViewProps {
   zoom?: number;
   onZoomChange?: (zoom: number) => void;
 
+  /** Project-index callers may keep their own application title presentation. */
+  middleFileNames?: boolean;
+
   // Selection
+  /** Enable blank-space rectangular selection in this file view. */
+  marqueeEnabled?: boolean;
+  /** Only browse workspaces use blank-space double-click as parent navigation. */
+  blankDoubleClickUp?: boolean;
   selectedIds?: ReadonlySet<string>;
   onSelectionChange?: (ids: Set<string>, items: FileBrowserItem[]) => void;
 
@@ -119,6 +126,8 @@ export interface FileBrowserViewProps {
   onOpenFolder?: (item: FileBrowserItem) => void;
   onOpenItem?: (item: FileBrowserItem) => void;
   onQuickLook?: (item: FileBrowserItem) => void;
+  /** Keyboard preview uses the system QuickLook command on one actual file. */
+  systemQuickLook?: boolean;
   onItemContextMenu?: (item: FileBrowserItem, event: MouseEvent<HTMLElement>) => void;
   onBackgroundContextMenu?: (event: MouseEvent<HTMLElement>) => void;
 

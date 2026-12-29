@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useRef, useState } from 'react';
 import XIcon from 'kubai-icons-react/line/icons/x';
 import type { CanvasItem } from '@shared/domain';
@@ -74,7 +75,7 @@ export function LightboxModal({ item, onClose, imageUrl, textPreview, onOpenOrig
       <div className="fl-rf-lightbox-inner" onClick={(e) => e.stopPropagation()}>
         <div className="fl-rf-lightbox-header">
           <div className="fl-rf-lightbox-title">
-            <span className="truncate">{item.title}</span>
+            <MiddleEllipsis className="truncate" text={item.title} style={{flex:"1 1 0"}}/>
             {badge ? (
               <span
                 className="fl-rf-folder-list-badge"
@@ -105,7 +106,7 @@ export function LightboxModal({ item, onClose, imageUrl, textPreview, onOpenOrig
           ) : (
             <div className="fl-rf-lightbox-placeholder">
               <NodeKindIcon kind={item.kind} size={40} />
-              <strong>{item.title}</strong>
+              <strong style={{minWidth:0,maxWidth:"100%"}}><MiddleEllipsis text={item.title}/></strong>
               <span>{textPreview?.status==='failed'?'无法读取文本预览':canImage?'无法读取图片预览':'此文件类型请使用原生预览或打开原文件'}</span>
             </div>
           )}

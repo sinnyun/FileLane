@@ -1,3 +1,5 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
+import { fullPath, newTabFolders } from '../logic/tabSettings';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import PlusIcon from 'kubai-icons-react/line/icons/plus';
@@ -129,6 +131,9 @@ export const BrowserPane = memo(function BrowserPane({
   pendingSelectPath,
   onPendingSelectConsumed,
 }: BrowserPaneProps) {
+  const [showFullPath] = fullPath.useValue();
+  const [openInTab] = newTabFolders.useValue();
+  const openFolder = openInTab ? onAddTab : onNavigate;
   const activeTab = getActiveTab(paneState);
   const currentPath = String(activeTab.path ?? "");
   const folderGrouped = activeTab.groupBy === 'folder';
@@ -316,7 +321,7 @@ export const BrowserPane = memo(function BrowserPane({
       <div className="fl-bw-pane-tabs" role="tablist" aria-label={`${paneId === 'left' ? '左栏' : '右栏'}标签`}>
         {paneState.tabs.map((tab) => {
           const isTabActive = tab.id === paneState.activeTabId;
-          const label = tab.path ? getPathLeaf(tab.path) : '新建标签';
+          const label = tab.path ? (showFullPath ? tab.path : getPathLeaf(tab.path)) : '新建标签';
           return (
             <div
               key={tab.id}
@@ -335,7 +340,7 @@ export const BrowserPane = memo(function BrowserPane({
                 }
               }}
             >
-              <span className="truncate">{label}</span>
+              {tab.path ? <MiddleEllipsis className="truncate" text={label} title={tab.path}/> : <span className="truncate">{label}</span>}
               {paneState.tabs.length > 1 ? (
                 <button
                   type="button"
@@ -414,15 +419,18 @@ export const BrowserPane = memo(function BrowserPane({
           onQueryChange={(query) => onUpdateTab((t) => ({ ...t, query }))}
           zoom={activeTab.zoom}
           onZoomChange={(zoom) => onUpdateTab((t) => ({ ...t, zoom }))}
+          marqueeEnabled
+          blankDoubleClickUp
           selectedIds={selectedIds}
           onSelectionChange={(ids, picked) => onSelectionChange(ids, picked, summary)}
           clipboard={clipboard}
           renamingItemId={renamingItemId}
           onRenamingItemIdChange={onRenamingChange}
           onRenameItem={onRenameItem}
-          onOpenFolder={(item) => onNavigate(item.path)}
+          onOpenFolder={(item) => openFolder(item.path)}
           onOpenItem={onOpenItem}
           onQuickLook={onQuickLook}
+          systemQuickLook
           onDeleteItems={onDeleteItems}
           onCopyItems={onCopyItems}
           onCutItems={onCutItems}
@@ -448,7 +456,7 @@ export const BrowserPane = memo(function BrowserPane({
           }}
           onItemContextMenu={openMenu}
           onBackgroundContextMenu={(e) => openMenu(null, e)}
-          resetKey={currentPath}
+          resetKey={activeTab.id+'|'+currentPath}
           showStatusBar={true}
         />
       </div>
@@ -460,7 +468,7 @@ export const BrowserPane = memo(function BrowserPane({
         clipboard={clipboard}
         onClose={() => setMenu(null)}
         onRefresh={onRefresh}
-        onNavigate={onNavigate}
+        onNavigate={openFolder}
         onAddTab={(path) => onAddTab(path)}
         onOpenItem={onOpenItem}
         onQuickLook={onQuickLook}

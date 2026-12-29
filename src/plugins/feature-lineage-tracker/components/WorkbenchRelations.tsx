@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Context } from 'cordis';
 import PanelRightIcon from 'kubai-icons-react/line/icons/panel-right';
@@ -227,10 +228,10 @@ export function WorkbenchRelationPanel({controller}:{controller:WorkbenchRelatio
     </div></header>
     <small>点击两个不同分区的文件，或拖动卡片旁的 + 端口。仅编辑关联，不移动文件。</small>
     <section className="fl-wb-rel-editor">
-      <div className="fl-wb-rel-endpoint"><b>起点</b><span title={start}>{start?fileName(start):'请选择源文件'}</span>
+      <div className="fl-wb-rel-endpoint"><b>起点</b><MiddleEllipsis text={start?fileName(start):'请选择源文件'} title={start}/>
         <button type="button" disabled={!start} onClick={()=>start&&controller.locate(start)}>定位起点</button></div>
       {start?<div className="fl-wb-rel-path-text">{start}</div>:null}
-      <div className="fl-wb-rel-endpoint"><b>终点</b><span title={end}>{end?fileName(end):'请选择目标文件'}</span>
+      <div className="fl-wb-rel-endpoint"><b>终点</b><MiddleEllipsis text={end?fileName(end):'请选择目标文件'} title={end}/>
         <button type="button" disabled={!end} onClick={()=>end&&controller.locate(end)}>定位终点</button></div>
       {end?<div className="fl-wb-rel-path-text">{end}</div>:null}
       {selected?.source==='analysis'?(
@@ -258,7 +259,7 @@ export function WorkbenchRelationPanel({controller}:{controller:WorkbenchRelatio
     <div className="fl-wb-rel-list">
       {all.slice(0,limit).map(r=><button type="button" key={r.id} data-wb-relation-id={r.id}
         aria-pressed={r.id===state.selectedId} className="fl-wb-rel-record" onClick={()=>controller.select(r.id)}>
-        <span><strong title={r.from}>{fileName(r.from)}</strong> → <strong title={r.to}>{fileName(r.to)}</strong></span>
+        <span className="fl-wb-rel-filename-pair"><MiddleEllipsis className="fl-wb-rel-filename" text={fileName(r.from)} title={r.from}/> → <MiddleEllipsis className="fl-wb-rel-filename" text={fileName(r.to)} title={r.to}/></span>
         <small>{r.label} · {provenance(r)}{r.missing?' · 文件缺失或已替换':''}{r.customLabel?' · '+r.customLabel:''}</small>
       </button>)}
       {!all.length?<span className="fl-wb-rel-empty">暂无跨区关系</span>:null}

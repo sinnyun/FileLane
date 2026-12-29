@@ -59,6 +59,8 @@ function parseTree(
   ctx.ids.add(raw.id);
   if (raw.kind === 'split') {
     if ((raw.axis !== 'x' && raw.axis !== 'y') || !finite(raw.cut) || raw.cut <= 0) return null;
+    if (raw.crossDifference !== undefined && (!finite(raw.crossDifference) ||
+      Math.abs(raw.crossDifference) > MAX_EXTENT)) return null;
     if (raw.gap !== undefined && raw.gap !== 0 &&
       (owner !== undefined || raw.gap !== TOP_LEVEL_GAP)) return null;
     const first = parseTree(raw.first, ctx, depth + 1, owner, siblings);
@@ -70,6 +72,7 @@ function parseTree(
         id: raw.id,
         axis: raw.axis,
         cut: raw.cut,
+        ...(raw.crossDifference !== undefined ? {crossDifference:raw.crossDifference} : {}),
         ...(raw.gap === TOP_LEVEL_GAP ? {gap:TOP_LEVEL_GAP} : {}),
         first: first.tree,
         second: second.tree,
@@ -117,7 +120,14 @@ function parseTree(
         m.ratio >= 1
       )
         return null;
-      collapsed.push({ path: m.path, side: m.side, ratio: m.ratio });
+      if (m.anchorId !== undefined && !identifier(m.anchorId)) return null;
+      const size = m.size;
+      if (size !== undefined && (!object(size) || !finite(size.width) || !finite(size.height) ||
+        size.width < MIN_PANE_WIDTH || size.height < MIN_PANE_HEIGHT ||
+        size.width > MAX_EXTENT || size.height > MAX_EXTENT)) return null;
+      collapsed.push({ path: m.path, side: m.side, ratio: m.ratio,
+        ...(m.anchorId ? {anchorId:m.anchorId} : {}),
+        ...(size ? {size:{width:size.width as number,height:size.height as number}} : {}) });
     }
   }
   const tree: FolderPane = {

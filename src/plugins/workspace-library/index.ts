@@ -14,6 +14,7 @@ export const workspaceLibraryPlugin: FrontendPluginDefinition = {
         ctx.ui.registerSettings({
           id: 'library-tools',
           title: '归档工具',
+          keywords: ['压缩', '虚拟挂载', '虚拟盘', 'WinFsp', 'zpaqfranz'],
           order: 45,
           component: LibraryToolsSettings,
         }),

@@ -101,6 +101,31 @@ pub fn store_catalog(root: &Path, data: &Value) -> Result<()> {
     Ok(())
 }
 
+/// Persist only an independently confirmed lock bit. Do not serialize transient
+/// diagnostics, stale derived fields, or change other overlay fields. A missing
+/// overlay inherits the original archive section because read_catalog replaces
+/// that section as a unit. Other archive write policies are intentionally unchanged.
+pub(crate) fn store_lock_flag(root: &Path, locked: bool) -> Result<()> {
+    use crate::core::fs_walk::{check_library_ancestors, existing_library_path};
+    use super::lock_paths::{catalog_for_lock, read_optional_manifest};
+    let current = catalog_for_lock(root)?;
+    if current["archive"]["mode"] != "archived" { return Ok(()); }
+    let dir = root.join(".filelane");
+    if !existing_library_path(&dir)? { fs::create_dir(&dir)?; }
+    let target = dir.join("archive.json");
+    let mut overlay = read_optional_manifest(&target)?.unwrap_or_else(|| json!({}));
+    if !overlay["archive"].is_object() { overlay["archive"] = current["archive"].clone(); }
+    overlay["archive"]["protectedLock"] = json!(locked);
+    let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
+    serde_json::to_writer_pretty(&mut tmp, &overlay)?;
+    tmp.flush()?;
+    tmp.as_file().sync_all()?;
+    check_library_ancestors(&dir)?;
+    existing_library_path(&target)?; // absent is fine; redirected/inaccessible is not
+    tmp.persist(&target)?;
+    Ok(())
+}
+
 pub fn store_annotations(root: &Path, annotations: &Value) -> Result<()> {
     if !annotations.is_object() {
         return Err("标注数据格式无效".into());
@@ -115,43 +140,44 @@ pub fn store_annotations(root: &Path, annotations: &Value) -> Result<()> {
     Ok(())
 }
 
+// Return numeric-width information only for actual artifacts understood by
+// the bundled archive engine. Do not admit near-matching arbitrary files.
+fn artifact_width(name_lower: &str, prefix: &str, file: &str) -> Option<usize> {
+    if file == name_lower { return Some(0); }
+    let suffix = file.strip_prefix(prefix)?;
+    if let Some(num) = suffix.strip_suffix(".zpaq") {
+        return if num == "index" { Some(0) }
+            else if !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit()) { Some(num.len()) }
+            else { None };
+    }
+    let kind = suffix.strip_suffix("backup.txt").or_else(||suffix.strip_suffix("backup.index"))?;
+    (kind.is_empty() || kind == "index_" || kind.strip_suffix('_')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))).then_some(0)
+}
+
 pub fn volumes(root: &Path, name: &str) -> Result<(PathBuf, Vec<PathBuf>)> {
-    if !safe(name) || name.contains('/') || !name.to_lowercase().ends_with(".zpaq") {
+    use crate::core::fs_walk::{check_library_ancestors, check_library_path};
+    if name.len() <= 5 || !safe(name) || name.contains('/') || !name.to_lowercase().ends_with(".zpaq") {
         return Err("无效的归档名".into());
     }
+    check_library_ancestors(root)?;
     let stem = &name[..name.len() - 5];
+    let name_lower = name.to_lowercase();
     let prefix = stem.to_lowercase() + "_";
     let mut width = 0;
     let mut paths = vec![];
     for entry in fs::read_dir(root)? {
         let e = entry?;
-        if !e.file_type()?.is_file() {
-            continue;
-        }
-        let file = e.file_name().to_string_lossy().to_lowercase();
-        if file == name.to_lowercase() {
-            paths.push(e.path());
-        } else if let Some(suffix) = file.strip_prefix(&prefix) {
-            if let Some(num) = suffix.strip_suffix(".zpaq") {
-                if num.bytes().all(|b| b.is_ascii_digit()) && !num.is_empty() {
-                    width = width.max(num.len());
-                    paths.push(e.path());
-                } else if num == "index" {
-                    paths.push(e.path());
-                }
-            } else if let Some(num) = suffix
-                .strip_suffix("backup.txt")
-                .or_else(|| suffix.strip_suffix("backup.index"))
-            {
-                if num.is_empty()
-                    || num == "index_"
-                    || num
-                        .strip_suffix('_')
-                        .is_some_and(|v| v.bytes().all(|c| c.is_ascii_digit()))
-                {
-                    paths.push(e.path());
-                }
+        let name_on_disk = e.file_name();
+        let Some(file) = name_on_disk.to_str() else { continue; };
+        if let Some(w) = artifact_width(&name_lower, &prefix, &file.to_lowercase()) {
+            let path = e.path();
+            check_library_path(&path)?;
+            if !e.file_type()?.is_file() {
+                return Err(format!("归档分卷不是常规文件：{}",path.display()).into());
             }
+            width = width.max(w);
+            paths.push(path);
         }
     }
     paths.sort();
@@ -238,6 +264,12 @@ pub fn compute_volumes_digest(artifacts: &[PathBuf]) -> String {
 }
 
 pub fn read_catalog(root: &Path) -> Result<Value> {
+    // Never follow a metadata directory or manifest link before calculating
+    // the project's state (a missing optional file remains a normal case).
+    for rel in [".filelane/archive.json", ".folio-meta/manifest.json", ".filelane/meta.json",
+                ".filelane/library.json", ".filelane/.migrated-from-folio"] {
+        crate::core::fs_walk::existing_library_path(&root.join(rel))?;
+    }
     let overlay = root.join(".filelane/archive.json");
     let original = root.join(".folio-meta/manifest.json");
     let has_folio_meta = root.join(".folio-meta").is_dir();
@@ -317,8 +349,8 @@ pub fn read_catalog(root: &Path) -> Result<Value> {
     // Check volumesDigest drift and reconcile actual local NTFS lock status.
     if data["archive"]["mode"] == "archived"
         && let Some(name) = data["archive"]["archiveFileName"].as_str()
-        && let Ok((_, artifacts)) = volumes(root, name)
     {
+        let (_, artifacts) = volumes(root, name)?;
         let current_digest = compute_volumes_digest(&artifacts);
         if let Some(saved_digest) = data["archive"]["volumesDigest"].as_str()
             && !saved_digest.is_empty()
@@ -332,7 +364,12 @@ pub fn read_catalog(root: &Path) -> Result<Value> {
         #[cfg(windows)]
         {
             let lock_status = super::lock::inspect_project_lock(root, &artifacts);
-            data["archive"]["protectedLock"] = json!(lock_status.locked);
+            if lock_status.supported && !lock_status.partial && !lock_status.unknown && !artifacts.is_empty() {
+                data["archive"]["protectedLock"] = json!(lock_status.locked);
+            } else if let Some(archive) = data["archive"].as_object_mut() {
+                archive.remove("protectedLock");
+            }
+            data["archive"]["lockStatus"] = json!(lock_status);
         }
     }
 

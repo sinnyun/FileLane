@@ -29,12 +29,25 @@ async def styling(n,classified):
     return await classified.evaluate("""e=>{const p=getComputedStyle(e),b=getComputedStyle(e,'::before'),a=getComputedStyle(e,'::after');
        const pack=x=>({top:x.borderTopStyle,right:x.borderRightStyle,bottom:x.borderBottomStyle,left:x.borderLeftStyle,
          topWidth:x.borderTopWidth,bottomWidth:x.borderBottomWidth,leftWidth:x.borderLeftWidth,
-         color:x.borderColor,display:x.display,content:x.content,bg:x.backgroundImage,shadow:x.boxShadow});
-       return {base:pack(p),before:pack(b),after:pack(a),accent:p.getPropertyValue('--fl-wb-accent').trim(),
+         color:x.borderColor,display:x.display,content:x.content,bg:x.backgroundImage,shadow:x.boxShadow,
+         outline:x.outlineStyle});
+       const base=e.closest('.fl-rf-workbench-pane');
+       return {base:pack(base?getComputedStyle(base):p),inner:pack(p),before:pack(b),after:pack(a),
+         accent:p.getPropertyValue('--fl-wb-accent').trim(),
          family:e.dataset.workbenchFamily||e.closest('[data-workbench-family]')?.dataset.workbenchFamily}}""")
 
 def dashed(v):
     return any("dashed" in (x["top"],x["right"],x["bottom"],x["left"]) or "repeating-linear-gradient" in x["bg"] for x in (v["base"],v["before"],v["after"]))
+
+def single_managed_contour(value):
+    # The reference uses the pane's own family-colored boundary; the internal
+    # split and reference pseudo-elements must no longer trace another ring.
+    outer,inner=value["base"],value["inner"]
+    assert all(outer[side]=="dashed" for side in ("top","right","bottom","left"))
+    assert 0.45<=float(outer["topWidth"].removesuffix("px"))<=1.05 and outer["shadow"]=="none" and outer["outline"]=="none"
+    assert inner["topWidth"]=="0px" and inner["outline"]=="none"
+    assert value["before"]["content"] in ("none","normal")
+    assert value["after"]["content"] in ("none","normal")
 
 async def run(page,out,api):
     a=api.FIXTURE["a"]
@@ -51,6 +64,7 @@ async def run(page,out,api):
     assert dashed(free_style) and dashed(legacy_free_style)
     assert not free_style["family"] and not legacy_free_style["family"]
     assert managed_style["accent"] and managed_style["family"] and dashed(managed_style)
+    single_managed_contour(managed_style)
     await page.screenshot(path=out/"25-external-badge-free-and-internal.png")
     # The existing real “加入主容器” action preserves the physical reference.
     handle=new.locator(f'[data-workbench-handle="{id_}"]')
@@ -92,6 +106,7 @@ async def run(page,out,api):
     old_managed,managed_class,_=await markup(page,"existing-managed-ref")
     after_managed=await styling(old_managed,managed_class)
     assert joined_style["accent"] and joined_style["family"] and dashed(joined_style)
+    single_managed_contour(joined_style)
     assert managed_style["accent"]==after_managed["accent"] and managed_style["family"]==after_managed["family"]
     await page.screenshot(path=out/"26-external-badge-joined-workbench.png")
     for _ in range(5):
@@ -121,5 +136,7 @@ async def cold(page,out,api):
     assert (now["accent"],now["family"])==(expected["accent"],expected["family"])
     assert (legacy["accent"],legacy["family"])==(expected["legacyAccent"],expected["legacyFamily"])
     assert dashed(now) and dashed(legacy)
+    single_managed_contour(now)
+    single_managed_contour(legacy)
     await page.screenshot(path=out/"28-external-badge-cold-reopened.png")
     print("BADGE COLD: joined reference persisted inside workbench with external marker and original color hierarchy",flush=True)

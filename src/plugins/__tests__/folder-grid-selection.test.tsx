@@ -15,14 +15,14 @@ async function fixture(){
  const k=new FrontendKernel();kernels.add(k);k.registerPlugin(plugin);await k.boot({loadConfig:false});
  k.state.commitGraph({upserts:[folder]});const wb=k.ctx.get('folderWorkbench') as FolderWorkbenchService;wb.add(folder);
  const menu=vi.fn();
- const drag=vi.fn<WorkspaceActions['startChildDrag']>(),op=vi.fn(),meta=vi.fn(),ins=vi.fn();
+ const drag=vi.fn<WorkspaceActions['startChildDrag']>(),op=vi.fn(),meta=vi.fn(),ins=vi.fn(),quickLook=vi.fn();
  const actions:WorkspaceActions={...EMPTY_WORKSPACE_ACTIONS,openFolderMenu:menu,folderWorkbench:wb,startChildDrag:drag,updateItemMetadata:meta,inspectFileInLineage:ins,
- getGridProject:()=>k.state.getDocumentEpoch(),accessOriginalFile:op};
+ getGridProject:()=>k.state.getDocumentEpoch(),accessOriginalFile:op,quickLookOriginalFile:quickLook};
  const run=(viewMode:string='grid',source: CanvasItem[]=files)=> <ReactFlowProvider><WorkspaceActionsContext.Provider value={actions}>
    <div data-testid="grid-root"><FolderNode item={{...folder,metadata:{viewMode}}} childCount={source.length} childPreviews={source}/></div>
  </WorkspaceActionsContext.Provider></ReactFlowProvider>;
  const ui=render(run());const tile=(i:number)=>ui.container.querySelector<HTMLElement>('[data-wb-file-path="C:/demo/A/f'+i+'.txt"]')!;
- return {k,ui,run,drag,meta,op,ins,tile,menu};
+ return {k,ui,run,drag,meta,op,ins,tile,menu,quickLook};
 }
 it('按同一组实际网格卡多选、键盘范围选择、批拖顺序与只改显示元数据',async()=>{
  const {tile,drag,meta,ui}=await fixture();
@@ -86,4 +86,23 @@ it('右键选中子项保留多选，切换目标只操作新子项，不冒泡�
  }
  expect(parent).not.toHaveBeenCalled();
  }finally{window.removeEventListener('contextmenu',parent);}
+});
+
+it('plain Space previews the one real selected file through the system action, never twice or for multiple files',async()=>{
+ const {ui,tile,quickLook}=await fixture();
+ const global=vi.fn();window.addEventListener('keydown',global);
+ try {
+   fireEvent.click(tile(1));
+   fireEvent.keyDown(tile(1),{key:' '});
+   expect(quickLook).toHaveBeenCalledExactlyOnceWith(files[1]);
+   expect(global).not.toHaveBeenCalled();
+   // A marquee leaves focus on the content viewport, not necessarily a tile.
+   const viewport=ui.container.querySelector<HTMLElement>('.fl-rf-folder-content')!;
+   fireEvent.keyDown(viewport,{key:' '});
+   expect(quickLook).toHaveBeenCalledTimes(2);
+   fireEvent.keyDown(viewport,{key:' ',repeat:true});expect(quickLook).toHaveBeenCalledTimes(2);
+   fireEvent.click(tile(2),{ctrlKey:true});
+   fireEvent.keyDown(tile(1),{key:' '});expect(quickLook).toHaveBeenCalledTimes(2);
+   fireEvent.keyDown(tile(1),{key:' ',ctrlKey:true});expect(quickLook).toHaveBeenCalledTimes(2);
+ } finally {window.removeEventListener('keydown',global);}
 });

@@ -132,7 +132,8 @@ export function WorkflowProgressPanel({
                   >
                     <div className="lib-row lib-wf-card-head">
                       <span className={`lib-wf-badge lib-wf-badge--${task.status}`}>
-                        {STATUS_LABELS[task.status] ?? task.status}
+                        {task.status === 'warning' && ['lockLibrary', 'unlockLibrary', 'lock', 'unlock'].includes(task.workflow)
+                          ? '未全部完成' : STATUS_LABELS[task.status] ?? task.status}
                       </span>
                       <b>
                         {task.projectName ? `${task.projectName} · ` : ''}

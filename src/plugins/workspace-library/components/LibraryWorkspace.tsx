@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import {
   FileBrowserView,
   type BreadcrumbSegment,
@@ -6,6 +7,7 @@ import {
   type FileBrowserSortField,
 } from '@core/file-browser';
 import { view, zoomSize, sidebar, info as infoPanel } from '../settings';
+import { projectLockView } from '../logic/lockEvidence';
 import { thumbnailPaths } from '../logic/archive';
 import { ExtractDialog } from './ExtractDialog';
 import { ThumbnailRepair } from './ThumbnailRepair';
@@ -368,7 +370,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
   );
   const fileInfo = p && f && (
     <>
-      <h3>{leaf(f.relPath)}</h3>
+      <h3><MiddleEllipsis text={leaf(f.relPath)} title={f.relPath}/></h3>
       <small>
         {f.relPath} · {size(f.size)}
       </small>
@@ -624,6 +626,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
           ) : (
             <FileBrowserView
               items={projectBrowserItems}
+              middleFileNames={false}
               ctx={kernel}
               bridge={kernel.bridge}
               navigation={{
@@ -793,9 +796,13 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                       {item.files.length} 个文件 · {size(total(item.files))}
                       {item.ai ? ' · AI' : ''}
                       {item.archive
-                        ? item.archiveInfo?.protectedLock
-                          ? ' · 🔒 已归档锁定'
-                          : ' · 已归档'
+                        ? {
+                          locked: ' · 🔒 已归档锁定',
+                          unlocked: ' · 已归档',
+                          partial: ' · 已归档 · 部分锁定',
+                          unknown: ' · 已归档 · 锁状态待核验',
+                          unsupported: ' · 已归档 · 不支持防删锁',
+                        }[projectLockView(item.archiveInfo)]
                         : ''}
                     </span>
                     {item.checked ? (
@@ -985,21 +992,23 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                   <p>
                     通过 Windows NTFS 精细权限锁保护 `.zpaq` 归档分卷：
                     <b>允许同步软件与只读挂载正常读取上传</b>，禁止外部程序或同步软件误删、覆盖或重命名。
-                    迁移整个项目库前，请先一键批量解锁。
+                    迁移整个项目库前，请先批量解除 FileLane 防删锁并核验结果；其他 Windows 或同步软件权限及限制仍然适用。
                   </p>
                   {libs
                     .filter((l) => !l.web)
                     .map((l) => {
-                      const archivedCount = l.projects.filter((pr) => pr.archive).length;
-                      const lockedCount = l.projects.filter(
-                        (pr) => pr.archive && pr.archiveInfo?.protectedLock,
-                      ).length;
+                      const states = l.projects.filter(p => p.archive).map(p => projectLockView(p.archiveInfo));
+                      const lockedCount = states.filter(v => v === 'locked').length;
+                      const partialCount = states.filter(v => v === 'partial').length;
+                      const pendingCount = states.filter(v => v === 'unknown' || v === 'unsupported').length;
                       return (
                         <div key={l.path} className="lib-tool-card">
                           <div className="lib-row">
                             <b>{l.name}</b>
                             <small>
-                              已归档 {archivedCount} · 已上锁 {lockedCount}
+                              已归档 {states.length} · 已上锁 {lockedCount}
+                              {partialCount > 0 && ' · 部分锁定 ' + partialCount}
+                              {pendingCount > 0 && ' · 待核验/不支持 ' + pendingCount}
                             </small>
                           </div>
                           <small className="lib-tool-path">{l.path}</small>

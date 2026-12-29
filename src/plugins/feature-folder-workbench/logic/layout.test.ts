@@ -15,7 +15,8 @@ import {
   resizeOuter,
   setPaneView,
 } from './layout';
-import type { FolderPane, Rect, WorkbenchLayout } from './layout';
+import type { FolderPane, Rect, WorkbenchLayout, WorkbenchTree } from './layout';
+import {rootRect,splitRects,splitGap} from './layoutModel';
 
 const pane = (id: string, path = 'F:\\projects\\' + id): FolderPane => ({
   kind: 'folder',
@@ -42,7 +43,15 @@ function partition(layout: WorkbenchLayout) {
     return;
   }
   const gapArea=dividers.reduce((sum,d)=>sum+d.gap*(d.axis==='x'?d.rect.height:d.rect.width),0);
-  expect(panes.reduce((s, p) => s + area(p.rect), 0)+gapArea).toBeCloseTo(layout.width * layout.height, 4);
+  // Add legitimate unused tails of shorter rows/columns (never overlap a grid).
+  function tails(tree: WorkbenchTree, rect: Rect): number {
+    if(tree.kind==='folder' && tree.nested) return tails(tree.nested,rect);
+    if(tree.kind!=='split') return 0;
+    const [a,b]=splitRects(rect,tree);
+    const gutter=splitGap(tree)*(tree.axis==='x'?rect.height:rect.width);
+    return area(rect)-area(a)-area(b)-gutter+tails(tree.first,a)+tails(tree.second,b);
+  }
+  expect(panes.reduce((s, p) => s + area(p.rect), 0)+gapArea+tails(layout.root,rootRect(layout))).toBeCloseTo(layout.width * layout.height, 4);
   for (let i = 0; i < panes.length; i++) {
     const r = panes[i]!.rect;
     expect(r.x >= 0 && r.y >= 0).toBe(true);
@@ -194,18 +203,14 @@ describe('nested workbench children', () => {
       ['backup', 'A', 1],
       ['B', null, 0],
     ]);
-    // The 16-unit outer gutter leaves A 472 wide in the original 960 layout.
-    // Two 240-wide nested grids have no inner gutter, so exactly 8 extra units
-    // are unavoidable; never squeeze their content or move the unrelated branch
-    // by more than this shortage.
-    const shortage = MIN_PANE_WIDTH * 2 - bounds(one, 'history').rect.width;
-    expect(shortage).toBe(8);
-    expect(siblings.width - one.width).toBe(shortage);
-    expect(bounds(siblings, 'A').rect).toEqual({...bounds(one, 'A').rect,width:bounds(one,'A').rect.width+shortage});
-    expect(bounds(siblings, 'B').rect).toEqual({...bounds(one,'B').rect,x:bounds(one,'B').rect.x+shortage});
+    const body=bounds(before,'A').rect;
+    expect(bounds(siblings,'A').rect).toEqual(body);
+    expect(bounds(one,'history').rect).toEqual(bounds(siblings,'history').rect);
+    expect(siblings.width-one.width).toBe(320);
+    const previousNeighbor=bounds(one,'B').rect;
+    expect(bounds(siblings,'B').rect).toEqual({...previousNeighbor,x:previousNeighbor.x+320});
     const h=bounds(siblings,'history').rect, backupRect=bounds(siblings,'backup').rect;
-    expect(h.width).toBe(MIN_PANE_WIDTH);
-    expect(backupRect.width).toBe(MIN_PANE_WIDTH);
+    expect(backupRect.width).toBe(320);
     expect(h.x+h.width).toBe(backupRect.x);
     expect(bounds(nested, 'history').groupRect.height).toBeGreaterThan(
       bounds(nested, 'history').rect.height,
@@ -213,14 +218,14 @@ describe('nested workbench children', () => {
     expect(bounds(nested, 'A').groupRect.x).toBe(0);
     partition(nested);
   });
-  it('does not resize a parent or adjacent root when its nested sibling has sufficient room', () => {
+  it('keeps parent and neighbor grids at their previous sizes even when the child strip could be divided', () => {
     const before=insertPane(first(1000,640),b,{kind:'pane',paneId:'A',side:'right'});
     const one=expandChild(before,'A',history,'bottom');
     const siblings=expandChild(one,'A',backup,'right');
-    expect(siblings.width).toBe(one.width);
+    expect(siblings.width).toBe(one.width+320);
     expect(siblings.height).toBe(one.height);
     expect(bounds(siblings,'A').rect).toEqual(bounds(one,'A').rect);
-    expect(bounds(siblings,'B')).toEqual(bounds(one,'B'));
+    expect(bounds(siblings,'B').rect).toEqual({...bounds(one,'B').rect,x:bounds(one,'B').rect.x+320});
     const h=bounds(siblings,'history').rect, child=bounds(siblings,'backup').rect;
     expect(h.x+h.width).toBe(child.x);
     partition(siblings);
@@ -244,7 +249,7 @@ describe('nested workbench children', () => {
     const divider = layoutFrames(one).dividers.find((d) => d.axis === 'y')!;
     const adjusted = resizeDivider(one, divider.id, 410, 0);
     const closed = removePane(adjusted, history.id);
-    expect(bounds(closed, 'A').rect).toEqual(bounds(adjusted, 'A').groupRect);
+    expect(bounds(closed, 'A').rect).toEqual(bounds(adjusted, 'A').rect);
     expect(bounds(closed, 'B')).toEqual(bounds(adjusted, 'B'));
     const reopened = expandChild(closed, 'A', history);
     expect(bounds(reopened, history.id).rect).toEqual(bounds(adjusted, history.id).rect);
@@ -259,7 +264,9 @@ describe('nested workbench children', () => {
     const collapsed = removePane(pair, history.id);
     expect(bounds(collapsed, backup.id).parentId).toBe('A');
     expect(bounds(collapsed, 'A').rect).toEqual(bounds(pair, 'A').rect);
-    expect(bounds(collapsed, 'B')).toEqual(bounds(pair, 'B'));
+    const peer=bounds(pair,'B').rect;
+    expect(bounds(collapsed,'B').rect.width).toBe(peer.width);
+    expect(bounds(collapsed,'B').rect.x).toBe(bounds(collapsed,'A').groupRect.width+TOP_LEVEL_GAP);
     partition(collapsed);
   });
   it('grows a cramped nested folder without pushing the parent into a faraway pane', () => {
@@ -269,7 +276,7 @@ describe('nested workbench children', () => {
       bounds(next, history.id).rect.x,
     );
     expect(bounds(next, 'B').rect.width).toBe(bounds(prev, 'B').rect.width);
-    expect(bounds(next, 'B').rect.x).toBe(bounds(prev, 'B').rect.x + MIN_PANE_WIDTH);
+    expect(bounds(next, 'B').rect.x).toBe(bounds(prev, 'B').rect.x + 320);
     partition(next);
   });
 });

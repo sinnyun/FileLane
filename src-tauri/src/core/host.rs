@@ -441,6 +441,9 @@ pub fn register_host_commands(
         });
     }
 
+    // System QuickLook, separate from the explicit embedded/internal viewer.
+    let _ = bridge.register_typed(commands::HOST_SYSTEM_QUICKLOOK, super::system_quicklook::preview);
+
     // host:open-quicklook
     {
         let target = Arc::clone(&target);

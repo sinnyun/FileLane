@@ -34,15 +34,25 @@ it('free→managed→workspace reload retains the same marker and stable ID; fam
  expect(badge(ext.id)?.textContent).toBe('外联');expect(badge(ext.id)?.title).toContain(ext.sourcePath);
  expect(badge(internal.id)).toBeNull();expect(badge(legacy.id)?.textContent).toBe('外联');
  expect(badge(normalRef.id)?.textContent).toBe('引用');
+ expect(node(ext.id)).not.toHaveClass('fl-rf-workbench-pane');
+ expect(node(normalRef.id)).not.toHaveClass('fl-rf-workbench-pane--reference');
  act(()=>{expect(wb.add(ext)).toBe(true);});
  view.rerender(ui());const marker=node(ext.id).querySelector<HTMLElement>('[data-folder-reference="external"]')!;
  expect(marker.dataset.workbenchPane).toBe(ext.id);expect(marker.dataset.workbenchFamily).toBeTruthy();
  expect(marker.style.getPropertyValue('--fl-wb-accent')).not.toBe('');
  expect(within(marker).getByText('外联')).toBeTruthy();
  expect(node(ext.id).classList.contains('fl-rf-node--selected')).toBe(true);
+ expect(node(ext.id)).toHaveClass('fl-rf-workbench-pane','fl-rf-workbench-pane--external');
+ expect(node(ext.id).style.getPropertyValue('--fl-wb-border')).toBe(marker.style.getPropertyValue('--fl-wb-border'));
+ expect(node(normalRef.id)).not.toHaveClass('fl-rf-workbench-pane');
+ act(()=>{expect(wb.add(normalRef)).toBe(true);});view.rerender(ui());
+ expect(node(normalRef.id)).toHaveClass('fl-rf-workbench-pane--reference');
+ expect(badge(normalRef.id)?.textContent).toBe('引用');
  const saved=k.state.toWorkspaceDocument();act(()=>{k.state.loadWorkspaceDocument(saved);});view.rerender(ui());
  expect(node(ext.id).querySelector('[data-folder-reference="external"]')?.getAttribute('data-workbench-pane')).toBe(ext.id);
  expect(k.state.getState().items.get(ext.id)?.sourcePath).toBe(ext.sourcePath);
+ expect(node(ext.id)).toHaveClass('fl-rf-workbench-pane--external');
+ expect(node(normalRef.id)).toHaveClass('fl-rf-workbench-pane--reference');
  expect(k.state.getState().items.size).toBe(4);
 });
 it('capsules use the same marker without changing the folder display or incoming metadata',()=>{

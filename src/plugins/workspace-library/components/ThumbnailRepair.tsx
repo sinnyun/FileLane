@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useContext, useState, useEffect } from 'react';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { isThumbEligibleExtension, normalizeMediaExtension } from '../logic/media-formats';
@@ -90,7 +91,7 @@ export function ThumbnailRepair({
       </div>
       <div style={{ overflow: 'auto', maxHeight: '32vh', minHeight: 50 }}>
         {list.map((f) => (
-          <label style={{ display: 'block' }} key={f.relPath}>
+          <label style={{ display: 'flex', alignItems:'center',gap:6 }} key={f.relPath}>
             <input
               type="checkbox"
               checked={selected.includes(f.relPath)}
@@ -101,8 +102,9 @@ export function ThumbnailRepair({
                     : selected.filter((v) => v !== f.relPath),
                 )
               }
-            />{' '}
-            {f.relPath} · {size(f.size)} {failed.includes(f.relPath) ? '生成失败' : ''}
+            />
+            <MiddleEllipsis text={f.relPath} style={{flex:'1 1 0'}}/>
+            <small style={{flexShrink:0,whiteSpace:'nowrap'}}>{size(f.size)} {failed.includes(f.relPath) ? '生成失败' : ''}</small>
           </label>
         ))}
       </div>

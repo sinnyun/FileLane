@@ -505,6 +505,12 @@
   gap: 8px;
   align-items: center;
 }
+/* The file-name component needs the available row space after size/status. */
+.fl-library .lib-item-list > div > .fl-middle-ellipsis,
+.fl-library .lib-item-list > div > code {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .fl-library .lib-item-list code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;

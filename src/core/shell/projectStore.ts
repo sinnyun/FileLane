@@ -65,6 +65,9 @@ export function getParentPath(rawPath: string): string | null {
   if (/^[a-zA-Z]:[\\/]?$/.test(trimmed)) {
     return null;
   }
+  // Network (including verbatim UNC) share/server roots are not parent directories.
+  const slashPath=trimmed.replace(/\\/g,'/').replace(/\/+$/,'');
+  if(/^\/\/(?:\?\/UNC\/)?[^/]+(?:\/[^/]+)?$/i.test(slashPath)) return null;
   // POSIX root: /
   if (trimmed === '/') {
     return null;
@@ -79,7 +82,7 @@ export function getParentPath(rawPath: string): string | null {
     return '/';
   }
   const parent = withoutTrailing.slice(0, idx);
-  if (/^[a-zA-Z]:$/.test(parent)) {
+  if (/^[a-zA-Z]:$/.test(parent) || /^\/\/\?\/[a-zA-Z]:$/.test(parent.replace(/\\/g,'/'))) {
     return `${parent}${sep}`;
   }
   return parent;

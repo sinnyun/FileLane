@@ -5,6 +5,6 @@ export const uiQuicklookManifest: PluginManifest = {
   name: '快速预览 (QuickLook)',
   version: '0.1.0',
   category: 'ui',
-  description: '按空格键在原生快速预览窗口中预览选中的画布项目。',
+  description: '使用 Windows 系统 QuickLook 预览选中的真实文件；内置图片查看仍独立保留。',
   defaultEnabled: true,
 };

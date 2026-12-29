@@ -1,9 +1,9 @@
-import {openQuickLook} from '@core/services/quickLook';
+import {isSystemQuickLookItem,openSystemQuickLook} from '@core/services/quickLook';
 import { createElement } from 'react';
 import type { Context } from 'cordis';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import type { CanvasItem } from '@shared/domain';
-import { getFirstSelectedItem, shouldOpenQuickLook } from './logic/hotkey';
+import { getFirstSelectedItem, isCanvasQuickLookTarget, shouldOpenQuickLook } from './logic/hotkey';
 import { QuickLookToolbarAction } from './components/QuickLookHint';
 import { LightboxOverlay } from './components/LightboxOverlay';
 import { uiQuicklookManifest } from './manifest';
@@ -19,15 +19,13 @@ export const uiQuicklookPlugin: FrontendPluginDefinition = {
     };
 
     const openItem = (item: CanvasItem): void => {
-      quickLookState.isOpen = true;
-      quickLookState.activeItemId = item.id;
-      void openQuickLook(ctx,item);
+      if (isSystemQuickLookItem(item)) void openSystemQuickLook(ctx,item.sourcePath);
     };
 
     ctx.effect(() => {
       const unregisterToolbar = ctx.ui.registerToolbarAction({
         id: 'quicklook-open',
-        label: '快速预览 (空格)',
+        label: '快速预览',
         order: 50,
         render: () => createElement(QuickLookToolbarAction, { ctx, onOpen: openItem }),
       });
@@ -44,7 +42,7 @@ export const uiQuicklookPlugin: FrontendPluginDefinition = {
       });
 
       const handleKeyDown = (event: KeyboardEvent): void => {
-        if (!shouldOpenQuickLook(event)) {
+        if (!shouldOpenQuickLook(event) || !isCanvasQuickLookTarget(event.target)) {
           return;
         }
         const item = getFirstSelectedItem(ctx);
@@ -52,13 +50,14 @@ export const uiQuicklookPlugin: FrontendPluginDefinition = {
           return;
         }
         event.preventDefault();
-        openItem(item);
+        event.stopPropagation();
+        if (!event.repeat) openItem(item);
       };
 
-      window.addEventListener('keydown', handleKeyDown);
+      window.addEventListener('keydown', handleKeyDown, true);
 
       return () => {
-        window.removeEventListener('keydown', handleKeyDown);
+        window.removeEventListener('keydown', handleKeyDown, true);
         disposeTargetListener();
         unregisterLightbox();
         unregisterToolbar();

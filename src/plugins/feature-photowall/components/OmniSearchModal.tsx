@@ -1,3 +1,4 @@
+import { searchLimit } from '@core/services/filePreferences';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { IndexedEntrySummary } from '@shared/domain';
@@ -5,9 +6,11 @@ import { getPhotoWallController } from '../logic/controller';
 import { entryToCanvasItem } from '../logic/layout';
 
 const SEARCH_DEBOUNCE_MS = 80;
-const SEARCH_LIMIT = 100;
+
 
 export function OmniSearchModal({ ctx }: { ctx: Context }) {
+  const [limitValue] = searchLimit.useValue();
+  const limit = Number(limitValue);
   const subscribeController = useCallback(
     (onStoreChange: () => void) => {
       const activeController = getPhotoWallController(ctx);
@@ -72,9 +75,9 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
             ? await ctx.bridge.invoke('fs:windows-search', {
                 rootPath: scope,
                 query,
-                limit: SEARCH_LIMIT,
+                limit,
               })
-            : await ctx.bridge.invoke('fs:query-index', { query, limit: SEARCH_LIMIT });
+            : await ctx.bridge.invoke('fs:query-index', { query, limit });
           if (active) setResult({ query, scope, ...response });
         } catch (err) {
           if (active)
@@ -92,7 +95,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [ctx, open, query, scope]);
+  }, [ctx, open, query, scope, limit]);
 
   const closeModal = useCallback(() => {
     getPhotoWallController(ctx)?.setSearchOpen(false);

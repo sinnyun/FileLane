@@ -264,6 +264,8 @@ export function toFlowNodes(
       height,
       selected: selection.has(item.id),
       draggable: !isLocked && !inWorkbench,
+      ...(!schema && !inWorkbench && (item.kind === 'folder' || item.kind === 'group') && item.metadata.folderCapsule !== true
+        ? { dragHandle: '.fl-rf-folder-header' } : {}),
       deletable: !isLocked && !inWorkbench,
       zIndex: item.zIndex,
       ...(item.kind === 'note' ? { ariaLabel: item.title, domAttributes: noteWrapperAttributes(item) } : {}),

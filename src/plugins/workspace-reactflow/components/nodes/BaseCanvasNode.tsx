@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Handle, NodeToolbar, Position } from '@xyflow/react';
 import ArchiveIcon from 'kubai-icons-react/line/icons/archive';
@@ -35,6 +36,8 @@ export interface BaseCanvasNodeProps {
   floatingLabel?: string | null;
   /** Extra CSS classes appended to the root `.fl-rf-node` container. */
   className?: string;
+  /** Inline CSS variables for appearance extensions on the root container. */
+  style?: CSSProperties;
   /** Override color/offset for the default left (`in`) target handle. */
   inputPort?: BaseCanvasNodePortOverride;
   /** Override color/offset for the default right (`out`) source handle. */
@@ -84,6 +87,7 @@ export function BaseCanvasNode({
   lineageRole,
   floatingLabel = null,
   className,
+  style,
   inputPort,
   outputPort,
   showToolbar = true,
@@ -235,12 +239,14 @@ export function BaseCanvasNode({
         </NodeToolbar>
       ) : null}
 
-      <div className={rootClassName} data-item-id={item.id} data-item-kind={item.kind}>
+      <div className={rootClassName} style={style} data-item-id={item.id} data-item-kind={item.kind}
+        title={floatingLabel && item.kind !== 'note' ? floatingLabel : undefined}>
         {selected && !isLocked && resizer ? <div className="fl-rf-resizer-anchor">{resizer}</div> : null}
         {floatingLabel ? (
           <div className="fl-rf-floating-label" title={floatingLabel}>
             {isRefCard ? <span className="fl-rf-ref-pill">引用</span> : null}
-            {floatingLabel}
+            {/* Low-zoom note atlas and note text intentionally retain their existing rendering. */}
+            {item.kind === 'note' ? floatingLabel : <MiddleEllipsis className="fl-rf-floating-file-name" text={floatingLabel}/>}
           </div>
         ) : null}
 

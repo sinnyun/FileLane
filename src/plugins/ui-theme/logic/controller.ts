@@ -177,3 +177,32 @@ export function disposeThemeController(ctx: Context): void {
     clearThemeFromElement(document.documentElement);
   }
 }
+
+export function themeBackup(ctx: Context) {
+  return {
+    read: () => getThemeController(ctx)?.getConfig(),
+    prepare(value: unknown) {
+      const theme = getThemeController(ctx);
+      const config = value as ThemeConfig;
+      if (
+        !theme ||
+        !config ||
+        !isValidPresetId(config.presetId) ||
+        !isValidRadius(config.radius) ||
+        (config.accentOverride !== null &&
+          (typeof config.accentOverride !== 'string' ||
+            !/^#[a-f0-9]{6}$/i.test(config.accentOverride))) ||
+        !RADIUS_CATEGORIES.every((key) => isValidCategoryRadius(config.radiusOverrides?.[key]))
+      ) {
+        throw new Error('外观配置无效');
+      }
+      return () => {
+        theme.setPreset(config.presetId);
+        theme.setAccentOverride(config.accentOverride);
+        theme.setRadius(config.radius);
+        for (const key of RADIUS_CATEGORIES)
+          theme.setCategoryRadius(key, config.radiusOverrides[key]);
+      };
+    },
+  };
+}

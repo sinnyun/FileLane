@@ -48,7 +48,18 @@ function Settings({ ctx, close }: SettingsProps) {
     () => ctx.ui.getSnapshot().settings,
   );
   const [id, select] = useState('');
-  const section = sections.find((s) => s.id === id) ?? sections[0];
+  const [query, setQuery] = useState('');
+  const [resetId, confirmReset] = useState('');
+  const term = query.trim().toLowerCase();
+  const matches = (text: string) => text.toLowerCase().includes(term);
+  const results = sections.flatMap((s) => {
+    if (matches(s.title) || s.keywords?.some(matches)) return [s];
+    const fields = s.fields?.filter(
+      (f) => matches(f.label) || (f.type === 'select' && f.options.some((o) => matches(o.label))),
+    );
+    return fields?.length ? [{ ...s, fields }] : [];
+  });
+  const section = results.find((s) => s.id === id) ?? results[0];
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = dialog.current!;
@@ -69,22 +80,70 @@ function Settings({ ctx, close }: SettingsProps) {
       <div>
         <header>
           设置
+          <input
+            type="search"
+            aria-label="搜索设置"
+            placeholder="搜索设置或选项"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              confirmReset('');
+            }}
+          />
           <button aria-label="关闭设置" onClick={close}>
             ×
           </button>
         </header>
         <div className="fl-settings-body">
           <nav>
-            {sections.map((s) => (
-              <button key={s.id} aria-current={s === section} onClick={() => select(s.id)}>
+            {results.map((s) => (
+              <button
+                key={s.id}
+                aria-current={s === section}
+                onClick={() => {
+                  select(s.id);
+                  confirmReset('');
+                }}
+              >
                 {s.title}
               </button>
             ))}
           </nav>
           <section key={section?.id}>
-            <h2>{section?.title ?? '暂无可用设置'}</h2>
+            <h2>{section?.title ?? (term ? '未找到匹配的设置' : '暂无可用设置')}</h2>
+            {!section && term && (
+              <button className="fl-setting-action" onClick={() => setQuery('')}>
+                清除搜索
+              </button>
+            )}
+            {section?.description && <p className="fl-settings-note">{section.description}</p>}
             {section?.fields && <Fields fields={section.fields} />}
             {section?.component && <section.component ctx={ctx} />}
+            {section?.reset && !term && (
+              <div className="fl-settings-reset">
+                {resetId === section.id ? (
+                  <>
+                    <span>恢复「{section.title}」的默认设置？</span>
+                    <button className="fl-setting-action" onClick={() => confirmReset('')}>
+                      取消
+                    </button>
+                    <button
+                      className="fl-setting-action"
+                      onClick={() => {
+                        section.reset?.();
+                        confirmReset('');
+                      }}
+                    >
+                      确认恢复
+                    </button>
+                  </>
+                ) : (
+                  <button className="fl-setting-action" onClick={() => confirmReset(section.id)}>
+                    恢复本页默认值
+                  </button>
+                )}
+              </div>
+            )}
           </section>
         </div>
       </div>

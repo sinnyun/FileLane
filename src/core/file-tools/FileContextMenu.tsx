@@ -1,3 +1,4 @@
+import { menu, shortcuts } from '../services/filePreferences';
 import { syncDisk } from './sync';
 import { copyFilePaths } from './copyFilePaths';
 import './file-menu.css';
@@ -491,10 +492,17 @@ function ClassicFirst(props: FileContextMenuProps) {
 }
 
 function menuShortcut(event: KeyboardEvent) {
+  if (shortcuts.rename.matches(event)) return 'rename';
+  if (shortcuts.refresh.matches(event)) return 'refresh';
+  if (shortcuts.create.matches(event)) return 'new-folder';
+  if (shortcuts.preview.matches(event)) {
+    if (event.target instanceof Element && event.target.closest('.fl-cm-panel')) return;
+    return 'preview';
+  }
   const key = event.key.toLowerCase();
   if (event.ctrlKey || event.metaKey) {
     if (key === 'c') return event.shiftKey ? 'copy-path' : event.altKey ? 'copy-quoted' : 'copy';
-    if (event.shiftKey && key === 'n') return 'new-folder';
+
     if (event.altKey || event.shiftKey) return;
     if (key === 'x') return 'cut';
     if (key === 'v') return 'paste';
@@ -502,11 +510,9 @@ function menuShortcut(event: KeyboardEvent) {
   }
   if (event.altKey) return key === 'enter' ? 'properties' : undefined;
   if (key === 'delete') return event.shiftKey ? 'permanent' : 'delete';
-  if (key === 'f2') return 'rename';
-  if (key === 'f5') return 'refresh';
-  if (key === 'enter' || key === ' ') {
+  if (key === 'enter') {
     if (event.target instanceof Element && event.target.closest('.fl-cm-panel')) return;
-    return key === 'enter' ? 'open' : 'preview';
+    return 'open';
   }
 }
 
@@ -1076,7 +1082,7 @@ function MenuSession(props: FileContextMenuProps) {
             <button
               type="button"
               className="fl-cm-quick-btn"
-              title={surface === 'canvas' ? '重命名磁盘项目' : '重命名 (F2)'}
+              title={surface === 'canvas' ? '重命名磁盘项目' : '重命名' + shortcuts.rename.getHint()}
               data-file-action="rename"
               aria-label="重命名"
               disabled={readOnly || protectTarget || !singleItem}
@@ -1173,7 +1179,7 @@ function MenuSession(props: FileContextMenuProps) {
               type="button"
               className="fl-cm-quick-btn"
               data-file-action="refresh"
-              title="刷新 (F5)"
+              title={'刷新' + shortcuts.refresh.getHint()}
               aria-label="刷新"
               onClick={() => {
                 onClose();
@@ -1247,7 +1253,7 @@ function MenuSession(props: FileContextMenuProps) {
                     </span>
                     <span className="fl-cm-label">快速预览</span>
                   </span>
-                  <span className="fl-cm-hint">Space</span>
+                  <span className="fl-cm-hint">{shortcuts.preview.value === 'off' ? '' : shortcuts.preview.value}</span>
                 </button>
               ) : (
                 <>
@@ -1440,7 +1446,7 @@ function MenuSession(props: FileContextMenuProps) {
             ) : null}
           </div>
 
-          {isDualMode && onTransferToOpposite ? (
+          {menu.transfer.value && isDualMode && onTransferToOpposite ? (
             <div className="fl-cm-row-split">
               <button
                 type="button"
@@ -1479,7 +1485,7 @@ function MenuSession(props: FileContextMenuProps) {
             </div>
           ) : null}
 
-          {singleItem ? (
+          {menu.reveal.value && singleItem ? (
             <button
               type="button"
               role="menuitem"
@@ -1517,7 +1523,7 @@ function MenuSession(props: FileContextMenuProps) {
               </span>
             </button>
           ) : null}
-          {singleDir && onToggleFavorite ? (
+          {menu.favorite.value && singleDir && onToggleFavorite ? (
             <button
               type="button"
               role="menuitem"
@@ -1536,7 +1542,7 @@ function MenuSession(props: FileContextMenuProps) {
             </button>
           ) : null}
 
-          {singleDir && onPromoteToProject ? (
+          {menu.project.value && singleDir && onPromoteToProject ? (
             <button
               type="button"
               role="menuitem"
@@ -1555,7 +1561,7 @@ function MenuSession(props: FileContextMenuProps) {
             </button>
           ) : null}
 
-          {!isSidebarOne && request.items.length > 0 ? (
+          {menu.permanent.value && !isSidebarOne && request.items.length > 0 ? (
             <button
               type="button"
               role="menuitem"
@@ -1599,7 +1605,7 @@ function MenuSession(props: FileContextMenuProps) {
               </span>
               <span className="fl-cm-label">新建文件夹</span>
             </span>
-            <span className="fl-cm-hint">Ctrl+Shift+N</span>
+            <span className="fl-cm-hint">{shortcuts.create.value === 'off' ? '' : shortcuts.create.value}</span>
           </button>
           <button
             type="button"
@@ -1616,7 +1622,7 @@ function MenuSession(props: FileContextMenuProps) {
               </span>
               <span className="fl-cm-label">刷新</span>
             </span>
-            <span className="fl-cm-hint">F5</span>
+            <span className="fl-cm-hint">{shortcuts.refresh.value === 'off' ? '' : shortcuts.refresh.value}</span>
           </button>
 
           {request.currentPath ? (
@@ -1664,7 +1670,7 @@ function MenuSession(props: FileContextMenuProps) {
                   <span className="fl-cm-label">在资源管理器中打开</span>
                 </span>
               </button>
-              {onPromoteToProject ? (
+              {menu.project.value && onPromoteToProject ? (
                 <button
                   type="button"
                   role="menuitem"

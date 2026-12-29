@@ -199,6 +199,7 @@ export function computeFolderView(
     hiddenRelPaths,
     groups: fileGroups(snapshot,foldSummary),
     foldHiddenByPrimary,
+    separateMembers,
     atlasByCover,
     fileStatusByRelPath,
     activeMaterialLens,

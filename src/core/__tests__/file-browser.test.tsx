@@ -1,4 +1,20 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useOperations } from '../file-tools/useFileOperations';
+import {
+  confirmDelete,
+  confirmMove,
+  warnExtension,
+  extensions,
+  shortcuts,
+} from '../services/filePreferences';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -176,11 +192,13 @@ describe('FileBrowserView', () => {
       const move = vi.fn();
       const original = document.elementFromPoint;
       try {
-        const props = { ctx: kernel.ctx, bridge: kernel.bridge, viewMode, items: sampleItems };
-        const view = render(<>
-          <FileBrowserView {...props} onDropPaths={move} />
-          <FileBrowserView {...props} onDropPaths={move} />
-        </>);
+        const props = { ctx: kernel.ctx, bridge: kernel.bridge, viewMode, items: sampleItems, marqueeEnabled: true };
+        const view = render(
+          <>
+            <FileBrowserView {...props} onDropPaths={move} />
+            <FileBrowserView {...props} onDropPaths={move} />
+          </>,
+        );
         const [pane, opposite] = view.container.querySelectorAll('.fl-fb-scroll');
         const file = within(pane as HTMLElement).getByText('report.pdf');
         const other = within(pane as HTMLElement).getByText('alpha.png');
@@ -225,16 +243,64 @@ describe('FileBrowserView', () => {
     },
   );
 
+  it('cancels sensitive file operations before sending commands and always confirms permanent deletion', async () => {
+    const kernel = new FrontendKernel();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const invoke = vi.spyOn(kernel.bridge, 'invoke');
+    const { result, unmount } = renderHook(() => useOperations(kernel));
+    try {
+      const file = sampleItems[1]!;
+      const ops = result.current.actions;
+      confirmDelete.change(true);
+      confirmMove.change(true);
+      warnExtension.change(true);
+      await ops.handleRenameItem(file, 'report.txt');
+      await ops.handleTransferPaths([file.path], 'D:/Other', 'move');
+      ops.handleDeleteItems([file]);
+      confirmDelete.reset();
+      ops.handleDeleteItems([file], true);
+      expect(confirm).toHaveBeenCalledTimes(4);
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining('永久删除'));
+      for (const cmd of [
+        IPC_COMMANDS.FS_RENAME_ENTRY,
+        IPC_COMMANDS.FS_MOVE_ENTRY,
+        IPC_COMMANDS.FS_DELETE_ENTRY,
+      ]) {
+        expect(invoke).not.toHaveBeenCalledWith(cmd, expect.anything());
+      }
+    } finally {
+      unmount();
+      confirmDelete.reset();
+      confirmMove.reset();
+      warnExtension.reset();
+      await kernel.dispose();
+    }
+  });
+
+  it('hides extensions only in labels and uses the configured rename shortcut', async () => {
+    try {
+      extensions.change(false);
+      shortcuts.rename.change('Shift+F2');
+      render(<FileBrowserView items={sampleItems} onRenameItem={vi.fn()} />);
+      const row = screen.getByText('alpha').closest('tr')!;
+      fireEvent.click(row);
+      fireEvent.keyDown(row, { key: 'F2' });
+      expect(screen.queryByDisplayValue('alpha.png')).toBeNull();
+      fireEvent.keyDown(row, { key: 'F2', shiftKey: true });
+      expect(await screen.findByDisplayValue('alpha.png')).toBeInTheDocument();
+    } finally {
+      cleanup();
+      extensions.reset();
+      shortcuts.rename.reset();
+    }
+  });
+
   it('switches view modes, filters by query, supports multi-select and inline rename', async () => {
     const onRenameItem = vi.fn();
     const onQuickLook = vi.fn();
 
     render(
-      <FileBrowserView
-        items={sampleItems}
-        onRenameItem={onRenameItem}
-        onQuickLook={onQuickLook}
-      />,
+      <FileBrowserView items={sampleItems} onRenameItem={onRenameItem} onQuickLook={onQuickLook} />,
     );
 
     // Status bar shows totals
@@ -338,9 +404,7 @@ describe('BrowserWorkspace (OneCommander layout)', () => {
     const onPromoteToProject = vi.fn();
 
     try {
-      render(
-        <BrowserWorkspace kernel={kernel} onPromoteToProject={onPromoteToProject} />,
-      );
+      render(<BrowserWorkspace kernel={kernel} onPromoteToProject={onPromoteToProject} />);
 
       // Dual panes bootstrap to D:\
       const leftPane = await screen.findByTestId('bw-pane-left');
@@ -721,9 +785,22 @@ describe('BrowserSidebar drive categories', () => {
       if (command === IPC_COMMANDS.FS_LIST_DRIVES) {
         return {
           drives: [
-            { name: 'C:', path: 'C:\\', label: '系统 (C:)', kind: 'local', fs: 'NTFS', removable: false },
+            {
+              name: 'C:',
+              path: 'C:\\',
+              label: '系统 (C:)',
+              kind: 'local',
+              fs: 'NTFS',
+              removable: false,
+            },
             { name: 'E:', path: 'E:\\', label: '素材U盘 (E:)', removable: true },
-            { name: 'Z:', path: 'Z:\\', label: 'media (\\\\nas) (Z:)', kind: 'network', fs: 'NTFS' },
+            {
+              name: 'Z:',
+              path: 'Z:\\',
+              label: 'media (\\\\nas) (Z:)',
+              kind: 'network',
+              fs: 'NTFS',
+            },
             { name: 'R:', path: 'R:\\', label: '虚拟磁盘 (R:)', kind: 'virtual', fs: 'WinFsp' },
           ],
         };
@@ -752,7 +829,9 @@ describe('BrowserSidebar drive categories', () => {
     expect(within(localGroup).getByRole('button', { name: '系统 (C:)' })).toBeInTheDocument();
     // Legacy entry without kind falls back to local
     expect(within(localGroup).getByRole('button', { name: '素材U盘 (E:)' })).toBeInTheDocument();
-    expect(within(networkGroup).getByRole('button', { name: 'media (\\\\nas) (Z:)' })).toBeInTheDocument();
+    expect(
+      within(networkGroup).getByRole('button', { name: 'media (\\\\nas) (Z:)' }),
+    ).toBeInTheDocument();
     expect(within(virtualGroup).getByRole('button', { name: '虚拟磁盘 (R:)' })).toBeInTheDocument();
 
     fireEvent.click(within(networkGroup).getByRole('button', { name: 'media (\\\\nas) (Z:)' }));

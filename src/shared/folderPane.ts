@@ -9,7 +9,6 @@ export interface FolderPaneActions {
 export interface FolderPaneProps {
   item: CanvasItem;
   documentEpoch?:number;
-  allowBlankNodeDrag?:boolean;
   actions: FolderPaneActions;
   previews: readonly CanvasItem[];
   renderKindIcon: (kind: CanvasItem['kind'], size: number) => ReactNode;

@@ -486,3 +486,7 @@
   box-sizing: border-box;
   align-self: center;
 }
+
+.fl-rf-lineage-edge-names,.fl-rf-dirpair-filenames {display:flex;align-items:center;gap:4px;min-width:0;}
+.fl-rf-dirpair-filenames {flex:1;}
+.fl-rf-relation-filename {flex:1;min-width:0;}

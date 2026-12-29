@@ -20,6 +20,7 @@ export const info = toggle('filelane.library.right', '显示信息面板', true)
 export const librarySettings = {
   title: '项目库',
   order: 40,
+  reset: () => [view, zoomSize, sidebar, info].forEach((field) => field.reset()),
   fields: [
     {
       type: 'select' as const,

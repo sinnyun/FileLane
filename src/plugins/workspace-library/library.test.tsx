@@ -501,6 +501,7 @@ it('supports library-wide batch unlock for migration via 防删锁与迁移 dial
   kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async (req) => {
     calls.push(req);
     return {
+      processedProjects: 1, skippedProjects: 0, projectLockStates: { [lockedProject.path]: false },
       message: '已完成整库解锁：1 个归档项目共解锁 1 个分卷文件，现在可安全迁移整个项目库',
     };
   });
@@ -517,6 +518,8 @@ it('supports library-wide batch unlock for migration via 防删锁与迁移 dial
     ),
   );
   expect((await screen.findAllByText(/已完成整库解锁/)).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/🔒 已归档锁定/)).toBeNull();
+  expect(kernel.tasks.getSnapshot()).toContainEqual(expect.objectContaining({ title: '整库批量解锁', status: 'completed' }));
 });
 
 it('does not mark failed projects as locked when batch lockLibrary fails or partially succeeds', async () => {
@@ -577,8 +580,151 @@ it('does not mark failed projects as locked when batch lockLibrary fails or part
   fireEvent.click(await screen.findByRole('button', { name: '确认整库批量上锁' }));
 
   expect((await screen.findAllByText(/整库上锁失败/)).length).toBeGreaterThan(0);
+  expect(kernel.tasks.getSnapshot()).toContainEqual(
+    expect.objectContaining({ title: '整库批量上锁', status: 'failed' }),
+  );
+  expect(screen.getByText('已中止')).toBeTruthy();
   // Cards MUST NOT falsely flip to locked when lockLibrary failed!
   expect(screen.queryByText(/🔒 已归档锁定/)).toBeNull();
+});
+
+it('replaces the elevation prompt with live progress and closes a rejected batch task', async () => {
+  vi.mocked(get).mockResolvedValue({
+    libs: [{ name: '设计归档库', path: 'D:/库', projects: [project] }],
+  });
+  const kernel = createDesktopKernel();
+  let rejectRequest!: (error: Error) => void;
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async () =>
+    new Promise<never>((_, reject) => { rejectRequest = reject; }),
+  );
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  fireEvent.click(await screen.findByRole('button', { name: '防删锁与迁移' }));
+  fireEvent.click(await screen.findByRole('button', { name: /整库批量上锁/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认整库批量上锁' }));
+  await screen.findByText('正在处理整库归档锁…');
+  const progress = (message: string) => kernel.ctx.emit(IPC_EVENTS.LIBRARY_PROGRESS, {
+    message,
+    snapshot: {
+      workflow: 'lockLibrary', taskId: 'lock', title: '整库批量上锁', status: 'running',
+      projectName: '设计归档库', projectPath: 'D:/库', message, updatedAt: Date.now(),
+      steps: [], currentStep: 0, issues: [],
+      counts: { total: 1, processed: 0, skipped: 0, protected: 0, reclaimed: 0, conflicts: 0 },
+    },
+  });
+  progress('正在请求管理员授权');
+  await screen.findByText('正在请求管理员授权', { selector: '.lib-wf-summary' });
+  progress('管理员进程正在上锁 (1/1)：项目甲 · 已用 1 秒');
+  await screen.findByText(/管理员进程正在上锁/, { selector: '.lib-wf-summary' });
+  expect(screen.queryByText(/正在请求管理员授权/)).toBeNull();
+  rejectRequest(new Error('管理员进程异常退出'));
+  await screen.findByText('已中止');
+  expect(screen.getByText('进行中 (0)')).toBeTruthy();
+  expect(screen.getByText(/管理员进程异常退出/, { selector: '.lib-wf-summary' })).toBeTruthy();
+  expect(kernel.tasks.getSnapshot()).toContainEqual(
+    expect.objectContaining({ title: '整库批量上锁', status: 'failed' }),
+  );
+});
+
+
+function archiveFixture(name: string, locked: boolean) {
+  const archiveFileName = name + '.zpaq';
+  return merge('D:/库/' + name, {
+    files: [{ relPath: archiveFileName, size: 512, mtimeMs: 10 }],
+    meta: { tags: [], summary: '', projectType: '',
+      archive: { mode: 'archived', archiveFileName, protectedLock: locked, volumeCount: 1, versions: 1 },
+      groups: [{ files: [file] }],
+    },
+  });
+}
+async function startUnlock() {
+  fireEvent.click(await screen.findByRole('button', { name: '防删锁与迁移' }));
+  fireEvent.click(await screen.findByRole('button', { name: /整库批量解锁/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认整库批量解锁' }));
+}
+
+it('does not trust a success message alone: checks disk, preserves last flag if unavailable, and offers retry', async () => {
+  const item = archiveFixture('项目旧', true);
+  vi.mocked(get).mockResolvedValue({ libs: [{ name: '库', path: 'D:/库', projects: [item] }] });
+  const kernel = createDesktopKernel();
+  const invoke = vi.fn(async (req: Record<string, unknown>) => {
+    if (req.action === 'lockStatus') throw new Error('无法读取');
+    return { message: '已完成整库解锁' };
+  });
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, invoke);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  await startUnlock();
+  await screen.findByText('未全部完成');
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ action: 'lockStatus', path: item.path })));
+  expect(screen.getByText(/🔒 已归档锁定/)).toBeTruthy();
+  expect(screen.queryByText('已完成整库解锁')).toBeNull();
+  expect(kernel.tasks.getSnapshot()).toContainEqual(expect.objectContaining({ title: '整库批量解锁', status: 'failed' }));
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByRole('button', { name: '确认整库批量解锁' })).toBeTruthy();
+});
+
+it('retains partial and unknown lock states after a resolved batch and scopes the update to its library', async () => {
+  const [a, b, c] = ['项目甲', '项目乙', '项目丙'].map(n => archiveFixture(n, true));
+  const d = { ...a, name: '另一项目', path: 'D:/另一库/项目甲' };
+  vi.mocked(get).mockResolvedValue({ libs: [{ name: '库', path: 'D:/库', projects: [a,b,c] },
+    { name: '其他库', path: 'D:/另一库', projects: [d] }] });
+  const kernel = createDesktopKernel();
+  const base = { supported: true, locked: false, lockedCount: 0, totalCount: 1 };
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async () => ({
+    message: '整库解锁部分完成', processedProjects: 1, skippedProjects: 2,
+    projectLockStates: { [a.path]: false, [b.path]: false, [d.path]: false },
+    projectLockStatuses: {
+      [b.path]: { ...base, partial: true, reason: '仍有目录锁' },
+      [c.path]: { ...base, partial: false, unknown: true, reason: '未能读取目录权限' },
+    },
+  }));
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  fireEvent.click(await screen.findByRole('button', { name: '防删锁与迁移' }));
+  fireEvent.click((await screen.findAllByRole('button', { name: /整库批量解锁/ }))[0]);
+  fireEvent.click(await screen.findByRole('button', { name: '确认整库批量解锁' }));
+  await screen.findByText(/已归档 · 部分锁定/);
+  expect(screen.getByText(/已归档 · 锁状态待核验/)).toBeTruthy();
+  expect(screen.getByText('未全部完成')).toBeTruthy();
+  expect(screen.getByText('进行中 (0)')).toBeTruthy();
+  expect(kernel.tasks.getSnapshot()).toContainEqual(expect.objectContaining({ title: '整库批量解锁', status: 'failed' }));
+  fireEvent.click(screen.getByText('项目乙'));
+  expect(await screen.findByText(/防删锁只部分生效/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: '解除防删锁' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '开启防删锁' })).toBeTruthy();
+  await waitFor(() => {
+    const saved = vi.mocked(set).mock.calls.map(call => call[1] as {libs?:Library[]}).reverse().find(val => val?.libs);
+    expect(saved?.libs?.[1].projects[0].archiveInfo?.protectedLock).toBe(true);
+  });
+});
+
+it('shows an empty library as no work, not a completed lock task', async () => {
+  vi.mocked(get).mockResolvedValue({ libs: [{ name: '库', path: 'D:/库', projects: [] }] });
+  const kernel = createDesktopKernel();
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async () => ({
+    processedProjects: 0, skippedProjects: 0, projectLockStates: {}, message: '完成',
+  }));
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  await startUnlock();
+  expect(await screen.findByText('未全部完成')).toBeTruthy();
+  expect(screen.getByText('未找到可处理的归档项目。', { selector: '.lib-wf-summary' })).toBeTruthy();
+  expect(kernel.tasks.getSnapshot()).toContainEqual(expect.objectContaining({ title: '整库批量解锁', status: 'cancelled' }));
+});
+
+it('rejects a single unlock without verified evidence and refreshes the actual partial state', async () => {
+  const item = archiveFixture('项目丙', true);
+  vi.mocked(get).mockResolvedValue({ libs: [{ name: '库', path: 'D:/库', projects: [item] }] });
+  const kernel = createDesktopKernel();
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async req => req.action === 'lockStatus'
+    ? { lockStatus: { supported: true, unknown: false, partial: true, locked: false, lockedCount: 0,
+      totalCount: 1, reason: '目录上的防删锁仍然存在' } }
+    : { message: '已解锁' });
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  fireEvent.click(await screen.findByText('项目丙'));
+  fireEvent.click(await screen.findByRole('button', { name: '解除防删锁' }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认解除防删锁' }));
+  expect(await screen.findByText(/防删锁只部分生效/)).toBeTruthy();
+  expect(screen.getByText('已中止')).toBeTruthy();
+  expect(screen.getByText('进行中 (0)')).toBeTruthy();
+  expect(kernel.tasks.getSnapshot()).toContainEqual(expect.objectContaining({ title: '解除防删锁', status: 'failed' }));
 });
 
 it('aligns .filelane/thumbs long-path truncation budget with Rust backend', () => {

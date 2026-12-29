@@ -79,7 +79,7 @@ function DocumentLayer({ctx,canvas,controller,layout}:{ctx:Context;canvas?:Canva
     controller.finishResize();
   };
   return <>
-    <section ref={rootRef} aria-label="文件夹主工作台" className="fl-wb-root" data-workbench data-testid="workbench-root"
+    <section ref={rootRef} aria-label="文件夹主工作台" className="fl-wb-root" data-workbench data-workbench-populated={panes.length?true:undefined} data-testid="workbench-root"
       style={{width:layout.width,height:layout.height}}>
       <div className="fl-wb-titlebar nodrag nopan">
         <span className="fl-wb-heading" title={Math.round(layout.width)+'×'+Math.round(layout.height)}><strong>主工作台</strong><small>{panes.length} 个分区</small></span>
@@ -105,7 +105,7 @@ function DocumentLayer({ctx,canvas,controller,layout}:{ctx:Context;canvas?:Canva
         className={'fl-wb-divider fl-wb-divider--'+d.axis+(d.gap>0?' fl-wb-divider--gutter':'')+' nodrag nopan'}
         style={{...rectStyle(d.rect),'--fl-wb-gutter-size':d.gap+'px'} as CSSProperties}
         onPointerDown={e=>startResize(e,d)} onKeyDown={e=>keys(e,d)}/>)}
-      {(['right','bottom','corner'] as const).map(edge=><button key={edge} type="button" title="拖动或用方向键调整主容器大小 · Shift 加大步幅"
+      {(['right','bottom','corner'] as const).map(edge=><button key={edge} type="button" title={edge==='corner'?'等比调整所有可见分区大小 · Shift 加大步幅':'仅调整此边缘分区大小 · Shift 加大步幅'}
         aria-label={'调整主容器'+({right:'右边界',bottom:'下边界',corner:'右下角'} as const)[edge]} data-testid={'workbench-resize-'+edge}
         className={'fl-wb-resize fl-wb-resize--'+edge+' nodrag nopan'} onPointerDown={e=>startResize(e,edge)} onKeyDown={e=>keys(e,edge)}/>)}
     </section>

@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { IndexedEntrySummary } from '@shared/domain';
 import type { WorkingPaneProps } from '../types';
@@ -9,7 +10,7 @@ export function WorkingPane(props:WorkingPaneProps) {
   return <ScopedWorkingPane key={JSON.stringify([props.documentEpoch,props.item.id,props.item.sourcePath])} {...props}/>;
 }
 function ScopedWorkingPane({
-  item, actions, workingOpen, workingFiles, previews, resolvePreview, renderKindIcon, renderCollection, allowBlankNodeDrag,
+  item, actions, workingOpen, workingFiles, previews, resolvePreview, renderKindIcon, renderCollection,
 }: WorkingPaneProps) {
   const workingResolved=useMemo(()=>workingOpen
     ?resolveWorkingFiles(workingFiles,previews,resolvePreview)
@@ -82,8 +83,8 @@ function ScopedWorkingPane({
             onClick={e=>{e.stopPropagation();handleToggleWorking(false);}}>收起 ⌃</button>
         </div>
       </div>
-      {workingFiles.length===0?<div className="fl-rf-folder-empty"><span>将下方文件拖到这里</span></div>:
-        <div className={'fl-rf-folder-content nopan'+(allowBlankNodeDrag?'':' nodrag')}>
+      {workingFiles.length===0?<div className="fl-rf-folder-empty nodrag nopan" tabIndex={-1}><span>将下方文件拖到这里</span></div>:
+        <div className="fl-rf-folder-content nodrag nopan" role="listbox" aria-label="焦点区文件" aria-multiselectable tabIndex={-1}>
           {renderCollection(workingResolved.items,child=>{
             const entry=workingResolved.entryByItemId.get(child.id);return entry?renderWorkingRemoveButton(entry,child.title):null;
           },{initialScrollTop:scrollTop,onScrollTopChange:setScrollTop})}
@@ -91,7 +92,7 @@ function ScopedWorkingPane({
             {workingResolved.missingEntries.map(entry=>
               <div key={`working-missing-${entry.id}`} className="fl-rf-folder-list-row fl-working-missing-item nodrag nopan" title="文件已不在此文件夹">
                 <span className="fl-rf-folder-list-thumb"><span className={`fl-rf-folder-tile-icon fl-rf-folder-tile-icon--${entry.kind}`}>{renderKindIcon(entry.kind,12)}</span></span>
-                <span className="fl-rf-folder-list-name">{entry.name}</span>{renderWorkingRemoveButton(entry,entry.name)}
+                <MiddleEllipsis className="fl-rf-folder-list-name" text={entry.name}/>{renderWorkingRemoveButton(entry,entry.name)}
               </div>)}
           </div>:null}
         </div>}

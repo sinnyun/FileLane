@@ -1,0 +1,11 @@
+/* Give the label a content-independent width so replacing the text cannot
+   repeatedly shrink the observed box. Existing flex/cell sizing still applies. */
+.fl-middle-ellipsis {
+  display:block;
+  min-width:0;
+  width:100%;
+  max-width:100%;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}

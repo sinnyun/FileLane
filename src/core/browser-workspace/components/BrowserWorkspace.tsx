@@ -1,3 +1,5 @@
+import { toolbar, shortcuts } from '../../services/filePreferences';
+import { tabSettings } from '../logic/tabSettings';
 import { copyFilePaths } from '../../file-tools/copyFilePaths';
 import { CommandMenu, FrameInterval, Splitter } from '../../shell/WorkspaceControls';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
@@ -23,6 +25,7 @@ import {
   addTabToPane,
   closeTabInPane,
   createFavoriteGroup,
+  createInitialWorkspaceState,
   deleteFavoriteGroup,
   getActiveTab,
   goBackPaneTab,
@@ -60,9 +63,13 @@ export interface BrowserWorkspaceProps {
   externalPathRequest?: { path: string; nonce: number; newTab?: boolean } | null;
   onPromoteToProject?: (path: string) => void;
   folderReferenceTarget?:BrowserFolderReferenceTarget|null;
+  /** Transient embedded presentation of the very same browser. */
+  focusedDirectory?:{initialPath:string;onPathChange?:(path:string)=>void};
 }
 
 const EMPTY_SUMMARY = { folders: 0, files: 0, totalBytes: 0 };
+const EMPTY_SELECTION = new Set<string>();
+const EMPTY_ACTIVE_SELECTION={ids:EMPTY_SELECTION,items:[] as FileBrowserItem[],summary:EMPTY_SUMMARY,scope:undefined};
 
 export function BrowserWorkspace(props: BrowserWorkspaceProps) {
   return (
@@ -77,8 +84,13 @@ function BrowserWorkspaceView({
   externalPathRequest,
   onPromoteToProject,
   folderReferenceTarget,
+  focusedDirectory,
 }: BrowserWorkspaceProps) {
-  const [ws, setWs] = useState<BrowserWorkspaceState>(() => loadBrowserWorkspaceState());
+  const focused=Boolean(focusedDirectory);
+  const [ws, setWs] = useState<BrowserWorkspaceState>(() => focusedDirectory
+    ? {...createInitialWorkspaceState(focusedDirectory.initialPath),layoutMode:'single',activePane:'left',
+      sidebarOpen:false,previewOpen:false,showHidden:loadBrowserWorkspaceState().showHidden}
+    : loadBrowserWorkspaceState());
   const {
     clipboard, systemClipboardHasFiles, refreshTick, bumpRefresh, handleQuickLook, handleOpenItem,
     handleRevealPath, handleRenameItem, handleDeleteItems: deleteItems, handleCopyItems,
@@ -115,13 +127,24 @@ function BrowserWorkspaceView({
     [],
   );
 
+  useEffect(() => focused ? undefined : kernel.ui.registerSettings(tabSettings), [kernel,focused]);
+  const [barCreate] = toolbar.create.useValue();
+  const [barClipboard] = toolbar.clipboard.useValue();
+  const [barEdit] = toolbar.edit.useValue();
+  const [barDual] = toolbar.dual.useValue();
+  const [barTools] = toolbar.tools.useValue();
+  const [barProject] = toolbar.project.useValue();
+  const [createKey] = shortcuts.create.useValue();
   const { layoutMode, showHidden, sidebarOpen, previewOpen } = ws;
   useEffect(
     () =>
-      kernel.ui.registerSettings({
+      focused ? undefined : kernel.ui.registerSettings({
         id: 'browser',
         title: '文件浏览',
         order: 20,
+        reset: () => setWs((prev) => ({
+          ...prev, layoutMode: 'dual', showHidden: false, sidebarOpen: true, previewOpen: true,
+        })),
         fields: [
           {
             type: 'select',
@@ -154,16 +177,17 @@ function BrowserWorkspaceView({
           },
         ],
       }),
-    [kernel, layoutButtons, layoutMode, showHidden, sidebarOpen, previewOpen],
+    [kernel, focused, layoutButtons, layoutMode, showHidden, sidebarOpen, previewOpen],
   );
 
   // Persist workspace state to localStorage
   useEffect(() => {
-    saveBrowserWorkspaceState(ws);
-  }, [ws]);
+    if(!focused)saveBrowserWorkspaceState(ws);
+  }, [ws,focused]);
 
   // Bootstrap first drive if panes are empty
   useEffect(() => {
+    if(focused)return;
     const leftEmpty = !getActiveTab(ws.panes.left).path;
     const rightEmpty = !getActiveTab(ws.panes.right).path;
     if (!leftEmpty && !rightEmpty) return;
@@ -190,19 +214,27 @@ function BrowserWorkspaceView({
     return () => {
       alive = false;
     };
-  }, [kernel.bridge, ws.panes.left, ws.panes.right]);
+  }, [kernel.bridge, focused, ws.panes.left, ws.panes.right]);
 
   // Handle external navigation requests (e.g., "Browse Project Root" from AppShell)
   useEffect(() => {
-    if (!externalPathRequest || !externalPathRequest.path) return;
+    if (focused || !externalPathRequest || !externalPathRequest.path) return;
     if (lastExtNonceRef.current === externalPathRequest.nonce) return;
     lastExtNonceRef.current = externalPathRequest.nonce;
-    setWs((prev) => (externalPathRequest.newTab ? addTabToPane : navigatePaneTab)(prev, prev.activePane, externalPathRequest.path));
+    setWs((prev)=>{
+      // A new tab must be visible even if the last browse mode was Miller
+      // (which has no tab strip) or single-pane with an old right-pane focus.
+      const mode=externalPathRequest.newTab&&prev.layoutMode==='columns'?'dual':prev.layoutMode;
+      const pane=mode==='single'?'left':prev.activePane;
+      const base={...prev,layoutMode:mode,activePane:pane};
+      return (externalPathRequest.newTab?addTabToPane:navigatePaneTab)(base,pane,externalPathRequest.path);
+    });
     setProjects(loadProjects());
-  }, [externalPathRequest]);
+  }, [externalPathRequest,focused]);
 
   // Resizable splitter pointer handlers
   useEffect(() => {
+    if(focused)return;
     const onMove = (e: PointerEvent) => {
       if (!draggingSplitRef.current || !centerRef.current) return;
       const rect = centerRef.current.getBoundingClientRect();
@@ -219,16 +251,19 @@ function BrowserWorkspaceView({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, []);
+  }, [focused]);
 
-  const activePaneId = ws.activePane;
+  const activePaneId = focused||ws.layoutMode==='single'?'left':ws.activePane;
   const oppositePaneId: PaneId = activePaneId === 'left' ? 'right' : 'left';
   const activeTab = getActiveTab(ws.panes[activePaneId]);
   const oppositeTab = getActiveTab(ws.panes[oppositePaneId]);
-  const activeSelection = selections[activePaneId];
   const activePath = activeTab.path;
   const activeScope=activeTab.id+'|'+defaultNormalizePath(activePath);
-  const referencePath=resolveBrowserReferencePath(activePath,activeSelection.scope===activeScope?activeSelection.items:[]);
+  // File commands must not act on a selection belonging to a previous tab/path.
+  const activeSelection = selections[activePaneId].scope===activeScope ? selections[activePaneId] : EMPTY_ACTIVE_SELECTION;
+  const notifyFocusedPath=focusedDirectory?.onPathChange;
+  useEffect(()=>{notifyFocusedPath?.(activePath);},[activePath,notifyFocusedPath]);
+  const referencePath=resolveBrowserReferencePath(activePath,activeSelection.items);
   const [referencePending,setReferencePending]=useState(false);
   const referenceBusy=useRef(false);
   const [referenceMessage,setReferenceMessage]=useState('');
@@ -364,22 +399,24 @@ function BrowserWorkspaceView({
       });
   }, [kernel.bridge]);
 
-  const isDual = ws.layoutMode === 'dual';
+  const isDual = !focused && ws.layoutMode === 'dual';
 
   const renderPane = (paneId: PaneId) => {
     const opp: PaneId = paneId === 'left' ? 'right' : 'left';
+    const paneTab=getActiveTab(ws.panes[paneId]);
+    const paneScope=paneTab.id+'|'+defaultNormalizePath(paneTab.path);
     return (
       <BrowserPane
         kernel={kernel}
         paneId={paneId}
         paneState={ws.panes[paneId]}
-        isActive={ws.activePane === paneId}
+        isActive={activePaneId === paneId}
         isDualMode={isDual}
         showHidden={ws.showHidden}
         clipboard={clipboard}
         refreshTick={refreshTick}
-        selectedIds={selections[paneId].ids}
-        renamingItemId={ws.activePane === paneId ? renamingId : null}
+        selectedIds={selections[paneId].scope===paneScope?selections[paneId].ids:EMPTY_SELECTION}
+        renamingItemId={activePaneId === paneId ? renamingId : null}
         onActivate={() => setWs((prev) => (prev.activePane === paneId ? prev : { ...prev, activePane: paneId }))}
         onSwitchTab={(tabId) => setWs((prev) => switchTabInPane(prev, paneId, tabId))}
         onAddTab={(path) => setWs((prev) => addTabToPane(prev, paneId, path))}
@@ -393,7 +430,7 @@ function BrowserWorkspaceView({
         onSelectionChange={(ids, items, summary) =>
           setSelections((prev) => ({
             ...prev,
-            [paneId]: { ids, items, summary,scope:getActiveTab(ws.panes[paneId]).id+'|'+defaultNormalizePath(getActiveTab(ws.panes[paneId]).path) },
+            [paneId]: { ids, items, summary,scope:paneScope },
           }))
         }
         onRenamingChange={setRenamingId}
@@ -425,7 +462,8 @@ function BrowserWorkspaceView({
   return (
     <div
       className="fl-bw-shell"
-      data-testid="browser-workspace"
+      data-testid={focused?"focused-folder-browser":"browser-workspace"}
+      data-browser-path={activePath}
       onKeyDown={(e) => {
         if (e.key === 'Tab' && isDual) {
           const target = e.target as HTMLElement | null;
@@ -445,6 +483,7 @@ function BrowserWorkspaceView({
     >
       <header className="fl-bw-commandbar">
         <div className="fl-bw-cmd-group">
+          {!focused&&<>
           <button
             type="button"
             className="fl-bw-btn"
@@ -461,69 +500,85 @@ function BrowserWorkspaceView({
                 key={b.mode}
                 type="button"
                 aria-pressed={ws.layoutMode === b.mode}
-                onClick={() => setWs((prev) => ({ ...prev, layoutMode: b.mode }))}
+                onClick={() => setWs((prev) => ({ ...prev, layoutMode: b.mode,
+                  ...(b.mode==='single'?{activePane:'left' as const}:{}) }))}
               >
                 {b.label}
               </button>
             ))}
           </div>
+          </>}
 
-          <span className="fl-bw-sep" />
+          {barCreate && (
+            <>
+              <span className="fl-bw-sep" />
 
-          <button
-            type="button"
-            className="fl-bw-btn"
-            disabled={!activePath}
-            onClick={() => createFolder(activePath)}
-            title="新建文件夹 (Ctrl+Shift+N)"
-          >
-            <FolderPlusIcon size={13} />
-            新建文件夹
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            disabled={activeSelection.items.length === 0}
-            onClick={() => handleCopyItems(activeSelection.items)}
-          >
-            复制
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            disabled={activeSelection.items.length === 0}
-            onClick={() => handleCutItems(activeSelection.items)}
-          >
-            剪切
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            disabled={(!clipboard || clipboard.paths.length === 0) && !systemClipboardHasFiles || !activePath}
-            onClick={() => handlePaste(activePath)}
-          >
-            粘贴
-          </button>
+              <button
+                type="button"
+                className="fl-bw-btn"
+                disabled={!activePath}
+                onClick={() => createFolder(activePath)}
+                title={createKey === 'off' ? '新建文件夹' : '新建文件夹 (' + createKey + ')'}
+              >
+                <FolderPlusIcon size={13} />
+                新建文件夹
+              </button>
+            </>
+          )}
+          {barClipboard && (
+            <>
+              <button
+                type="button"
+                className="fl-bw-btn"
+                disabled={activeSelection.items.length === 0}
+                onClick={() => handleCopyItems(activeSelection.items)}
+              >
+                复制
+              </button>
+              <button
+                type="button"
+                className="fl-bw-btn"
+                disabled={activeSelection.items.length === 0}
+                onClick={() => handleCutItems(activeSelection.items)}
+              >
+                剪切
+              </button>
+              <button
+                type="button"
+                className="fl-bw-btn"
+                disabled={
+                  ((!clipboard || clipboard.paths.length === 0) && !systemClipboardHasFiles) ||
+                  !activePath
+                }
+                onClick={() => handlePaste(activePath)}
+              >
+                粘贴
+              </button>
+            </>
+          )}
+          {barEdit && (
+            <>
+              <span className="fl-bw-sep" />
 
-          <span className="fl-bw-sep" />
-
-          <button
-            type="button"
-            className="fl-bw-btn"
-            disabled={activeSelection.items.length !== 1}
-            onClick={() => setRenamingId(activeSelection.items[0]!.id)}
-          >
-            重命名
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            disabled={activeSelection.items.length === 0}
-            onClick={() => handleDeleteItems(activeSelection.items, false)}
-          >
-            删除
-          </button>
-          {isDual ? (
+              <button
+                type="button"
+                className="fl-bw-btn"
+                disabled={activeSelection.items.length !== 1}
+                onClick={() => setRenamingId(activeSelection.items[0]!.id)}
+              >
+                重命名
+              </button>
+              <button
+                type="button"
+                className="fl-bw-btn"
+                disabled={activeSelection.items.length === 0}
+                onClick={() => handleDeleteItems(activeSelection.items, false)}
+              >
+                删除
+              </button>
+            </>
+          )}
+          {isDual && barDual ? (
             <CommandMenu label="双栏操作">
               <button
                 type="button"
@@ -562,32 +617,72 @@ function BrowserWorkspaceView({
               </button>
             </CommandMenu>
           ) : null}
-
-
         </div>
 
         <div className="fl-bw-cmd-group">
-          <FileTools className="fl-bw-btn" bridge={kernel.bridge} state={kernel.state} refresh={bumpRefresh} paths={activeSelection.items.length?activeSelection.items.map(it=>it.path):activePath?[activePath]:[]} pair={isDual&&activePath&&oppositeTab.path?[activePath,oppositeTab.path]:undefined}/>
-          <span className="fl-bw-sep" />
-          <button type="button" className="fl-bw-btn fl-bw-btn-accent" data-testid="browser-add-folder-reference"
-            aria-label="添加到画布作为参考"
-            disabled={!folderReferenceTarget||!referencePath||!referencePathValid(referencePath)||referencePending}
-            title={!folderReferenceTarget?'请先打开一个可编辑项目的画布':!referencePath?'请选择单个文件夹或取消多选':
-              !referencePathValid(referencePath)?'所选不是可引用的目录':`把 ${referencePath} 作为引用添加到当前项目「${folderReferenceTarget.projectName}」`}
-            onClick={()=>void handleAddFolderReference()}>
-            <FolderPlusIcon size={13}/>{referencePending?'正在添加…':'添加到画布作为参考'}
-          </button>
-          {onPromoteToProject && activePath ? (
-            <button
-              type="button"
-              className="fl-bw-btn fl-bw-btn-accent"
-              onClick={() => onPromoteToProject(activePath)}
-              title="将当前目录设为项目并在项目画布中打开"
-            >
-              <FolderKanbanIcon size={13} />
-              设为项目
-            </button>
-          ) : null}
+          {barTools && (
+            <>
+              <FileTools
+                className="fl-bw-btn"
+                bridge={kernel.bridge}
+                state={kernel.state}
+                refresh={bumpRefresh}
+                paths={
+                  activeSelection.items.length
+                    ? activeSelection.items.map((it) => it.path)
+                    : activePath
+                      ? [activePath]
+                      : []
+                }
+                pair={
+                  isDual && activePath && oppositeTab.path
+                    ? [activePath, oppositeTab.path]
+                    : undefined
+                }
+              />
+              <span className="fl-bw-sep" />
+            </>
+          )}
+          {barProject && (
+            <>
+              <button
+                type="button"
+                className="fl-bw-btn fl-bw-btn-accent"
+                data-testid="browser-add-folder-reference"
+                aria-label="添加到画布作为参考"
+                disabled={
+                  !folderReferenceTarget ||
+                  !referencePath ||
+                  !referencePathValid(referencePath) ||
+                  referencePending
+                }
+                title={
+                  !folderReferenceTarget
+                    ? '请先打开一个可编辑项目的画布'
+                    : !referencePath
+                      ? '请选择单个文件夹或取消多选'
+                      : !referencePathValid(referencePath)
+                        ? '所选不是可引用的目录'
+                        : `把 ${referencePath} 作为引用添加到当前项目「${folderReferenceTarget.projectName}」`
+                }
+                onClick={() => void handleAddFolderReference()}
+              >
+                <FolderPlusIcon size={13} />
+                {referencePending ? '正在添加…' : '添加到画布作为参考'}
+              </button>
+              {onPromoteToProject && activePath ? (
+                <button
+                  type="button"
+                  className="fl-bw-btn fl-bw-btn-accent"
+                  onClick={() => onPromoteToProject(activePath)}
+                  title="将当前目录设为项目并在项目画布中打开"
+                >
+                  <FolderKanbanIcon size={13} />
+                  设为项目
+                </button>
+              ) : null}
+            </>
+          )}
           <button
             type="button"
             className="fl-bw-btn"
@@ -601,7 +696,7 @@ function BrowserWorkspaceView({
       </header>
 
       <div className="fl-bw-body">
-        {ws.sidebarOpen ? (
+        {!focused&&ws.sidebarOpen ? (
           <BrowserSidebar
             bridge={kernel.bridge}
             activePath={activePath}
@@ -639,9 +734,9 @@ function BrowserWorkspaceView({
           />
         ) : null}
 
-        {ws.sidebarOpen && <Splitter side="left" label="调整导航栏宽度" />}
+        {!focused&&ws.sidebarOpen && <Splitter side="left" label="调整导航栏宽度" />}
         <div className="fl-bw-center" ref={centerRef}>
-          {ws.layoutMode === 'columns' ? (
+          {!focused&&ws.layoutMode === 'columns' ? (
             <MillerColumnsView
               kernel={kernel}
               currentPath={activePath}
@@ -667,7 +762,7 @@ function BrowserWorkspaceView({
                     ids: item ? new Set([item.id]) : new Set(),
                     items: item ? [item] : [],
                     summary: prev[activePaneId].summary,
-                    scope:activeScope,
+                    scope: activeScope,
                   },
                 }))
               }
@@ -688,7 +783,7 @@ function BrowserWorkspaceView({
               pendingSelectPath={pendingSelectPath}
               onPendingSelectConsumed={() => setPendingSelectPath(null)}
             />
-          ) : ws.layoutMode === 'dual' ? (
+          ) : isDual ? (
             <div
               className="fl-bw-dual-grid"
               style={{ gridTemplateColumns: `${ws.splitRatio}fr 6px ${1 - ws.splitRatio}fr` }}
@@ -718,7 +813,7 @@ function BrowserWorkspaceView({
             ctx={kernel.ctx}
             bridge={kernel.bridge}
             currentPath={activePath}
-            selectedItems={activeSelection.scope === activeScope ? activeSelection.items : []}
+            selectedItems={activeSelection.items}
             folderSummary={activeSelection.summary}
             isDualMode={isDual}
             onQuickLook={handleQuickLook}
@@ -734,7 +829,15 @@ function BrowserWorkspaceView({
         ) : null}
       </div>
 
-      <footer className="fl-statusbar"><span>已选 {activeSelection.items.length} 项</span>{referenceMessage?<span role="status" className="fl-bw-reference-status" title={referenceMessage}>{referenceMessage}</span>:null}<FrameInterval /></footer>
+      <footer className="fl-statusbar">
+        <span>已选 {activeSelection.items.length} 项</span>
+        {referenceMessage ? (
+          <span role="status" className="fl-bw-reference-status" title={referenceMessage}>
+            {referenceMessage}
+          </span>
+        ) : null}
+        <FrameInterval />
+      </footer>
 
       {favoriteManagerOpen ? (
         <FavoriteManagerModal
@@ -820,7 +923,9 @@ function BrowserWorkspaceView({
         onOpenLocation={handleOpenLocation}
         onNewFileCreated={handleNewFileCreated}
         onOpenInOpposite={
-          isDual ? (path) => setWs((prev) => navigatePaneTab(prev, oppositePaneId, path)) : undefined
+          isDual
+            ? (path) => setWs((prev) => navigatePaneTab(prev, oppositePaneId, path))
+            : undefined
         }
         onPromoteToProject={onPromoteToProject}
         onToggleFavorite={(path) =>
@@ -828,13 +933,11 @@ function BrowserWorkspaceView({
         }
         isFavoritePath={Boolean(
           sidebarMenu?.currentPath &&
-            ws.favorites.some(
-              (f) =>
-                defaultNormalizePath(f.path) === defaultNormalizePath(sidebarMenu.currentPath),
-            ),
+          ws.favorites.some(
+            (f) => defaultNormalizePath(f.path) === defaultNormalizePath(sidebarMenu.currentPath),
+          ),
         )}
       />
-
     </div>
   );
 }

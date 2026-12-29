@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useSyncExternalStore } from 'react';
 import { FALLBACK_WORKSPACE_ID, type WorkspaceComponentProps } from '../services/workspace.service';
 
@@ -67,7 +68,7 @@ export function FallbackWorkspace({ ctx }: WorkspaceComponentProps) {
                 }}
               >
                 <div className="fl-fallback-card-title" title={item.title}>
-                  {item.title}
+                  {item.sourcePath || item.archiveSource ? <MiddleEllipsis text={item.title}/> : item.title}
                 </div>
                 <div className="fl-fallback-card-sub">
                   {item.kind} · ({Math.round(item.position.x)}, {Math.round(item.position.y)})

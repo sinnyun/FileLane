@@ -40,6 +40,7 @@ import type {
   WorkbenchPaneView,
   WorkbenchTree,
 } from './layoutModel';
+import { joinMeasured, replaceMeasured, type BranchStep } from './adjacentGeometry';
 import { decodeLayout, parseView } from './layoutPersistence';
 
 export { MIN_PANE_HEIGHT, MIN_PANE_WIDTH, TOP_LEVEL_GAP } from './layoutModel';
@@ -56,7 +57,7 @@ export type {
   WorkbenchTree,
 } from './layoutModel';
 export { decodeLayout } from './layoutPersistence';
-type Step = 'first' | 'second' | 'nested';
+type Step = BranchStep;
 type Path = readonly Step[];
 interface Located {
   readonly node: WorkbenchTree;
@@ -371,36 +372,29 @@ function clearMemory(owner: FolderPane, path: string): FolderPane {
 export function removePane(layout: WorkbenchLayout, paneId: string): WorkbenchLayout {
   const hit = nodeById(layout, paneId);
   if (!layout.root || !hit || hit.node.kind !== 'folder') return layout;
-  let root = dropAt(layout.root, hit.path);
-  if (!root) return { ...layout, root };
-  // A nested child's last local direction/proportion is remembered by its parent,
-  // without saving a second live pane or touching the directory itself.
   if (hit.parent) {
-    const pathToSplit = hit.path.slice(0, -1);
-    const split = at(layout.root, pathToSplit);
-    const relative = hit.path[hit.path.length - 1];
-    const ownerAfter = find(
-      root,
-      rootRect(layout),
-      (node) => node.kind === 'folder' && node.id === hit.parent?.id,
-    );
-    if (split.kind === 'split' && ownerAfter?.node.kind === 'folder') {
-      const first = relative === 'first';
-      const side = split.axis === 'x' ? (first ? 'left' : 'right') : first ? 'top' : 'bottom';
-      const extent = along(hit.rect, split.axis);
-      // Recover actual old split rect via its ID (not owner's aggregate size).
-      const oldSplit = nodeById(layout, split.id);
-      if (oldSplit) {
-        const size = along(oldSplit.rect, split.axis);
-        root = replace(
-          root,
-          ownerAfter.path,
-          childMemory(ownerAfter.node, { path: hit.node.path, side, ratio: extent / size }),
-        );
-      }
-    }
+    const splitPath = hit.path.slice(0, -1);
+    const split = at(layout.root, splitPath);
+    if (split.kind !== 'split') return layout;
+    const splitFrame = nodeById(layout, split.id);
+    if (!splitFrame) return layout;
+    const first = hit.path.at(-1) === 'first';
+    const remaining = first ? split.second : split.first;
+    const remainingRect = splitRects(splitFrame.rect,split)[first ? 1 : 0]!;
+    const reduced = replaceMeasured(layout,splitPath,{node:remaining,size:remainingRect});
+    if (!reduced?.root) return layout;
+    const owner = nodeById(reduced,hit.parent.id);
+    const body = layoutFrames(layout).panes.find(frame=>frame.pane.id===paneId);
+    if (!owner || owner.node.kind !== 'folder' || !body) return layout;
+    const side = split.axis === 'x' ? (first ? 'left' : 'right') : first ? 'top' : 'bottom';
+    return {...reduced, root:replace(reduced.root,owner.path,childMemory(owner.node,{
+      path:hit.node.path, side, ratio:along(hit.rect,split.axis)/along(splitFrame.rect,split.axis),
+      size:{width:body.rect.width,height:body.rect.height},
+      ...(remaining.kind!=='body' ? {anchorId:remaining.id} : {}),
+    }))};
   }
-  return { ...layout, root: fitCuts(root, rootRect(layout)) };
+  const root = dropAt(layout.root, hit.path);
+  return {...layout, root: root && fitCuts(root,rootRect(layout))};
 }
 export const collapseChild = removePane;
 
@@ -474,40 +468,41 @@ export function expandChild(
   const remembered = parent.node.collapsed?.find(
     (m) => folderPathKey(m.path) === folderPathKey(pane.path),
   );
-  const chosen = side ?? remembered?.side;
-  let result: WorkbenchLayout | null;
-  if (!parent.node.nested) {
-    const prepared = {
-      ...layout,
-      root: replace(layout.root, parent.path, { ...parent.node, nested: BODY }),
-    };
-    result = insertAt(
-      prepared,
-      [...parent.path, 'nested'],
-      parent.rect,
-      BODY,
-      pane,
-      chosen ?? defaultSide(parent.rect),
-      remembered?.ratio,
-    );
-  } else {
-    const nested = parent.node.nested;
-    // The first expansion makes a body/children split. Later siblings split the
-    // child branch instead of repeatedly consuming the parent's remaining grid.
-    if (nested.kind !== 'split') return layout;
-    const childSide = nested.first.kind === 'body' ? 'second' : 'first';
-    const [a, b] = splitRects(parent.rect, nested);
-    const childRect = childSide === 'first' ? a : b;
-    result = insertAt(
-      layout,
-      [...parent.path, 'nested', childSide],
-      childRect,
-      nested[childSide],
-      pane,
-      chosen ?? defaultSide(childRect),
-      remembered?.ratio,
-    );
-  }
+  const nested = parent.node.nested;
+  if (nested && nested.kind !== 'split') return layout;
+  // Later siblings extend the existing children strip, rather than splitting
+  // the parent grid again. Preserve its established direction; new strips open right.
+  const direction = side ?? remembered?.side ?? (!nested ? 'right' : nested.axis === 'x'
+    ? (nested.first.kind === 'body' ? 'right' : 'left')
+    : (nested.first.kind === 'body' ? 'bottom' : 'top'));
+  const axis = axisOf(direction);
+  const branch = nested?.first.kind === 'body' ? 'second' : 'first';
+  const childrenPath = [...parent.path,'nested',branch] as const;
+  const branchRect = nested ? splitRects(parent.rect,nested)[branch === 'first' ? 0 : 1]! : parent.rect;
+  // Restore the old sibling slot if its anchor is still in this parent's child strip.
+  // Do not cross into another physical directory after a move or subtree edit.
+  const anchor = nested && remembered?.anchorId ? find(nested[branch],branchRect,
+    n => n.kind !== 'body' && n.id === remembered.anchorId) : null;
+  const localAnchor = anchor && !anchor.path.includes('nested') ? anchor : null;
+  const old = localAnchor?.node ?? (nested ? nested[branch] : BODY);
+  const oldRect = localAnchor?.rect ?? branchRect;
+  const body = frames.panes.find(frame=>frame.pane.id===parentId)!.rect;
+  const min = minimum(pane);
+  const nominal = axis === 'x' ? 320 : 260;
+  const legacyExtent = remembered && !remembered.size && axisOf(remembered.side)===axis ?
+    along(oldRect,axis)*remembered.ratio/(1-remembered.ratio) : nominal;
+  const size = {
+    width:Math.max(min.width,remembered?.size?.width ?? (axis==='x'?legacyExtent:Math.min(body.width,oldRect.width))),
+    height:Math.max(min.height,remembered?.size?.height ?? (axis==='y'?legacyExtent:Math.min(body.height,oldRect.height))),
+  };
+  const added = {node:fitCuts(pane,{x:0,y:0,...size}),size};
+  const keep = {node:old,size:oldRect};
+  const first = before(direction) ? added : keep, second = before(direction) ? keep : added;
+  const split = joinMeasured({kind:'split',id:splitId(layout.root,pane),axis,cut:0,
+    first:first.node,second:second.node},first,second);
+  const result = nested ?
+    replaceMeasured(layout,[...childrenPath,...(localAnchor?.path??[])],split) :
+    replaceMeasured(layout,parent.path,{node:{...parent.node,nested:split.node},size:split.size});
   if (!result?.root) return layout;
   const updated = nodeById(result, parentId);
   if (!updated || updated.node.kind !== 'folder') return layout;

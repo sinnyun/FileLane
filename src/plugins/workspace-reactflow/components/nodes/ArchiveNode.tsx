@@ -1,3 +1,4 @@
+import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import type { MouseEvent } from 'react';
 import ArchiveIcon from 'kubai-icons-react/line/icons/archive';
 import type { CanvasItem } from '@shared/domain';
@@ -62,9 +63,7 @@ export function ArchiveNode({
           <span className="fl-rf-icon-badge fl-rf-icon-badge--archive">
             <ArchiveIcon size={15} />
           </span>
-          <span className="fl-rf-card-title" title={item.title}>
-            {item.title}
-          </span>
+          <MiddleEllipsis className="fl-rf-card-title" text={item.title}/>
         </div>
         {item.sourcePath ? (
           <div className="fl-rf-card-meta" title={item.sourcePath}>

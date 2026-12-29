@@ -316,6 +316,11 @@ export function loadFolderPreviewEntries(
   return task.then((images) => images.slice(0, maxImages));
 }
 
+export function forgetFolderThumbUrls(): void {
+  thumbUrlCache.clear();
+  previewCache.clear();
+}
+
 export function clearFolderPreviewCache(): void {
   previewCache.clear();
   inFlight.clear();

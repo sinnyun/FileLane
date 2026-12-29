@@ -5,6 +5,7 @@
 pub mod catalog;
 pub mod engine;
 pub mod lock;
+pub(crate) mod lock_paths;
 pub mod planner;
 pub mod thumbs;
 pub mod tx;
@@ -259,6 +260,16 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
     if !root.is_absolute() || !root.is_dir() {
         return Err("请选择有效的项目目录".into());
     }
+    #[cfg(windows)]
+    if matches!(
+        req.action.as_str(),
+        "lock" | "unlock" | "lockLibrary" | "unlockLibrary" | "lockStatus"
+    ) {
+        lock_paths::check_root(root)?;
+    } else {
+        ensure_safe_dir(root)?;
+    }
+    #[cfg(not(windows))]
     ensure_safe_dir(root)?;
 
     let is_write_action = matches!(
@@ -358,7 +369,7 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
     }
 
     if req.action == "lockStatus" {
-        let meta = read_catalog(root)?;
+        let meta = lock_paths::catalog_for_lock(root)?;
         let default_name = format!(
             "{}.zpaq",
             root.file_name().ok_or("项目没有名称")?.to_string_lossy()
@@ -367,7 +378,7 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
             .as_str()
             .or_else(|| meta["restoredArchive"]["archiveFileName"].as_str())
             .unwrap_or(&default_name);
-        let (_, artifacts) = volumes(root, name).unwrap_or_else(|_| (root.join(name), vec![]));
+        let (_, artifacts) = volumes(root, name)?;
         let status = lock::inspect_project_lock(root, &artifacts);
         return Ok(json!({ "lockStatus": status }));
     }

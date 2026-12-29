@@ -1,3 +1,4 @@
+import { FocusedFolderBrowserProvider } from '../browser-workspace';
 import { CommandMenu, FrameInterval, Splitter } from './WorkspaceControls';
 import { checkFileIdentity } from './fileIdentity';
 import { addBrowserFolderReference,type BrowserFolderReferenceTarget } from './folderReference';
@@ -208,19 +209,20 @@ export function AppShell({
   const liveEditor=useRef(activeProject?.id??null);
   useLayoutEffect(()=>{liveEditor.current=activeProject?.id??null;},[activeProject]);
   const editorEpoch=kernel.state.getDocumentEpoch();
-  useEffect(()=>{
-    if(!onFolderReferenceTarget)return;
+  const browserReferenceTarget=useMemo<BrowserFolderReferenceTarget|null>(()=>{
     const project=activeProject;
-    if(!project||!canvasState.rootPath||normalizePathKey(project.rootPath)!==normalizePathKey(canvasState.rootPath)){
-      onFolderReferenceTarget(null);return;
-    }
-    onFolderReferenceTarget({projectId:project.id,projectName:project.name,add:path=>{
+    if(!project||!canvasState.rootPath||normalizePathKey(project.rootPath)!==normalizePathKey(canvasState.rootPath))return null;
+    return {projectId:project.id,projectName:project.name,add:path=>{
       const sequence=openSequence.current;
       return addBrowserFolderReference(kernel,project,path,()=>liveEditor.current===project.id&&
         kernel.state.getDocumentEpoch()===editorEpoch&&!isLoadingDocRef.current&&openSequence.current===sequence);
-    }});
-    return()=>{onFolderReferenceTarget(null);};
-  },[activeProject,canvasState.rootPath,editorEpoch,kernel,onFolderReferenceTarget]);
+    }};
+  },[activeProject,canvasState.rootPath,editorEpoch,kernel]);
+  useEffect(()=>{
+    if(!onFolderReferenceTarget)return;
+    onFolderReferenceTarget(browserReferenceTarget);
+    return()=>onFolderReferenceTarget(null);
+  },[browserReferenceTarget,onFolderReferenceTarget]);
   const documentRevision = useRef(0);
   const failedWrites = useRef(new Set<string>());
   const versions = useRef(new Map<string, {v1:string|null;v2:string|null}>());
@@ -934,7 +936,8 @@ export function AppShell({
                 onRemoveProject={handleRemoveProject}
               />
             ) : (
-              <>
+              <FocusedFolderBrowserProvider kernel={kernel} folderReferenceTarget={browserReferenceTarget}
+                onOpenBrowsePath={onOpenBrowsePath}>
                 <div className="fl-workspace-canvas-wrap">
                   <ActiveWorkspaceComponent key={activeProject?.id??'draft'} ctx={kernel.ctx} />
                 </div>
@@ -946,7 +949,7 @@ export function AppShell({
                     })}
                   </div>
                 )}
-              </>
+              </FocusedFolderBrowserProvider>
             )}
           </div>
         </div>
