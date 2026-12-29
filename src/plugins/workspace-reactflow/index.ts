@@ -13,6 +13,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
     canvasState: { required: true },
     tasks: { required: true },
     ui: { required: true },
+    floatingPanels: { required: true },
     workspace: { required: true },
     projectIntelligence: { required: false },
     folderContainer: { required: false },

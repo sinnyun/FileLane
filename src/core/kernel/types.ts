@@ -6,6 +6,7 @@ import type { BridgeService } from '../services/bridge.service';
 import type { StateService } from '../services/state.service';
 import type { TaskService } from '../services/task.service';
 import type { UIService } from '../services/ui.service';
+import type { FloatingPanelService } from '../floating-panel/service';
 import type { WorkspaceService } from '../services/workspace.service';
 
 export type PluginCategory = 'workspace' | 'feature' | 'ui';
@@ -48,6 +49,7 @@ declare module 'cordis' {
     tasks: TaskService;
     workspace: WorkspaceService;
     ui: UIService;
+    floatingPanels: FloatingPanelService;
     inspectorFields: { register: UIService['registerInspectorField'] };
   }
 

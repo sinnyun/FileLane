@@ -6,7 +6,7 @@ import { AdminModeSettings } from './components/AdminModeSettings';
 import { SettingsButton } from './components/Settings';
 import { settingsManifest } from './manifest';
 export const settingsPlugin: FrontendPluginDefinition = {
-  inject: ['ui', 'bridge', 'tasks'],
+  inject: ['ui', 'bridge', 'tasks', 'floatingPanels'],
   manifest: settingsManifest,
   apply(ctx) {
     ctx.effect(() =>

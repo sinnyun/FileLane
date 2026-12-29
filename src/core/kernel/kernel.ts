@@ -6,6 +6,7 @@ import { BridgeService } from '../services/bridge.service';
 import { StateService } from '../services/state.service';
 import { TaskService } from '../services/task.service';
 import { UIService } from '../services/ui.service';
+import { FloatingPanelService } from '../floating-panel/service';
 import { WorkspaceService } from '../services/workspace.service';
 import type { FrontendPluginDefinition, KernelBootOptions, PluginRuntimeInfo } from './types';
 
@@ -31,6 +32,7 @@ function createHost() {
     tasks: new TaskService(ctx),
     workspace: new WorkspaceService(ctx),
     ui: new UIService(ctx),
+    floatingPanels: new FloatingPanelService(ctx),
   };
   for (const [key, service] of Object.entries(services)) ctx.set(key, service);
   return { ctx, ...services };

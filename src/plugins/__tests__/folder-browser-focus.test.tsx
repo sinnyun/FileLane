@@ -125,3 +125,62 @@ it('floating browser exposes current path, restores the original focus and consu
   expect(screen.queryByTestId('focused-folder-overlay')).toBeNull();
   expect(k.state.getState().items.get(external.id)?.sourcePath).toBe(external.sourcePath);
 });
+
+it('the shared panel can move and resize its focused browser without touching the canvas or remounting the current path',async()=>{
+  const k=await kernelFixture();
+  const request=folderBrowserRequest(external,k.state.getDocumentEpoch())!;
+  const oldCanvas=k.state.getState();
+  const key='filelane.floatingPanel.focused-folder-browser.v1';
+  localStorage.removeItem(key);
+  const original=HTMLElement.prototype.getBoundingClientRect;
+  const geometry=vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
+    if(this.classList.contains('fl-rf-stage')||this.hasAttribute('data-floating-panel-layer')){
+      return new DOMRect(80,60,1600,1100);
+    }
+    return original.call(this);
+  });
+  try {
+    const view=render(<div className="fl-rf-stage"><FolderBrowserOverlay ctx={k.ctx} request={request} onClose={()=>{}}/></div>);
+    const panel=view.getByTestId('focused-folder-overlay');
+    const browser=view.getByTestId('real-browser-contract');
+    expect(panel).toHaveAttribute('data-floating-panel-id','focused-folder-browser');
+    expect(view.getByTestId('focused-folder-layer')).toHaveAttribute('data-floating-panel-layer','focused-folder-browser');
+    fireEvent.click(screen.getByRole('button',{name:'进入子目录'}));
+    expect(panel).toHaveAttribute('data-folder-path',external.sourcePath+'/Nested');
+    const rect=()=>({x:Number.parseFloat(panel.style.left),y:Number.parseFloat(panel.style.top),
+      width:Number.parseFloat(panel.style.width),height:Number.parseFloat(panel.style.height)});
+    const drag=(el:Element,id:number,dx:number,dy:number)=>{
+      const start={clientX:300,clientY:220,pointerId:id,pointerType:'mouse',button:0};
+      const end={...start,clientX:start.clientX+dx,clientY:start.clientY+dy};
+      fireEvent.pointerDown(el,start);fireEvent.pointerMove(el,end);fireEvent.pointerUp(el,end);
+    };
+    const start=rect();
+    const header=panel.querySelector('[data-floating-panel-drag]')!;
+    expect(header).toBeTruthy();
+    drag(header,41,90,45);
+    const moved=rect();
+    expect(moved.x).toBeGreaterThan(start.x);expect(moved.y).toBeGreaterThan(start.y);
+    expect(moved.width).toBe(start.width);expect(moved.height).toBe(start.height);
+    const handle=panel.querySelector('[data-floating-panel-resize="se"]')!;
+    expect(panel.querySelectorAll('[data-floating-panel-resize]')).toHaveLength(8);
+    drag(handle,42,-140,-100);
+    expect(rect().width).toBeLessThan(moved.width);expect(rect().height).toBeLessThan(moved.height);
+    expect(panel).toHaveAttribute('data-folder-path',external.sourcePath+'/Nested');
+    expect(view.getByTestId('real-browser-contract')).toBe(browser);
+    expect(k.state.getState()).toBe(oldCanvas);
+    // Esc during a title move is a canceled geometry gesture, not a close.
+    const beforeCancel=rect();
+    fireEvent.pointerDown(header,{clientX:300,clientY:220,pointerId:43,pointerType:'mouse',button:0});
+    fireEvent.pointerMove(header,{clientX:250,clientY:260,pointerId:43,pointerType:'mouse',button:0});
+    fireEvent.keyDown(document.activeElement??panel,{key:'Escape'});
+    expect(rect()).toEqual(beforeCancel);expect(panel).toBeInTheDocument();
+    fireEvent.pointerUp(header,{clientX:250,clientY:260,pointerId:43,pointerType:'mouse',button:0});
+    view.unmount();
+    const reopened=render(<div className="fl-rf-stage"><FolderBrowserOverlay ctx={k.ctx} request={request} onClose={()=>{}}/></div>);
+    const again=reopened.getByTestId('focused-folder-overlay');
+    expect({x:parseFloat(again.style.left),y:parseFloat(again.style.top),
+      width:parseFloat(again.style.width),height:parseFloat(again.style.height)}).toEqual(beforeCancel);
+    expect(again).toHaveAttribute('data-folder-path',external.sourcePath);
+    reopened.unmount();
+  } finally {geometry.mockRestore();localStorage.removeItem(key);}
+});

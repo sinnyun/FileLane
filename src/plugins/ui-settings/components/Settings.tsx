@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
+import { useState, useSyncExternalStore } from 'react';
+import { FloatingPanel } from '@core/floating-panel';
 import SettingsIcon from 'kubai-icons-react/line/icons/settings';
 import type { Context } from 'cordis';
 import { useFieldValue } from '../logic/useFieldValue';
@@ -60,40 +60,25 @@ function Settings({ ctx, close }: SettingsProps) {
     return fields?.length ? [{ ...s, fields }] : [];
   });
   const section = results.find((s) => s.id === id) ?? results[0];
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  return createPortal(
-    <dialog
-      ref={dialog}
-      aria-label="设置"
-      className="fl-settings"
-      onCancel={close}
-      onKeyDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        if (e.target === dialog.current) close();
-      }}
+  return (
+    <FloatingPanel
+      ctx={ctx} panelId="settings" mode="native-modal" scope="window"
+      ariaLabel="设置" className="fl-settings" initialSize={{width:780,height:650}}
+      minSize={{width:400,height:280}} onClose={close} closeAriaLabel="关闭设置"
+      header={<>
+        <span>设置</span>
+        <input
+          type="search"
+          aria-label="搜索设置"
+          placeholder="搜索设置或选项"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            confirmReset('');
+          }}
+        />
+      </>}
     >
-      <div>
-        <header>
-          设置
-          <input
-            type="search"
-            aria-label="搜索设置"
-            placeholder="搜索设置或选项"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              confirmReset('');
-            }}
-          />
-          <button aria-label="关闭设置" onClick={close}>
-            ×
-          </button>
-        </header>
         <div className="fl-settings-body">
           <nav>
             {results.map((s) => (
@@ -146,9 +131,7 @@ function Settings({ ctx, close }: SettingsProps) {
             )}
           </section>
         </div>
-      </div>
-    </dialog>,
-    document.body,
+    </FloatingPanel>
   );
 }
 

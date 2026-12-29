@@ -1,7 +1,4 @@
 .fl-settings {
-  margin: auto;
-  padding: 0;
-  width: min(780px, 94vw);
   border: 1px solid var(--fl-border);
   border-radius: 14px;
   color: var(--fl-text);
@@ -11,7 +8,7 @@
   &::backdrop {
     background: #090e1a66;
   }
-  & header {
+  & > .fl-floating-panel-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -20,14 +17,14 @@
     font-size: 16px;
     font-weight: 600;
   }
-  & header button {
+  & > .fl-floating-panel-header button {
     font-size: 21px;
     width: 30px;
   }
   & button {
     cursor: pointer;
   }
-  & header button:hover,
+  & > .fl-floating-panel-header button:hover,
   & nav button:hover {
     background: var(--fl-surface-elevated);
   }
@@ -53,9 +50,14 @@
   & .fl-settings-body {
     display: grid;
     grid-template-columns: min(162px, 32%) minmax(0, 1fr);
-    height: min(590px, 72vh);
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
   }
   & .fl-settings-body > section {
+    min-width: 0;
+    min-height: 0;
     padding: 22px;
     overflow: auto;
     scrollbar-width: thin;
@@ -110,7 +112,7 @@
   box-shadow: none;
 }
 
-.fl-settings header input[type='search'] {
+.fl-settings > .fl-floating-panel-header input[type='search'] {
   width: min(60%, 320px);
   padding: 7px 12px;
   border-radius: 8px;
