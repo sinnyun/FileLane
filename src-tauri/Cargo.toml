@@ -10,7 +10,7 @@ publish = false
 
 [lib]
 name = "filelane_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [[bin]]
 name = "filelane"
