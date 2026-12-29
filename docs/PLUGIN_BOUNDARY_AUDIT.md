@@ -1,5 +1,7 @@
 # FileLane 插件职责审查
 
+> **历史资料（对应原方案/当时阶段，不是现行功能清单）。** 已按 0.1.3 归类至 [历史索引](history/README.md)，原始过程和验收结论保留。旧轨道/泳道已归档；当前实际功能、界面与代码以 [现行文档中心](README.md)、[功能手册](CURRENT_FEATURES.md) 和 [架构索引](ARCHITECTURE_CURRENT.md) 为准。
+
 ## 本次落地范围
 
 以下审查正文记录 2e7f788 时的情况。当前实现已完成前端宿主 P0 和扩展接口 P1，物料看板已提取为独立插件并[归档](../archive/material-tracks/README.md)，不再参与自动发现。Rust 后端工厂和配置结构未变。

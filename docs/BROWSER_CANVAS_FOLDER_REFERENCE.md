@@ -1,4 +1,6 @@
-# 从浏览工作区添加外联文件夹引用
+# 浏览与画布之间的真实文件夹引用和联动
+
+**现行（0.1.3）**：浏览添加外联引用、画布聚焦真实文件夹、画布打开浏览新标签是三个独立入口，复用同一真实文件浏览能力。
 
 先打开需要编辑的项目，再切换到「浏览」。在文件浏览顶部工具栏点击 **添加到画布作为参考**：
 
@@ -19,10 +21,18 @@
 
 因此等待正常保存指示完成或关闭项目之后再打开，该节点的 ID、完整源目录路径、布局、缩略图大小、焦点区配置以及手动创建的连线和关系都走原本的项目持久化。项目扫描不替换画布节点，文件不可访问也不应从项目里删除该引用。若磁盘文件实际被移走，使用现有的文件路径与引用修复方式；不凭空猜测目录去向。
 
+## 从画布返回真实浏览
+
+- 真实文件夹节点的「… → 聚焦」打开原生应用内的中央文件浏览浮层。从该节点的真实 `sourcePath` 开始，可独立导航上一级、进入子文件夹、调整视图、使用文件操作及系统 QuickLook。关闭或 Esc 返回画布，原画布相机、节点尺寸位置、手动焦点和原主浏览标签保留。虚拟组、失效或非法路径不伪装为物理目录；项目切换不会沿用旧浮层请求。
+- 画布中单选实际物理文件夹后，悬浮工具栏「在浏览中查看」切换主浏览工作区，在新标签打开该路径，已有标签仍保留。
+- 这两个入口不会主动把文件夹搬进其他目录或新建第二画布。浮层内用户明确执行的真实文件操作仍按共享文件工具处理，不是只读预览；请核对实际目标路径。
+
+源文件与隔离原生验收：[架构索引](ARCHITECTURE_CURRENT.md) · [0.1.3 真实聚焦与反向联动](ADMIN_WORKBENCH_INTERACTION_ACCEPTANCE.md)。
+
 ## 定向回归
 
 ```powershell
-bun run test:web src/core/__tests__/folder-reference.test.ts src/core/__tests__/browser-folder-reference.test.tsx src/core/__tests__/browser-folder-group.test.tsx src/plugins/workspace-reactflow/logic/folderReferenceMarker.test.ts src/plugins/__tests__/folder-reference-marker.test.tsx
+bun run test:web src/core/__tests__/folder-reference.test.ts src/core/__tests__/browser-folder-reference.test.tsx src/core/__tests__/browser-folder-group.test.tsx src/plugins/workspace-reactflow/logic/folderReferenceMarker.test.ts src/plugins/__tests__/folder-reference-marker.test.tsx src/core/__tests__/focused-folder-browser.test.tsx src/plugins/__tests__/folder-browser-focus.test.tsx
 ```
 
 测试覆盖浏览工具栏按钮实际单选/多选、空选区与无项目；路径规范化和重复预防、项目身份变化、不可读目录、画布无碰撞放置、关闭项目及 WorkspaceDocument 保存读回、现有图关系不受影响。通过合成目录数据验证，不用用户真实文件执行磁盘写入。

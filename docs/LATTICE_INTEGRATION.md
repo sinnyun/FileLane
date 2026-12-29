@@ -1,5 +1,7 @@
 # FileLane — Lattice 空间画布功能与架构说明
 
+> **历史资料（对应原方案/当时阶段，不是现行功能清单）。** 已按 0.1.3 归类至 [历史索引](history/README.md)，原始过程和验收结论保留。旧轨道/泳道已归档；当前实际功能、界面与代码以 [现行文档中心](README.md)、[功能手册](CURRENT_FEATURES.md) 和 [架构索引](ARCHITECTURE_CURRENT.md) 为准。
+
 本文档记录 FileLane 对标 `stitch_canvas_file_explorer` 原型已落地的全部空间文件浏览器能力、组件边界与交互规范。
 
 ---

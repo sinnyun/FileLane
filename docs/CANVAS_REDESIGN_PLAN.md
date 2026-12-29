@@ -1,5 +1,7 @@
 # FileLane 画布改造总方案
 
+> **历史资料（对应原方案/当时阶段，不是现行功能清单）。** 已按 0.1.3 归类至 [历史索引](history/README.md)，原始过程和验收结论保留。旧轨道/泳道已归档；当前实际功能、界面与代码以 [现行文档中心](README.md)、[功能手册](CURRENT_FEATURES.md) 和 [架构索引](ARCHITECTURE_CURRENT.md) 为准。
+
 **决策稿 · 仅设计，未实施**　基于工作区当前源码（Git 基线 d871801，含本地未提交改动）。覆盖空间画布、文件夹卡、物料轨道、关联面板及其数据与宿主边界。保留原有三份文档，出现不同建议时以本文的取舍为准。
 
 [功能取舍](#功能取舍) · [目标架构](#目标架构) · [关系与查询](#关系与查询) · [保存与迁移](#保存与迁移) · [实施路线](#实施路线) · [验收清单](#验收清单)
@@ -130,9 +132,9 @@
 | [画布状态](../src/core/services/state.service.ts) · [宿主保存](../src/core/shell/AppShell.tsx) | 工作区写 version 1。加载会过滤端点缺失的卡片线。历史只跟踪 items、relations。自动保存订阅的非视口变化列表未单列 intelligence | 对象关系独立于卡片线。业务写入有独立的变更标记和可恢复历史，不能依赖随后移动卡片触发保存 |
 | [分析合并](../src/plugins/feature-lineage-tracker/logic/intelMerge.ts) | 同路径只留一个节点 ID；分析边 ID 由两端路径拼接，呈现为 derived，精确类型另存 | 对象映射到多张卡；按关系类型与端点区分事实，渲染时才选择落点 |
 | [分析配置](../src/plugins/feature-project-intelligence/index.ts) · [推断规则](../src-tauri/src/plugins/project_intelligence/rules.rs) | 确认与拒绝有按路径对过滤的逻辑，无法直接保证同端点多类型独立 | 前端覆盖、后端推断、结果合并和保存协议一起升级；只改菜单不足以支持多种关系并存 |
-| [组数据](../src/plugins/feature-project-intelligence/logic/store.ts) · [目录卡](../src/plugins/workspace-reactflow/components/nodes/FolderNode.tsx) · [轨道](../src/plugins/feature-project-intelligence/components/MaterialTrackBoard.tsx) | 目录和轨道各自组装图集、历史与可见成员；卡片自己的 workingFiles 另存 | 一个组成员计算入口，支持不同范围与过滤；卡片工作清单仍属局部 |
-| [流程插件](../src/plugins/feature-stage-workflow/index.ts) · [画布动作](../src/plugins/workspace-reactflow/components/useWorkspaceActions.ts) | 阶段推进和创建分支均有独立实现，画布还计算目标泳道空位 | 流程插件决定业务动作，画布提供落点，统一一次提交、一次历史和一次提示 |
-| [流程泳道](../src/plugins/feature-stage-workflow/logic/swimlanes.ts) · [画布泳道](../src/plugins/workspace-reactflow/logic/swimlanes.ts) | 两份泳道实现高度重复，阶段常量来源不同。两份交互预设的默认目录尺寸也有差异 | 先比较默认值和布局结果，再抽出单一纯计算实现。尺寸统一沿用按条目分档策略 |
+| [组数据](../src/plugins/feature-project-intelligence/logic/store.ts) · [目录卡](../src/plugins/workspace-reactflow/components/nodes/FolderNode.tsx) · [历史轨道（已归档）](../archive/material-tracks/feature-material-tracks/components/MaterialTrackBoard.tsx) | 目录和轨道各自组装图集、历史与可见成员；卡片自己的 workingFiles 另存 | 一个组成员计算入口，支持不同范围与过滤；卡片工作清单仍属局部 |
+| [历史流程插件（source.zip 内 feature-stage-workflow/index.ts）](../archive/canvas-tracks/source.zip) · [画布动作](../src/plugins/workspace-reactflow/components/useWorkspaceActions.ts) | 阶段推进和创建分支均有独立实现，画布还计算目标泳道空位 | 流程插件决定业务动作，画布提供落点，统一一次提交、一次历史和一次提示 |
+| [历史流程泳道（source.zip 内 feature-stage-workflow/logic/swimlanes.ts）](../archive/canvas-tracks/source.zip) · [历史画布泳道（source.zip 内 workspace-reactflow/logic/swimlanes.ts）](../archive/canvas-tracks/source.zip) | 两份泳道实现高度重复，阶段常量来源不同。两份交互预设的默认目录尺寸也有差异 | 先比较默认值和布局结果，再抽出单一纯计算实现。尺寸统一沿用按条目分档策略 |
 | [架构守卫](../src/core/__tests__/architecture-guard.test.ts) · [插件注册](../src/plugins/registry.ts) | 核心和共享层不能依赖插件，插件不能相互直接导入，React Flow 有使用边界 | 延续服务注册和事件机制。共享契约不引用组件，业务插件不直接操作 React Flow 或绕过 Bridge |
 
 ### 唯一写入位置与生命周期

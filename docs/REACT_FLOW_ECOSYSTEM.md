@@ -1,5 +1,7 @@
 # React Flow 生态增强集成说明
 
+> **历史资料（对应原方案/当时阶段，不是现行功能清单）。** 已按 0.1.3 归类至 [历史索引](history/README.md)，原始过程和验收结论保留。旧轨道/泳道已归档；当前实际功能、界面与代码以 [现行文档中心](README.md)、[功能手册](CURRENT_FEATURES.md) 和 [架构索引](ARCHITECTURE_CURRENT.md) 为准。
+
 FileLane 严格遵循「微内核 + 插件」分层：纯算法能力挂在 `feature-*` 逻辑插件层（只读写内核的 `CanvasItem / CanvasRelation` 抽象图元），React Flow 渲染增强全部收口在 `workspace-reactflow` 插件内。因此即使未来把渲染层替换为 PixiJS，布局、撤销重做、复制粘贴、端口校验规则、血缘遍历仍然 100% 有效。
 
 ## 一、已接入的库与落点

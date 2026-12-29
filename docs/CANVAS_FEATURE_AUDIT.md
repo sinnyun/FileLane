@@ -1,5 +1,7 @@
 # FileLane 画布功能取舍清单
 
+> **历史资料（对应原方案/当时阶段，不是现行功能清单）。** 已按 0.1.3 归类至 [历史索引](history/README.md)，原始过程和验收结论保留。旧轨道/泳道已归档；当前实际功能、界面与代码以 [现行文档中心](README.md)、[功能手册](CURRENT_FEATURES.md) 和 [架构索引](ARCHITECTURE_CURRENT.md) 为准。
+
 范围为 React Flow 画布、文件夹内部、物料轨道、底部关联画布及其预览入口。依据当前工作区源码静态核对，包含尚未提交的工作区状态。未实机逐项验证插件开关、窗口尺寸和菜单可见性。下列均为建议，编号可用来逐项决定去留。
 
 ## 一、优先做的减法
@@ -75,7 +77,7 @@
 ## 主要源码核对点
 
 - [目录卡与分组徽标](../src/plugins/workspace-reactflow/components/nodes/FolderNode.tsx)、[浮窗](../src/plugins/workspace-reactflow/components/QuickPeekPopover.tsx)、[旁展](../src/plugins/workspace-reactflow/components/SideExpandFrame.tsx)、[引用和子目录操作](../src/plugins/workspace-reactflow/components/useWorkspaceActions.ts)
-- [独立版本卡](../src/plugins/workspace-reactflow/components/nodes/VersionStackCard.tsx)、[共用封面浏览](../src/shared/FileCoverFlow.tsx)、[项目组速览](../src/plugins/feature-project-intelligence/components/VersionStackPeekPopover.tsx)、[物料轨道](../src/plugins/feature-project-intelligence/components/MaterialTrackBoard.tsx)
+- [独立版本卡](../src/plugins/workspace-reactflow/components/nodes/VersionStackCard.tsx)、[共用封面浏览](../src/shared/FileCoverFlow.tsx)、[项目组速览](../src/plugins/feature-project-intelligence/components/VersionStackPeekPopover.tsx)、[历史物料轨道（已归档）](../archive/material-tracks/feature-material-tracks/components/MaterialTrackBoard.tsx)
 - [同目录导出](../src-tauri/src/plugins/project_intelligence/rules.rs)、[折叠与连号图集](../src-tauri/src/plugins/project_intelligence/sequence.rs)、[目录与轨道数据](../src/plugins/feature-project-intelligence/logic/store.ts)
 - [画布菜单和快捷栏](../src/plugins/workspace-reactflow/components/ReactFlowWorkspace.tsx)、[分析工具栏](../src/plugins/feature-project-intelligence/components/FoldModeToolbarButton.tsx)、[连线与布局菜单](../src/plugins/feature-flow-assist/logic/menus.ts)、[快速预览](../src/plugins/ui-quicklook/index.ts)
 - [推断关系映射](../src/plugins/feature-lineage-tracker/logic/intelMerge.ts)、[关联面板](../src/plugins/feature-lineage-tracker/components/BottomLineagePanel.tsx)、[流程轨道](../src/plugins/feature-folder-container/index.ts)

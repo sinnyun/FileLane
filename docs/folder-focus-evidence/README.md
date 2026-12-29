@@ -1,5 +1,7 @@
 # 文件夹焦点区：独立验收记录
 
+> **阶段历史证据（保留原始结果）。** 本页测试仅代表当时源码和行为，不是 0.1.3 全部操作规范。现行手势请看 [文档中心](../README.md) 和 [最新原生验收](../ADMIN_WORKBENCH_INTERACTION_ACCEPTANCE.md)。旧图片、数据与命令不覆盖。
+
 - 验收日期：2026-12-28（Windows，原生 Tauri/WebView2）。
 - 复现入口：项目根目录运行 `python scripts/test-folder-focus-isolated.py`；要求本机 Bun、Rust、Python Playwright、psutil。隔离端口、应用数据、WebView2、Vite 缓存与合成项目。正常 FileLane 窗口运行时或已有 Rust 构建时跳过，不终止其他进程。
 - 类型检查通过：`bun run typecheck`。

@@ -1,5 +1,7 @@
 # 主容器原生验收证据
 
+> **阶段历史证据（保留原始结果）。** 本页测试仅代表当时源码和行为，不是 0.1.3 全部操作规范。现行手势请看 [文档中心](../README.md) 和 [最新原生验收](../ADMIN_WORKBENCH_INTERACTION_ACCEPTANCE.md)。旧图片、数据与命令不覆盖。
+
 ## 首轮候选（2026-12-28）
 
 Windows 原生 Tauri/WebView2，独立合成项目，不操作用户窗口或项目。类型检查通过；11 个直接相关的 Vitest 文件 101/101（含几何 20、真实服务回归 3）；Rust host_save_and_open_workspace_round_trip 精确测试 1/1（6 个无关 case 未运行）。

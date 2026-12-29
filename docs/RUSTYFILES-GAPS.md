@@ -1,5 +1,7 @@
 # FileLane 的 Windows 能力补全清单
 
+> **历史资料（对应原方案/当时阶段，不是现行功能清单）。** 已按 0.1.3 归类至 [历史索引](history/README.md)，原始过程和验收结论保留。旧轨道/泳道已归档；当前实际功能、界面与代码以 [现行文档中心](README.md)、[功能手册](CURRENT_FEATURES.md) 和 [架构索引](ARCHITECTURE_CURRENT.md) 为准。
+
 ## 当前实施状态
 
 Windows 桌面端在浏览器命令栏、画布底部提供「文件工具」。窗口打开时固定选区。以下为六阶段实现与边界，后文保留最初的源码调研记录，供追溯选型。
@@ -57,7 +59,7 @@ Windows 桌面端在浏览器命令栏、画布底部提供「文件工具」。
 ## 优先修复的两个断点
 
 1. [BrowserWorkspace.tsx](../src/core/browser-workspace/components/BrowserWorkspace.tsx) 逐项调用复制或移动，只保留最后一条错误。移动任意一项成功就会清理剪切状态，部分失败时用户需要重新选择。先保留失败清单并支持重试，清理系统剪贴板前还要验证序列号未变。[transfer.rs](../src-tauri/src/core/transfer.rs) 已构造 Tracker，当前进度回调为空，尚未向界面暴露取消和冲突选择。
-2. [修改中清单](../src/plugins/workspace-reactflow/components/workingFiles.ts) 保存路径、ID 和文件名。批量改名或移动接入前，测试目录刷新后这些字段能否跟随实际成功项更新。覆盖文件夹整体改名、跨目录移动、复制、失败和重启，确保同一个节点中主栏与侧栏不会重复显示，复制品不继承原文件的修改中状态。
+2. [修改中清单（现迁移为手动焦点插件）](../src/plugins/feature-folder-focus/logic/workingFiles.ts) 保存路径、ID 和文件名。批量改名或移动接入前，测试目录刷新后这些字段能否跟随实际成功项更新。覆盖文件夹整体改名、跨目录移动、复制、失败和重启，确保同一个节点中主栏与侧栏不会重复显示，复制品不继承原文件的修改中状态。
 
 ## 有条件启用
 

@@ -2,31 +2,35 @@
 
 FileLane 是一款运行在桌面端的空间文件画布与项目文件管理器，基于双端对称的 **Cordis 微内核架构**（Tauri 2 + Rust `cordis-rs` + React 19 + React Flow + `cordis`）构建。
 
-它允许你继续按原有习惯在磁盘中组织目录并使用外部设计软件保存/导出文件，同时在后台将散落的文件按 **「物料 × 演化链」** 串起来，帮助你快速回答三个问题：**最新稿在哪、还有什么没做完、改动某个文件会影响哪些下游或已发出文件**。
+它让你使用同一套磁盘文件，在常规浏览、空间画布和项目库之间切换，保留外部设计软件的工作习惯，并通过项目智能分析、版本组和文件关系找出最新稿与相关文件。
 
 当前版本：`0.1.3`（主要面向 Windows 桌面端）。
+
+**[文档中心](docs/README.md)** · [现行功能与操作手册](docs/CURRENT_FEATURES.md) · [架构和代码索引](docs/ARCHITECTURE_CURRENT.md) · [定向测试与复测](docs/TESTING.md)
 
 ## 核心功能
 
 ### 浏览模式与项目模式
 
-- **浏览模式（Browse）**：纯 1:1 文件夹浏览、地址栏、面包屑、分栏与 QuickLook 快速预览；不引入项目概念，也不向目录写入任何文件。
-- **项目模式（Project）**：基于 React Flow 的无限画布与空间文件树。自动识别目录角色（如参考、客户资料、设计、3D/渲染、审阅导图、制作、下单），支持版本折叠、连号图集折叠、物料轨道视图、演化链条追踪与发出记录管理。项目状态仅写入 `<root>/.filelane/project.json`，不自动移动、重命名或删除磁盘文件。
+- **浏览模式（Browse）**：1:1 真实目录、地址栏、标签、单双栏及分栏列、多种网格/列表、共享文件菜单和系统 QuickLook。支持文件名中间省略、网格空白框选及空白双击返回该窗格上一级。普通导航不创建项目数据；用户主动执行的文件操作仍可改动磁盘。
+- **项目模式（Project）**：一张 React Flow 无限画布和空间文件树。以真实目录建立普通文件夹节点和主工作台，子目录在父格旁展开、顶级透明间距、独立缩略图尺寸、手动焦点区、文件框选及跨分区关联。文件夹内容区有实际滚动溢出时不会把边界滚轮传给画布；空白拖动选择文件，移动文件夹拖标题/抓手。
+- **双向联动与文件分析**：浏览可将当前目录作为可持久化外联引用加入画布；画布物理文件夹可聚焦成真实浏览浮层，或在主浏览中新标签查看。项目智能分析支持版本折叠／同框展开、连号图集折叠、目录角色和关系分析。布局、引用与关系写入 `<root>/.filelane/project.json`，智能分析另有快照，不自动移动、重命名或删除原文件。旧物料看板与阶段泳道已经[归档](docs/history/README.md)，不在现行工具栏或插件中。
 - **大画布混合渲染加速**：低倍率大图下自动对可验证的静态普通便签启用轻量画层，保留真实文件节点与完整交互，并在异常、密集连线或复杂重叠场景下安全回退到原生节点。可在「设置 → 项目画布」开关，或构建时设置 `FILELANE_HYBRID=0` 禁用。
 
 ### 项目库与安全归档
 
 - 在标题栏切换至「项目库」，将包含多个项目子目录的根目录加入管理。支持多条件组合搜索（例如 `name:提案 tag=交付 -草稿`）、智能集合、按目录/时间/类型/名称分组与批量标注。
-- 桌面端集成 `zpaqfranz` 提供分卷增量归档、只读检出、空间释放、退出归档、校验与清单重建。所有写/释放操作按项目加锁，并在写入或移入回收站前执行校验与冲突预检；Windows NTFS 本地盘支持归档分卷防删锁，只读挂载需配合支持挂载的引擎与 WinFsp。详情见 [docs/project-library.md](docs/project-library.md)。
+- 桌面端集成 `zpaqfranz` 提供分卷增量归档、检出、空间释放、退出归档、校验与清单重建。所有写/释放操作按项目加锁，执行校验与冲突预检；Windows NTFS 归档防删锁支持真实 ACL 核验、管理员请求、部分完成与安全恢复，不能保证所有同步盘均可写。只读挂载需配合支持挂载的引擎与 WinFsp。详情见 [项目库](docs/project-library.md) 与 [防删锁恢复](docs/ARCHIVE_LOCK_RECOVERY.md)。
 
 ### Windows 原生集成
 
 基于 [RustyFiles](https://github.com/gelenmedya/rustyfiles)（固定提交 `f64254b`）与 Win32/COM 能力提供：
 
 - **原生文件拖出**：支持从文件浏览器、画布与项目库直接将文件/文件夹拖出到外部 Windows 应用。
-- **画布内拖放**：将本地文件节点拖至文件夹节点可执行同盘移动或跨盘复制（按住 `Ctrl` 为复制）；画布撤销不会撤销磁盘操作。
+- **画布与文件拖放**：独立磁盘文件节点拖至真实目录可执行磁盘移动（`Ctrl` 为复制）；工作台内同网格重排只改视图，跨文件夹分区传输须明确确认复制/移动，拖画布空白只创建文件引用。画布撤销不能撤销磁盘操作。
 - **检索与预览**：`Ctrl+K` 优先匹配已索引文件名（支持 `*.png`、`ext:psd` 等语法）并由 `nucleo-matcher` 补充模糊结果，Windows 下可切换为系统 Windows Search 目录检索；支持 PSD/PSB、RAW 及多类设计文件（`.cdr`、`.ai`、`.fig`、`.sketch`、`.kra` 等）内嵌预览与缩略图磁盘缓存淘汰。
 - **压缩包与文件操作**：复用 `rf-archive` 浏览 27+ 种压缩包格式，并通过 `rarchive` 流式读取压缩包内缩略图；磁盘重命名执行名称合法性校验，磁盘删除默认移入回收站。详情见 [docs/RUSTYFILES.md](docs/RUSTYFILES.md)。
+- **预览和程序权限**：普通浏览及画布中单选真实文件默认 Space 请求已安装的 [系统 QuickLook](docs/SYSTEM_QUICKLOOK.md)，无系统服务时不静默回退。显式内置查看和项目库归档预览仍保留。[管理员启动](docs/APP_ADMIN_STARTUP.md) 是默认关闭的同用户偏好，正式或静态版下次启动生效，不绕过 UAC。
 
 ### 安装与自动更新
 
@@ -52,7 +56,10 @@ cd FileLane
 bun install --frozen-lockfile
 ```
 
-### 启动开发模式
+### 正常启动、开发与隔离验证
+
+- 已安装软件：正常从 Windows 应用入口打开。
+- 本地静态程序：双击 `start-static.bat` 或执行 `.\start-static.ps1`。首次/源码更新时运行生产前端和离线 Cargo 构建（依赖需先准备），无 Vite 服务；已构建且输入没变时复用静态程序。需要强制构建可加 `-Build`。检测到已有 FileLane 时拒绝启动，不自动关闭现有程序。此入口支持显式管理员启动偏好。
 
 - **方式一：命令行启动**
   - 完整桌面端（Tauri + Vite）：`bun run dev`
@@ -60,6 +67,7 @@ bun install --frozen-lockfile
 - **方式二：Windows 一键启动脚本**
   - 双击 `start-dev.bat` 或运行 `.\start-dev.ps1`（默认监控 `5173` 端口，会自动开启 `RUST_LOG=info` 与 `RUST_BACKTRACE=1`）。
   - **注意**：`start-dev.ps1` 启动前会强制终止占用目标端口的进程以及残留的 `filelane.exe` 进程。若需在不干扰现有窗口的情况下打开隔离开发实例，请使用 `.\scripts\start-dev-isolated.ps1`。
+  - Vite 开发模式按设计不因程序偏好自动提升权限；隔离开发与真实验收脚本用专门 profile。详见 [测试导航](docs/TESTING.md)。
 
 ## 常用命令
 
@@ -99,7 +107,8 @@ FileLane 在前后端分别运行一套对称的插件微内核：
 ```text
 FileLane/
 ├─ .github/workflows/          # plugin-guard.yml 与 release.yml CI/发布流程
-├─ docs/                       # 架构设计、验收记录与专题使用文档
+├─ docs/                       # 文档中心：现行功能、实现、测试、历史和验收证据
+├─ archive/                    # 旧轨道/泳道源码归档（不参加运行插件发现）
 ├─ scripts/                    # 隔离开发、性能基准与验收脚本
 ├─ src/
 │  ├─ core/                    # 内核、浏览器工作区、文件工具与公共服务
@@ -113,6 +122,7 @@ FileLane/
 │  ├─ tests/                   # 集成测试（含 zero_plugin_host）
 │  └─ tauri.conf.json          # Tauri 应用与更新配置
 ├─ start-dev.bat / .ps1        # Windows 一键开发启动脚本
+├─ start-static.bat / .ps1     # 本地静态入口（离线增量构建、正常启动）
 └─ package.json
 ```
 
@@ -165,11 +175,14 @@ FileLane/
 ## CI 与发布
 
 - **架构守卫（[.github/workflows/plugin-guard.yml](.github/workflows/plugin-guard.yml)）**：在 `push` 与 `pull_request` 上运行 `bun run guard:plugins` 与 `bun run typecheck`（`windows-latest`）。
-- **Windows 发布（[.github/workflows/release.yml](.github/workflows/release.yml)）**：推送 `v*` 标签或手动触发 `workflow_dispatch` 时构建带 Tauri 签名的 NSIS 安装包，并发布安装包、`.sig` 与 `latest.json` 至 GitHub Release（手动触发时可关闭 `publish` 仅做构建演练）。Tauri 更新签名与 Windows Authenticode 代码签名证书相互独立，发布前需同步递增 `package.json`、`src-tauri/Cargo.toml` 与 `src-tauri/tauri.conf.json` 中的版本号。
+- **Windows 发布（[.github/workflows/release.yml](.github/workflows/release.yml)）**：推送 `v*` 标签或手动触发 `workflow_dispatch` 时构建带 Tauri 签名的 NSIS 安装包，并发布安装包、`.sig` 与 `latest.json` 至 GitHub Release（手动触发时可关闭 `publish` 仅做构建演练）。普通 main push 不触发 Windows 发布。Tauri 更新签名与 Windows Authenticode 相互独立，发布前同步递增 README、`package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 的 filelane 包和 `src-tauri/tauri.conf.json`。
 
 ## 延伸文档
 
-- [docs/PRODUCT_AND_TECH_PLAN.md](docs/PRODUCT_AND_TECH_PLAN.md)：产品定位、3+1 数据模型、默认目录规则与分阶段实现记录
+- [文档中心](docs/README.md)：按使用、架构、开发测试、历史规划和验收证据分类导航
+- [当前产品功能](docs/CURRENT_FEATURES.md)：三个工作区、现行手势、保存和安全边界
+- [架构和代码索引](docs/ARCHITECTURE_CURRENT.md) · [定向测试导航](docs/TESTING.md)
+- [历史规划与归档](docs/history/README.md)：早期产品规划、阶段路线、原型、性能研究与旧轨道源码位置（不是当前功能清单）
 - [docs/project-library.md](docs/project-library.md)：项目库浏览、搜索语法、`zpaqfranz` 归档与防误删保障
 - [docs/RUSTYFILES.md](docs/RUSTYFILES.md)：RustyFiles 集成范围、设计预览、检索与缓存淘汰
 - [docs/windows-release.md](docs/windows-release.md)：Windows 安装、在线更新与正式发布流程
@@ -181,6 +194,7 @@ FileLane/
 
 - 原生拖出、Win32/COM 文件工具、Windows Search 检索、NTFS 防删锁、WinFsp 只读挂载以及 NSIS 安装/自动更新目前仅在 Windows 桌面端完整支持；`bun run dev:web` 仅提供受限调试与模拟行为。
 - 画布撤销仅作用于画布状态，不会撤销已执行的磁盘移动、复制、重命名或删除操作。
+- 系统 QuickLook 需在 Windows 中安装并可连接；管理员模式可能限制与普通应用的跨权限拖放。NTFS 防删锁核验不能证明所有同步软件/设备配置均相同，复杂图像和渲染能力也取决于系统环境。
 - 涉及大画布混合渲染的触笔/指针验证基于受信任 CDP 输入，真实物理手写笔压感与全部辅助访问场景不在已验证覆盖内。
 
 ## 许可证与第三方致谢

@@ -1,5 +1,7 @@
 # FileLane 如何让同一套关系支持不同工作场景
 
+> **历史资料（对应原方案/当时阶段，不是现行功能清单）。** 已按 0.1.3 归类至 [历史索引](history/README.md)，原始过程和验收结论保留。旧轨道/泳道已归档；当前实际功能、界面与代码以 [现行文档中心](README.md)、[功能手册](CURRENT_FEATURES.md) 和 [架构索引](ARCHITECTURE_CURRENT.md) 为准。
+
 延续[统一身份与关系方案](CANVAS_RELATION_MODEL.md)和[37 项功能清单](CANVAS_FEATURE_AUDIT.md)。保留文件身份、卡片实例、关系类型、正反向查询、来源与确认机制。本篇补充使用方式，修正上一版对「修改中」和「视图」的简化。以下 FileLane 方案尚未实现。
 
 ## 一、从一份工作模板开始
@@ -93,7 +95,7 @@ Anytype Heart 的订阅实现维护符合条件的成员，按所需字段和排
 ## 五、对 FileLane 现状的具体修正
 
 - **修改中。** [FolderNode](../src/plugins/workspace-reactflow/components/nodes/FolderNode.tsx)从卡片 metadata.workingFiles 读取清单，另有 workingOpen 和 workingWidth。前者保留局部成员身份，后两者是显示设置。若需要全项目制作状态，另用共享属性，不能悄悄迁移现有清单。
-- **物料轨道。** [MaterialTrackBoard](../src/plugins/feature-project-intelligence/components/MaterialTrackBoard.tsx)已经把文件按物料与阶段排布。先复用当前读取逻辑，选择物料后把该行变成可以在侧栏和画布复用的查询。实际归属写入须继续区分人工覆盖与分析结果。
+- **物料轨道。** [历史 MaterialTrackBoard（已归档）](../archive/material-tracks/feature-material-tracks/components/MaterialTrackBoard.tsx)已经把文件按物料与阶段排布。先复用当前读取逻辑，选择物料后把该行变成可以在侧栏和画布复用的查询。实际归属写入须继续区分人工覆盖与分析结果。
 - **复核。** [现有提醒计算](../src-tauri/src/plugins/project_intelligence/stale.rs)区分上游更新与交付后修改，且部分时间检查会跳过纯导出边。先使用已有提醒与原因。多跳影响分析作为独立只读查询，不扩大既有复核判定。
 - **身份与关系。** 上一版的项目内文件 ID、卡片实例 ID、正反向关系、拒绝记录继续保留。新增「来源位置」和「当前上下文」两个信息。前者说明事实从哪里来，后者说明现在站在哪个对象上查看。
 - **分组与速览。** 文件组的成员来源、默认封面、局部排序、临时展开分开。目录和轨道若范围与规则相同，成员必须相同；若一个仅看当前目录，另一个跨目录，显式写出范围，不强求数字相等。

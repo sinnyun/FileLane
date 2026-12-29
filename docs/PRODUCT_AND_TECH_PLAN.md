@@ -1,5 +1,7 @@
 # FileLane 完整产品与技术规划（可断点续作）
 
+> **历史资料（对应原方案/当时阶段，不是现行功能清单）。** 已按 0.1.3 归类至 [历史索引](history/README.md)，原始过程和验收结论保留。旧轨道/泳道已归档；当前实际功能、界面与代码以 [现行文档中心](README.md)、[功能手册](CURRENT_FEATURES.md) 和 [架构索引](ARCHITECTURE_CURRENT.md) 为准。
+
 > **目标项目**：`F:\AI\geren\FileLane`（Tauri 2 + Rust `cordis-rs` + React 19 + React Flow + `cordis`）  
 > **最后更新**：2026-12-27  
 > **当前续作锚点**：**S0–S6 全部阶段已完成！** 可直接在真实项目上运行验收。
