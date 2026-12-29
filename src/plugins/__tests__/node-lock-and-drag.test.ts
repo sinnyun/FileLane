@@ -1,5 +1,6 @@
 import { FolderNode } from '@plugins/workspace-reactflow/components/nodes/FolderNode';
-import { markWorkingFile, readWorkingFiles } from '@plugins/workspace-reactflow/components/workingFiles';
+import { folderFocusPane } from '@plugins/feature-folder-focus';
+import { markWorkingFile, readWorkingFiles } from '@plugins/feature-folder-focus/logic/workingFiles';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { ReactFlowProvider } from '@xyflow/react';
@@ -41,7 +42,7 @@ function makeItem(id: string, overrides?: Partial<CanvasItem>): CanvasItem {
 }
 
 function renderWithProvider(node: ReturnType<typeof createElement>, actions?: Partial<WorkspaceActions>) {
-  const merged: WorkspaceActions = { ...EMPTY_WORKSPACE_ACTIONS, ...actions };
+  const merged: WorkspaceActions = { ...EMPTY_WORKSPACE_ACTIONS, folderPane: folderFocusPane, ...actions };
   return render(
     createElement(
       ReactFlowProvider,
@@ -227,7 +228,7 @@ describe('node lock badge, conversion, and state guards', () => {
   });
 });
 
-it('renders working files as an integrated split-column mirroring folder viewMode and interactions', () => {
+it('renders focus files above an integrated horizontal divider, mirroring folder viewMode and interactions', () => {
   const folder = makeItem('folder', {
     kind: 'folder',
     size: { width: 340, height: 280 },
@@ -273,17 +274,18 @@ it('renders working files as an integrated split-column mirroring folder viewMod
   expect(openLightbox).toHaveBeenCalledWith(a);
 
   // Remove button only removes the targeted working mark
-  fireEvent.click(view.getByLabelText('移出修改中 a.wav'));
+  fireEvent.click(view.getByLabelText('移出焦点区 a.wav'));
   expect(updateItemMetadata.mock.calls[0][0]).toBe(folder.id);
   expect(readWorkingFiles(updateItemMetadata.mock.calls[0][1].workingFiles).map((e) => e.id)).toEqual(['b']);
 
-  // Collapsing the split-column shrinks node width and flips workingOpen to false
-  fireEvent.click(view.getByLabelText('收起修改中'));
-  expect(resizeItem).toHaveBeenCalledWith('folder', folder.position, { width: 180, height: 280 });
+  // Collapsing changes presentation only, without shrinking the host card.
+  expect(view.getByRole('separator').getAttribute('aria-orientation')).toBe('horizontal');
+  fireEvent.click(view.getByLabelText('收起焦点区'));
+  expect(resizeItem).not.toHaveBeenCalled();
   expect(updateItemMetadata).toHaveBeenLastCalledWith('folder', { workingOpen: false });
   cleanup();
 
-  // Collapsed state shows integrated right-edge rail inside .fl-rf-node
+  // Collapsed state shows integrated top rail inside .fl-rf-node
   const collapsedFolder = makeItem('folder-collapsed', {
     kind: 'folder',
     size: { width: 340, height: 280 },
@@ -300,14 +302,11 @@ it('renders working files as an integrated split-column mirroring folder viewMod
   expect(rail).not.toBeNull();
   expect(collapsedView.container.querySelector('.fl-rf-node')!.contains(rail)).toBe(true);
   fireEvent.click(rail!);
-  expect(resizeItem).toHaveBeenLastCalledWith('folder-collapsed', collapsedFolder.position, {
-    width: 560,
-    height: 280,
-  });
+  expect(resizeItem).not.toHaveBeenCalled();
   expect(updateItemMetadata).toHaveBeenLastCalledWith('folder-collapsed', { workingOpen: true });
 });
 
-it('renders grid and stack view modes identically in the working split-column', () => {
+it('renders grid and stack view modes identically in the upper focus zone', () => {
   const a = makeItem('a');
   const b = makeItem('b');
   const workingFiles = JSON.stringify([

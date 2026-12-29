@@ -178,7 +178,6 @@ describe('canvas drag preview session', () => {
         nodesRef,
         activeDragIdsRef,
         dragSnapCacheRef,
-        trackConstraint: false,
         commitNodes: (nodes) => {
           nodesRef.current = nodes;
         },
@@ -187,8 +186,8 @@ describe('canvas drag preview session', () => {
         setDropTargetFolderId: vi.fn(),
       }),
     );
-    const node = nodesRef.current.find((node) => node.id === note.id)!;
-    const otherNode = nodesRef.current.find((node) => node.id === other.id)!;
+    const node = nodesRef.current.find((candidate) => candidate.id === note.id)!;
+    const otherNode = nodesRef.current.find((candidate) => candidate.id === other.id)!;
     const raw = { x: 400, y: 500 };
     const emittedSizes: number[] = [];
     const off = kernel.ctx.on('canvas:drag-positions', ({ positions }) => {
@@ -253,7 +252,7 @@ describe('canvas drag preview session', () => {
       expect(f.card.style.translate).toBe('');
       expect(f.activeDragIdsRef.current.size).toBe(0);
       expect(f.emittedSizes.at(-1)).toBe(0);
-      expect(f.nodesRef.current.find((node) => node.id === f.note.id)?.position).toEqual(
+      expect(f.nodesRef.current.find((candidate) => candidate.id === f.note.id)?.position).toEqual(
         f.note.position,
       );
       expect(f.kernel.state.getState().items.get('note')?.position).toEqual(f.note.position);
@@ -298,7 +297,7 @@ describe('canvas drag preview session', () => {
         f.move({ x: 450, y: 530 });
       });
       expect(f.card.style.translate).toBe('');
-      expect(f.nodesRef.current.find((node) => node.id === f.note.id)?.position).toEqual({
+      expect(f.nodesRef.current.find((candidate) => candidate.id === f.note.id)?.position).toEqual({
         x: 450,
         y: 530,
       });
@@ -344,7 +343,7 @@ describe('canvas drag preview session', () => {
       });
       expect(f.card.style.translate).toBe('');
       expect(f.emittedSizes.at(-1)).toBe(0);
-      expect(f.nodesRef.current.find((node) => node.id === f.note.id)?.position).toEqual(
+      expect(f.nodesRef.current.find((candidate) => candidate.id === f.note.id)?.position).toEqual(
         f.note.position,
       );
       expect(f.kernel.state.getState().items.get(f.note.id)?.position).toEqual(f.note.position);
@@ -378,7 +377,7 @@ describe('canvas drag preview session', () => {
         f.move();
       });
       expect(f.card.style.translate).toBe('');
-      expect(f.nodesRef.current.find((node) => node.id === f.note.id)?.position).toEqual(f.raw);
+      expect(f.nodesRef.current.find((candidate) => candidate.id === f.note.id)?.position).toEqual(f.raw);
       act(() => {
         f.move(f.raw, false);
         f.stop();
@@ -405,8 +404,8 @@ describe('canvas drag preview session', () => {
         f.hook.result.current.handleNodesChange(changes(true));
       });
       expect(f.card.style.translate).toBe('');
-      expect(f.nodesRef.current.find((node) => node.id === f.node.id)?.position).toEqual(f.raw);
-      expect(f.nodesRef.current.find((node) => node.id === f.otherNode.id)?.position).toEqual(
+      expect(f.nodesRef.current.find((candidate) => candidate.id === f.node.id)?.position).toEqual(f.raw);
+      expect(f.nodesRef.current.find((candidate) => candidate.id === f.otherNode.id)?.position).toEqual(
         nextOther,
       );
       act(() => {

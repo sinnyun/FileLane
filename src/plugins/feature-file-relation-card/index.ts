@@ -9,11 +9,11 @@ import { validateFieldConnection } from './logic/schema';
 import { featureFileRelationCardManifest } from './manifest';
 
 export const featureFileRelationCardPlugin: FrontendPluginDefinition = {
+  inject: ['canvasState', 'ui'],
   manifest: featureFileRelationCardManifest,
   apply(ctx) {
     ctx.effect(() => {
       const api = createFileRelationCardController(ctx);
-      ctx.provide('fileRelationCard', null);
       ctx.set('fileRelationCard', api);
 
       const disposeValidator = ctx.canvasState.registerConnectionValidator(
@@ -112,3 +112,5 @@ export type {
   RelationCardState,
   RelationCardSummary,
 } from './types';
+
+export default featureFileRelationCardPlugin;

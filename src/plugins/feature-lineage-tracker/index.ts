@@ -1,6 +1,10 @@
+import { createElement } from 'react';
+import { selectionHighlight } from '@core/services/selectionHighlightPreference';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { BottomLineageOverlay } from './components/BottomLineageOverlay';
 import { LineageOverlay } from './components/LineageOverlay';
+import { WorkbenchRelationToolbar, WorkbenchRelationWorld, WorkbenchRelationPanel } from './components/WorkbenchRelations';
+import { createWorkbenchRelationController } from './logic/workbenchRelationController';
 import {
   createLineagePanelApi,
   disposeLineagePanelApi,
@@ -13,11 +17,18 @@ import {
 import { featureLineageTrackerManifest } from './manifest';
 
 export const featureLineageTrackerPlugin: FrontendPluginDefinition = {
+  inject: {
+    bridge: { required: true },
+    canvasState: { required: true },
+    ui: { required: true },
+    projectIntelligence: { required: false },
+    folderWorkbench: { required: false },
+  },
   manifest: featureLineageTrackerManifest,
   apply(ctx) {
     ctx.effect(() => {
       const panelApi = createLineagePanelApi(ctx);
-      ctx.provide('lineagePanel', null);
+      const workbenchRelations=createWorkbenchRelationController(ctx);
       ctx.set('lineagePanel', panelApi);
 
       setLineageRecord(ctx, {
@@ -54,6 +65,15 @@ export const featureLineageTrackerPlugin: FrontendPluginDefinition = {
       const disposers: Array<() => void> = [
         disposeOverlay,
         disposeBottomPanel,
+        ctx.ui.registerToolbarAction({id:'workbench-relations',label:'跨区关联',order:31,
+          render:()=>createElement(WorkbenchRelationToolbar,{controller:workbenchRelations})}),
+        ctx.ui.registerCanvasOverlay({id:'workbench-relations-world',space:'world',order:45,
+          component:props=>createElement(WorkbenchRelationWorld,{...props,controller:workbenchRelations})}),
+        ctx.ui.registerCanvasOverlay({id:'workbench-relations-panel',space:'screen',order:46,
+          component:()=>createElement(WorkbenchRelationPanel,{controller:workbenchRelations})}),
+        ctx.ui.registerCommand({id:'workbench-relations-cancel',label:'退出或取消跨区关联',
+          matches:event=>event.key==='Escape'&&workbenchRelations.getSnapshot().active,execute:workbenchRelations.cancel}),
+        selectionHighlight.subscribe(rebuild),
         ctx.on('canvas:selection-changed', rebuild),
         ctx.on('canvas:relations-changed', rebuild),
         ctx.on('canvas:items-removed', rebuild),
@@ -74,6 +94,7 @@ export const featureLineageTrackerPlugin: FrontendPluginDefinition = {
         for (const dispose of disposers) {
           dispose();
         }
+        workbenchRelations.dispose();
         disposeLineagePanelApi(ctx);
         disposeLineageRecord(ctx);
         ctx.emit('lineage:changed', {
@@ -131,3 +152,5 @@ export { BottomLineageOverlay } from './components/BottomLineageOverlay';
 export { BottomLineagePanel } from './components/BottomLineagePanel';
 export { LineageOverlay } from './components/LineageOverlay';
 export type { LineageStats, LineageNodeRole, LineageState } from './types';
+
+export default featureLineageTrackerPlugin;

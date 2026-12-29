@@ -131,44 +131,6 @@ export interface LineagePanelServiceLike {
   pinCenter(id: string | null): void;
 }
 
-export interface SwimlaneColumnRectLike {
-  stage: string;
-  index: number;
-  num: string;
-  label: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  columns: 1 | 2;
-  itemIds: string[];
-}
-
-export interface SwimlaneFrameLayoutLike {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  headerHeight: number;
-  gap: number;
-  lanes: SwimlaneColumnRectLike[];
-}
-
-export interface StageWorkflowServiceLike {
-  readonly stages: readonly string[];
-  getNextStage(current: string | undefined): string;
-  computeSwimlaneFrame(
-    items: ReadonlyMap<string, CanvasItem>,
-    columnsByStage?: Readonly<Record<string, 1 | 2>>,
-  ): SwimlaneFrameLayoutLike;
-  computeNextLaneSlot(lane: SwimlaneColumnRectLike, items: ReadonlyMap<string, CanvasItem>): Point2D;
-  computeSwimlaneArrangePatches(
-    items: ReadonlyMap<string, CanvasItem>,
-    frame: SwimlaneFrameLayoutLike,
-  ): Array<{ id: string; position: Point2D }>;
-  advanceItemStage(itemId: string): boolean;
-  branchItem(itemId: string): boolean;
-}
 
 function asService<T>(value: unknown): T | undefined {
   return typeof value === 'object' && value !== null ? (value as T) : undefined;
@@ -206,13 +168,6 @@ export function getLineagePanelService(ctx: Context): LineagePanelServiceLike | 
   }
 }
 
-export function getStageWorkflowService(ctx: Context): StageWorkflowServiceLike | undefined {
-  try {
-    return asService<StageWorkflowServiceLike>(ctx.get('stageWorkflow'));
-  } catch {
-    return undefined;
-  }
-}
 
 export interface FileStatusLike {
   relPath: string;
@@ -248,8 +203,6 @@ export interface ProjectIntelligenceServiceLike {
   getVersionPeekTarget?():unknown;
   appendMaterial?(path:string,name:string): Promise<void>;
   getSnapshot(): { rootPath: string } | null;
-  getCanvasDisplayMode(): 'spatial' | 'tracks';
-  toggleCanvasDisplayMode(): void;
   getRevision(): number;
   subscribe(listener: () => void): () => void;
   getFolderView(folderAbsPath: string | null): FolderFoldViewLike | null;

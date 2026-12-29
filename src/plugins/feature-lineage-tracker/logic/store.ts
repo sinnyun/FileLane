@@ -1,4 +1,5 @@
 import type { Context } from 'cordis';
+import { selectionHighlight } from '@core/services/selectionHighlightPreference';
 import type { CanvasItem, CanvasRelation } from '@shared/domain';
 import type { LineageHighlightItem, LineageState } from '../types';
 import {
@@ -55,15 +56,15 @@ export function recomputeLineage(ctx: Context): LineageState {
 
   // Fast-path: when nothing is selected and lineage was already inactive, skip
   // recomputation and avoid emitting redundant `lineage:changed` rebuilds.
-  if (canvasState.selection.size === 0 && previous && !previous.state.active) {
+  if ((!selectionHighlight.value || canvasState.selection.size === 0) && previous && !previous.state.active) {
     return previous.state;
   }
 
-  const next = computeLineageState(
+  const next = selectionHighlight.value ? computeLineageState(
     canvasState.items,
     canvasState.relations,
     Array.from(canvasState.selection),
-  );
+  ) : EMPTY_LINEAGE_STATE;
   if (previous && !previous.state.active && !next.active) {
     return previous.state;
   }

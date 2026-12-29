@@ -137,11 +137,6 @@ export function BaseCanvasNode({
     actions.toggleLock([item.id]);
   };
 
-  const handleAdvanceStage = (event: MouseEvent<HTMLButtonElement>): void => {
-    stopNodeEvent(event);
-    actions.advanceStage(item.id);
-  };
-
   const handleBranch = (event: MouseEvent<HTMLButtonElement>): void => {
     stopNodeEvent(event);
     actions.branchItem(item.id);
@@ -183,16 +178,6 @@ export function BaseCanvasNode({
           className="fl-rf-node-toolbar nodrag nopan"
         >
           {toolbarActions}
-          <button
-            type="button"
-            className="fl-rf-toolbar-btn"
-            title="推进到下一阶段并建立正交连线"
-            aria-label={`推进 ${item.title} 到下一阶段`}
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={handleAdvanceStage}
-          >
-            推进
-          </button>
           <button
             type="button"
             className="fl-rf-toolbar-btn"

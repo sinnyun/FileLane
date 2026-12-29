@@ -49,7 +49,6 @@ it.each(['copy', 'move', 'conflict'])('folder drop handles %s', async (mode) => 
       nodesRef: { current: [node] },
       activeDragIdsRef: { current: new Set() },
       dragSnapCacheRef: { current: null },
-      trackConstraint: false,
       commitNodes: vi.fn(),
       setGuides: vi.fn(),
       setSelectedEdgeId: vi.fn(),

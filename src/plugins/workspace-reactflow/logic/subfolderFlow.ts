@@ -631,6 +631,7 @@ export interface CloseSubFolderPlan {
   patches: Array<{ id: string } & Partial<CanvasItem>>;
   deletes: string[];
   relations: Map<string, CanvasRelation>;
+  preserved?: string[];
 }
 
 /**
@@ -645,10 +646,10 @@ export function buildCloseSubFolderPlan(
   items: ReadonlyMap<string, CanvasItem>,
   relations: ReadonlyMap<string, CanvasRelation>,
   subFolderId: string,
-  options?: { columnGap?: number; rowGap?: number },
+  options?: { columnGap?: number; rowGap?: number; protectedIds?: ReadonlySet<string> },
 ): CloseSubFolderPlan | null {
   const rootTarget = items.get(subFolderId);
-  if (!rootTarget || !isExpandedSubfolderNode(rootTarget)) {
+  if (!rootTarget || !isExpandedSubfolderNode(rootTarget) || options?.protectedIds?.has(subFolderId)) {
     return null;
   }
 
@@ -661,16 +662,36 @@ export function buildCloseSubFolderPlan(
 
   // BFS collect `subFolderId` and all expanded subfolder descendants.
   const toClose = new Set<string>([subFolderId]);
+  const retained=new Set<string>();
+  const protectedBranch=(from:string)=>{
+    let id:string|undefined=from;const seen=new Set<string>();
+    while(id&&!seen.has(id)){
+      if(options?.protectedIds?.has(id))return true;
+      seen.add(id);id=adj.parentByChild.get(id);
+    }
+    return false;
+  };
+  const protectPath=(from:string)=>{let id:string|undefined=from;while(id&&toClose.has(id)&&!retained.has(id)){retained.add(id);id=adj.parentByChild.get(id);}};
   const queue: string[] = [subFolderId];
   while (queue.length > 0) {
     const current = queue.shift()!;
     for (const childId of adj.childrenByParent.get(current) ?? []) {
+      if(options?.protectedIds?.has(childId)){protectPath(current);continue;}
       if (!toClose.has(childId)) {
         toClose.add(childId);
         queue.push(childId);
       }
     }
   }
+
+  // A reference/contains edge from a protected pane must keep its other endpoint.
+  // Its ancestor chain remains in the ordinary tree; independent siblings still close.
+  if(options?.protectedIds?.size)for(const edge of relations.values()){
+    if(protectedBranch(edge.sourceId))protectPath(edge.targetId);
+    if(protectedBranch(edge.targetId))protectPath(edge.sourceId);
+  }
+  for(const id of retained)toClose.delete(id);
+  if(!toClose.size)return {parentId,patches:[],deletes:[],relations:new Map(relations),preserved:[...retained]};
 
   const nextItems = new Map(items);
   const nextRelations = new Map(relations);
@@ -729,7 +750,7 @@ export function buildCloseSubFolderPlan(
     });
     const patchById = new Map(patches.map((p) => [p.id, p]));
     for (const [id, pos] of positions) {
-      if (toClose.has(id)) {
+      if (toClose.has(id) || protectedBranch(id) || retained.has(id)) {
         continue;
       }
       const existingItem = nextItems.get(id);
@@ -751,5 +772,5 @@ export function buildCloseSubFolderPlan(
     }
   }
 
-  return { parentId, patches, deletes, relations: nextRelations };
+  return { parentId, patches, deletes, relations: nextRelations, ...(retained.size?{preserved:[...retained]}:{}) };
 }

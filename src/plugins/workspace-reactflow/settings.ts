@@ -1,4 +1,6 @@
 import { preference, toggle } from '@core/services/preference';
+import { selectionHighlight } from '@core/services/selectionHighlightPreference';
+export { selectionHighlight };
 import {
   getInteractionProfile,
   INTERACTION_PROFILES,
@@ -20,7 +22,6 @@ export const routing = toggle(
 );
 export const hybridOverview = toggle('filelane.canvas.hybridOverview', '大画布混合渲染加速', true);
 export const edges = toggle('filelane.canvas.edges', '显示连线', true);
-export const constraint = toggle('filelane.canvas.constraint', '拖拽时吸附到泳道列', false);
 export function selectProfile(ctx: Context, id: InteractionProfileId) {
   const next = getInteractionProfile(id);
   profile.change(id);
@@ -45,9 +46,9 @@ export function canvasSettings(ctx: Context) {
         change: (id: string) => selectProfile(ctx, getInteractionProfile(id).id),
       },
       hybridOverview,
+      selectionHighlight,
       edges,
       routing,
-      constraint,
     ],
   };
 }

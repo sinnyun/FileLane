@@ -73,6 +73,12 @@ function isNonRasterImage(item: CanvasItem): boolean {
 }
 
 export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
+  inject: {
+    bridge: { required: true },
+    canvasState: { required: true },
+    ui: { required: true },
+    folderContainer: { required: false },
+  },
   manifest: featureLodSchedulerManifest,
   apply(ctx) {
     const config = DEFAULT_LOD_SCHEDULER_CONFIG;
@@ -392,3 +398,5 @@ export type {
   LodSchedulerStats,
   SpatialEntry,
 } from './types';
+
+export default featureLodSchedulerPlugin;

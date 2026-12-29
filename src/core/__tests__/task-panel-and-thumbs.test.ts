@@ -10,6 +10,40 @@ afterEach(() => {
 });
 
 describe('TaskService and TaskPanel', () => {
+  it('copies full diagnostics for one task or the filtered list', async () => {
+    const kernel = new FrontendKernel();
+    await kernel.boot({ loadConfig: false });
+    const id = kernel.tasks.startTask({ category: 'copy', title: '文件 A', total: 8, completed: 2 });
+    kernel.tasks.failTask(id, '拒绝访问', '/files/a.png');
+    kernel.tasks.startTask({ category: 'move', title: '文件 B' });
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    let value = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { value = text; } },
+    });
+    try {
+      const view = render(createElement(TaskPanel, { tasks: kernel.tasks }));
+      fireEvent.click(view.getByLabelText('复制任务详情 文件 A'));
+      await view.findByText('已复制 1 条任务详情');
+      expect(JSON.parse(value).tasks).toMatchObject([{
+        id, error: '拒绝访问', detail: '/files/a.png', progressPercent: 25,
+        completed: 2, total: 8, status: 'failed', elapsedMs: expect.any(Number),
+      }]);
+      fireEvent.click(view.getByText('复制列表'));
+      await view.findByText('已复制 2 条任务详情');
+      expect(JSON.parse(value).tasks).toHaveLength(2);
+      fireEvent.click(view.getByRole('button', { name: '进行中' }));
+      fireEvent.click(view.getByText('复制列表'));
+      await view.findByText('已复制 1 条任务详情');
+      expect(JSON.parse(value).tasks).toMatchObject([{ title: '文件 B', progressPercent: null }]);
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+      kernel.dispose();
+    }
+  });
+
   it('tracks manual task lifecycle and clears only finished history', async () => {
     const kernel = new FrontendKernel();
     await kernel.boot({ loadConfig: false });

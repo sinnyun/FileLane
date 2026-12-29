@@ -8,6 +8,7 @@ import {
 import { featureAutoLayoutManifest } from './manifest';
 
 export const featureAutoLayoutPlugin: FrontendPluginDefinition = {
+  inject: ['canvasState', 'ui'],
   manifest: featureAutoLayoutManifest,
   apply(ctx) {
     const controller = createAutoLayoutController(ctx);
@@ -16,6 +17,7 @@ export const featureAutoLayoutPlugin: FrontendPluginDefinition = {
       const disposers: Array<() => void> = [
         ctx.ui.registerToolbarAction({
           id: 'auto-layout-controls',
+          placement: 'popover',
           label: '自动布局',
           order: 60,
           render: () => createElement(AutoLayoutControls, { ctx }),
@@ -95,3 +97,5 @@ export type {
   LayoutInput,
   LayoutPositions,
 } from './types';
+
+export default featureAutoLayoutPlugin;

@@ -1,8 +1,10 @@
+import { CommandMenu, FrameInterval, Splitter } from './WorkspaceControls';
 import { checkFileIdentity } from './fileIdentity';
+import { addBrowserFolderReference,type BrowserFolderReferenceTarget } from './folderReference';
 import { canOpenWorkspace } from '@shared/workspaceValidation';
 import { projectTree, projectSidebar } from './projectSettings';
 import { TitleBar } from './TitleBar';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
 import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
 import FolderOpenIcon from 'kubai-icons-react/line/icons/folder-open';
 import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
@@ -17,7 +19,7 @@ import XIcon from 'kubai-icons-react/line/icons/x';
 import type { CanvasItem, WorkspaceDocument } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { FrontendKernel } from '../kernel/kernel';
-import { FALLBACK_WORKSPACE_ID } from '../services/workspace.service';
+
 import { AddItemModal, type AddItemMode } from './AddItemModal';
 import { BrowseAddressBar, type ProjectSaveState } from './BrowseAddressBar';
 import { ContextMenu } from './ContextMenu';
@@ -52,7 +54,8 @@ export interface AppShellProps {
   defaultProjectHome?: boolean;
   hideTitleBar?: boolean;
   pendingProjectPath?: { path: string; nonce: number } | null;
-  onOpenBrowsePath?: (path?: string) => void;
+  onOpenBrowsePath?: (path?: string, newTab?:boolean) => void;
+  onFolderReferenceTarget?: (target:BrowserFolderReferenceTarget|null)=>void;
 }
 
 /** Isolated status-bar zoom readout so pan/zoom never re-renders the shell tree. */
@@ -77,6 +80,7 @@ export function AppShell({
   hideTitleBar = false,
   pendingProjectPath = null,
   onOpenBrowsePath,
+  onFolderReferenceTarget,
 }: AppShellProps) {
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [projectManagerOpen, setProjectManagerOpen] = useState(false);
@@ -124,7 +128,7 @@ export function AppShell({
     (listener) => kernel.ui.subscribe(listener),
     () => kernel.ui.getSnapshot(),
   );
-  const activeEngineId = useSyncExternalStore(
+  useSyncExternalStore(
     (listener) => kernel.workspace.subscribe(listener),
     () => kernel.workspace.getActiveId(),
   );
@@ -152,9 +156,10 @@ export function AppShell({
     () => kernel.state.getHistoryState().canRedo,
   );
 
-  const engines = kernel.workspace.listEngines().filter(engine => !engine.standalone);
   const activeEngine = kernel.workspace.getActiveEngine();
-  const ActiveWorkspaceComponent = activeEngine?.component ?? FallbackWorkspace;
+  const activeView = uiSnapshot.activeCanvasView;
+  const ActiveWorkspaceComponent =
+    activeView?.component ?? activeEngine?.component ?? FallbackWorkspace;
   const activePluginCount = plugins.filter((p) => p.active).length;
 
   const loadDocumentSilently = useCallback(
@@ -200,6 +205,22 @@ export function AppShell({
   }, [activeProject, kernel, showProjectHome, syncThumbProjectRoot]);
 
   const openSequence = useRef(0);
+  const liveEditor=useRef(activeProject?.id??null);
+  useLayoutEffect(()=>{liveEditor.current=activeProject?.id??null;},[activeProject]);
+  const editorEpoch=kernel.state.getDocumentEpoch();
+  useEffect(()=>{
+    if(!onFolderReferenceTarget)return;
+    const project=activeProject;
+    if(!project||!canvasState.rootPath||normalizePathKey(project.rootPath)!==normalizePathKey(canvasState.rootPath)){
+      onFolderReferenceTarget(null);return;
+    }
+    onFolderReferenceTarget({projectId:project.id,projectName:project.name,add:path=>{
+      const sequence=openSequence.current;
+      return addBrowserFolderReference(kernel,project,path,()=>liveEditor.current===project.id&&
+        kernel.state.getDocumentEpoch()===editorEpoch&&!isLoadingDocRef.current&&openSequence.current===sequence);
+    }});
+    return()=>{onFolderReferenceTarget(null);};
+  },[activeProject,canvasState.rootPath,editorEpoch,kernel,onFolderReferenceTarget]);
   const documentRevision = useRef(0);
   const failedWrites = useRef(new Set<string>());
   const versions = useRef(new Map<string, {v1:string|null;v2:string|null}>());
@@ -319,13 +340,19 @@ export function AppShell({
     const unsubscribe = kernel.state.subscribeNonViewport((next,prev) => {
       if (isLoadingDocRef.current ||
           (next.items === prev.items && next.relations === prev.relations &&
-           next.objectGraph === prev.objectGraph && next.intelligence === prev.intelligence)) return;
+           next.objectGraph === prev.objectGraph && next.intelligence === prev.intelligence &&
+           next.extensions === prev.extensions)) return;
       documentRevision.current++;
       setProjectSaveState('dirty');
       pending = true;
       scheduleSave();
     });
+    const unsubscribeViewport=kernel.state.subscribeViewport(()=>{
+      if(isLoadingDocRef.current || !kernel.state.getState().extensions?.['feature-folder-workbench'])return;
+      documentRevision.current++;setProjectSaveState('dirty');pending=true;scheduleSave();
+    });
     return () => {
+      unsubscribeViewport();
       offDrag();
       window.removeEventListener('pointerup', finishDrag, true);
       window.removeEventListener('pointercancel', finishDrag, true);
@@ -440,7 +467,7 @@ export function AppShell({
       loadDocumentSilently(loadedDoc);
       await syncThumbProjectRoot(updatedProject.rootPath);
       if (sequence !== openSequence.current) return;
-      window.setTimeout(() => {
+      if(!loadedDoc.extensions?.['feature-folder-workbench']) window.setTimeout(() => {
         if (sequence === openSequence.current) kernel.ctx.emit('intent:fit-view', { padding: 0.22 });
       }, 60);
       return true;
@@ -729,11 +756,6 @@ export function AppShell({
               {leftTreeOpen ? <PanelRightCloseIcon size={14} /> : <PanelRightIcon size={14} />}
             </span>
           </button>
-          <div className="fl-brand">
-            <span className="fl-brand-dot" />
-            <span>FileLane</span>
-          </div>
-          <span className="fl-divider" />
           <button
             type="button"
             className="fl-btn"
@@ -752,6 +774,7 @@ export function AppShell({
               void handleFileChange(event);
             }}
           />
+          <CommandMenu label="文件">
           <button type="button" className="fl-btn" onClick={handleOpenClick} title="打开工作区文件 (.filelane.json)">
             <FolderOpenIcon size={14} />
             打开
@@ -760,6 +783,7 @@ export function AppShell({
             <SaveIcon size={14} />
             保存
           </button>
+          </CommandMenu>
           <button
             type="button"
             className="fl-btn"
@@ -773,7 +797,6 @@ export function AppShell({
             aria-label="撤销"
           >
             <UndoIcon size={14} />
-            撤销
           </button>
           <button
             type="button"
@@ -788,9 +811,9 @@ export function AppShell({
             aria-label="重做"
           >
             <RedoIcon size={14} />
-            重做
           </button>
           <span className="fl-divider" />
+          <CommandMenu label="新建">
           <button
             type="button"
             className="fl-btn"
@@ -809,42 +832,37 @@ export function AppShell({
             <PlusIcon size={14} />
             新建节点
           </button>
+          </CommandMenu>
+          {uiSnapshot.canvasViews.length > 0 && (
+            <select
+              className="fl-select"
+              aria-label="画布视图"
+              value={activeView?.id ?? ''}
+              onChange={(event) => kernel.ui.selectCanvasView(event.target.value)}
+            >
+              <option value="">默认视图</option>
+              {uiSnapshot.canvasViews.map((view) => (
+                <option key={view.id} value={view.id}>{view.label}</option>
+              ))}
+            </select>
+          )}
           {uiSnapshot.toolbarActions.length > 0 && (
             <>
               <span className="fl-divider" />
               <div className="fl-toolbar-slot">
-                {uiSnapshot.toolbarActions.map((action) => (
-                  <span key={action.id}>{action.render()}</span>
-                ))}
+                {uiSnapshot.toolbarActions.map(action =>
+                  action.placement === 'popover' ? (
+                    <CommandMenu key={action.id} label={action.label} popover>
+                      {action.render()}
+                    </CommandMenu>
+                  ) : <span key={action.id}>{action.render()}</span>
+                )}
               </div>
             </>
           )}
         </div>
 
         <div className="fl-topbar-group">
-          <select
-            aria-label="工作区引擎"
-            className="fl-select"
-            value={activeEngineId}
-            onChange={(event) => kernel.workspace.switchTo(event.target.value)}
-          >
-            <option value={FALLBACK_WORKSPACE_ID}>备用列表</option>
-            {engines
-              .filter((engine) => engine.id !== FALLBACK_WORKSPACE_ID)
-              .map((engine) => (
-                <option key={engine.id} value={engine.id}>
-                  {engine.label}
-                </option>
-              ))}
-          </select>
-          <button
-            type="button"
-            className="fl-btn fl-btn-primary"
-            onClick={() => setPluginsOpen(true)}
-          >
-            <PuzzleIcon size={14} />
-            插件 ({activePluginCount})
-          </button>
           {uiSnapshot.sidebarPanels.length > 0 && (
             <button
               type="button"
@@ -861,6 +879,7 @@ export function AppShell({
 
       <main className="fl-body">
         {leftTreeOpen ? (
+          <>
           <div className="fl-left-rail">
             <FolderTreeSidebar
               bridge={kernel.bridge}
@@ -875,8 +894,10 @@ export function AppShell({
               onExpandSubFolder={handleExpandSubFolder}
               onCollapseSubFolder={handleCollapseSubFolder}
             />
-            <TaskPanel tasks={kernel.tasks} />
+            <TaskPanel tasks={kernel.tasks} resizable />
           </div>
+          <Splitter side="left" label="调整目录树宽度" />
+          </>
         ) : null}
         <div className="fl-workspace-host" style={{ display: 'flex', flexDirection: 'column' }}>
           <BrowseAddressBar
@@ -915,7 +936,7 @@ export function AppShell({
             ) : (
               <>
                 <div className="fl-workspace-canvas-wrap">
-                  <ActiveWorkspaceComponent ctx={kernel.ctx} />
+                  <ActiveWorkspaceComponent key={activeProject?.id??'draft'} ctx={kernel.ctx} />
                 </div>
                 {uiSnapshot.canvasOverlays.length > 0 && (
                   <div className="fl-overlays-layer">
@@ -931,6 +952,8 @@ export function AppShell({
         </div>
 
         {uiSnapshot.sidebarPanels.length > 0 && !sidebarCollapsed && activeSidebarPanel && (
+          <>
+          <Splitter side="right" label="调整侧边栏宽度" />
           <aside className="fl-sidebar" aria-label="侧边栏面板">
             <div className="fl-sidebar-tabs" role="tablist" aria-label="侧边栏切换">
               {uiSnapshot.sidebarPanels.map((panel) => {
@@ -971,6 +994,7 @@ export function AppShell({
               </div>
             </section>
           </aside>
+          </>
         )}
       </main>
 
@@ -984,9 +1008,14 @@ export function AppShell({
         </div>
         <div className="fl-status-group">
           <StatusBarViewport kernel={kernel} />
-          <span>
-            插件：{activePluginCount}/{plugins.length}
-          </span>
+          <FrameInterval />
+          <span>插件：{activePluginCount}/{plugins.length}</span>
+          {!uiSnapshot.titleActions.some(action => action.id === 'settings') && (
+            <button type="button" className="fl-btn" onClick={() => setPluginsOpen(true)}>
+              <PuzzleIcon size={14} />
+              插件 ({activePluginCount})
+            </button>
+          )}
         </div>
       </footer>
 
@@ -1027,7 +1056,7 @@ export function AppShell({
         onRemoveProject={handleRemoveProject}
       />
 
-      <ContextMenu kernel={kernel} />
+      <ContextMenu kernel={kernel} onOpenBrowsePath={onOpenBrowsePath} onPromoteToProject={handlePromoteToProject} />
       <ToastHost kernel={kernel} />
     </div>
   );

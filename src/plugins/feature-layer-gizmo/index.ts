@@ -3,6 +3,7 @@ import { LayerGizmoOverlay } from './components/LayerGizmoOverlay';
 import { featureLayerGizmoManifest } from './manifest';
 
 export const featureLayerGizmoPlugin: FrontendPluginDefinition = {
+  inject: ['canvasState', 'ui'],
   manifest: featureLayerGizmoManifest,
   apply(ctx) {
     ctx.effect(() => {
@@ -19,3 +20,5 @@ export const featureLayerGizmoPlugin: FrontendPluginDefinition = {
     });
   },
 };
+
+export default featureLayerGizmoPlugin;

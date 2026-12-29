@@ -15,35 +15,16 @@ import {
   HybridGeometry,
   eligibleHybrid,
   canStaticHybrid,
-  type HybridEntry,
-  type HybridRun,
 } from './hybridPlan';
 import type { ReactNode } from 'react';
 import { HybridPaperLayer } from './hybridPaperLayer';
-import { hybridOverview } from '../settings';
+import { hybridOverview, selectionHighlight } from '../settings';
 import { bindColdMouse, type HybridHandlers } from './hybridColdMouse';
 
 type Stores = ReactFlowStoreApi<CanvasFlowNode, CanvasFlowEdge>;
 type Input = { ready: boolean; hover: string | null; held: string | null; force: boolean };
 const initial: Input = { ready: false, hover: null, held: null, force: false };
 const inactiveSubscription = () => () => {};
-function stableEntries(a: readonly HybridEntry[], b: readonly HybridEntry[]) {
-  return (
-    a.length === b.length &&
-    a.every((e, i) => {
-      const f = b[i]!;
-      return (
-        e.id === f.id &&
-        e.minX === f.minX &&
-        e.minY === f.minY &&
-        e.maxX === f.maxX &&
-        e.maxY === f.maxY &&
-        e.node.data.item === f.node.data.item &&
-        e.z === f.z
-      );
-    })
-  );
-}
 export function useHybridOverview(
   nativeIds: string[],
   stores: Stores,
@@ -52,12 +33,13 @@ export function useHybridOverview(
 ) {
   const overview = useContext(NoteOverviewContext);
   const [enableHybrid] = hybridOverview.useValue();
+  const [highlightSelection] = selectionHighlight.useValue();
   const [surfaceFailure, setSurfaceFailure] = useState(false);
   const onUnavailable = useCallback(() => {
     setSurfaceFailure(true);
   }, []);
   const handlerRef = useRef(props);
-  handlerRef.current = props;
+  useLayoutEffect(()=>{handlerRef.current=props;},[props]);
   const rfId = props.rfId;
   const { nodesStore, edgesStore, viewportStore, connectionStore, optionsStore } = stores;
   const listen = !!overview && enableHybrid && !surfaceFailure;
@@ -84,8 +66,6 @@ export function useHybridOverview(
   const [input, setInput] = useState(initial);
   const inputRef = useRef(input);
   const pointer = useRef<{ x: number; y: number } | null>(null);
-  const lastRuns = useRef<HybridRun[]>([]);
-  const geometry = useRef(new HybridGeometry());
   const subscribePolicy = useCallback(
     (fn: () => void) =>
       listen ? (overview?.subscribe('__hybrid_policy__', fn) ?? (() => {})) : () => {},
@@ -93,7 +73,6 @@ export function useHybridOverview(
   );
   const readPolicy = useCallback(() => overview?.hybridAllowed() ?? false, [overview]);
   const policy = useSyncExternalStore(subscribePolicy, readPolicy, readPolicy);
-  const lastNative = useRef<string[]>([]);
   const priorScene = useRef<ReturnType<HybridGeometry['plan']> | null>(null);
   const [, , zoom] = vp.transform;
   const pureEligible = listen && eligibleHybrid(nodes.nodeLookup, zoom, edges.edges.length, false);
@@ -108,16 +87,21 @@ export function useHybridOverview(
     !connection.connectionClickStartHandle &&
     (pureEligible ||
       (mixedPlan && eligibleHybrid(nodes.nodeLookup, zoom, edges.edges.length, true)));
-  const plan = useMemo(() => {
+  const geometry = useMemo(() => {
     if (!supported) return null;
+    const index = new HybridGeometry();
+    index.update(nodes.nodeLookup, nativeIds);
+    return index;
+  },[supported,nodes,nativeIds]);
+  const plan = useMemo(() => {
+    if (!geometry) return null;
     const active = new Set([input.hover, input.held].filter((id): id is string => id !== null));
-    geometry.current.update(nodes.nodeLookup, nativeIds);
     if (mixedPlan) {
       for (const node of nodes.nodeLookup.values())
         if ((active.has(node.id) || node.selected || node.dragging) && !canStaticHybrid(node))
           return null;
     }
-    const next = geometry.current.plan(active, mixedPlan);
+    const next = geometry.plan(active, mixedPlan);
     // A dense promotion closure is more expensive than the original native path.
     if (
       mixedPlan &&
@@ -128,13 +112,11 @@ export function useHybridOverview(
       ? next
       : null;
   }, [
-    supported,
-    nodes.nodeLookup,
+    geometry,
     nodes,
-    nativeIds,
+    nativeIds.length,
     input.hover,
     input.held,
-    zoom,
     vp.width,
     vp.height,
     mixedPlan,
@@ -142,23 +124,12 @@ export function useHybridOverview(
   useLayoutEffect(() => {
     priorScene.current = plan;
   }, [plan]);
-  if (plan) {
-    lastRuns.current = plan.runs.map((r) => {
-      const old = lastRuns.current.find((p) => p.key === r.key);
-      return old && old.overlap === r.overlap && stableEntries(old.entries, r.entries)
-        ? { ...r, entries: old.entries }
-        : r;
-    });
-    if (
-      lastNative.current.length !== plan.nativeIds.length ||
-      lastNative.current.some((id, i) => id !== plan.nativeIds[i])
-    )
-      lastNative.current = plan.nativeIds;
-  } else lastRuns.current = [];
+  const runs = plan?.runs ?? [];
+  const native = plan?.nativeIds ?? nativeIds;
+  if (!listen && input !== initial) setInput(initial);
   useLayoutEffect(() => {
     if (!overview || !enableHybrid || surfaceFailure) {
       inputRef.current = initial;
-      setInput(initial);
       return;
     }
     const cold = bindColdMouse(stores, () => handlerRef.current);
@@ -383,7 +354,7 @@ export function useHybridOverview(
       window.removeEventListener('dragend', endExternal, true);
       window.removeEventListener('dragleave', leaveExternal, true);
     };
-  }, [overview, optionsStore, viewportStore, nodesStore, enableHybrid, surfaceFailure]);
+  }, [overview, stores, optionsStore, viewportStore, nodesStore, enableHybrid, surfaceFailure]);
   // Re-evaluate a stationary mouse after camera changes. Layout effects run
   // before the next browser click; no fabricated event or new graph state.
   useLayoutEffect(() => {
@@ -417,16 +388,16 @@ export function useHybridOverview(
       ),
     ),
   };
-  const dimmed = Array.from(nodes.nodeLookup.values()).some((n) => n.selected);
+  const dimmed = highlightSelection && Array.from(nodes.nodeLookup.values()).some((n) => n.selected);
   return {
-    nativeIds: plan ? lastNative.current : nativeIds,
+    nativeIds: native,
     compose: (children: ReactNode[]) => {
       if (!plan) return children;
       const result: Array<{ order: number; view: ReactNode }> = children.map((view, i) => ({
         view,
         order: plan.nativePositions[i]!,
       }));
-      for (const run of lastRuns.current)
+      for (const run of runs)
         result.push({
           order: run.order,
           view: (

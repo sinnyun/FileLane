@@ -4,6 +4,8 @@ import type { CanvasItem } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
 import { BaseCanvasNode } from './BaseCanvasNode';
+import { FolderReferenceMarker } from './FolderReferenceMarker';
+import { folderReferenceMarker } from '../../logic/folderReferenceMarker';
 import { isItemLocked } from './helpers';
 
 export const FolderCapsule = memo(function FolderCapsule({
@@ -19,6 +21,7 @@ export const FolderCapsule = memo(function FolderCapsule({
   const view = useSyncExternalStore(actions.subscribeIntelligence,
     () => actions.getFolderIntelligenceView(item.sourcePath ?? null));
   const locked = isItemLocked(item);
+  const referenceMarker=folderReferenceMarker(item,actions.getCanvasRootPath?.());
   return (
     <BaseCanvasNode
       item={item}
@@ -41,7 +44,7 @@ export const FolderCapsule = memo(function FolderCapsule({
         </button>
       }
     >
-      <div className="fl-rf-folder-capsule-content" data-stage={view?.stage}
+      <div className="fl-rf-folder-capsule-content" data-folder-reference={referenceMarker??undefined} data-stage={view?.stage}
         data-linked={!!view?.lensMatchedRelPaths.size || undefined}
         title={item.sourcePath || item.title}>
         <FolderIcon size={16} />
@@ -49,6 +52,7 @@ export const FolderCapsule = memo(function FolderCapsule({
           <span className="fl-capsule-stage">{view.stageLabel}</span>
         )}
         <span className="fl-rf-folder-capsule-title">{item.title}</span>
+        {referenceMarker?<FolderReferenceMarker kind={referenceMarker} path={item.sourcePath} compact/>:null}
         <button
           type="button"
           className="fl-rf-folder-capsule-expand nodrag nopan"

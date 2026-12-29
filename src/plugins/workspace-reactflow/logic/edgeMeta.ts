@@ -1,4 +1,5 @@
 import type { CanvasItem, CanvasItemKind, CanvasRelationKind, Point2D } from '@shared/domain';
+import type { ExplicitCanvasEdgeRoute } from '@shared/edgeAppearance';
 
 export type RelationEdgeType = 'smart' | 'smartStep' | 'smoothstep' | 'orthogonal';
 
@@ -40,6 +41,7 @@ export interface RelationEdgeData extends Record<string, unknown> {
   kind: CanvasRelationKind;
   relationId: string;
   label: string | null;
+  appearanceRoute?: ExplicitCanvasEdgeRoute;
 }
 
 /**

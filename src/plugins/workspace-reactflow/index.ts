@@ -1,10 +1,27 @@
 import {openQuickLook} from '@core/services/quickLook';
+import { createElement } from 'react';
+import { EdgeAppearanceToolbar } from './components/EdgeAppearanceToolbar';
 import {canvasSettings} from './settings';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { ReactFlowWorkspace } from './components/ReactFlowWorkspace';
 import { workspaceReactFlowManifest } from './manifest';
 
 export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
+  inject: {
+    assist: { required: true },
+    bridge: { required: true },
+    canvasState: { required: true },
+    tasks: { required: true },
+    ui: { required: true },
+    workspace: { required: true },
+    projectIntelligence: { required: false },
+    folderContainer: { required: false },
+    folderPane: { required: false },
+    folderWorkbench: { required: false },
+    canvasProfile: { required: false },
+    lineagePanel: { required: false },
+    fileRelationCard: { required: false },
+  },
   manifest: workspaceReactFlowManifest,
   settings:canvasSettings,
   apply(ctx) {
@@ -15,14 +32,21 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
         component: ReactFlowWorkspace,
       });
 
+      const disposeEdgeAppearance = ctx.ui.registerToolbarAction({
+        id: 'canvas-edge-appearance',
+        label: '连线样式',
+        order: 29,
+        render: () => createElement(EdgeAppearanceToolbar, { ctx }),
+      });
+
       const disposeQuickLook = ctx.ui.registerContextMenuItem({
         id: 'rf-node-quicklook',
         label: '快速预览',
         hint: 'Space',
         order: 3,
         group: 'inspect',
-        when: ({ items }) =>
-          items.length === 1 &&
+        when: ({ items, hasFileMenu }) =>
+          !hasFileMenu && items.length === 1 &&
           (items[0]!.kind === 'image' ||
             items[0]!.kind === 'file' ||
             items[0]!.kind === 'note' ||
@@ -60,6 +84,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
       return () => {
         disposeExpandArchive();
         disposeQuickLook();
+        disposeEdgeAppearance();
         disposeWorkspace();
       };
     });
@@ -197,3 +222,5 @@ export {
   useWorkspaceActions,
 } from './types/workspaceActions';
 export type { WorkspaceActions } from './types/workspaceActions';
+
+export default workspaceReactFlowPlugin;

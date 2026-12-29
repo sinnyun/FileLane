@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -38,9 +40,14 @@ interface Props<T> {
   items: readonly T[];
   cover: (item: T) => FileCover;
   variant?: 'mini' | 'compact' | 'full';
+  /** Let a real canvas own wheel input when the cover cannot advance. */
+  canvasWheelBoundary?: boolean;
   selectedId?: string;
   cardClass?: string;
-  onChoose?: (item: T) => void;
+  onChoose?: (item: T, event?: MouseEvent<HTMLElement>) => void;
+  cardData?: (item:T) => Record<string,string|undefined>;
+  revealId?:string;
+  onContextMenu?: (item:T,event:MouseEvent<HTMLButtonElement>)=>void;
   onOpen?: (item: T, event: MouseEvent<HTMLButtonElement>) => void;
   onDragFile?: (item: T, event: PointerEvent<HTMLButtonElement>) => void;
   onVisible?: (items: readonly T[]) => void;
@@ -66,9 +73,13 @@ export function FileCoverFlow<T>({
   items,
   cover,
   selectedId,
+  cardData,
+  revealId,
   variant = 'full',
+  canvasWheelBoundary = false,
   onChoose,
   onOpen,
+  onContextMenu,
   onDragFile,
   onVisible,
   onEnd,
@@ -78,12 +89,15 @@ export function FileCoverFlow<T>({
   cardClass,
 }: Props<T>) {
   const [localId, setLocalId] = useState<string>();
+  const [lastReveal,setLastReveal]=useState<string>();
+  if(lastReveal!==revealId){setLastReveal(revealId);if(revealId)setLocalId(revealId);}
   const [loop, setLoop] = useState(true);
   const [reflect, setReflect] = useState(false);
   const [angle, setAngle] = useState(75);
   const [scale, setScale] = useState(0.85);
   const [settings, setSettings] = useState(false);
   const lastWheel = useRef(-Infinity);
+  const stackScene=useRef<HTMLDivElement>(null);
   const mini = variant === 'mini';
   const full = variant === 'full';
   const [grid, setGrid] = useState(() => full && initialLayout());
@@ -116,18 +130,36 @@ export function FileCoverFlow<T>({
     }
   }, [grid, count, current, items, first, last, onVisible]);
 
-  if (!count) return null;
-  const active = items[current]!;
-  const selected = cover(active);
-  const choose = (index: number) => {
-    if ((grid || !loop) && (index < 0 || index >= count)) return;
+  const choose = useCallback((index: number, event?: MouseEvent<HTMLElement>) => {
+    if (!count || ((grid || !loop) && (index < 0 || index >= count))) return;
     const next = (index + count) % count;
     const item = items[next]!;
     if (!selectedId) setLocalId(cover(item).id);
-    onChoose?.(item);
+    onChoose?.(item,event);
     if (next >= count - radius) onEnd?.();
-  };
+  },[count,grid,loop,items,selectedId,cover,onChoose,radius,onEnd]);
 
+  useLayoutEffect(()=>{
+    const scene=stackScene.current;
+    if(!canvasWheelBoundary||mini||grid||!scene||count<2)return;
+    // A DOM listener here precedes XYFlow's d3 bubbling listener. Preserve
+    // finite wheel navigation without making the first/last cover a zoom trap.
+    const wheel=(e:WheelEvent)=>{
+      if(e.ctrlKey||e.metaKey||e.defaultPrevented)return;
+      const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;
+      const next=current+Math.sign(delta);
+      if(!delta||next<0||next>=count)return;
+      e.stopPropagation();
+      if(e.cancelable)e.preventDefault();
+      if(e.timeStamp-lastWheel.current>160){lastWheel.current=e.timeStamp;choose(next);}
+    };
+    scene.addEventListener('wheel',wheel,{passive:false});
+    return()=>scene.removeEventListener('wheel',wheel);
+  },[canvasWheelBoundary,mini,grid,count,current,choose]);
+
+  if (!count) return null;
+  const active = items[current]!;
+  const selected = cover(active);
   const renderButton = (entry: T, index: number, file: FileCover, content: ReactNode) => {
     const isActive = index === current;
     const canvasCover = !full && isActive && !onDragFile;
@@ -139,6 +171,7 @@ export function FileCoverFlow<T>({
             ? 'fl-cover-tile nodrag nopan'
             : 'fl-cover-face' + (canvasCover ? '' : ' nodrag nopan')
         }
+        {...cardData?.(entry)}
         data-vpeek-file={file.id}
         title={file.name}
         aria-label={file.name}
@@ -154,10 +187,11 @@ export function FileCoverFlow<T>({
               }
             : undefined
         }
+        onContextMenu={onContextMenu?event=>onContextMenu(entry,event):undefined}
         onPointerDown={(event) => onDragFile?.(entry, event)}
         onClick={(event) => {
           if (!canvasCover) event.stopPropagation();
-          choose(index);
+          choose(index,event);
         }}
         onDoubleClick={(event) => {
           if (onOpen) {
@@ -221,11 +255,15 @@ export function FileCoverFlow<T>({
 
     return (
       <div
-        className="fl-cover-scene nowheel"
+        ref={stackScene}
+        className={'fl-cover-scene'+(canvasWheelBoundary?'':' nowheel')}
+        data-folder-wheel-deck={canvasWheelBoundary&&!mini?'' : undefined}
+        data-wheel-next={canvasWheelBoundary&&!mini&&current<count-1?'true':undefined}
+        data-wheel-previous={canvasWheelBoundary&&!mini&&current>0?'true':undefined}
         data-reflect={reflect}
         style={{ '--cover-width': (count === 1 ? 90 : 46 / reach) + 'cqw' } as CSSProperties}
         onWheel={
-          mini
+          mini || canvasWheelBoundary
             ? undefined
             : (e) => {
                 if (e.ctrlKey || e.metaKey) return;
@@ -334,7 +372,7 @@ export function FileCoverFlow<T>({
           gap={6}
           overscanRows={1}
           revealIndex={current}
-          className="fl-cover-grid nowheel nodrag nopan"
+          className={'fl-cover-grid'+(canvasWheelBoundary?'':' nowheel')+' nodrag nopan'}
           getKey={(entry) => cover(entry).id}
           onVisibleItemsChange={onVisible}
           onViewportStatsChange={(stats) => {

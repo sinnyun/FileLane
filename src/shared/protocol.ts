@@ -439,15 +439,6 @@ export interface FrontendEventMap {
     relations: Array<{ id: string; role: 'upstream' | 'downstream' | 'dimmed' }>;
   };
   'folder-container:changed': { collapsedIds: string[]; changedId: string | null };
-  'intent:apply-swimlanes': {
-    canvasLayer?: boolean;
-    orientation?: 'horizontal' | 'vertical';
-    laneKey?: string;
-    laneOrder?: string[];
-    includeEmptyLanes?: boolean;
-    includeFolders?: boolean;
-    clear?: boolean;
-  };
   'canvas:history-changed': {
     canUndo: boolean;
     canRedo: boolean;

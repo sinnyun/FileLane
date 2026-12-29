@@ -13,6 +13,7 @@ import {
   VersionStackCard,
 } from './nodes';
 import { isAudioItem, isColorSwatchItem, isVersionStackItem } from './nodes/helpers';
+import { useWorkspaceActions } from '../types/workspaceActions';
 import { FolderCapsule } from './nodes/FolderCapsule';
 
 /**
@@ -38,7 +39,8 @@ export const CanvasItemNode = memo(function CanvasItemNode({
     schema,
   } = data;
 
-  if (schema) {
+  const managed=useWorkspaceActions().folderWorkbench?.getPane(item.id);
+  if (schema && !managed) {
     return (
       <SchemaNode
         item={item}
@@ -66,7 +68,7 @@ export const CanvasItemNode = memo(function CanvasItemNode({
       return <ImageNode item={item} selected={Boolean(selected)} lineageRole={lineageRole} />;
     case 'folder':
     case 'group':
-      if (item.metadata.folderCapsule === true) {
+      if (item.metadata.folderCapsule === true && !managed) {
         return <FolderCapsule item={item} selected={Boolean(selected)} lineageRole={lineageRole} />;
       }
       return (

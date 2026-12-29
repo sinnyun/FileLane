@@ -63,6 +63,10 @@ async fn host_save_and_open_workspace_round_trip() {
     let doc = WorkspaceDocument {
         base_saved_at: None,
         object_graph: None,
+        extensions: Some(serde_json::Map::from_iter([(
+            "feature-folder-workbench".to_string(),
+            serde_json::json!({"version":1,"width":800,"height":600,"root":null}),
+        )])),
         version: 1,
         name: "Integration Test Space".to_string(),
         root_path: Some(workspace_dir.path().to_string_lossy().into_owned()),

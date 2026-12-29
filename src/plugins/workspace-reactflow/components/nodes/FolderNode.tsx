@@ -2,25 +2,15 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type MouseEvent,
-  type PointerEvent as ReactPointerEvent,
+  type CSSProperties,
+  type ReactNode,
 } from 'react';
-import {
-  DEFAULT_WORKING_PANE_WIDTH,
-  MAX_WORKING_PANE_WIDTH,
-  MIN_MAIN_PANE_WIDTH,
-  MIN_WORKING_PANE_WIDTH,
-  clampWorkingPaneWidth,
-  getWorkingToggleSize,
-  readWorkingFiles,
-  workingPath,
-} from '../workingFiles';
-import './WorkingFiles.css';
 import { NodeResizer } from '@xyflow/react';
 import FolderIcon from 'kubai-icons-react/line/icons/folder';
 import type { CanvasItem, IndexedEntrySummary } from '@shared/domain';
@@ -32,8 +22,18 @@ import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
 import { VirtualScrollGrid, type VirtualViewportStats } from '@shared/VirtualScrollGrid';
 import { BaseCanvasNode, NodeKindIcon } from './BaseCanvasNode';
+import { FileThumbFallback } from '@core/file-browser/components/FileThumbFallback';
 import { FileCoverFlow } from '@shared/FileCoverFlow';
 import { FileProgress } from './FileProgress';
+import { FolderReferenceMarker } from './FolderReferenceMarker';
+import { folderReferenceMarker } from '../../logic/folderReferenceMarker';
+import { useFolderGrid } from '../useFolderGrid';
+import { bindFolderWheel } from '../folderWheelRouting';
+import { bindFolderBlankDragGuard, isBlankFolderDragHit } from '../folderBlankDrag';
+import { applyGridOrder, fileKey, physicalFile, readGridOrder } from '../../logic/folderGrid';
+import { WorkbenchPaneMenu } from './WorkbenchPaneMenu';
+import { FolderGridSizeSlider } from './FolderGridSizeSlider';
+import { FOLDER_GRID_SIZE_KEY, readFolderGridSize, folderGridMetrics } from '../../logic/folderGridSize';
 import {
   getFormatBadge,
   indexedEntryToPreviewItem,
@@ -41,11 +41,12 @@ import {
   stopNodeEvent,
 } from './helpers';
 
+function previewKey(child: CanvasItem) {
+  return child.sourcePath ? child.sourcePath.replaceAll('\\', '/').toLowerCase() : child.id;
+}
+
 export type FolderViewMode = 'grid' | 'free' | 'stack' | 'list' | 'equal' | 'masonry';
 
-const FOLDER_TILE_SIZE = 84;
-const FOLDER_TILE_ROW_HEIGHT = 101;
-const FOLDER_TILE_GAP = 12;
 const FOLDER_LIST_ROW_HEIGHT = 26;
 const FOLDER_LIST_GAP = 6;
 const LAZY_PAGE_SIZE = 60;
@@ -78,6 +79,9 @@ function toRelPath(rootPath: string | null, absPath: string | null): string | nu
 }
 
 const EMPTY_THUMB_MAP: ReadonlyMap<string, string> = new Map();
+const EMPTY_FOCUS_ITEMS:readonly CanvasItem[]=[];
+const noopAppearanceSubscribe=()=>()=>{};
+const emptyAppearanceRevision=()=>0;
 
 export interface FolderNodeProps {
   item: CanvasItem;
@@ -110,6 +114,20 @@ export const FolderNode = memo(function FolderNode({
   expandedChildKeys,
 }: FolderNodeProps) {
   const actions = useWorkspaceActions();
+  const wheelRoot=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>wheelRoot.current?bindFolderWheel(wheelRoot.current):undefined,[]);
+  const { listFolderChildren } = actions;
+  const workbench=actions.folderWorkbench;
+  const workbenchPane=workbench?.getPane(item.id);
+  const allowBlankNodeDrag=Boolean(selected&&!workbenchPane&&!isItemLocked(item));
+  const allowBlankLayoutDrag=Boolean(selected&&workbenchPane&&!isItemLocked(item));
+  useLayoutEffect(()=>allowBlankNodeDrag&&wheelRoot.current?bindFolderBlankDragGuard(wheelRoot.current):undefined,[allowBlankNodeDrag]);
+  useSyncExternalStore(workbenchPane&&workbench?workbench.subscribeAppearance:noopAppearanceSubscribe,
+    workbenchPane&&workbench?workbench.getAppearanceRevision:emptyAppearanceRevision,
+    emptyAppearanceRevision);
+  const appearance=workbenchPane?.appearance;
+  const pathStatus=workbenchPane?.pathStatus;
+  const [retrying,setRetrying]=useState(false);
   const intelView = useSyncExternalStore(
     actions.subscribeIntelligence,
     () => actions.getFolderIntelligenceView(item.sourcePath ?? null),
@@ -118,6 +136,17 @@ export const FolderNode = memo(function FolderNode({
   const viewMode: FolderViewMode = isFolderViewMode(item.metadata.viewMode)
     ? item.metadata.viewMode
     : 'grid';
+  const gridSession=`${actions.getGridProject?.()??0}:${item.id}`;
+  const persistedGridSize=readFolderGridSize(item.metadata);
+  const [gridSizeDraft,setGridSizeDraft]=useState<{session:string;size:number}|null>(null);
+  const gridSize=gridSizeDraft?.session===gridSession?gridSizeDraft.size:persistedGridSize;
+  const gridMetrics=folderGridMetrics(gridSize,item.size.width);
+  const previewGridSize=(size:number|null)=>setGridSizeDraft(size===null?null:{session:gridSession,size});
+  const saveGridSize=(size:number)=>{
+    setGridSizeDraft(null);
+    if(gridSession!==`${actions.getGridProject?.()??0}:${item.id}`||isItemLocked(item)||size===persistedGridSize)return;
+    actions.updateItemMetadata(item.id,{[FOLDER_GRID_SIZE_KEY]:size});
+  };
 
   const isLazyDirectory = item.metadata.lazyDirectory === true && Boolean(item.sourcePath);
   const isExpandedSubfolder = item.metadata.expandedSubfolder === true;
@@ -131,13 +160,14 @@ export const FolderNode = memo(function FolderNode({
     folderTitleRef.current = item.title;
   }, [item.title]);
 
-  const activeBrowsePath = isLazyDirectory ? (item.sourcePath ?? '') : '';
+  const activeBrowsePath = isLazyDirectory&&!pathStatus ? (workbenchPane?.path ?? item.sourcePath ?? '') : '';
   const requestKey = activeBrowsePath ? `${activeBrowsePath}::${scanRevision}` : '';
   const [lazyState, setLazyState] = useState<{
     requestKey: string;
     entries: IndexedEntrySummary[];
     totalCount: number;
     recursiveCount: number;
+    readError?:boolean;
   }>({
     requestKey: '',
     entries: [],
@@ -152,8 +182,7 @@ export const FolderNode = memo(function FolderNode({
       return;
     }
     let cancelled = false;
-    void actions
-      .listFolderChildren(activeBrowsePath, 0, LAZY_PAGE_SIZE)
+    void listFolderChildren(activeBrowsePath, 0, LAZY_PAGE_SIZE)
       .then((page) => {
         if (cancelled) {
           return;
@@ -172,13 +201,14 @@ export const FolderNode = memo(function FolderNode({
             entries: [],
             totalCount: 0,
             recursiveCount: 0,
+            readError: true,
           });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [actions, activeBrowsePath, requestKey]);
+  }, [listFolderChildren, activeBrowsePath, requestKey]);
 
   const lazyMatched = Boolean(requestKey) && lazyState.requestKey === requestKey;
   const lazyEntries = useMemo(
@@ -201,8 +231,7 @@ export const FolderNode = memo(function FolderNode({
       return;
     }
     setLoadingMore(true);
-    void actions
-      .listFolderChildren(activeBrowsePath, lazyEntries.length, LAZY_PAGE_SIZE)
+    void listFolderChildren(activeBrowsePath, lazyEntries.length, LAZY_PAGE_SIZE)
       .then((page) => {
         setLazyState((prev) => {
           if (prev.requestKey !== requestKey) {
@@ -223,7 +252,7 @@ export const FolderNode = memo(function FolderNode({
         setLoadingMore(false);
       });
   }, [
-    actions,
+    listFolderChildren,
     activeBrowsePath,
     isLazyDirectory,
     lazyEntries.length,
@@ -259,16 +288,15 @@ export const FolderNode = memo(function FolderNode({
     return merged;
   }, [actions, childCount, childPreviews, isLazyDirectory, item.id]);
 
-  const workingOpen = item.metadata.workingOpen === true;
-  const workingFiles = useMemo(() => readWorkingFiles(item.metadata.workingFiles), [item.metadata.workingFiles]);
-
+  const pane = useMemo(() => actions.folderPane?.prepare(item.metadata), [actions.folderPane, item.metadata]);
+  const paneOpen = pane?.open === true;
 
   const hasAnyImages = useMemo(
     () =>
       lazyEntries.some((entry) => entry.kind === 'image') ||
       fullMaterializedChildren.some((child) => child.kind === 'image' && Boolean(child.sourcePath)) ||
-      workingFiles.some((entry) => entry.kind === 'image'),
-    [fullMaterializedChildren, lazyEntries, workingFiles],
+      pane?.hasImages === true,
+    [fullMaterializedChildren, lazyEntries, pane],
   );
 
   // Subscribe to lazy thumbnail updates for both lazy and materialized image previews.
@@ -295,10 +323,10 @@ export const FolderNode = memo(function FolderNode({
     if (basePreviews.length === 0) {
       return lazyItems;
     }
-    const seen = new Set(lazyItems.map((it) => it.sourcePath ? workingPath(it.sourcePath) : it.id));
+    const seen = new Set(lazyItems.map(previewKey));
     const merged = [...lazyItems];
     for (const extra of basePreviews) {
-      const key = extra.sourcePath ? workingPath(extra.sourcePath) : extra.id;
+      const key = previewKey(extra);
       if (!seen.has(key)) {
         seen.add(key);
         merged.push(extra);
@@ -307,121 +335,11 @@ export const FolderNode = memo(function FolderNode({
     return merged;
   }, [fullMaterializedChildren, isLazyDirectory, item.id, lazyEntries, lazyThumbMap]);
 
-  const folderId = item.id;
-  const workingResolved = useMemo(() => {
-    if (!workingOpen || !workingFiles.length) {
-      return {
-        items: [] as CanvasItem[],
-        missingEntries: [] as IndexedEntrySummary[],
-        entryByItemId: new Map<string, IndexedEntrySummary>(),
-      };
-    }
-    const byKey = new Map<string, CanvasItem>();
-    for (const child of previewList) {
-      if (child.sourcePath) {
-        byKey.set(workingPath(child.sourcePath), child);
-      }
-      byKey.set(child.id, child);
-    }
-    const items: CanvasItem[] = [];
-    const missingEntries: IndexedEntrySummary[] = [];
-    const entryByItemId = new Map<string, IndexedEntrySummary>();
-    for (const entry of workingFiles) {
-      const matched =
-        (entry.path ? byKey.get(workingPath(entry.path)) : byKey.get(entry.id)) ??
-        (isLazyDirectory && entry.path
-          ? indexedEntryToPreviewItem(entry, folderId, lazyThumbMap.get(entry.id) ?? null)
-          : undefined);
-      if (matched) {
-        items.push(matched);
-        entryByItemId.set(matched.id, entry);
-      } else {
-        missingEntries.push(entry);
-      }
-    }
-    return { items, missingEntries, entryByItemId };
-  }, [workingOpen, workingFiles, previewList, isLazyDirectory, folderId, lazyThumbMap]);
-
-  const splitRef = useRef<HTMLDivElement | null>(null);
-  const splitterCleanupRef = useRef<(() => void) | null>(null);
-  const savedWorkingWidth = clampWorkingPaneWidth(item.metadata.workingWidth);
-  const [liveWorkingWidth, setLiveWorkingWidth] = useState<number | null>(null);
-  const [isSplitting, setIsSplitting] = useState(false);
-  const effectiveWorkingWidth = liveWorkingWidth ?? savedWorkingWidth;
-
-  useEffect(() => () => {
-    splitterCleanupRef.current?.();
-  }, []);
-
-  const handleToggleWorking = useCallback(
-    (nextOpen: boolean) => {
-      if (nextOpen === workingOpen) {
-        return;
-      }
-      actions.resizeItem(
-        item.id,
-        item.position,
-        getWorkingToggleSize(item.size, nextOpen, item.metadata),
-      );
-      actions.updateItemMetadata(item.id, { workingOpen: nextOpen });
-    },
-    [actions, item.id, item.metadata, item.position, item.size, workingOpen],
-  );
-
-  const removeWorkingEntry = useCallback(
-    (entryId: string) => {
-      actions.updateItemMetadata(item.id, {
-        workingFiles: JSON.stringify(workingFiles.filter((e) => e.id !== entryId)),
-      });
-    },
-    [actions, item.id, workingFiles],
-  );
-
-  const handleSplitterPointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) {
-        return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      splitterCleanupRef.current?.();
-
-      const startX = event.clientX;
-      const startWidth = effectiveWorkingWidth;
-      const rect = splitRef.current?.getBoundingClientRect();
-      const totalWidth = rect?.width ?? item.size.width;
-      const maxWidth = Math.max(
-        MIN_WORKING_PANE_WIDTH,
-        Math.min(MAX_WORKING_PANE_WIDTH, Math.round(totalWidth - MIN_MAIN_PANE_WIDTH)),
-      );
-      let lastWidth = startWidth;
-      setIsSplitting(true);
-
-      const onMove = (moveEvent: PointerEvent) => {
-        const dx = moveEvent.clientX - startX;
-        const next = Math.max(MIN_WORKING_PANE_WIDTH, Math.min(maxWidth, Math.round(startWidth - dx)));
-        lastWidth = next;
-        setLiveWorkingWidth(next);
-      };
-
-      const finish = () => {
-        window.removeEventListener('pointermove', onMove, true);
-        window.removeEventListener('pointerup', finish, true);
-        window.removeEventListener('pointercancel', finish, true);
-        splitterCleanupRef.current = null;
-        setIsSplitting(false);
-        setLiveWorkingWidth(null);
-        if (lastWidth !== savedWorkingWidth) {
-          actions.updateItemMetadata(item.id, { workingWidth: lastWidth });
-        }
-      };
-
-      splitterCleanupRef.current = finish;
-      window.addEventListener('pointermove', onMove, true);
-      window.addEventListener('pointerup', finish, true);
-      window.addEventListener('pointercancel', finish, true);
-    },
-    [actions, effectiveWorkingWidth, item.id, item.size.width, savedWorkingWidth],
+  const resolvePreview = useCallback((entry: IndexedEntrySummary) =>
+    isLazyDirectory && entry.path
+      ? indexedEntryToPreviewItem(entry, item.id, lazyThumbMap.get(entry.id) ?? null)
+      : undefined,
+    [isLazyDirectory, item.id, lazyThumbMap],
   );
 
   const lazyEntryByIdRef = useRef<Map<string, IndexedEntrySummary>>(new Map());
@@ -491,26 +409,24 @@ export const FolderNode = memo(function FolderNode({
   const activeTier = useMemo(() => getDirectoryTier(totalCount), [totalCount]);
   const countsReady = !isLazyDirectory || lazyMatched;
 
-  // Automatically fit folder card to tier size whenever sizePolicy === 'auto'.
-  // Skip while the split-column working pane is open so auto-tiering never fights split width.
+  // Only source/count/policy changes may resize a folder. Showing or disabling a pane
+  // is a presentation change, including for old documents saved with an auto-sized split.
+  const lastSizing = useRef<{ id: string; count: number; ready: boolean; policy: string; managed:boolean } | null>(null);
   useEffect(() => {
-    if (!countsReady || sizePolicy !== 'auto' || workingOpen) {
+    const old = lastSizing.current;
+    const managed = Boolean(workbenchPane);
+    lastSizing.current = { id: item.id, count: totalCount, ready: countsReady, policy: sizePolicy, managed };
+    if (old?.id === item.id && old.count === totalCount && old.ready === countsReady && old.policy === sizePolicy && old.managed === managed) return;
+    if (!countsReady || sizePolicy !== 'auto' || paneOpen || workbenchPane) {
       return;
     }
     actions.applyFolderAutoSize(item.id, totalCount);
-  }, [actions, countsReady, item.id, sizePolicy, totalCount, workingOpen]);
+  }, [actions, countsReady, item.id, sizePolicy, totalCount, paneOpen, workbenchPane]);
 
-  const mainItems = useMemo(() => {
-    if (!workingFiles.length) return previewList;
-    const ids = new Set(workingFiles.filter((entry) => !entry.path).map((entry) => entry.id));
-    const paths = new Set(workingFiles.map((entry) => workingPath(entry.path)).filter(Boolean));
-    return previewList.filter(
-      (child) => !ids.has(child.id) && !(child.sourcePath && paths.has(workingPath(child.sourcePath))),
-    );
-  }, [previewList, workingFiles]);
+  const mainItems = useMemo(() => pane?.filterMain(previewList) ?? previewList, [pane, previewList]);
   const mainCount = totalCount - (previewList.length - mainItems.length);
   // Keep subfolders and files unified, applying S2 folding when active.
-  const { heroChild, displayItems } = useMemo(() => {
+  const { heroChild, displayItems: unsortedItems } = useMemo(() => {
     const visible = intelView?.hiddenRelPaths.size ? mainItems.filter((child) => {
       const rel = toRelPath(intelRootPath, child.sourcePath);
       return isFolderItem(child) || !rel || !intelView.hiddenRelPaths.has(rel);
@@ -524,6 +440,17 @@ export const FolderNode = memo(function FolderNode({
     return { heroChild: hero, displayItems: hero ? visible.filter((c) => c.id !== hero.id) : visible };
   }, [intelRootPath, intelView, item.metadata.proportional, mainItems]);
 
+  const displayItems=useMemo(()=>workbenchPane
+    ?applyGridOrder(unsortedItems,fileKey,readGridOrder(item.metadata.gridItemOrder))
+    :unsortedItems,[workbenchPane,unsortedItems,item.metadata.gridItemOrder]);
+  const browseItems=useMemo(()=>heroChild?[heroChild,...displayItems]:displayItems,[heroChild,displayItems]);
+  const referenceMarker=folderReferenceMarker(item,actions.getCanvasRootPath?.());
+  const externalReference=referenceMarker==='external';
+  const folderUnavailable=(!!workbenchPane||externalReference)&&(!!pathStatus||(lazyMatched&&!!lazyState.readError));
+  const focusItems=useMemo(()=>pane?.getPaneItems?.(previewList,resolvePreview)??EMPTY_FOCUS_ITEMS,[pane,previewList,resolvePreview]);
+  const orderedFocusItems=useMemo(()=>workbenchPane?applyGridOrder(focusItems,fileKey,readGridOrder(item.metadata.gridItemOrder)):focusItems,
+    [focusItems,workbenchPane,item.metadata.gridItemOrder]);
+  const grid=useFolderGrid(item,browseItems,actions,!!workbenchPane&&!folderUnavailable,loadMore,isLazyDirectory&&lazyEntries.length<lazyTotalCount,orderedFocusItems);
   const isLensDimmed = Boolean(
     intelView?.activeMaterialLens && intelView.lensMatchedRelPaths.size === 0,
   );
@@ -538,12 +465,12 @@ export const FolderNode = memo(function FolderNode({
         : Math.min(totalCount, heroVisibleCount + displayItems.length);
   const notVisibleCount = Math.max(0, mainCount - (mainItems.length - displayItems.length - heroVisibleCount) - shownCount);
 
-  const expandedKeySet = useMemo(() => new Set(expandedChildKeys ?? []), [expandedChildKeys]);
+  const expandedKeySet = new Set([...(expandedChildKeys??[]),...(workbenchPane?.childKeys??[])].map(value=>value.replaceAll('\\','/').toLowerCase()));
 
   const isChildExpanded = (child: CanvasItem): boolean =>
     isFolderItem(child) &&
-    (expandedKeySet.has(child.id) ||
-      (Boolean(child.sourcePath) && expandedKeySet.has(child.sourcePath!)));
+    (expandedKeySet.has(child.id.toLowerCase()) ||
+      (Boolean(child.sourcePath) && expandedKeySet.has(previewKey(child))));
 
   const isFocused = actions.focusedContainerId === item.id;
 
@@ -573,6 +500,7 @@ export const FolderNode = memo(function FolderNode({
 
   const handleChildDoubleClick = (child: CanvasItem, event: MouseEvent<HTMLElement>): void => {
     event.stopPropagation();
+    if(physicalFile(child)&&event.currentTarget.closest('[data-wb-relations-active="true"]'))return;
     if (isFolderItem(child)) {
       actions.openSubFolderNode(item.id, child);
     } else {
@@ -580,22 +508,7 @@ export const FolderNode = memo(function FolderNode({
     }
   };
 
-  const renderWorkingRemoveButton = (entry: IndexedEntrySummary, label: string) => (
-    <button
-      type="button"
-      className="fl-working-remove-btn nodrag nopan"
-      title="完成修改，移出此栏"
-      aria-label={`移出修改中 ${label}`}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => {
-        event.stopPropagation();
-        removeWorkingEntry(entry.id);
-      }}
-      onDoubleClick={(event) => event.stopPropagation()}
-    >
-      ✓
-    </button>
-  );
+
 
   const previewUrls = useMemo(() => {
     const urls = new Map<string,string>();
@@ -642,14 +555,14 @@ export const FolderNode = memo(function FolderNode({
   const renderTile = (
     child: CanvasItem,
     extraClass = '',
-    workingEntry?: IndexedEntrySummary,
+    itemAction?: ReactNode,
   ) => {
     const isSubFolder = isFolderItem(child);
     const expanded = isChildExpanded(child);
     const badge = getFormatBadge(child);
     const { button, progress, stacked: isStacked, highlighted, covers } = filePresentation(child);
     const tileClass = [
-      'fl-rf-folder-tile',
+      'fl-rf-folder-tile nodrag nopan',
       isSubFolder ? 'fl-rf-folder-tile--folder' : '',
       expanded ? 'is-expanded' : '',
       isStacked ? 'is-stacked' : '',
@@ -665,26 +578,31 @@ export const FolderNode = memo(function FolderNode({
 
     return (
       <div
-        key={workingEntry ? `working-${workingEntry.id}` : child.id}
+        key={child.id}
         className={tileClass}
         data-child-kind={child.kind}
         data-expanded={expanded ? 'true' : undefined}
         data-linked={highlighted || undefined}
         data-stacked={isStacked ? 'true' : undefined}
         title={title}
-        onPointerDown={(event) => actions.startChildDrag(item.id, child, event)}
+        {...grid.attrs(child)}
+        onContextMenu={event=>grid.contextMenu(child,event)}
+        role={workbenchPane?'option':undefined}
+        aria-selected={workbenchPane?grid.selectedSet.has(fileKey(child)):undefined}
+        tabIndex={workbenchPane?0:undefined}
+        onKeyDown={event=>grid.keydown(child,event,viewMode==='grid'?viewportStats.columns:1)}
+        onPointerDown={(event) => grid.start(child,event)}
         onClick={(event) => {
-          if (!isSubFolder && child.sourcePath) {
-            event.stopPropagation();
-            actions.inspectFileInLineage(child.sourcePath, false);
-          }
+          if(workbenchPane){grid.click(child,event);return;}
+          event.stopPropagation();
+          if (!isSubFolder && child.sourcePath) actions.inspectFileInLineage(child.sourcePath, false);
         }}
         onDoubleClick={(event) => handleChildDoubleClick(child, event)}
       >
         <div className="fl-rf-folder-tile-thumb-wrap">
           <div className="fl-rf-folder-tile-thumb">
           {isStacked && covers ? (
-            <FileCoverFlow variant="mini" items={covers}
+            <FileCoverFlow canvasWheelBoundary variant="mini" items={covers}
               cover={path => ({id:path, name:path.split('/').pop() ?? path, url:previewUrls.get(path)})}/>
           ) : child.kind === 'image' && child.displayUrl ? (
             <img
@@ -695,8 +613,8 @@ export const FolderNode = memo(function FolderNode({
               draggable={false}
             />
           ) : (
-            <span className={`fl-rf-folder-tile-icon fl-rf-folder-tile-icon--${child.kind}`}>
-              <NodeKindIcon kind={child.kind} size={16} />
+            <span className="fl-rf-folder-fallback">
+              <FileThumbFallback isDir={isSubFolder} name={child.title} />
             </span>
           )}
           {progress}
@@ -713,7 +631,7 @@ export const FolderNode = memo(function FolderNode({
               已展开
             </span>
           ) : null}
-          {workingEntry ? renderWorkingRemoveButton(workingEntry, child.title) : null}
+          {itemAction}
           </div>
         </div>
         <span className="fl-rf-folder-tile-name">{child.title}</span>
@@ -721,16 +639,16 @@ export const FolderNode = memo(function FolderNode({
     );
   };
 
-  const renderListRow = (child: CanvasItem, workingEntry?: IndexedEntrySummary) => {
+  const renderListRow = (child: CanvasItem, itemAction?: ReactNode) => {
     const isSubFolder = isFolderItem(child);
     const expanded = isChildExpanded(child);
     const badge = getFormatBadge(child);
     const { button, progress, highlighted } = filePresentation(child);
     return (
       <div
-        key={workingEntry ? `working-${workingEntry.id}` : child.id}
+        key={child.id}
         data-linked={highlighted || undefined}
-        className={expanded ? 'fl-rf-folder-list-row is-expanded' : 'fl-rf-folder-list-row'}
+        className={expanded ? 'fl-rf-folder-list-row nodrag nopan is-expanded' : 'fl-rf-folder-list-row nodrag nopan'}
         data-child-kind={child.kind}
         data-expanded={expanded ? 'true' : undefined}
         title={
@@ -740,12 +658,17 @@ export const FolderNode = memo(function FolderNode({
               : `${child.title}（双击在右侧展开子文件夹节点）`
             : `${child.title}（拖出创建引用，双击预览）`
         }
-        onPointerDown={(event) => actions.startChildDrag(item.id, child, event)}
+        {...grid.attrs(child)}
+        onContextMenu={event=>grid.contextMenu(child,event)}
+        role={workbenchPane?'option':undefined}
+        aria-selected={workbenchPane?grid.selectedSet.has(fileKey(child)):undefined}
+        tabIndex={workbenchPane?0:undefined}
+        onKeyDown={event=>grid.keydown(child,event,viewMode==='grid'?viewportStats.columns:1)}
+        onPointerDown={(event) => grid.start(child,event)}
         onClick={(event) => {
-          if (!isSubFolder && child.sourcePath) {
-            event.stopPropagation();
-            actions.inspectFileInLineage(child.sourcePath, false);
-          }
+          if(workbenchPane){grid.click(child,event);return;}
+          event.stopPropagation();
+          if (!isSubFolder && child.sourcePath) actions.inspectFileInLineage(child.sourcePath, false);
         }}
         onDoubleClick={(event) => handleChildDoubleClick(child, event)}
       >
@@ -759,8 +682,8 @@ export const FolderNode = memo(function FolderNode({
               draggable={false}
             />
           ) : (
-            <span className={`fl-rf-folder-tile-icon fl-rf-folder-tile-icon--${child.kind}`}>
-              <NodeKindIcon kind={child.kind} size={12} />
+            <span className="fl-rf-folder-fallback">
+              <FileThumbFallback isDir={isSubFolder} name={child.title} size={18} />
             </span>
           )}
         </span>
@@ -779,7 +702,7 @@ export const FolderNode = memo(function FolderNode({
             已展开
           </span>
         ) : null}
-        {workingEntry ? renderWorkingRemoveButton(workingEntry, child.title) : null}
+        {itemAction}
       </div>
     );
   };
@@ -788,15 +711,13 @@ export const FolderNode = memo(function FolderNode({
     items: readonly CanvasItem[],
     countForStack: number,
     options?: {
-      isWorking?: boolean;
+      renderAction?: (item: CanvasItem) => ReactNode;
       onViewportStats?: (stats: VirtualViewportStats) => void;
       onEnd?: () => void;
+      scroll?: {initialScrollTop:number;onScrollTopChange:(top:number)=>void};
     },
   ) => {
-    const isWorking = options?.isWorking === true;
-    const resolveWorkingEntry = (child: CanvasItem) =>
-      isWorking ? workingResolved.entryByItemId.get(child.id) : undefined;
-    const keyPrefix = isWorking ? 'working-' : '';
+    const renderAction = options?.renderAction;
 
     if (items.length === 0) {
       return null;
@@ -808,14 +729,17 @@ export const FolderNode = memo(function FolderNode({
           items={items}
           columns={1}
           rowHeight={FOLDER_LIST_ROW_HEIGHT}
+          revealIndex={grid.reveal?items.findIndex(f=>fileKey(f)===grid.reveal):undefined}
           gap={FOLDER_LIST_GAP}
           overscanRows={4}
           className="fl-rf-folder-list fl-rf-folder-list--virtual"
-          getKey={(child) => `${keyPrefix}${child.id}`}
+          getKey={(child) => child.id}
           onVisibleItemsChange={handleVisibleItemsChange}
           onViewportStatsChange={options?.onViewportStats}
           onEndReached={options?.onEnd}
-          renderItem={(child) => renderListRow(child, resolveWorkingEntry(child))}
+          initialScrollTop={options?.scroll?.initialScrollTop??(options?.onViewportStats?workbenchPane?.scrollTop:undefined)}
+          onScrollTopChange={options?.scroll?.onScrollTopChange??(options?.onViewportStats&&workbenchPane?(top)=>actions.folderWorkbench?.recordScroll(item.id,top):undefined)}
+          renderItem={(child) => renderListRow(child, renderAction?.(child))}
         />
       );
     }
@@ -824,8 +748,8 @@ export const FolderNode = memo(function FolderNode({
       return (
         <div className="fl-rf-folder-stack">
           <FileCoverFlow
-            variant="compact"
-            cardClass="fl-rf-folder-stack-card"
+            canvasWheelBoundary variant="compact"
+            cardClass="fl-rf-folder-stack-card nodrag nopan"
             items={items}
             cover={child => ({
               id: child.id, name: child.title, url: child.displayUrl,
@@ -833,18 +757,21 @@ export const FolderNode = memo(function FolderNode({
             })}
             onVisible={handleVisibleItemsChange}
             onEnd={options?.onEnd}
-            onChoose={child => {
+            cardData={workbenchPane?grid.attrs:undefined}
+            revealId={grid.reveal?items.find(f=>fileKey(f)===grid.reveal)?.id:undefined}
+            onChoose={(child,event) => {
+              if(workbenchPane){if(!event?.currentTarget.closest('[data-wb-relations-active="true"]'))grid.choose(child,event);return;}
               if (child.sourcePath && !isFolderItem(child)) actions.inspectFileInLineage(child.sourcePath,false);
             }}
+            onContextMenu={grid.contextMenu}
             onOpen={handleChildDoubleClick}
-            onDragFile={(child, event) => actions.startChildDrag(item.id,child,event)}
+            onDragFile={(child, event) => grid.start(child,event)}
             renderOverlay={child => {
-              const workingEntry = resolveWorkingEntry(child);
               const { button, progress, highlighted } = filePresentation(child);
               return <>
                 {highlighted && <span className="fl-cover-linked" data-linked="true" />}
                 {progress}{button}
-                {workingEntry && renderWorkingRemoveButton(workingEntry,child.title)}
+                {renderAction?.(child)}
               </>;
             }}
           />
@@ -866,7 +793,7 @@ export const FolderNode = memo(function FolderNode({
                 : idx % 3 === 2
                   ? 'fl-rf-folder-tile--free-tilt-b'
                   : 'fl-rf-folder-tile--free-flat',
-              resolveWorkingEntry(child),
+              renderAction?.(child),
             ),
           )}
         </div>
@@ -877,7 +804,7 @@ export const FolderNode = memo(function FolderNode({
       return (
         <div className="fl-rf-folder-equal">
           {items.map((child) =>
-            renderTile(child, 'fl-rf-folder-tile--equal', resolveWorkingEntry(child)),
+            renderTile(child, 'fl-rf-folder-tile--equal', renderAction?.(child)),
           )}
         </div>
       );
@@ -890,7 +817,7 @@ export const FolderNode = memo(function FolderNode({
             renderTile(
               child,
               idx % 2 === 0 ? 'fl-rf-folder-tile--tall' : 'fl-rf-folder-tile--short',
-              resolveWorkingEntry(child),
+              renderAction?.(child),
             ),
           )}
         </div>
@@ -901,91 +828,36 @@ export const FolderNode = memo(function FolderNode({
       <VirtualScrollGrid
         items={items}
         columns={3}
-        fixedItemWidth={FOLDER_TILE_SIZE}
-        rowHeight={FOLDER_TILE_ROW_HEIGHT}
-        gap={FOLDER_TILE_GAP}
+        fixedItemWidth={gridMetrics.size}
+        revealIndex={grid.reveal?items.findIndex(f=>fileKey(f)===grid.reveal):undefined}
+        rowHeight={gridMetrics.rowHeight}
+        gap={gridMetrics.gap}
         overscanRows={2}
         className="fl-rf-folder-grid fl-rf-folder-grid--virtual"
-        getKey={(child) => `${keyPrefix}${child.id}`}
+        getKey={(child) => child.id}
         onVisibleItemsChange={handleVisibleItemsChange}
         onViewportStatsChange={options?.onViewportStats}
         onEndReached={options?.onEnd}
-        renderItem={(child) => renderTile(child, '', resolveWorkingEntry(child))}
+        initialScrollTop={options?.scroll?.initialScrollTop??(options?.onViewportStats?workbenchPane?.scrollTop:undefined)}
+        onScrollTopChange={options?.scroll?.onScrollTopChange??(options?.onViewportStats&&workbenchPane?(top)=>actions.folderWorkbench?.recordScroll(item.id,top):undefined)}
+        renderItem={(child) => renderTile(child, '', renderAction?.(child))}
       />
     );
   };
 
-  return (
-    <BaseCanvasNode
-      item={item}
-      selected={selected}
-      lineageRole={lineageRole}
-      className={workingOpen ? 'fl-rf-node--working-open' : undefined}
-      showFormatBadge={false}
-      resizer={
-        <NodeResizer
-          nodeId={item.id}
-          isVisible={Boolean(selected) && !isItemLocked(item)}
-          minWidth={workingOpen ? 300 : 160}
-          minHeight={100}
-          lineClassName="fl-rf-folder-resizer-line"
-          handleClassName="fl-rf-folder-resizer-handle"
-          onResizeEnd={(_event, params) => {
-            actions.resizeItem(
-              item.id,
-              { x: params.x, y: params.y },
-              { width: params.width, height: params.height },
-            );
-          }}
-        />
-      }
-      toolbarActions={
-          <>
-            <select aria-label="显示方式" title="文件夹显示方式" value={viewMode}
-              className="fl-rf-toolbar-btn nodrag nopan" disabled={isItemLocked(item)}
-              onMouseDown={event=>event.stopPropagation()}
-              onChange={event=>actions.updateItemMetadata(item.id,{viewMode:event.target.value})}>
-              <option value="grid">网格</option>
-              <option value="list">列表</option>
-              <option value="stack">封面浏览</option>
-              <option value="equal">等宽</option>
-              <option value="masonry">瀑布流</option>
-              <option value="free">自由排列</option>
-            </select>
-            <button
-              type="button"
-              className="fl-rf-toolbar-btn"
-              title={`按直接条目数 (${totalCount} 项) 恢复自动分档尺寸 (${activeTier.width}×${activeTier.height})`}
-              aria-label={`适应内容大小 ${item.title}`}
-              onMouseDown={(event) => event.stopPropagation()}
-              onClick={handleFitToContent}
-            >
-              适应内容大小
-            </button>
-            {isExpandedSubfolder ? (
-              <button
-                type="button"
-                className="fl-rf-toolbar-btn fl-rf-toolbar-btn--collapse"
-                title="收起并关闭此子文件夹节点"
-                aria-label={`收起 ${item.title}`}
-                onMouseDown={(event) => event.stopPropagation()}
-                onClick={handleCollapseBranch}
-              >
-                收起
-              </button>
-            ) : null}
-          </>
-        }
-      >
-        <div ref={splitRef} className="fl-rf-folder-split">
-        <div data-stage={intelView?.stage} className={isLensDimmed ? 'fl-rf-folder-body is-lens-dimmed' : 'fl-rf-folder-body'}>
+  const topPane=Boolean(!folderUnavailable&&pane?.placement==='top');
+  const folderChrome=<>
           <div className="fl-rf-folder-header">
             <span className="fl-rf-folder-icon">
               <FolderIcon size={15} />
             </span>
-            <span className="fl-rf-folder-title" title={item.sourcePath || item.title}>
+            <span className={'fl-rf-folder-title'+(workbenchPane?' fl-workbench-handle nodrag nopan':'')} title={workbenchPane ? item.title+' · 拖动标题移动分区（不移动文件）' : item.sourcePath || item.title}
+              tabIndex={workbenchPane?0:undefined}
+              onKeyDown={workbenchPane?event=>{if(event.key==='Escape'){event.stopPropagation();actions.folderWorkbench?.cancelDrag();}}:undefined}
+              onPointerDown={workbenchPane?event=>actions.startWorkbenchDrag?.(item,event):undefined}>
               {item.title}
             </span>
+            {referenceMarker?<FolderReferenceMarker kind={referenceMarker} path={item.sourcePath} confirmedPath={workbenchPane?.path} compact={item.size.width<220}/>:null}
             {intelView && intelView.stage !== 'other' && item.sourcePath ? (
               <button
                 type="button"
@@ -1037,7 +909,28 @@ export const FolderNode = memo(function FolderNode({
               </span>
             ) : null}
             <div className="fl-rf-folder-header-actions nodrag nopan">
-              <button
+              {item.kind==='folder' && item.sourcePath && actions.folderWorkbench ? (
+                <button type="button" className="fl-rf-folder-mode-btn fl-workbench-handle nodrag nopan"
+                  data-workbench-handle={item.id} aria-label={workbenchPane?'移动分区 '+item.title:'加入主容器 '+item.title}
+                  title={workbenchPane?'拖动移动或交换分区':'点击加入主容器，或拖放选择分区位置'}
+                  onPointerDown={event=>actions.startWorkbenchDrag?.(item,event)}
+                  onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();actions.folderWorkbench?.cancelDrag();}}}
+                  onClick={event=>{event.stopPropagation();if(event.detail===0&&!workbenchPane)actions.folderWorkbench?.add(item);}}
+                >{workbenchPane?<svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="currentColor">{[5,10,15].map(y=><g key={y}><circle cx="7" cy={y} r="1.45"/><circle cx="13" cy={y} r="1.45"/></g>)}</svg>:'入容器'}</button>
+              ):null}
+              {workbenchPane ? <WorkbenchPaneMenu id={item.id} title={item.title}
+                nested={Boolean(workbenchPane.parentId)} focused={isFocused}
+                onFocus={handleToggleFocus} onRemove={()=>actions.folderWorkbench?.remove(item.id)}
+                roleAction={intelView && intelView.stage !== 'other' && item.sourcePath ? {
+                  label: '角色：'+intelView.stageLabel+' · '+intelView.policyLabel,
+                  run: ()=>actions.openFolderRuleModal(item.sourcePath!, item.title),
+                } : undefined}
+                relationAction={intelView && intelView.crossDirPairCount > 0 ? {
+                  label: '查看文件关联（'+intelView.crossDirPairCount+' 对）',
+                  run: ()=>actions.openLineagePanel(intelView.folderRelPath),
+                } : undefined}
+              /> : <>
+                <button
                 type="button"
                 className="fl-rf-folder-mode-btn"
                 title="折叠为胶囊，保留后续节点和连线"
@@ -1061,15 +954,144 @@ export const FolderNode = memo(function FolderNode({
               >
                 {isFocused ? '退出' : '聚焦'}
               </button>
+              </>}
             </div>
           </div>
 
-          {mainCount === 0 || previewList.length === 0 ? (
+          {workbenchPane||viewMode==='grid'?<div className="fl-folder-display-meta">
+            {workbenchPane?<div className="fl-workbench-source" title={workbenchPane.path}>
+              {appearance?<span className="fl-workbench-depth" aria-label={appearance.depthLabel}>{appearance.depthLabel}</span>:null}
+              <span className="fl-workbench-path">{workbenchPane.path}</span>
+            </div>:null}
+            {viewMode==='grid'?<FolderGridSizeSlider key={gridSession} id={item.id} title={item.title}
+              persisted={persistedGridSize} value={gridSize} effective={gridMetrics.size}
+              disabled={isItemLocked(item)||folderUnavailable}
+              onPreview={previewGridSize} onCommit={saveGridSize}/>:null}
+          </div>:null}
+  </>;
+  const renderedPane=!folderUnavailable&&pane?.render({
+          item, actions, previews: previewList, resolvePreview, documentEpoch:actions.getGridProject?.(),
+          allowBlankNodeDrag,
+          renderKindIcon: (kind, size) => <NodeKindIcon kind={kind} size={size} />,
+          renderCollection: (items, renderAction,scroll) =>
+            renderCollectionView(workbenchPane?applyGridOrder(items,fileKey,readGridOrder(item.metadata.gridItemOrder)):items,items.length,{renderAction,scroll}),
+        });
+
+  return (
+    <BaseCanvasNode
+      item={item}
+      selected={selected}
+      lineageRole={lineageRole}
+      showFormatBadge={false}
+      resizer={
+        <NodeResizer
+          nodeId={item.id}
+          isVisible={Boolean(selected) && !isItemLocked(item) && !workbenchPane}
+          minWidth={pane?.minWidth ?? 160}
+          minHeight={pane?.minHeight??100}
+          lineClassName="fl-rf-folder-resizer-line"
+          handleClassName="fl-rf-folder-resizer-handle"
+          onResizeEnd={(_event, params) => {
+            actions.resizeItem(
+              item.id,
+              { x: params.x, y: params.y },
+              { width: params.width, height: params.height },
+            );
+          }}
+        />
+      }
+      toolbarActions={
+          <>
+            <select aria-label="显示方式" title="文件夹显示方式" value={viewMode}
+              className="fl-rf-toolbar-btn nodrag nopan" disabled={isItemLocked(item)}
+              onMouseDown={event=>event.stopPropagation()}
+              onChange={event=>actions.updateItemMetadata(item.id,{viewMode:event.target.value})}>
+              <option value="grid">网格</option>
+              <option value="list">列表</option>
+              <option value="stack">封面浏览</option>
+              <option value="equal">等宽</option>
+              <option value="masonry">瀑布流</option>
+              <option value="free">自由排列</option>
+            </select>
+            {!workbenchPane?<button
+              type="button"
+              className="fl-rf-toolbar-btn"
+              title={`按直接条目数 (${totalCount} 项) 恢复自动分档尺寸 (${activeTier.width}×${activeTier.height})`}
+              aria-label={`适应内容大小 ${item.title}`}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={handleFitToContent}
+            >
+              适应内容大小
+            </button>:null}
+            {isExpandedSubfolder && !workbenchPane ? (
+              <button
+                type="button"
+                className="fl-rf-toolbar-btn fl-rf-toolbar-btn--collapse"
+                title="收起并关闭此子文件夹节点"
+                aria-label={`收起 ${item.title}`}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={handleCollapseBranch}
+              >
+                收起
+              </button>
+            ) : null}
+          </>
+        }
+      >
+        <div ref={wheelRoot} className="fl-rf-folder-split"
+          data-folder-blank-drag={allowBlankNodeDrag?'native':allowBlankLayoutDrag?'layout':undefined}
+          tabIndex={allowBlankLayoutDrag?-1:undefined}
+          onPointerDown={event=>{
+            if(!allowBlankLayoutDrag||event.button!==0||event.pointerType==='touch'||
+              event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||
+              event.currentTarget.closest('[data-wb-relations-active="true"]')||
+              !isBlankFolderDragHit(event.currentTarget,event.target,event))return;
+            actions.startWorkbenchDrag?.(item,event);
+          }}
+          onContextMenu={event=>{
+            if(!folderUnavailable&&activeBrowsePath&&
+              (event.target as Element).closest('.fl-rf-folder-content,.fl-rf-folder-empty')){
+              actions.openFolderMenu?.(item.id,activeBrowsePath,[],event);
+            }
+          }}
+          onClick={event=>{
+            if(grid.selectedSet.size>0&&event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&
+              isBlankFolderDragHit(event.currentTarget,event.target,event))grid.clear();
+          }} data-folder-pane-placement={!folderUnavailable?pane?.placement:undefined} data-workbench-pane={workbenchPane?item.id:undefined}
+          data-folder-reference={referenceMarker??undefined}
+          data-workbench-family={appearance?.family} data-workbench-depth={appearance?.depth}
+          data-workbench-root={appearance?.rootId}
+          style={{...(appearance?{'--fl-wb-accent':appearance.accent,'--fl-wb-header':appearance.header,
+            '--fl-wb-border':appearance.border}:{}),'--fl-folder-preview-size':`${gridMetrics.size}px`,
+            '--fl-folder-preview-row-height':`${gridMetrics.rowHeight}px`} as CSSProperties}>
+        {topPane?<><div className="fl-rf-folder-chrome">{folderChrome}</div>{renderedPane}</>:null}
+        <div data-folder-pane-main={pane&&!folderUnavailable?item.id:undefined} data-grid-drop-folder={workbenchPane&&!folderUnavailable?item.id:undefined} data-stage={intelView?.stage} className={isLensDimmed ? 'fl-rf-folder-body is-lens-dimmed' : 'fl-rf-folder-body'}>
+          {!topPane&&folderChrome}
+          {workbenchPane && !folderUnavailable && grid.selectedSet.size>0 ? <div className="fl-grid-selection nodrag nopan" aria-label="文件选择操作">
+            <span aria-live="polite">已选 {grid.selectedSet.size} 项</span>
+            {grid.nativeFile&&actions.accessOriginalFile?<><button aria-label="打开原文件" title="使用系统默认应用打开" type="button"
+              onClick={e=>{e.stopPropagation();if(grid.nativeFile)actions.accessOriginalFile?.(item.id,grid.nativeFile,'open');}}>打开</button>
+              <button aria-label="在资源管理器中显示" title="在资源管理器中显示位置" type="button"
+              onClick={e=>{e.stopPropagation();if(grid.nativeFile)actions.accessOriginalFile?.(item.id,grid.nativeFile,'reveal');}}>位置</button></>:null}
+            {grid.nativeFile&&physicalFile(grid.nativeFile)&&actions.exportOriginalFile?<button type="button" draggable
+              title="按住拖到其他程序，只导出这个原文件的副本" aria-label="拖出原文件"
+              onPointerDown={e=>e.stopPropagation()}
+              onDragStart={e=>{e.preventDefault();e.stopPropagation();if(grid.nativeFile)actions.exportOriginalFile?.(item.id,grid.nativeFile);}}>拖出原文件</button>:null}
+            <button type="button" aria-label="清除文件选择" onClick={e=>{e.stopPropagation();grid.clear();}}>清除</button>
+          </div>:null}
+          {folderUnavailable ? <div className="fl-rf-folder-empty" role="status" data-workbench-path-status={pathStatus??'unavailable'}>
+            <span>{pathStatus==='unverified'?'目录路径待确认，已保留原引用':'目录暂不可用，已保留引用'}</span>
+            <small title={workbenchPane?.path??item.sourcePath??undefined}>{workbenchPane?.path??item.sourcePath}</small>
+            <button type="button" className="fl-btn nodrag nopan" disabled={retrying}
+              onClick={()=>{if(workbenchPane&&workbench){setRetrying(true);void workbench.retryPath(item.id).finally(()=>setRetrying(false));}
+                else actions.updateItemMetadata(item.id,{scanRevision:scanRevision+1});}}>
+              {retrying?'正在检查…':'重新检查路径'}</button>
+          </div> : mainCount === 0 || previewList.length === 0 ? (
             <div className="fl-rf-folder-empty">
               {lazyLoading ? (
                 <span>正在读取当前目录…</span>
               ) : previewList.length > 0 ? (
-                <span>文件均在“修改中”</span>
+                <span>{pane?.emptyMessage ?? '暂无文件'}</span>
               ) : item.sourcePath ? (
                 <span className="truncate" title={item.sourcePath}>
                   {item.sourcePath}
@@ -1079,7 +1101,8 @@ export const FolderNode = memo(function FolderNode({
               )}
             </div>
           ) : (
-            <div className="fl-rf-folder-content nodrag nowheel">
+            <div role={workbenchPane?'listbox':undefined} aria-label={workbenchPane?item.title+' 文件网格':undefined}
+              aria-multiselectable={workbenchPane?true:undefined} className={'fl-rf-folder-content nopan'+(allowBlankNodeDrag?'':' nodrag')}>
               {/* Proportional Hero Asset */}
               {heroChild ? (
                 <div className="fl-rf-folder-hero">
@@ -1090,7 +1113,7 @@ export const FolderNode = memo(function FolderNode({
               {/* Unified Virtualized Cards Area (files + subfolders rendered identically) */}
               {renderCollectionView(displayItems, mainCount, {
                 onViewportStats: handleViewportStatsChange,
-                onEnd: loadMore,
+                onEnd: isLazyDirectory && lazyEntries.length<lazyTotalCount ? loadMore : undefined,
               })}
             </div>
           )}
@@ -1116,111 +1139,7 @@ export const FolderNode = memo(function FolderNode({
           ) : null}
         </div>
 
-        {workingOpen ? (
-          <>
-            <div
-              className={
-                isSplitting
-                  ? 'fl-working-splitter is-dragging nodrag nopan'
-                  : 'fl-working-splitter nodrag nopan'
-              }
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="调整修改中分栏宽度"
-              title="拖动调整分栏宽度，双击恢复默认"
-              onPointerDown={handleSplitterPointerDown}
-              onDoubleClick={(event) => {
-                event.stopPropagation();
-                actions.updateItemMetadata(item.id, { workingWidth: DEFAULT_WORKING_PANE_WIDTH });
-              }}
-            />
-            <aside
-              className="fl-working"
-              data-working-folder={item.id}
-              data-open="true"
-              style={{ '--fl-working-pane-width': `${effectiveWorkingWidth}px` } as CSSProperties}
-            >
-              <div className="fl-working-header">
-                <span className="fl-working-dot" aria-hidden="true" />
-                <span className="fl-rf-folder-title">修改中</span>
-                {workingFiles.length > 0 ? (
-                  <span className="fl-rf-folder-count" title={`共 ${workingFiles.length} 个修改中文件`}>
-                    {workingFiles.length}
-                  </span>
-                ) : null}
-                <div className="fl-rf-folder-header-actions nodrag nopan">
-                  <button
-                    type="button"
-                    className="fl-rf-folder-mode-btn"
-                    aria-expanded="true"
-                    title="收起修改中分栏"
-                    aria-label="收起修改中"
-                    onMouseDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      stopNodeEvent(event);
-                      handleToggleWorking(false);
-                    }}
-                  >
-                    收起
-                  </button>
-                </div>
-              </div>
-
-              {workingFiles.length === 0 ? (
-                <div className="fl-rf-folder-empty">
-                  <span>将左侧文件拖到这里</span>
-                </div>
-              ) : (
-                <div className="fl-rf-folder-content nodrag nowheel">
-                  {renderCollectionView(workingResolved.items, workingFiles.length, {
-                    isWorking: true,
-                  })}
-                  {workingResolved.missingEntries.length > 0 ? (
-                    <div className="fl-rf-folder-list">
-                      {workingResolved.missingEntries.map((entry) => (
-                        <div
-                          key={`working-missing-${entry.id}`}
-                          className="fl-rf-folder-list-row fl-working-missing-item"
-                          title="文件已不在此文件夹"
-                        >
-                          <span className="fl-rf-folder-list-thumb">
-                            <span
-                              className={`fl-rf-folder-tile-icon fl-rf-folder-tile-icon--${entry.kind}`}
-                            >
-                              <NodeKindIcon kind={entry.kind} size={12} />
-                            </span>
-                          </span>
-                          <span className="fl-rf-folder-list-name">{entry.name}</span>
-                          {renderWorkingRemoveButton(entry, entry.name)}
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              )}
-            </aside>
-          </>
-        ) : (
-          <button
-            type="button"
-            className="fl-working-rail nodrag nopan"
-            data-working-folder={item.id}
-            data-open="false"
-            aria-expanded="false"
-            title="展开修改中分栏，也可直接拖入本文件夹的文件"
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              stopNodeEvent(event);
-              handleToggleWorking(true);
-            }}
-          >
-            <span className="fl-working-dot" aria-hidden="true" />
-            <span className="fl-working-rail-label">修改中</span>
-            {workingFiles.length > 0 ? (
-              <span className="fl-working-rail-count">{workingFiles.length}</span>
-            ) : null}
-          </button>
-        )}
+        {!topPane&&renderedPane}
         </div>
       </BaseCanvasNode>
   );

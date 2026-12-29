@@ -14,7 +14,7 @@
 | T04 | 自动化通过。node-lock-and-drag、file-tools 覆盖目录卡工作文件和改名、移出。 | 桌面独立宽度未逐项测量。 |
 | T05 | 隔离桌面验证右键浏览文件夹、固定到右侧和引用入口。quick-peek-acceptance 覆盖失败重试、进入子目录、选择文件与停靠切换不重新读取。 | 深层滚动恢复与加载失败重试尚未完整桌面实测。 |
 | T06 | 隔离桌面验证 +引用只创建画布卡，样本文件数量不变。plugins_pipeline 的磁盘传输测试覆盖复制、移动与冲突。 | 临时对照的完整桌面拖放未测。 |
-| T07 | history、flow-assist、lineage-and-containers、auto-layout 测试覆盖事务撤销、端口校验和泳道。 | 多选与端口反转组合主要依赖自动化。 |
+| T07 | history、flow-assist、lineage-and-containers、auto-layout 测试覆盖事务撤销、端口校验和旧泳道项目兼容。 | 多选与端口反转组合主要依赖自动化。 |
 | T08 | history、project-intelligence、canvas-acceptance-regression 覆盖配置修改、撤销及新 kernel 回读人工裁决和归属。 | 桌面重启后的完整重扫仍待实机复核。 |
 | T09 | host 工作区回读及冲突测试通过。history 覆盖不支持版本拒绝。 | Windows 原生只读临时文件保存失败且原文不变已验证。断电模拟未实施。 |
 | T10 | 临时 1,393 条目扫描、分页、搜索、缩略图基准通过。lod-scheduler 的 10,000 节点调度测试覆盖按需加载。 | 缺旧版同机基线，未测桌面拖动帧率与内存。 |

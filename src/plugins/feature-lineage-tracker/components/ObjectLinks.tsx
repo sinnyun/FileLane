@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Context } from 'cordis';
 import type { CanvasItem } from '@shared/domain';
 import { getProjectIntelligenceLike } from '../logic/intelMerge';
-import { connect, key, definitions, trace, objectLinkId } from '../logic/objectGraph';
+import { connect, key, definitions, trace, objectLinkId, removeObjectLink } from '../logic/objectGraph';
 
 export function ObjectLinks({
   ctx,
@@ -175,12 +175,10 @@ export function ObjectLinks({
             )}{' '}
             <button
               className="fl-rf-quick-pill"
-              onClick={() =>
-                ctx.canvasState.setObjectGraph({
-                  ...graph,
-                  links: graph.links.filter((e) => e !== edge),
-                })
-              }
+              onClick={()=>{
+                const live=ctx.canvasState.getState().objectGraph;
+                if(live)ctx.canvasState.setObjectGraph(removeObjectLink(live,objectLinkId(edge)));
+              }}
             >
               解除
             </button>

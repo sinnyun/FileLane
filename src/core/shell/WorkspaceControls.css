@@ -1,0 +1,111 @@
+.fl-split-handle {
+  flex: 0 0 5px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  background: var(--fl-surface);
+  display: grid;
+  place-items: center;
+}
+.fl-split-handle::before {
+  content: '';
+  width: 2px;
+  height: 28px;
+  background: var(--fl-text-muted);
+  opacity: 0.5;
+}
+.fl-split-handle[aria-orientation='horizontal'] {
+  cursor: row-resize;
+}
+.fl-split-handle[aria-orientation='horizontal']::before {
+  width: 28px;
+  height: 2px;
+}
+.fl-split-handle:is(:hover, :active, :focus-visible) {
+  background: var(--fl-accent, #508ded);
+}
+.fl-body > .fl-left-rail {
+  width: var(--fl-size-left, 236px);
+  max-width: 38%;
+}
+.fl-body > .fl-sidebar {
+  width: var(--fl-size-right, 280px);
+  transition: none;
+  max-width: 38%;
+}
+.fl-left-rail > .fl-task-panel.is-expanded {
+  flex-basis: var(--fl-size-bottom, min(256px, 48%));
+  max-height: max(0px, 100% - 126px);
+}
+.fl-bw-body > .fl-bw-sidebar {
+  width: var(--fl-size-left, clamp(190px, 16vw, 250px));
+  max-width: 38%;
+}
+.fl-bw-body > .fl-bw-preview {
+  width: var(--fl-size-right, clamp(220px, 19vw, 300px));
+  max-width: 38%;
+}
+.fl-command-menu {
+  position: relative;
+}
+.fl-command-menu summary {
+  list-style: none;
+  cursor: pointer;
+}
+.fl-command-menu > div {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 500;
+  display: grid;
+  gap: 3px;
+  min-width: 136px;
+  padding: 5px;
+  background: var(--fl-surface);
+  border: 1px solid var(--fl-border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px #0003;
+}
+.fl-command-menu > div button {
+  justify-content: flex-start;
+}
+.fl-statusbar :is(.fl-btn, .fl-select) {
+  height: 21px;
+  min-height: 0;
+  padding: 0 5px;
+  font-size: 11px;
+}
+.fl-statusbar {
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.fl-statusbar .fl-status-group {
+  gap: 10px;
+}
+.fl-bw-shell > .fl-statusbar {
+  justify-content: flex-end;
+}
+.fl-command-menu > .fl-command-popover {
+  left: auto;
+  right: 0;
+  padding: 10px;
+}
+.fl-topbar > .fl-topbar-group:first-child {
+  flex: 1 1 0;
+}
+.fl-topbar > .fl-topbar-group:last-child {
+  align-self: flex-start;
+}
+.fl-topbar .fl-toolbar-slot {
+  display: contents;
+}
+@media (max-width: 1100px) {
+  .fl-topbar .fl-btn {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  .fl-topbar .fl-topbar-group {
+    gap: 4px;
+  }
+}

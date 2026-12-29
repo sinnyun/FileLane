@@ -1,4 +1,4 @@
-import {openClassicNativeMenu,toPhysicalScreenPos} from './nativeMenu';
+import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import PlusIcon from 'kubai-icons-react/line/icons/plus';
 import XIcon from 'kubai-icons-react/line/icons/x';
@@ -282,6 +282,7 @@ export const BrowserPane = memo(function BrowserPane({
     const targetKind = targetItems.length > 0 ? 'items' : 'background';
     const { screenX, screenY } = toPhysicalScreenPos(event);
     const nextRequest: BrowserContextMenuRequest = {
+      classic: event.shiftKey,
       x: event.clientX,
       y: event.clientY,
       screenX,
@@ -290,34 +291,6 @@ export const BrowserPane = memo(function BrowserPane({
       items: targetItems,
       currentPath,
     };
-
-    if (event.shiftKey) {
-      setMenu(null);
-      void openClassicNativeMenu(
-        kernel,
-        {
-          targetKind,
-          paths: targetItems.map((it) => it.path),
-          dir: currentPath || null,
-          screenX: nextRequest.screenX,
-          screenY: nextRequest.screenY,
-          extended: true,
-        },
-        {
-          onRename:
-            targetItems.length === 1 ? () => onRenamingChange(targetItems[0]!.id) : undefined,
-          onOpenLocation: (p) => (onOpenLocation ? onOpenLocation(p) : onRevealPath(p)),
-          onRefresh,
-          onCreateFolder: currentPath ? () => onCreateFolder(currentPath) : undefined,
-          onNewFileCreated,
-        },
-      ).then((opened) => {
-        if (!opened) {
-          setMenu(nextRequest);
-        }
-      });
-      return;
-    }
 
     setMenu(nextRequest);
   };

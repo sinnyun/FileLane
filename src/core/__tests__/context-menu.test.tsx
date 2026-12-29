@@ -7,7 +7,7 @@ import { featureAutoLayoutPlugin } from '@plugins/feature-auto-layout';
 import { featureFileRelationCardPlugin } from '@plugins/feature-file-relation-card';
 import { copySelection, featureFlowAssistPlugin } from '@plugins/feature-flow-assist';
 import { featureFolderContainerPlugin } from '@plugins/feature-folder-container';
-import { featureStageWorkflowPlugin } from '@plugins/feature-stage-workflow';
+import { featureBranchPlugin } from '@plugins/feature-branch';
 import { workspaceReactFlowPlugin } from '@plugins/workspace-reactflow';
 import type { CanvasItem, CanvasRelation } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -37,11 +37,11 @@ async function bootKernel() {
   kernel.registerPlugin(workspaceReactFlowPlugin);
   kernel.registerPlugin(featureFlowAssistPlugin);
   kernel.registerPlugin(featureFolderContainerPlugin);
-  kernel.registerPlugin(featureStageWorkflowPlugin);
+  kernel.registerPlugin(featureBranchPlugin);
   kernel.registerPlugin(featureFileRelationCardPlugin);
   kernel.registerPlugin(featureAutoLayoutPlugin);
   await kernel.boot({ loadConfig: false });
-  await kernel.enablePlugin(featureStageWorkflowPlugin.manifest.id);
+  await kernel.enablePlugin(featureBranchPlugin.manifest.id);
   await kernel.enablePlugin(featureFileRelationCardPlugin.manifest.id);
   return kernel;
 }
@@ -49,7 +49,7 @@ async function bootKernel() {
 function getMenuLabels(): string[] {
   return screen
     .getAllByRole('menuitem')
-    .map((el) => el.querySelector('.fl-context-menu-item-main')?.textContent?.replace('✓', '').trim() ?? el.textContent?.trim() ?? '');
+    .map((el) => el.querySelector('.fl-context-menu-item-main, .fl-cm-item-main')?.textContent?.replace('✓', '').trim() ?? el.textContent?.trim() ?? '');
 }
 
 describe('ContextMenu context-awareness and node actions', () => {
@@ -84,11 +84,12 @@ describe('ContextMenu context-awareness and node actions', () => {
     });
     const imgLabels = getMenuLabels();
     expect(imgLabels).toContain('快速预览');
-    expect(imgLabels).toContain('复制文件路径');
-    expect(imgLabels).toContain('推进到下一阶段');
+    expect(imgLabels).toContain('复制路径');
+    expect(imgLabels).not.toContain('推进到下一阶段');
     expect(imgLabels).toContain('复制创建分支');
     expect(imgLabels).toContain('锁定');
-    expect(imgLabels).toContain('删除');
+    expect(imgLabels).toContain('从画布移除');
+    expect(imgLabels).toContain('修改节点标题');
     expect(imgLabels).not.toContain('展开压缩包');
     expect(imgLabels).not.toContain('适应内容大小');
     expect(imgLabels).not.toContain('折叠分组');
@@ -105,7 +106,7 @@ describe('ContextMenu context-awareness and node actions', () => {
     });
     const folderLabels = getMenuLabels();
     expect(folderLabels).toContain('适应内容大小');
-    expect(folderLabels).toContain('复制文件路径');
+    expect(folderLabels).toContain('复制路径');
     expect(folderLabels).not.toContain('展开压缩包');
     expect(folderLabels).not.toContain('折叠分组');
     expect(folderLabels).not.toContain('快速预览');
@@ -127,7 +128,7 @@ describe('ContextMenu context-awareness and node actions', () => {
     const archiveLabels = getMenuLabels();
     expect(archiveLabels).toContain('展开压缩包');
     expect(archiveLabels).toContain('快速预览');
-    expect(archiveLabels).toContain('复制文件路径');
+    expect(archiveLabels).toContain('复制路径');
 
     // Note: copy note content + quicklook, no copy path since sourcePath is null
     act(() => {
@@ -136,28 +137,28 @@ describe('ContextMenu context-awareness and node actions', () => {
     const noteLabels = getMenuLabels();
     expect(noteLabels).toContain('复制笔记内容');
     expect(noteLabels).toContain('快速预览');
-    expect(noteLabels).not.toContain('复制文件路径');
+    expect(noteLabels).not.toContain('复制路径');
 
     // Multi-select: batch actions, no single-node actions
     act(() => {
       kernel.ui.openContextMenu({ x: 100, y: 100, targetIds: [img.id, folder.id] });
     });
     const multiLabels = getMenuLabels();
-    expect(multiLabels).toContain('创建副本 (2)');
+    expect(multiLabels).toContain('创建节点副本');
     expect(multiLabels).toContain('排列所选项目');
     expect(multiLabels).toContain('锁定所选 (2)');
-    expect(multiLabels).toContain('删除所选 (2)');
+    expect(multiLabels).toContain('从画布移除');
     expect(multiLabels).toContain('适应内容大小');
     expect(multiLabels).not.toContain('推进到下一阶段');
     expect(multiLabels).not.toContain('复制创建分支');
     expect(multiLabels).not.toContain('快速预览');
 
-    // Blank canvas pane: swimlanes + auto layout all + select all + schema toggle (no node actions)
+    // Blank canvas pane: auto layout all + select all + schema toggle (no node actions)
     act(() => {
       kernel.ui.openContextMenu({ x: 100, y: 100, targetIds: [] });
     });
     const paneLabels = getMenuLabels();
-    expect(paneLabels).toContain('按轨道排列');
+    expect(paneLabels).not.toContain('按轨道排列');
     expect(paneLabels).toContain('排列全部节点');
     expect(paneLabels).toContain('全选节点');
     expect(paneLabels).toContain('切换 Schema 卡片');
@@ -175,7 +176,7 @@ describe('ContextMenu context-awareness and node actions', () => {
     expect(getMenuLabels()).toContain('粘贴');
   });
 
-  it('dynamically updates lock label, disables destructive actions on locked nodes, and supports final-stage disable', async () => {
+  it('dynamically updates lock label, disables destructive actions on locked nodes', async () => {
     const kernel = await bootKernel();
     activeKernel = kernel;
 
@@ -194,15 +195,14 @@ describe('ContextMenu context-awareness and node actions', () => {
     const unlockBtn = screen.getByRole('menuitem', { name: /解锁/ });
     expect(unlockBtn).toBeEnabled();
 
-    const deleteBtn = screen.getByRole('menuitem', { name: /删除/ });
+    const deleteBtn = screen.getByRole('menuitem', { name: /从画布移除/ });
+    expect(screen.getByRole('button',{name:'删除'})).toBeDisabled();
+    expect(screen.getByRole('menuitem',{name:/永久删除/})).toBeDisabled();
     expect(deleteBtn).toBeDisabled();
 
     const fitBtn = screen.getByRole('menuitem', { name: /适应内容大小/ });
     expect(fitBtn).toBeDisabled();
 
-    const advanceBtn = screen.getByRole('menuitem', { name: /推进到下一阶段/ });
-    expect(advanceBtn).toBeDisabled();
-    expect(advanceBtn).toHaveTextContent('终');
 
     // Clicking disabled delete does not remove node or close menu
     fireEvent.click(deleteBtn);
@@ -233,7 +233,11 @@ describe('ContextMenu context-awareness and node actions', () => {
     fireEvent.keyDown(window, { key: 'ArrowDown' });
     const focused = document.activeElement as HTMLButtonElement;
     expect(focused?.getAttribute('role')).toBe('menuitem');
-    expect(focused?.textContent).toContain('快速预览');
+    expect(focused?.textContent).toContain('默认程序打开');
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toContain('快速预览');
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toContain('打开方式');
 
     fireEvent.keyDown(window, { key: 'ArrowDown' });
     expect((document.activeElement as HTMLButtonElement)?.textContent).toContain('展开压缩包');
@@ -285,16 +289,16 @@ describe('ContextMenu context-awareness and node actions', () => {
       fireEvent.click(screen.getByRole('button', { name: '确定' }));
       expect(kernel.state.getState().items.get(img.id)?.title).toBe('banner.png');
 
-      // Reveal wording adapts for file vs folder and calls fs:reveal-entry
+      // Shared reveal action calls fs:reveal-entry for both files and folders
       act(() => {
         kernel.ui.openContextMenu({ x: 40, y: 40, targetIds: [img.id] });
       });
-      fireEvent.click(screen.getByRole('menuitem', { name: /在文件管理器中定位/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /在资源管理器中显示/ }));
 
       act(() => {
         kernel.ui.openContextMenu({ x: 40, y: 40, targetIds: [folder.id] });
       });
-      fireEvent.click(screen.getByRole('menuitem', { name: /在文件管理器中打开/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /在资源管理器中显示/ }));
 
       expect(revealedPaths).toEqual(['C:/assets/hero.png', 'C:/assets/refs']);
 

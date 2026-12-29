@@ -1,3 +1,6 @@
+import { fileRequest } from './canvasFileRequest';
+import { CanvasFileMenu } from './CanvasFileMenu';
+import { FileOperationsScope } from '../file-tools/FileOperations';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { CanvasItem, CanvasItemKind, CanvasRelation } from '@shared/domain';
 import type { FrontendKernel } from '../kernel/kernel';
@@ -9,6 +12,8 @@ import type {
 
 export interface ContextMenuProps {
   kernel: FrontendKernel;
+  onOpenBrowsePath?: (path: string, newTab?: boolean) => void;
+  onPromoteToProject?: (path: string) => void;
 }
 
 const MENU_WIDTH = 248;
@@ -113,7 +118,16 @@ function clampPosition(
   };
 }
 
-export function ContextMenu({ kernel }: ContextMenuProps) {
+export function ContextMenu(props: ContextMenuProps) {
+  return (
+    <FileOperationsScope kernel={props.kernel}>
+      <MenuContent {...props} />
+    </FileOperationsScope>
+  );
+}
+
+function MenuContent(props: ContextMenuProps) {
+  const { kernel } = props;
   const uiSnapshot = useSyncExternalStore(
     (listener) => kernel.ui.subscribe(listener),
     () => kernel.ui.getSnapshot(),
@@ -126,7 +140,7 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
   const items = uiSnapshot.contextMenuItems;
   const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const menuCtx = useMemo<ContextMenuContext>(() => {
+  const baseContext = useMemo<ContextMenuContext>(() => {
     if (!contextMenu) {
       return {
         targetKind: 'canvas',
@@ -159,13 +173,29 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
     };
   }, [canvasState.items, canvasState.relations, contextMenu]);
 
+  const fileTarget = useMemo(() => {
+    if (!contextMenu || baseContext.targetKind !== 'node') return null;
+    const folder = contextMenu.folderTarget;
+    if (folder && folder.epoch !== kernel.state.getDocumentEpoch()) return null;
+    return fileRequest(
+      contextMenu,
+      baseContext.items,
+      canvasState.rootPath,
+      folder ? canvasState.items.get(folder.ownerId) : undefined,
+    );
+  }, [kernel, contextMenu, baseContext, canvasState.items, canvasState.rootPath]);
+  const menuCtx = useMemo(
+    () => ({ ...baseContext, hasFileMenu: !!fileTarget }),
+    [baseContext, fileTarget],
+  );
+
   const resolvedItems = useMemo<ResolvedMenuItem[]>(() => {
-    if (!contextMenu) {
+    if (!contextMenu || (contextMenu.folderTarget && !fileTarget)) {
       return [];
     }
-    const visible = items.filter(
-      (slot) =>
-        matchesScope(slot, menuCtx.targetKind) && (slot.when ? slot.when(menuCtx) : true),
+    const slots = contextMenu.folderTarget ? (contextMenu.folderTarget.actions ?? []) : items;
+    const visible = slots.filter(
+      (slot) => matchesScope(slot, menuCtx.targetKind) && (slot.when ? slot.when(menuCtx) : true),
     );
     let prevGroup: string | null = null;
     return visible.map((slot) => {
@@ -182,13 +212,16 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
         showSeparator,
       };
     });
-  }, [contextMenu, items, menuCtx]);
+  }, [contextMenu, items, menuCtx, fileTarget]);
 
   const header = useMemo(
     () => resolveMenuHeader(menuCtx, canvasState.items),
     [canvasState.items, menuCtx],
   );
-  const isOpen = contextMenu !== null && resolvedItems.length > 0;
+  const isOpen = contextMenu !== null && !fileTarget && resolvedItems.length > 0;
+  useEffect(() => {
+    if (contextMenu && !isOpen && !fileTarget) kernel.ui.closeContextMenu();
+  }, [kernel, contextMenu, isOpen, fileTarget]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -261,18 +294,92 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
     };
   }, [isOpen, kernel]);
 
-  if (!contextMenu || resolvedItems.length === 0) {
+  if (!contextMenu || (!fileTarget && resolvedItems.length === 0)) {
     return null;
   }
 
-  const { left, top } = clampPosition(
-    contextMenu.x,
-    contextMenu.y,
-    resolvedItems,
-    header !== null,
-  );
+  const { left, top } = clampPosition(contextMenu.x, contextMenu.y, resolvedItems, header !== null);
   const hasAnyChecked = resolvedItems.some((item) => item.slot.isChecked !== undefined);
 
+  const heading = header ? (
+    <div className="fl-context-menu-header" role="presentation">
+      <span className="fl-context-menu-badge">{header.badge}</span>
+      <span className="fl-context-menu-title" title={header.title}>
+        {header.title}
+      </span>
+      {header.locked ? (
+        <span className="fl-context-menu-lock-tag" title="已锁定">
+          已锁定
+        </span>
+      ) : null}
+    </div>
+  ) : null;
+  const entries = resolvedItems.map(({ slot, label, hint, disabled, checked, showSeparator }) => (
+    <div key={slot.id} className="fl-context-menu-entry">
+      {showSeparator ? (
+        <div
+          className={fileTarget ? 'fl-cm-separator' : 'fl-context-menu-separator'}
+          role="separator"
+        />
+      ) : null}
+      <button
+        type="button"
+        role="menuitem"
+        disabled={disabled}
+        aria-disabled={disabled || undefined}
+        aria-checked={slot.isChecked ? checked : undefined}
+        className={[
+          fileTarget ? 'fl-cm-item' : 'fl-context-menu-item',
+          slot.danger ? (fileTarget ? 'is-danger' : 'fl-context-menu-item--danger') : '',
+          disabled ? 'fl-context-menu-item--disabled' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onMouseDown={(event) => {
+          event.preventDefault();
+        }}
+        onClick={() => {
+          if (disabled) {
+            return;
+          }
+          slot.onSelect(contextMenu.targetIds, menuCtx);
+          kernel.ui.closeContextMenu();
+        }}
+      >
+        <span className={fileTarget ? 'fl-cm-item-main' : 'fl-context-menu-item-main'}>
+          {hasAnyChecked ? (
+            <span className="fl-context-menu-check" aria-hidden="true">
+              {checked ? '✓' : ''}
+            </span>
+          ) : null}
+          <span>{label}</span>
+        </span>
+        {hint ? (
+          <span className={fileTarget ? 'fl-cm-hint' : 'fl-context-menu-hint'}>{hint}</span>
+        ) : null}
+      </button>
+    </div>
+  ));
+  if (fileTarget) {
+    return (
+      <CanvasFileMenu
+        {...props}
+        menu={contextMenu}
+        target={fileTarget}
+        header={heading}
+        viewActions={
+          entries.length ? (
+            <>
+              <div className="fl-cm-selection-banner">画布操作</div>
+              {entries}
+              <div className="fl-cm-separator" role="separator" />
+              <div className="fl-cm-selection-banner">文件操作</div>
+            </>
+          ) : null
+        }
+      />
+    );
+  }
   return (
     <div
       ref={menuRef}
@@ -284,60 +391,8 @@ export function ContextMenu({ kernel }: ContextMenuProps) {
         event.preventDefault();
       }}
     >
-      {header ? (
-        <div className="fl-context-menu-header" role="presentation">
-          <span className="fl-context-menu-badge">{header.badge}</span>
-          <span className="fl-context-menu-title" title={header.title}>
-            {header.title}
-          </span>
-          {header.locked ? (
-            <span className="fl-context-menu-lock-tag" title="已锁定">
-              已锁定
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-      {resolvedItems.map(({ slot, label, hint, disabled, checked, showSeparator }) => (
-        <div key={slot.id} className="fl-context-menu-entry">
-          {showSeparator ? (
-            <div className="fl-context-menu-separator" role="separator" />
-          ) : null}
-          <button
-            type="button"
-            role="menuitem"
-            disabled={disabled}
-            aria-disabled={disabled || undefined}
-            aria-checked={slot.isChecked ? checked : undefined}
-            className={[
-              'fl-context-menu-item',
-              slot.danger ? 'fl-context-menu-item--danger' : '',
-              disabled ? 'fl-context-menu-item--disabled' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            onMouseDown={(event) => {
-              event.preventDefault();
-            }}
-            onClick={() => {
-              if (disabled) {
-                return;
-              }
-              slot.onSelect(contextMenu.targetIds, menuCtx);
-              kernel.ui.closeContextMenu();
-            }}
-          >
-            <span className="fl-context-menu-item-main">
-              {hasAnyChecked ? (
-                <span className="fl-context-menu-check" aria-hidden="true">
-                  {checked ? '✓' : ''}
-                </span>
-              ) : null}
-              <span>{label}</span>
-            </span>
-            {hint ? <span className="fl-context-menu-hint">{hint}</span> : null}
-          </button>
-        </div>
-      ))}
+      {heading}
+      {entries}
     </div>
   );
 }

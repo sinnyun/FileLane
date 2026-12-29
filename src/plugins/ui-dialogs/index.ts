@@ -7,6 +7,7 @@ import {
 import { uiDialogsManifest } from './manifest';
 
 export const uiDialogsPlugin: FrontendPluginDefinition = {
+  inject: ['bridge', 'canvasState', 'ui'],
   manifest: uiDialogsManifest,
   apply(ctx) {
     ctx.effect(() => {
@@ -47,3 +48,5 @@ export { DialogsHost } from './components/DialogsHost';
 export { EdgeLabelModal, RenameModal } from './components/RenameModal';
 export type { EdgeLabelModalProps, RenameModalProps } from './components/RenameModal';
 export type { DialogState } from './types';
+
+export default uiDialogsPlugin;

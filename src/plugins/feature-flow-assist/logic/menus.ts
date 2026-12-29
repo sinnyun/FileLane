@@ -1,6 +1,5 @@
 import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, CanvasRelationKind } from '@shared/domain';
-import { IPC_COMMANDS } from '@shared/protocol';
 
 function editableDirection(relation:CanvasRelation|null){
   return !!relation && relation.kind!=='contains' &&
@@ -51,7 +50,9 @@ export function registerGraphContextMenus(ctx: Context): () => void {
     ctx.ui.registerContextMenuItem({
       id: 'rf-node-rename',
       label: '重命名',
+      resolveLabel: ({hasFileMenu})=>hasFileMenu?'修改节点标题':'重命名',
       hint: 'F2',
+      resolveHint: ({hasFileMenu})=>hasFileMenu?undefined:'F2',
       order: 13,
       group: 'edit',
       when: ({ items }) => items.length === 1,
@@ -61,59 +62,6 @@ export function registerGraphContextMenus(ctx: Context): () => void {
         if (itemId) {
           ctx.ui.openRenameDialog(itemId);
         }
-      },
-    }),
-    ctx.ui.registerContextMenuItem({
-      id: 'rf-node-reveal',
-      label: '在文件管理器中定位',
-      order: 20,
-      group: 'utility',
-      when: ({ items }) =>
-        items.length === 1 &&
-        typeof items[0]!.sourcePath === 'string' &&
-        items[0]!.sourcePath.length > 0,
-      resolveLabel: ({ items }) =>
-        items[0]?.kind === 'folder' || items[0]?.kind === 'group'
-          ? '在文件管理器中打开'
-          : '在文件管理器中定位',
-      onSelect: (targetIds) => {
-        const itemId = targetIds[0];
-        const sourcePath = itemId
-          ? ctx.canvasState.getState().items.get(itemId)?.sourcePath
-          : null;
-        if (!sourcePath) {
-          return;
-        }
-        void ctx.bridge
-          .invoke(IPC_COMMANDS.FS_REVEAL_ENTRY, { path: sourcePath })
-          .catch((err: unknown) => {
-            const msg = err instanceof Error ? err.message : String(err);
-            ctx.ui.pushToast(`无法打开文件管理器：${msg}`, 'warning', 2600);
-          });
-      },
-    }),
-    ctx.ui.registerContextMenuItem({
-      id: 'rf-node-copy-path',
-      label: '复制文件路径',
-      order: 21,
-      group: 'utility',
-      when: ({ items }) =>
-        items.length === 1 &&
-        typeof items[0]!.sourcePath === 'string' &&
-        items[0]!.sourcePath.length > 0,
-      onSelect: (targetIds) => {
-        const itemId = targetIds[0];
-        const sourcePath = itemId ? ctx.canvasState.getState().items.get(itemId)?.sourcePath : null;
-        if (!sourcePath) {
-          return;
-        }
-        void writeClipboardText(sourcePath)
-          .then(() => {
-            ctx.ui.pushToast('已复制文件路径', 'success', 1600);
-          })
-          .catch(() => {
-            ctx.ui.pushToast(`路径：${sourcePath}`, 'info', 2600);
-          });
       },
     }),
     ctx.ui.registerContextMenuItem({

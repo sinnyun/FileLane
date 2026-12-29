@@ -397,6 +397,9 @@ mod win_impl {
                 ShellTarget::One(item) => {
                     rf_win::ctxmenu::show_for_one(owner, &item, screen, extended, &[])
                 }
+                ShellTarget::Desktop(dir) => {
+                    rf_win::ctxmenu::show_for_desktop(owner, &dir, screen, extended, &[], &[])
+                }
                 ShellTarget::Background(dir) => {
                     rf_win::ctxmenu::show_for_background(owner, &dir, screen, extended, &[])
                 }

@@ -1,7 +1,14 @@
-import { useState, useSyncExternalStore, type ChangeEvent, type FocusEvent, type KeyboardEvent } from 'react';
+import {
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+} from 'react';
 import type { Context } from 'cordis';
 import type { CanvasItem } from '@shared/domain';
 import { buildInspectorViewModel, parseNumericInput } from '../logic/inspector';
+
 
 interface InspectorPanelProps {
   ctx: Context;
@@ -25,7 +32,10 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
   const [yDraft, setYDraft] = useState(String(Math.round(item.position.y)));
   const [wDraft, setWDraft] = useState(String(Math.round(item.size.width)));
   const [hDraft, setHDraft] = useState(String(Math.round(item.size.height)));
-  const [stageDraft, setStageDraft] = useState(() => readMetaString(item, 'stage'));
+  const fields = useSyncExternalStore(
+    (listener) => ctx.ui.subscribe(listener),
+    () => ctx.ui.getSnapshot().inspectorFields,
+  );
   const [tagsDraft, setTagsDraft] = useState(() => readMetaString(item, 'tags'));
   const [layersDraft, setLayersDraft] = useState(() => readMetaString(item, 'layers'));
   const [refsDraft, setRefsDraft] = useState(() => readMetaString(item, 'refs'));
@@ -83,12 +93,14 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
     }
   };
 
-  const handleKeyDown = (commit: () => void) => (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === 'Enter') {
-      e.currentTarget.blur();
-      commit();
-    }
-  };
+  const handleKeyDown =
+    (commit: () => void) =>
+    (e: KeyboardEvent<HTMLInputElement>): void => {
+      if (e.key === 'Enter') {
+        e.currentTarget.blur();
+        commit();
+      }
+    };
 
   return (
     <div className="fl-inspector-section flex flex-col gap-2.5 text-xs text-foreground">
@@ -188,29 +200,11 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
 
       <div className="flex flex-col gap-2 border-t border-border/70 pt-2.5">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          轨道与 Schema 字段
+          Schema 字段
         </span>
-        <label className="fl-inspector-field flex flex-col gap-1">
-          <span className="fl-inspector-label text-[11px] text-muted-foreground">所属轨道 (stage)</span>
-          <input
-            className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
-            type="text"
-            list="fl-inspector-track-options"
-            placeholder="例如：01 设计主题 / 02 延展设计"
-            value={stageDraft}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setStageDraft(e.target.value)}
-            onBlur={() => commitMetaField('stage', stageDraft)}
-            onKeyDown={handleKeyDown(() => commitMetaField('stage', stageDraft))}
-          />
-          <datalist id="fl-inspector-track-options">
-            <option value="00 默认空白" />
-            <option value="01 设计主题" />
-            <option value="02 延展设计" />
-            <option value="03 制作文件" />
-            <option value="04 下单文件" />
-            <option value="05 归档打包" />
-          </datalist>
-        </label>
+        {fields.map(({ id, component: Field }) => (
+          <Field key={id} ctx={ctx} item={item} commit={commitMetaField} />
+        ))}
         <label className="fl-inspector-field flex flex-col gap-1">
           <span className="fl-inspector-label text-[11px] text-muted-foreground">标签 (tags)</span>
           <input
@@ -224,7 +218,9 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
           />
         </label>
         <label className="fl-inspector-field flex flex-col gap-1">
-          <span className="fl-inspector-label text-[11px] text-muted-foreground">图层 (layers)</span>
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">
+            图层 (layers)
+          </span>
           <input
             className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
             type="text"
@@ -248,7 +244,9 @@ function SingleItemForm({ ctx, item, lodLabel, formattedSize }: SingleItemFormPr
           />
         </label>
         <label className="fl-inspector-field flex flex-col gap-1">
-          <span className="fl-inspector-label text-[11px] text-muted-foreground">导出格式 (export)</span>
+          <span className="fl-inspector-label text-[11px] text-muted-foreground">
+            导出格式 (export)
+          </span>
           <input
             className="fl-inspector-input rounded border border-input bg-popover px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
             type="text"
@@ -297,7 +295,9 @@ export function InspectorPanel({ ctx }: InspectorPanelProps) {
   if (model.mode === 'multiple') {
     return (
       <div className="fl-inspector-panel flex flex-col gap-2 text-xs text-foreground">
-        <p className="fl-inspector-summary m-0 text-muted-foreground">已选中 {model.count} 个项目</p>
+        <p className="fl-inspector-summary m-0 text-muted-foreground">
+          已选中 {model.count} 个项目
+        </p>
         <button
           type="button"
           className="fl-inspector-danger-btn cursor-pointer rounded-md border border-destructive/45 bg-destructive/15 px-2.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/25"

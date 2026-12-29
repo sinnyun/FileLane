@@ -11,7 +11,6 @@ type CancellationParams = Pick<
   | 'dragSnapCacheRef'
   | 'commitNodes'
   | 'setDropTargetFolderId'
-  | 'setHoveredSwimlaneStage'
 > & { clearPreview: () => void; clearGuides: () => void };
 
 /** React Flow owns the gesture; the committed graph is authoritative until its
@@ -25,7 +24,6 @@ export function useDragCancellation({
   clearPreview,
   clearGuides,
   setDropTargetFolderId,
-  setHoveredSwimlaneStage,
 }: CancellationParams) {
   const cancelled = useRef(false);
   const suppressedIds = useRef(new Set<string>());
@@ -74,7 +72,6 @@ export function useDragCancellation({
     clearPreview();
     clearGuides();
     setDropTargetFolderId(null);
-    setHoveredSwimlaneStage?.(null);
     const items = ctx.canvasState.getState().items;
     commitNodes(
       nodesRef.current.flatMap((node) => {
@@ -91,7 +88,6 @@ export function useDragCancellation({
     clearPreview,
     clearGuides,
     setDropTargetFolderId,
-    setHoveredSwimlaneStage,
     ctx,
     commitNodes,
     nodesRef,

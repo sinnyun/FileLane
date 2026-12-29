@@ -48,11 +48,11 @@ export function HybridPaperLayer({
       frame = 0;
       // Mirror only viewport dimensions; never allocate a full world image.
       const dpr = pixelRatio;
-      const w = Math.max(1, Math.ceil(width * dpr)),
-        h = Math.max(1, Math.ceil(height * dpr));
-      if (canvas.width !== w) canvas.width = w;
-      if (canvas.height !== h) canvas.height = h;
-      const actualDim = overlap && !!canvas.closest('.fl-rf-stage[data-isolated-lineage]');
+      const pixelsWide = Math.max(1, Math.ceil(width * dpr)),
+        pixelsHigh = Math.max(1, Math.ceil(height * dpr));
+      if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+      if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
+      const actualDim = paintDimmed && !!canvas.closest('.fl-rf-stage[data-isolated-lineage]');
       const g = canvas.getContext('2d');
       if (!g) {
         onUnavailable();
@@ -134,7 +134,7 @@ export function HybridPaperLayer({
       media.removeEventListener('change', schedule);
       probe.remove();
     };
-  }, [entries, x, y, zoom, width, height, pixelRatio, paintDimmed, onUnavailable]);
+  }, [entries, x, y, zoom, width, height, pixelRatio, overlap, paintDimmed, onUnavailable]);
   return (
     <canvas
       aria-hidden="true"

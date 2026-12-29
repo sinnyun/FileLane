@@ -5,17 +5,14 @@ export function isCollapsedContainer(item: CanvasItem | undefined): boolean {
   if (!item) {
     return false;
   }
-  return item.metadata.collapsed === true;
+  // Legacy track groups have no visible control to expand them.
+  return item.metadata.swimlane !== true && item.metadata.collapsed === true;
 }
 
 export function isContainerKind(item: CanvasItem): boolean {
   return item.kind === 'group' || item.kind === 'folder';
 }
 
-/** True when a group item is a generated swimlane track. */
-export function isSwimlaneItem(item: CanvasItem | undefined): boolean {
-  return item !== undefined && item.kind === 'group' && item.metadata.swimlane === true;
-}
 
 function buildChildrenIndex(items: ReadonlyMap<string, CanvasItem>): Map<string, string[]> {
   const childrenByParent = new Map<string, string[]>();

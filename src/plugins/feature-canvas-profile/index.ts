@@ -113,11 +113,11 @@ function createCanvasProfileApi(ctx: Context): {
 }
 
 export const featureCanvasProfilePlugin: FrontendPluginDefinition = {
+  inject: ['canvasState', 'ui'],
   manifest: featureCanvasProfileManifest,
   apply(ctx) {
     ctx.effect(() => {
       const { api, dispose } = createCanvasProfileApi(ctx);
-      ctx.provide('canvasProfile', null);
       ctx.set('canvasProfile', api);
 
       const disposeOverlay = ctx.ui.registerCanvasOverlay({
@@ -153,3 +153,5 @@ export type {
   PendingWireDrop,
   WireDropCandidate,
 } from './types';
+
+export default featureCanvasProfilePlugin;

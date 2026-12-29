@@ -16,10 +16,8 @@ import {
   computeCollapsedInfo,
   computeHiddenIds,
   computeProxiedRelations,
-  computeSwimlaneLayout,
   featureFolderContainerPlugin,
   getFolderContainerApi,
-  SWIMLANE_GROUP_PREFIX,
 } from '@plugins/feature-folder-container';
 import type { CanvasItem, CanvasRelation } from '@shared/domain';
 
@@ -257,86 +255,6 @@ describe('feature-folder-container', () => {
     kernel.dispose();
   });
 
-  it('arranges staged items into swimlane tracks via intent and removes stale tracks', async () => {
-    const kernel = new FrontendKernel();
-    kernel.registerPlugin(featureFolderContainerPlugin);
-    await kernel.boot({ loadConfig: false });
-
-    kernel.state.commitGraph({
-      upserts: [
-        makeItem('a', { title: 'a', size: { width: 100, height: 80 }, metadata: { stage: 'Draft' } }),
-        makeItem('b', { title: 'b', size: { width: 100, height: 80 }, metadata: { stage: 'Draft' } }),
-        makeItem('c', { title: 'c', size: { width: 120, height: 90 }, metadata: { stage: 'Final' } }),
-        makeItem('d', { title: 'd', size: { width: 80, height: 60 }, metadata: {} }),
-      ],
-    });
-
-    kernel.ctx.emit('intent:apply-swimlanes', { orientation: 'horizontal' });
-
-    const state = kernel.state.getState();
-    const lanes = Array.from(state.items.values()).filter(
-      (item) => item.kind === 'group' && item.metadata.swimlane === true,
-    );
-    expect(lanes.map((lane) => lane.title)).toEqual(['Draft', 'Final', 'Unassigned']);
-    expect(lanes.map((lane) => lane.id)).toEqual([
-      `${SWIMLANE_GROUP_PREFIX}Draft`,
-      `${SWIMLANE_GROUP_PREFIX}Final`,
-      `${SWIMLANE_GROUP_PREFIX}Unassigned`,
-    ]);
-
-    const draft = state.items.get('a');
-    const draft2 = state.items.get('b');
-    const final = state.items.get('c');
-    const unassigned = state.items.get('d');
-    expect(draft?.parentGroupId).toBe(`${SWIMLANE_GROUP_PREFIX}Draft`);
-    expect(draft2?.parentGroupId).toBe(`${SWIMLANE_GROUP_PREFIX}Draft`);
-    expect(final?.parentGroupId).toBe(`${SWIMLANE_GROUP_PREFIX}Final`);
-    expect(unassigned?.parentGroupId).toBe(`${SWIMLANE_GROUP_PREFIX}Unassigned`);
-    // Same lane members flow left→right, lanes stack top→bottom.
-    expect((draft2?.position.x ?? 0)).toBeGreaterThan(draft?.position.x ?? 0);
-    expect(draft2?.position.y).toBe(draft?.position.y);
-    expect((final?.position.y ?? 0)).toBeGreaterThan(draft?.position.y ?? 0);
-
-    // Pure function: vertical orientation stacks members top→bottom and lanes left→right.
-    const vertical = computeSwimlaneLayout(state.items, { orientation: 'vertical' });
-    const laneIds = vertical.lanes.map((lane) => lane.id);
-    expect(laneIds).toEqual([
-      `${SWIMLANE_GROUP_PREFIX}Draft`,
-      `${SWIMLANE_GROUP_PREFIX}Final`,
-      `${SWIMLANE_GROUP_PREFIX}Unassigned`,
-    ]);
-    const draftLane = vertical.lanes[0];
-    const finalLane = vertical.lanes[1];
-    expect(draftLane && finalLane ? finalLane.position.x : 0).toBeGreaterThan(
-      draftLane?.position.x ?? 0,
-    );
-    const vMembers = vertical.members.filter((item) => item.parentGroupId === `${SWIMLANE_GROUP_PREFIX}Draft`);
-    expect(vMembers).toHaveLength(2);
-    expect(vMembers[1] && vMembers[0] ? vMembers[1].position.y : 0).toBeGreaterThan(
-      vMembers[0]?.position.y ?? 0,
-    );
-
-    // Switching to vertical via intent deletes nothing stale (same lane ids), and
-    // removing all staged items prunes stale generated tracks.
-    kernel.ctx.emit('intent:apply-swimlanes', { orientation: 'vertical' });
-    kernel.state.commitGraph({
-      patches: [
-        { id: 'a', metadata: { ...kernel.state.getState().items.get('a')?.metadata, stage: null } },
-        { id: 'b', metadata: { ...kernel.state.getState().items.get('b')?.metadata, stage: null } },
-        { id: 'c', metadata: { ...kernel.state.getState().items.get('c')?.metadata, stage: null } },
-        { id: 'd', metadata: { ...kernel.state.getState().items.get('d')?.metadata, stage: null } },
-      ],
-    });
-    // Re-arranging after all items become Unassigned prunes the stale Draft/Final tracks.
-    kernel.ctx.emit('intent:apply-swimlanes', { orientation: 'horizontal' });
-    const after = kernel.state.getState();
-    const remainingLanes = Array.from(after.items.values()).filter(
-      (item) => item.kind === 'group' && item.metadata.swimlane === true,
-    );
-    expect(remainingLanes.map((lane) => lane.id)).toEqual([`${SWIMLANE_GROUP_PREFIX}Unassigned`]);
-
-    kernel.dispose();
-  });
 });
 
 describe('feature-file-relation-card', () => {

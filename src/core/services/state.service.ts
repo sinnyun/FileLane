@@ -16,6 +16,7 @@ import type {
 
 export interface CanvasState {
   objectGraph: WorkspaceDocument['objectGraph'];
+  extensions: WorkspaceDocument['extensions'];
   items: Map<string, CanvasItem>;
   relations: Map<string, CanvasRelation>;
   selection: Set<string>;
@@ -60,7 +61,7 @@ export type ConnectionValidator = (
   snapshot: ConnectionValidationSnapshot,
 ) => true | string;
 
-export type HistorySlice = Pick<CanvasState, 'items' | 'relations' | 'objectGraph' | 'intelligence'>;
+export type HistorySlice = Pick<CanvasState, 'items' | 'relations' | 'objectGraph' | 'intelligence' | 'extensions'>;
 
 const DEFAULT_VIEWPORT: Viewport = {
   x: 0,
@@ -140,6 +141,7 @@ function createInitialCanvasState(): CanvasState {
     isScanning: false,
     defaultRelationKind: 'link',
     objectGraph: undefined,
+    extensions: undefined,
     intelligence: null,
   };
 }
@@ -466,6 +468,8 @@ export interface GraphCommit {
   /** Positions already include the active workspace layout. */
   layoutApplied?: boolean;
   objectGraph?: WorkspaceDocument['objectGraph'];
+  /** Merge only these named extension keys, atomically with graph changes. */
+  extensions?: NonNullable<WorkspaceDocument['extensions']>;
   upserts?: CanvasItem[];
   patches?: Array<{ id: string } & Partial<CanvasItem>>;
   deletes?: string[];
@@ -481,6 +485,9 @@ interface ItemLayout {
 }
 
 export class StateService extends Service {
+  private documentEpoch = 0;
+  /** Transient identity: reopening or switching tabs invalidates outstanding UI gestures. */
+  getDocumentEpoch(): number { return this.documentEpoch; }
   readonly store: StoreApi<CanvasState>;
   readonly temporal: StoreApi<TemporalState<HistorySlice>>;
   readonly buffer: BatchDiffBuffer;
@@ -488,6 +495,8 @@ export class StateService extends Service {
   private duplicateCounter = 0;
   private replayingHistory = false;
   private itemLayout?: ItemLayout;
+  private geometryConstraints = new Map<string,(id:string)=>Pick<CanvasItem,'position'|'size'|'parentGroupId'>|undefined>();
+  private layoutExclusions = new Map<string,()=>Pick<CanvasItem,'position'|'size'>|undefined>();
   private nonViewportSnapshot: CanvasState;
   private readonly nonViewportListeners: Set<(state: CanvasState, prevState: CanvasState) => void> =
     new Set();
@@ -498,8 +507,8 @@ export class StateService extends Service {
     super(ctx, 'canvasState', true);
 
     const creator = temporal<CanvasState, [], [], HistorySlice>(() => createInitialCanvasState(), {
-      partialize: (state) => ({ items: state.items, relations: state.relations, objectGraph: state.objectGraph, intelligence: state.intelligence }),
-      equality: (past, current) => past.intelligence === current.intelligence && past.objectGraph === current.objectGraph && past.items === current.items && past.relations === current.relations,
+      partialize: (state) => ({ items: state.items, relations: state.relations, objectGraph: state.objectGraph, intelligence: state.intelligence, extensions: state.extensions }),
+      equality: (past, current) => past.intelligence === current.intelligence && past.objectGraph === current.objectGraph && past.extensions === current.extensions && past.items === current.items && past.relations === current.relations,
       limit: HISTORY_LIMIT,
     });
     const store = createStore<CanvasState>()(creator) as unknown as StoreApi<CanvasState> & {
@@ -512,8 +521,10 @@ export class StateService extends Service {
     this.buffer = new BatchDiffBuffer(
       this.store,
       {
-        beforeCommit: (previous, next, added, updated) =>
-          this.applyItemLayout(previous, next, added, updated),
+        beforeCommit: (previous, next, added, updated) => {
+          this.applyItemLayout(previous, next, added, updated);
+          this.applyGeometryConstraints(next,added,updated);
+        },
         onCommit: (added, updated, removedIds) => {
           if (added.length > 0) {
             this.ctx.emit('canvas:items-added', { items: added });
@@ -551,6 +562,7 @@ export class StateService extends Service {
         next.activeScanTaskId !== prev.activeScanTaskId ||
         next.isScanning !== prev.isScanning ||
         next.objectGraph !== prev.objectGraph ||
+        next.extensions !== prev.extensions ||
         next.intelligence !== prev.intelligence ||
         next.defaultRelationKind !== prev.defaultRelationKind;
 
@@ -783,6 +795,7 @@ export class StateService extends Service {
     const doc: WorkspaceDocument = {
       version: this.upgraded ? 2 : 1,
       ...(state.objectGraph ? {objectGraph: state.objectGraph} : {}),
+      ...(state.extensions ? {extensions: state.extensions} : {}),
       name: state.workspaceName,
       rootPath: state.rootPath,
       viewport: {
@@ -801,6 +814,7 @@ export class StateService extends Service {
 
   loadWorkspaceDocument(doc: WorkspaceDocument): void {
     if (!canOpenWorkspace(doc)) throw new Error('不支持的工作区版本');
+    this.documentEpoch++;
     this.upgraded = doc.version === 2;
     this.buffer.clearPending();
     const previousIds = Array.from(this.store.getState().items.keys());
@@ -841,6 +855,7 @@ export class StateService extends Service {
         workspaceName: doc.name,
         indexedTotalCount: cleanItems.length,
         objectGraph: doc.objectGraph,
+        extensions: doc.extensions,
         intelligence: doc.intelligence ?? null,
       });
     } finally {
@@ -857,6 +872,7 @@ export class StateService extends Service {
   }
 
   clearWorkspace(): void {
+    this.documentEpoch++;
     this.upgraded = false;
     this.buffer.clearPending();
     const existingIds = Array.from(this.store.getState().items.keys());
@@ -874,6 +890,7 @@ export class StateService extends Service {
         activeScanTaskId: null,
         isScanning: false,
         objectGraph: undefined,
+        extensions: undefined,
         intelligence: null,
       });
     } finally {
@@ -925,6 +942,43 @@ export class StateService extends Service {
     }
     for (const list of [added, updated]) {
       for (let i = 0; i < list.length; i++) list[i] = next.get(list[i]!.id)!;
+    }
+  }
+
+  /** Optional features may own a node's bounds while active. Only an atomic commit
+   * that includes that feature's extension key may change its constraints. */
+  registerGeometryConstraint(owner:string,resolve:(id:string)=>Pick<CanvasItem,'position'|'size'|'parentGroupId'>|undefined):()=>void {
+    this.geometryConstraints.set(owner,resolve);
+    return ()=>{if(this.geometryConstraints.get(owner)===resolve)this.geometryConstraints.delete(owner);};
+  }
+  registerLayoutExclusion(owner:string,region:()=>Pick<CanvasItem,'position'|'size'>|undefined):()=>void{
+    this.layoutExclusions.set(owner,region);
+    return()=>{if(this.layoutExclusions.get(owner)===region)this.layoutExclusions.delete(owner);};
+  }
+  getLayoutExclusions():Array<Pick<CanvasItem,'position'|'size'>> {
+    return [...this.layoutExclusions.values()].flatMap(resolve=>{
+      const value=resolve();return value?[value]:[];
+    });
+  }
+  isGeometryConstrained(id:string):boolean {
+    return [...this.geometryConstraints.values()].some(resolve=>Boolean(resolve(id)));
+  }
+  private applyGeometryConstraints(next: Map<string,CanvasItem>, added:CanvasItem[],updated:CanvasItem[],
+    extensions?:WorkspaceDocument['extensions']):void {
+    if(!this.geometryConstraints.size)return;
+    for(const list of [added,updated]) {
+      for(let i=0;i<list.length;i++){
+        const item=next.get(list[i]!.id);
+        if(!item)continue;
+        for(const [owner,resolve] of this.geometryConstraints){
+          if(extensions && Object.hasOwn(extensions,owner))continue;
+          const fixed=resolve(item.id);
+          if(!fixed)continue;
+          const fixedItem=item.position.x===fixed.position.x&&item.position.y===fixed.position.y&&
+            item.size.width===fixed.size.width&&item.size.height===fixed.size.height&&item.parentGroupId===fixed.parentGroupId?item:{...item,...fixed};
+          next.set(item.id,fixedItem);list[i]=fixedItem;break;
+        }
+      }
     }
   }
 
@@ -982,12 +1036,14 @@ export class StateService extends Service {
       this.applyItemLayout(state.items, nextItems, added, updated);
     }
 
-    if (!itemsChanged && !relationsChanged && !change.objectGraph) {
+    if(itemsChanged)this.applyGeometryConstraints(nextItems,added,updated,change.extensions);
+    if (!itemsChanged && !relationsChanged && !change.objectGraph && !change.extensions) {
       return { added, updated, removedIds };
     }
 
     this.store.setState({
       objectGraph: change.objectGraph ?? state.objectGraph,
+      extensions: change.extensions ? { ...state.extensions, ...change.extensions } : state.extensions,
       items: itemsChanged ? nextItems : state.items,
       relations: relationsChanged ? nextRelations : state.relations,
       selection: nextSelection ?? state.selection,
@@ -1253,7 +1309,7 @@ export class StateService extends Service {
         }),
         this.ctx.on('intent:remove-items', ({ ids }) => {
           const items = this.store.getState().items;
-          const unlockedIds = ids.filter((id) => items.get(id)?.metadata.locked !== true);
+          const unlockedIds = ids.filter((id) => items.get(id)?.metadata.locked !== true && !this.isGeometryConstrained(id));
           if (unlockedIds.length === 0) {
             return;
           }

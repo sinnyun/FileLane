@@ -13,7 +13,6 @@ import {
   pasteClipboard,
 } from '@plugins/feature-flow-assist';
 import {
-  computeSwimlaneLayout,
   featureFolderContainerPlugin,
   getFolderContainerRevision,
 } from '@plugins/feature-folder-container';
@@ -222,28 +221,7 @@ describe('ui-theme plugin and review regression fixes', () => {
     expect(Math.min(afterS1.position.y, afterS2.position.y)).toBeGreaterThanOrEqual(800);
   });
 
-  it('keeps swimlane headerSize single-axis and syncs folder-container revision on undo', async () => {
-    const items = new Map<string, CanvasItem>([
-      ['a', makeItem({ id: 'a', size: { width: 120, height: 80 }, metadata: { stage: 'Draft' } })],
-    ]);
-    const horiz = computeSwimlaneLayout(items, {
-      orientation: 'horizontal',
-      headerSize: 32,
-      padding: 16,
-      minLaneSize: 80,
-    });
-    expect(horiz.members[0]?.position).toEqual({ x: 16, y: 48 });
-    expect(horiz.lanes[0]?.size).toEqual({ width: 152, height: 144 });
-
-    const vert = computeSwimlaneLayout(items, {
-      orientation: 'vertical',
-      headerSize: 32,
-      padding: 16,
-      minLaneSize: 80,
-    });
-    expect(vert.members[0]?.position).toEqual({ x: 16, y: 48 });
-    expect(vert.lanes[0]?.size).toEqual({ width: 152, height: 144 });
-
+  it('syncs folder-container revision on undo', async () => {
     const kernel = new FrontendKernel();
     activeKernel = kernel;
     kernel.registerPlugin(featureFolderContainerPlugin);

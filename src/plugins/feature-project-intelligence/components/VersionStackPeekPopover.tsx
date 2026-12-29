@@ -7,7 +7,7 @@ type IntelligenceFileEntry = IntelligenceSnapshot['files'][number];
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { ProjectIntelligenceApi } from '../types';
 import type { CanvasFileActions } from './ProjectCanvasLayer';
-import './MaterialTrackBoard.css';
+import './ProjectIntelligence.css';
 
 const POPOVER_WIDTH = 680;
 const POPOVER_HEIGHT = 520;

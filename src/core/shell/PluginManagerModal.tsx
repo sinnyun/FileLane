@@ -120,6 +120,12 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
                     <span className="fl-plugin-name">{plugin.manifest.name}</span>
                     <span className="fl-plugin-badge">{plugin.manifest.category}</span>
                     <span className="fl-plugin-badge">v{plugin.manifest.version}</span>
+                    {plugin.status === 'waiting' && (
+                      <span className="fl-plugin-badge">等待服务 {plugin.missing.join('、')}</span>
+                    )}
+                    {plugin.status === 'starting' && (
+                      <span className="fl-plugin-badge">启动中</span>
+                    )}
                     {plugin.active && (
                       <span className="fl-plugin-badge fl-plugin-badge-active">已激活</span>
                     )}

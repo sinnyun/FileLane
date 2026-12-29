@@ -9,7 +9,6 @@ import { useWorkspaceActions } from '../workspace-reactflow/components/useWorksp
 import { createLazyThumbStore } from '../workspace-reactflow/components/workspaceHelpers';
 import { indexedEntryToPreviewItem } from '../workspace-reactflow/components/nodes/helpers';
 import { resolveFileSource } from '../workspace-reactflow/logic/fileReference';
-import { computeCanvasSwimlaneFrame, type SwimlaneFrameLayout } from '@shared/swimlanes';
 
 const child = indexedEntryToPreviewItem(
   {
@@ -42,13 +41,11 @@ it('creates a connected file on drop and undoes the entire placement together', 
   await kernel.boot({ loadConfig: false });
   const container = document.createElement('div');
   container.getBoundingClientRect = () => new DOMRect(0, 0, 900, 600);
-  const swimlaneFrameRef: { current: SwimlaneFrameLayout | null } = { current: null };
   const hook = renderHook(() =>
     useWorkspaceActions({
       ctx: kernel.ctx,
       containerRef: { current: container },
       childDragCleanupRef: { current: null },
-      swimlaneFrameRef,
       lazyThumbStore: createLazyThumbStore(),
       dropTargetFolderId: null,
       focusedContainerId: null,
@@ -109,13 +106,13 @@ it('creates a connected file on drop and undoes the entire placement together', 
     expect(kernel.state.undo()).toBe(true);
     expect(kernel.state.getState().items.size).toBe(0);
     expect(kernel.state.getState().relations.size).toBe(0);
-    swimlaneFrameRef.current = computeCanvasSwimlaneFrame(kernel.state.getState().items);
-    const inDesign = { ...point, clientX: 860, clientY: 260 };
+    const secondDrop = { ...point, clientX: 860, clientY: 260 };
     down();
-    fireEvent.pointerMove(window, inDesign);
-    fireEvent.pointerUp(window, inDesign);
+    fireEvent.pointerMove(window, secondDrop);
+    fireEvent.pointerUp(window, secondDrop);
     const placedRef = [...kernel.state.getState().items.values()].find((item) => item.metadata.isRef);
-    expect(placedRef?.metadata.stage).toBe('01 设计主题');
+    expect(placedRef).toBeDefined();
+    expect(placedRef?.metadata.stage).toBeUndefined();
   } finally {
     view.unmount();
     hook.unmount();

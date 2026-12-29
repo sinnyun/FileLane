@@ -12,7 +12,6 @@ import type { CanvasCoordinates } from '@core/services/ui.service';
 import type { Point2D } from '@shared/domain';
 import { normalizePath } from '../logic/store';
 import { WORK_STAGE_LABELS, type ProjectIntelligenceApi } from '../types';
-import { MaterialTrackBoard } from './MaterialTrackBoard';
 import { VersionStackPeekPopover } from './VersionStackPeekPopover';
 
 export interface LooseFile {
@@ -54,7 +53,6 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
   const [ghost, setGhost] = useState<(Point2D & { name: string; valid: boolean }) | null>(null);
   const cleanup = useRef<(() => void) | null>(null);
   useEffect(() => () => cleanup.current?.(), []);
-  const showTracks = api.getCanvasDisplayMode() === 'tracks';
 
   // Keep temporary references outside the saved graph and its undo history.
   const put = (file: LooseFile, point: Point2D) => {
@@ -72,7 +70,7 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
     const existing = cards.find((card) => card.relPath === file.relPath);
     const moving = event.currentTarget.hasAttribute('data-loose-file') ? existing : undefined;
     const source = event.currentTarget
-      .closest('.fl-vpeek-popover, .fl-track-file-card')
+      .closest('.fl-vpeek-popover')
       ?.getBoundingClientRect();
     let active = false;
     const inside = (e: PointerEvent, rect?: DOMRect | null) =>
@@ -183,7 +181,6 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
   };
   return (
     <>
-      {showTracks && <MaterialRegion ctx={ctx} canvas={canvas} files={files} />}
       {cards.map((card) => {
         const info = api.getFileStatus(card.relPath);
         return (
@@ -206,7 +203,7 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
               </span>
               <button
                 type="button"
-                className="fl-track-mini-btn"
+                className="fl-loose-mini-btn"
                 onClick={(e) => {
                   e.stopPropagation();
                   files.remove(card.relPath);
@@ -237,35 +234,5 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
           document.body,
         )}
     </>
-  );
-}
-
-function MaterialRegion({ ctx, canvas, files }: Required<Props> & { files: CanvasFileActions }) {
-  // Reserve a world-space area to the left of the workspace, clear of stage lanes.
-  const [right] = useState(() => {
-    let left = 0;
-    for (const item of ctx.canvasState.getState().items.values()) {
-      left = Math.min(left, item.position.x);
-    }
-    return left - 80;
-  });
-  const region = useRef<HTMLDivElement>(null);
-  const fitted = useRef(false);
-  useEffect(() => {
-    const el = region.current;
-    if (fitted.current || !el?.offsetWidth || !el.offsetHeight) return;
-    fitted.current = true;
-    // Keep the top rows readable even for very long projects.
-    canvas.fitRegion?.({
-      x: right - el.offsetWidth,
-      y: 0,
-      width: el.offsetWidth,
-      height: Math.min(el.offsetHeight, 800),
-    });
-  }, [canvas, right]);
-  return (
-    <div ref={region} className="fl-track-anchor" style={{ left: right, top: 0 }}>
-      <MaterialTrackBoard ctx={ctx} files={files} />
-    </div>
   );
 }

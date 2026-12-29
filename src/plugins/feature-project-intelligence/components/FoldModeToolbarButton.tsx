@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { ProjectIntelligenceApi } from '../types';
-import './MaterialTrackBoard.css';
+import './ProjectIntelligence.css';
 
 export interface FoldModeToolbarButtonProps {
   api: ProjectIntelligenceApi;
@@ -14,7 +14,6 @@ export function FoldModeToolbarButton({ api }: FoldModeToolbarButtonProps) {
   const enabled = api.isEnabled();
   const analyzing = api.isAnalyzing();
   const foldMode = api.getFoldMode();
-  const displayMode = api.getCanvasDisplayMode();
   const snapshot = api.getSnapshot();
   const foldedCount =
     snapshot?.folderFolds.reduce((sum, folder) => {
@@ -29,9 +28,6 @@ export function FoldModeToolbarButton({ api }: FoldModeToolbarButtonProps) {
       for (const group of folder.atlasGroups) collect(group.coverRelPath, group.memberRelPaths);
       return sum + hidden.size;
     }, 0) ?? 0;
-  const primaryCount = snapshot ? snapshot.materials.filter((m) => !m.isAuxiliary).length : 0;
-  const trackCount = primaryCount > 0 ? primaryCount : (snapshot?.materials.length ?? 0);
-
   return (
     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       <button
@@ -65,17 +61,6 @@ export function FoldModeToolbarButton({ api }: FoldModeToolbarButtonProps) {
             }}
           >
             重新分析
-          </button>
-
-          <button
-            type="button"
-            className={displayMode === 'tracks' ? 'fl-toolbar-btn is-active' : 'fl-toolbar-btn'}
-            data-testid="canvas-mode-tracks"
-            aria-pressed={displayMode === 'tracks'}
-            onClick={() => api.toggleCanvasDisplayMode()}
-            title="在画布中显示或隐藏物料轨道"
-          >
-            {trackCount > 0 ? `物料看板 (${trackCount})` : '物料看板'}
           </button>
 
           <button

@@ -1,6 +1,6 @@
 # FileLane 的 RustyFiles 集成
 
-Windows 桌面端直接依赖 [rf-win 9942fea](https://github.com/gelenmedya/rustyfiles/tree/9942fea6037a5a09a09da76aedda4dac9606a868/crates/rf-win)。Cargo.toml 固定提交，Cargo.lock 固定依赖解析结果。上游采用 MIT 许可证，安装包资源包含 RustyFiles-LICENSE.txt。
+FileLane 直接依赖 [RustyFiles 1.3.5（f64254b）](https://github.com/gelenmedya/rustyfiles/tree/f64254b4266e63ea3f983492613996b239dc37a7/crates) 的 rf-archive，Windows 桌面端还依赖 rf-win 和 rf-core。Cargo.toml 固定提交，Cargo.lock 固定依赖解析结果。上游采用 MIT 许可证，安装包资源包含 RustyFiles-LICENSE.txt。
 
 详细操作和限制见 [六阶段 Windows 文件工具](RUSTYFILES-GAPS.md)。
 

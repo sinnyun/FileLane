@@ -8,11 +8,10 @@ type VisualFrame = {
   positions: Array<{ id: string; position: Point2D }>;
   guides: AssistGuide[];
   folderId: string | null;
-  stageId: string | null;
 };
 type VisualParams = Pick<
   UseCanvasDragSyncParams,
-  'ctx' | 'setGuides' | 'setDropTargetFolderId' | 'setHoveredSwimlaneStage'
+  'ctx' | 'setGuides' | 'setDropTargetFolderId'
 >;
 
 /** Coalesce transient UI updates at the renderer's frame rate. The drag model
@@ -22,7 +21,6 @@ export function useDragVisualFrame({
   ctx,
   setGuides,
   setDropTargetFolderId,
-  setHoveredSwimlaneStage,
 }: VisualParams) {
   const pending = useRef<VisualFrame | null>(null);
   const scheduled = useRef<number | null>(null);
@@ -52,12 +50,9 @@ export function useDragVisualFrame({
         setDropTargetFolderId((current) =>
           current === latest.folderId ? current : latest.folderId,
         );
-        setHoveredSwimlaneStage?.((current) =>
-          current === latest.stageId ? current : latest.stageId,
-        );
       });
     },
-    [ctx, setGuides, setDropTargetFolderId, setHoveredSwimlaneStage],
+    [ctx, setGuides, setDropTargetFolderId],
   );
 
   return { queueVisualFrame, clearGuides };

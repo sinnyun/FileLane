@@ -1,6 +1,7 @@
 import { noteWrapperAttributes } from './notePreview';
 import { MarkerType } from '@xyflow/react';
 import type { CanvasItem, CanvasRelation, Viewport, ViewportBounds } from '@shared/domain';
+import { DEFAULT_CANVAS_EDGE_APPEARANCE, edgeDashPattern, isExplicitCanvasEdgeRoute, type CanvasEdgeAppearance } from '@shared/edgeAppearance';
 import { countChildrenByGroup } from './groups';
 import { RELATION_KIND_COLORS, relationKindToEdgeType, type RelationEdgeData } from './edgeMeta';
 import {
@@ -33,10 +34,13 @@ export interface FlowNodeRenderOptions {
   collapsed?: ReadonlyMap<string, CollapsedRenderInfo>;
   schemaCards?: ReadonlyMap<string, RelationCardModelLike>;
   relations?: ReadonlyMap<string, CanvasRelation>;
+  workbenchIds?: ReadonlySet<string>;
+  workbenchHiddenIds?: ReadonlySet<string>;
 }
 
 export interface FlowEdgeRenderOptions {
   lineage?: LineageView;
+  appearance?: CanvasEdgeAppearance;
 }
 
 /**
@@ -111,7 +115,8 @@ export function toFlowNodes(
   const groups: CanvasItem[] = [];
   const rest: CanvasItem[] = [];
   for (const item of items.values()) {
-    if (hiddenIds?.has(item.id) || item.metadata.swimlane === true) {
+    if (options?.workbenchHiddenIds?.has(item.id) ||
+      (!options?.workbenchIds?.has(item.id) && hiddenIds?.has(item.id)) || item.metadata.swimlane === true) {
       continue;
     }
     if (item.kind === 'group' || item.kind === 'folder') {
@@ -228,7 +233,8 @@ export function toFlowNodes(
     const collapsedInfo = collapsed?.get(item.id);
     const role = lineage ? lineageNodeRole(lineage, item.id) : null;
     const opacity = lineage ? lineageNodeOpacity(lineage, item.id) : 1;
-    const schemaModel = schemaCards?.get(item.id);
+    const inWorkbench = options?.workbenchIds?.has(item.id) === true;
+    const schemaModel = inWorkbench ? undefined : schemaCards?.get(item.id);
     const schema: SchemaCardLayout | undefined = schemaModel
       ? buildSchemaCardLayout(schemaModel)
       : undefined;
@@ -257,8 +263,8 @@ export function toFlowNodes(
       width,
       height,
       selected: selection.has(item.id),
-      draggable: !isLocked,
-      deletable: !isLocked,
+      draggable: !isLocked && !inWorkbench,
+      deletable: !isLocked && !inWorkbench,
       zIndex: item.zIndex,
       ...(item.kind === 'note' ? { ariaLabel: item.title, domAttributes: noteWrapperAttributes(item) } : {}),
       style: {
@@ -403,7 +409,8 @@ export function withPreservedMeasured(
  * - `derived`   → `orthogonal` (RealFlow orthogonal A* around nodes)
  *
  * Pass `forceType` to override the mapping (e.g. the "Smart routing" toggle
- * off → `'smoothstep'`).
+ * off → `'smoothstep'`). An explicit project appearance takes precedence, but
+ * does not change relation data or their semantic color, port, marker, or ID.
  */
 export function toFlowEdges(
   relations: ReadonlyMap<string, CanvasRelation>,
@@ -411,13 +418,17 @@ export function toFlowEdges(
   options?: FlowEdgeRenderOptions,
 ): CanvasFlowEdge[] {
   const lineage = options?.lineage;
+  const appearance = options?.appearance ?? DEFAULT_CANVAS_EDGE_APPEARANCE;
+  const explicitRoute = isExplicitCanvasEdgeRoute(appearance.route) ? appearance.route : undefined;
+  const dash = edgeDashPattern(appearance);
   const edges: CanvasFlowEdge[] = [];
   for (const relation of relations.values()) {
-    const type = forceType ?? relationKindToEdgeType(relation.kind);
+    const type = explicitRoute ? 'appearance' : forceType ?? relationKindToEdgeType(relation.kind);
     const data: RelationEdgeData = {
       kind: relation.kind,
       relationId: relation.id,
       label: relation.label,
+      ...(explicitRoute ? { appearanceRoute: explicitRoute } : {}),
     };
     const color = RELATION_KIND_COLORS[relation.kind] ?? '#7c8599';
     const opacity = lineage ? lineageRelationOpacity(lineage, relation.id) : 1;
@@ -433,6 +444,7 @@ export function toFlowEdges(
       style: {
         stroke: color,
         strokeWidth: 1.75,
+        ...(dash ? { strokeDasharray: dash } : {}),
         ...(opacity < 1 ? { opacity } : {}),
       },
       markerEnd: { ...EDGE_MARKER_END },

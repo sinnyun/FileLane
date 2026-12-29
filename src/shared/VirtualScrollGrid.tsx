@@ -29,6 +29,8 @@ export interface VirtualScrollGridProps<T> {
   onVisibleItemsChange?: (visibleItems: readonly T[]) => void;
   onViewportStatsChange?: (stats: VirtualViewportStats) => void;
   onEndReached?: () => void;
+  initialScrollTop?: number;
+  onScrollTopChange?: (top:number)=>void;
 }
 
 /**
@@ -51,12 +53,15 @@ export function VirtualScrollGrid<T>({
   onVisibleItemsChange,
   onViewportStatsChange,
   onEndReached,
+  initialScrollTop,
+  onScrollTopChange,
 }: VirtualScrollGridProps<T>) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   const lastEndCountRef = useRef(-1);
+  const restoreTop=useRef(initialScrollTop??0);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -108,12 +113,25 @@ export function VirtualScrollGrid<T>({
     setScrollTop(el.scrollTop);
   }, [items.length, revealIndex, rowHeight, rowStride, safeCols, viewportHeight]);
 
+  useLayoutEffect(()=>{
+    const el=containerRef.current;
+    if(!el||!restoreTop.current||!viewportHeight||!items.length)return;
+    const max=Math.max(0,totalHeight-viewportHeight);
+    const target=restoreTop.current;
+    el.scrollTop=Math.min(target,max);setScrollTop(el.scrollTop);
+    if(max>=target){restoreTop.current=0;}
+    else if(onEndReached&&lastEndCountRef.current!==items.length){
+      lastEndCountRef.current=items.length;onEndReached();
+    }else if(!onEndReached){restoreTop.current=0;onScrollTopChange?.(el.scrollTop);}
+  },[items.length,totalHeight,viewportHeight,onEndReached,onScrollTopChange]);
+
   const handleScroll = useCallback(() => {
     const el = containerRef.current;
     if (!el) {
       return;
     }
     setScrollTop(el.scrollTop);
+    if(!restoreTop.current)onScrollTopChange?.(el.scrollTop);
     if (
       onEndReached &&
       items.length > 0 &&
@@ -123,7 +141,7 @@ export function VirtualScrollGrid<T>({
       lastEndCountRef.current = items.length;
       onEndReached();
     }
-  }, [items.length, onEndReached, rowStride]);
+  }, [items.length, onEndReached, rowStride,onScrollTopChange]);
 
   const { startIndex, endIndex, offsetY, visibleCount, remaining, atEnd } = useMemo(() => {
     if (items.length === 0) {

@@ -1,0 +1,7 @@
+/* Keep the route and dash switch together, independent of canvas geometry. */
+.fl-edge-appearance-toolbar,.fl-edge-appearance-toolbar label {
+  display:inline-flex;align-items:center;gap:4px;white-space:nowrap;
+}
+.fl-edge-appearance-toolbar label > span {font-size:12px;color:var(--muted-foreground,var(--fl-muted));}
+.fl-edge-appearance-toolbar select {min-inline-size:92px;}
+.fl-edge-appearance-toolbar button {min-inline-size:58px;justify-content:center;}

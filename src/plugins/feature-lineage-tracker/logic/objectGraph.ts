@@ -55,6 +55,24 @@ export function connect(
   return { ...graph, paths, links: [...links, edge] };
 }
 
+/** Edit a manual relationship by its existing identity, never by display name. */
+export function updateObjectLink(graph:ObjectGraph,relationId:string,patch:{type?:string;label?:string|null;reverse?:boolean}):ObjectGraph|null{
+  const current=graph.links.find(edge=>objectLinkId(edge)===relationId);
+  if(!current)return null;
+  const type=patch.type??current.type;
+  const from=patch.reverse?current.to:current.from,to=patch.reverse?current.from:current.to;
+  if(!definitions.some(d=>d.type===type)||graph.links.some(edge=>edge!==current&&edge.type===type&&
+      ((edge.from===from&&edge.to===to)||(type==='link'&&edge.from===to&&edge.to===from))))return null;
+  const label=patch.label===undefined?current.label:patch.label;
+  if(type===current.type&&from===current.from&&to===current.to&&label===current.label)return graph;
+  return {...graph,links:graph.links.map(edge=>edge===current?{...edge,id:edge.id??crypto.randomUUID(),from,to,type,
+    ...(patch.label!==undefined?{label}:{})}:edge)};
+}
+export function removeObjectLink(graph:ObjectGraph,relationId:string):ObjectGraph{
+  const links=graph.links.filter(edge=>objectLinkId(edge)!==relationId);
+  return links.length===graph.links.length?graph:{...graph,links};
+}
+
 export function trace(
   graph: ObjectGraph,
   path: string,

@@ -120,6 +120,8 @@ pub struct WorkspaceDocument {
     pub base_saved_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object_graph: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extensions: Option<serde_json::Map<String, serde_json::Value>>,
     pub version: u32,
     pub name: String,
     pub root_path: Option<String>,

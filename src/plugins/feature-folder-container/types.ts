@@ -70,41 +70,4 @@ export interface FolderContainerChangePayload {
   changedId: string | null;
 }
 
-/** Layout options for the swimlane grid derived from item metadata. */
-export interface SwimlaneOptions {
-  /** `horizontal`: lanes stacked top→bottom, members flow left→right. */
-  orientation?: 'horizontal' | 'vertical';
-  /** Metadata key that carries the lane key (default `stage`). */
-  laneKey?: string;
-  /** Explicit ordering of lane keys; unknown keys sort after and "Unassigned" last. */
-  laneOrder?: string[];
-  /** When true, materialize lanes for all `laneOrder` keys even if empty. */
-  includeEmptyLanes?: boolean;
-  /** When true, top-level folder items are also arranged into matching lanes. */
-  includeFolders?: boolean;
-  /** Optional lane resolver overriding the metadata lookup. */
-  resolveLane?: (item: CanvasItem) => string;
-  nodeGap?: number;
-  laneGap?: number;
-  headerSize?: number;
-  padding?: number;
-  minLaneSize?: number;
-  minLaneWidth?: number;
-  minLaneHeight?: number;
-  /** World origin of the first lane. */
-  origin?: Point2D;
-}
-
-export interface SwimlaneResult {
-  /** Materialized lane container items (`metadata.swimlane === true`). */
-  lanes: CanvasItem[];
-  /** Member items repositioned into their lane. */
-  members: CanvasItem[];
-  /** Map of lane key → generated lane item id. */
-  laneIdsByKey: Map<string, string>;
-}
-
-export const DEFAULT_LANE_GAP = 32;
-export const DEFAULT_LANE_HEADER = 36;
-
 export type { CanvasItem, CanvasRelation };

@@ -1,34 +1,18 @@
-import { createElement } from 'react';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
-import { ThemeQuickToggle } from './components/ThemeQuickToggle';
 import { ThemeSettingsPanel } from './components/ThemeSettingsPanel';
 import { createThemeController, disposeThemeController } from './logic/controller';
 import { uiThemeManifest } from './manifest';
 
 export const uiThemePlugin: FrontendPluginDefinition = {
+  inject: ['ui'],
   manifest: uiThemeManifest,
   settings: { title: '外观', order: 10, component: ThemeSettingsPanel },
   apply(ctx) {
     ctx.effect(() => {
       const api = createThemeController(ctx);
-      ctx.provide('theme', null);
       ctx.set('theme', api);
 
-      const disposers: Array<() => void> = [
-        ctx.ui.registerToolbarAction({
-          id: 'ui-theme-switcher',
-          label: '主题',
-          order: 85,
-          render: () => createElement(ThemeQuickToggle, { ctx }),
-        }),
-      ];
-
-      return () => {
-        for (const dispose of disposers) {
-          dispose();
-        }
-        disposeThemeController(ctx);
-      };
+      return () => disposeThemeController(ctx);
     });
   },
 };
@@ -63,3 +47,5 @@ export type {
   ThemeServiceApi,
   ThemeTokens,
 } from './types';
+
+export default uiThemePlugin;

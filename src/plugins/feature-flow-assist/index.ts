@@ -13,6 +13,7 @@ import { registerConnectionValidation } from './logic/validation';
 import { featureFlowAssistManifest } from './manifest';
 
 export const featureFlowAssistPlugin: FrontendPluginDefinition = {
+  inject: ['assist', 'bridge', 'canvasState', 'ui'],
   manifest: featureFlowAssistManifest,
   apply(ctx) {
     ctx.effect(() => {
@@ -28,8 +29,8 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
           order: 10,
           group: 'edit',
           when: ({ targetIds }) => targetIds.length > 0,
-          resolveLabel: ({ targetIds }) =>
-            targetIds.length > 1 ? `创建副本 (${targetIds.length})` : '创建副本',
+          resolveLabel: ({ targetIds, hasFileMenu }) =>
+            hasFileMenu ? '创建节点副本' : targetIds.length > 1 ? `创建副本 (${targetIds.length})` : '创建副本',
           onSelect: (targetIds) => {
             if (targetIds.length === 0) {
               return;
@@ -69,12 +70,13 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
           id: 'flow-assist-delete',
           label: '删除',
           hint: 'Del',
+          resolveHint: ({hasFileMenu})=>hasFileMenu?undefined:'Del',
           order: 90,
           group: 'danger',
           danger: true,
           when: ({ targetIds }) => targetIds.length > 0,
-          resolveLabel: ({ targetIds }) =>
-            targetIds.length > 1 ? `删除所选 (${targetIds.length})` : '删除',
+          resolveLabel: ({ targetIds, hasFileMenu }) =>
+            hasFileMenu ? '从画布移除' : targetIds.length > 1 ? `删除所选 (${targetIds.length})` : '删除',
           isDisabled: ({ items }) =>
             items.length > 0 && items.every((item) => item.metadata.locked === true),
           onSelect: (targetIds) => {
@@ -153,3 +155,5 @@ export type {
 } from './types';
 
 export { unwrapService } from './logic/services';
+
+export default featureFlowAssistPlugin;

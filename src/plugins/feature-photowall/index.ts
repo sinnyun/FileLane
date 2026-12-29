@@ -6,10 +6,7 @@ import SearchIcon from 'kubai-icons-react/line/icons/search';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { FolderImportModal } from './components/FolderImportModal';
 import { OmniSearchModal } from './components/OmniSearchModal';
-import {
-  createPhotoWallController,
-  disposePhotoWallController,
-} from './logic/controller';
+import { createPhotoWallController, disposePhotoWallController } from './logic/controller';
 import {
   DEFAULT_GRID_COLUMNS,
   archiveEntryToCanvasItem,
@@ -38,6 +35,7 @@ function renderToolbarButton(
 }
 
 export const featurePhotowallPlugin: FrontendPluginDefinition = {
+  inject: ['bridge', 'canvasState', 'ui'],
   manifest: featurePhotowallManifest,
   apply(ctx) {
     const controller = createPhotoWallController(ctx);
@@ -84,7 +82,11 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
         // If the active workspace already owns this project root (e.g. background
         // thumbnail prewarm in Project Mode after user removed/reorganized nodes),
         // do not spawn an unsolicited duplicate root folder node.
-        if (state.rootPath && normalizePathKey(state.rootPath) === normalizePathKey(rootPath) && state.items.size > 0) {
+        if (
+          state.rootPath &&
+          normalizePathKey(state.rootPath) === normalizePathKey(rootPath) &&
+          state.items.size > 0
+        ) {
           return { matchedProjectRoot: true };
         }
         const containerIndex = createdRoots.size;
@@ -163,7 +165,7 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
               '搜索',
               SearchIcon,
               () => {
-                controller.toggleSearch();
+                ctx.ui.executeCommand('photowall-search');
               },
               '全局搜索 (Alt+Space / Ctrl+K)',
             ),
@@ -271,21 +273,16 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
         }),
       );
 
-      const handleKeyDown = (event: KeyboardEvent): void => {
-        const isAltSpace = event.altKey && event.code === 'Space';
-        const isCtrlK = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k';
-        if (isAltSpace || isCtrlK) {
-          event.preventDefault();
-          controller.toggleSearch();
-        }
-      };
-
-      if (typeof window !== 'undefined') {
-        window.addEventListener('keydown', handleKeyDown);
-        disposers.push(() => {
-          window.removeEventListener('keydown', handleKeyDown);
-        });
-      }
+      disposers.push(
+        ctx.ui.registerCommand({
+          id: 'photowall-search',
+          label: '全局搜索',
+          matches: (event) =>
+            (event.altKey && event.code === 'Space') ||
+            ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k'),
+          execute: () => controller.toggleSearch(),
+        }),
+      );
 
       return () => {
         for (const dispose of disposers) {
@@ -296,3 +293,5 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
     });
   },
 };
+
+export default featurePhotowallPlugin;

@@ -19,7 +19,8 @@ export function canOpenWorkspace(doc: WorkspaceDocument): boolean {
     ) ||
     new Set(doc.items.map((item) => item.id)).size !== doc.items.length ||
     new Set(doc.relations.map((edge) => edge.id)).size !== doc.relations.length ||
-    !doc.viewport?.bounds
+    !doc.viewport?.bounds ||
+    (doc.extensions !== undefined && (!doc.extensions || typeof doc.extensions!=='object' || Array.isArray(doc.extensions)))
   )
     return false;
   const graph = doc.objectGraph;

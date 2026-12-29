@@ -6,6 +6,24 @@ const norm = (p: string) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerC
 const dir = (p: string) => norm(p).split('/').slice(0, -1).join('/');
 const leaf = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
+/** Optional feature state must follow the same confirmed disk mapping in live and
+ * historical documents. Register against the underlying store, not a context's
+ * Cordis service proxy. The callbacks are pure: no disk access or state writes. */
+export interface DiskHistoryRebaseContext {
+  readonly before:Partial<HistorySlice>;
+  readonly after:Partial<HistorySlice>;
+  readonly rewritePath:(path:string)=>string;
+}
+type DiskHistoryRebaser=(context:DiskHistoryRebaseContext)=>Partial<HistorySlice>;
+const diskHistoryRebasers=new WeakMap<object,Map<string,DiskHistoryRebaser>>();
+export function registerDiskHistoryRebaser(state:StateService,owner:string,rebase:DiskHistoryRebaser):()=>void {
+  const key=state.store;
+  let entries=diskHistoryRebasers.get(key);
+  if(!entries){entries=new Map();diskHistoryRebasers.set(key,entries);}
+  entries.set(owner,rebase);
+  return ()=>{if(entries?.get(owner)===rebase)entries.delete(owner);};
+}
+
 function diskPathMapper(changes: DiskChange[]) {
   const map = new Map(changes.map((c) => [norm(c.from), c.to]));
   return function rewrite(path: string) {
@@ -42,6 +60,8 @@ export function diskPatches(
     if (path !== old) {
       if (path) {
         patch.sourcePath = path;
+        // A successfully reported disk move/rename confirms the new target.
+        if (changed.has(norm(old))) metadata.diskMissing = false;
         if (item.title === leaf(old)) patch.title = leaf(path);
         if (dir(old) !== dir(path) && changed.has(norm(old))) {
           if (item.parentGroupId && items.get(item.parentGroupId)?.kind === 'folder')
@@ -154,7 +174,11 @@ export function syncDisk(
       )
         intelligence = { ...intelligence, overrides: updated, expandedFoldKeys, separateMembers };
     }
-    return { items, objectGraph, intelligence, relations: slice.relations };
+    let result:Partial<HistorySlice> = { ...slice, items, objectGraph, intelligence, relations: slice.relations };
+    if(changes.length)for(const rebaser of diskHistoryRebasers.get(state.store)?.values()??[]){
+      result=rebaser({before:slice,after:result,rewritePath:rewrite});
+    }
+    return result;
   };
   // Disk changes already happened. Canvas undo must never point back to the old disk location.
   const history = state.temporal.getState();
@@ -168,7 +192,18 @@ export function syncDisk(
       });
     const graph = diskPatches(live.items, changes, refresh, alreadyRefreshed);
     if (next.objectGraph !== live.objectGraph) graph.objectGraph = next.objectGraph;
-    if (graph.patches?.length || graph.objectGraph) state.commitGraph(graph);
+    const extensionUpdates=Object.fromEntries(Object.entries(next.extensions??{}).filter(
+      ([owner,value])=>value!==live.extensions?.[owner],
+    ));
+    if(Object.keys(extensionUpdates).length){
+      graph.extensions=extensionUpdates;
+      // The feature rebased its geometry in the same history slice. Applying
+      // the ordinary auto-layout to these results would desynchronize the tree.
+      graph.layoutApplied=true;
+      graph.upserts=[...(next.items??live.items)].filter(([id,item])=>item!==live.items.get(id)).map(([,item])=>item);
+      graph.patches=undefined;
+    }
+    if (graph.patches?.length || graph.upserts?.length || graph.objectGraph || graph.extensions) state.commitGraph(graph);
     if (next.intelligence !== undefined && next.intelligence !== live.intelligence)
       state.setIntelligenceConfig(next.intelligence);
   } finally {

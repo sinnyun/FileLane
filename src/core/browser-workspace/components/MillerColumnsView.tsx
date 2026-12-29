@@ -1,4 +1,4 @@
-import {openClassicNativeMenu,toPhysicalScreenPos} from './nativeMenu';
+import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import ChevronRightIcon from 'kubai-icons-react/line/icons/chevron-right';
 import FileIcon from 'kubai-icons-react/line/icons/file';
@@ -141,6 +141,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     const targetKind = targetItems.length > 0 ? 'items' : 'background';
     const { screenX, screenY } = toPhysicalScreenPos(event);
     const nextRequest: BrowserContextMenuRequest = {
+      classic: event.shiftKey,
       x: event.clientX,
       y: event.clientY,
       screenX,
@@ -149,33 +150,6 @@ export const MillerColumnsView = memo(function MillerColumnsView({
       items: targetItems,
       currentPath: colPath,
     };
-
-    if (event.shiftKey) {
-      setMenu(null);
-      void openClassicNativeMenu(
-        kernel,
-        {
-          targetKind,
-          paths: targetItems.map((it) => it.path),
-          dir: colPath || null,
-          screenX: nextRequest.screenX,
-          screenY: nextRequest.screenY,
-          extended: true,
-        },
-        {
-          onRename: item && onRenameRequest ? () => onRenameRequest(item) : undefined,
-          onOpenLocation: (p) => (onOpenLocation ? onOpenLocation(p) : onRevealPath?.(p)),
-          onRefresh,
-          onCreateFolder: colPath ? () => onCreateFolder(colPath) : undefined,
-          onNewFileCreated,
-        },
-      ).then((opened) => {
-        if (!opened) {
-          setMenu(nextRequest);
-        }
-      });
-      return;
-    }
 
     setMenu(nextRequest);
   };

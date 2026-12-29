@@ -20,12 +20,12 @@ it('固定一个物料视图后另一处继续跟随，复核筛选互不影响'
   const view = () => (
     <>
       <MaterialDetails api={api} snapshot={snapshot} />
-      <MaterialDetails api={api} snapshot={snapshot} floating />
+      <MaterialDetails api={api} snapshot={snapshot} bottom />
     </>
   );
   const { container, rerender, unmount } = render(view());
   const [left, right] = Array.from(container.querySelectorAll('details')).map((el) => {
-    fireEvent.click(el.querySelector('summary')!);
+    if (!el.open) fireEvent.click(el.querySelector('summary')!);
     return within(el);
   });
   fireEvent.click(await left.findByText('固定此物料'));
@@ -57,31 +57,31 @@ it('restores independent material preferences for each project and view', async 
   } as unknown as IntelligenceSnapshot;
   const view = render(
     <>
-      <MaterialDetails api={api} snapshot={snapshot} floating />
+      <MaterialDetails api={api} snapshot={snapshot} />
       <MaterialDetails api={api} snapshot={snapshot} bottom />
     </>,
   );
-  const [board, bottom] = Array.from(view.container.querySelectorAll('details')).map((el) =>
+  const [sidebar, bottom] = Array.from(view.container.querySelectorAll('details')).map((el) =>
     within(el),
   );
-  fireEvent.click(board!.getByText(/物料详情/));
-  fireEvent.click(await board!.findByText('固定此物料'));
-  fireEvent.click(board!.getByRole('checkbox'));
+  fireEvent.click(sidebar!.getByText(/物料详情/));
+  fireEvent.click(await sidebar!.findByText('固定此物料'));
+  fireEvent.click(sidebar!.getByRole('checkbox'));
   fireEvent.click(bottom!.getByText('按路径排序'));
   view.unmount();
   selected = '背面';
   const reopened = render(
     <>
-      <MaterialDetails api={api} snapshot={snapshot} floating />
+      <MaterialDetails api={api} snapshot={snapshot} />
       <MaterialDetails api={api} snapshot={snapshot} bottom />
     </>,
   );
-  const [board2, bottom2] = Array.from(reopened.container.querySelectorAll('details')).map((el) =>
+  const [sidebar2, bottom2] = Array.from(reopened.container.querySelectorAll('details')).map((el) =>
     within(el),
   );
-  expect(board2!.getByText(/已固定.*正面/)).toBeTruthy();
-  fireEvent.click(board2!.getByText(/已固定/));
-  expect(((await board2!.findByRole('checkbox')) as HTMLInputElement).checked).toBe(true);
+  expect(sidebar2!.getByText(/已固定.*正面/)).toBeTruthy();
+  fireEvent.click(sidebar2!.getByText(/已固定/));
+  expect(((await sidebar2!.findByRole('checkbox')) as HTMLInputElement).checked).toBe(true);
   expect(bottom2!.getByText(/物料详情.*背面/)).toBeTruthy();
   expect(bottom2!.getByText('恢复顺序')).toBeTruthy();
   reopened.unmount();

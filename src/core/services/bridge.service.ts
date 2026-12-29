@@ -99,9 +99,13 @@ export class BridgeService extends Service {
     }
 
     if (this.isTauri()) {
+      // These two Rust handlers deserialize unit (`(): null`), not an empty map.
+      // Keep all other command payload formats unchanged.
+      const isUnit = command === IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG ||
+        command === IPC_COMMANDS.HOST_GET_INFO;
       return tauriInvoke<IpcCommandMap[K]['response']>('ipc_invoke', {
         command,
-        payload: request ?? {},
+        payload: isUnit ? null : request ?? {},
       });
     }
 

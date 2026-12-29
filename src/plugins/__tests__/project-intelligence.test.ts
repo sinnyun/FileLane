@@ -7,7 +7,6 @@ import {
   DeliveryModal,
   IntelligenceResultsPanel,
   MaterialProgressList,
-  MaterialTrackBoard,
   VersionStackPeekPopover,
   computeFolderView,
   featureProjectIntelligencePlugin,
@@ -188,7 +187,7 @@ describe('feature-project-intelligence', () => {
     expect(api?.getRuleModalTarget()?.folderRelPath).toBe('0');
     api?.closeRuleModal();
     expect(api?.getRuleModalTarget()).toBeNull();
-    expect(kernel.ui.getSnapshot().canvasOverlays.find((o) => o.id.includes('track-board'))?.space).toBe('world');
+    expect(kernel.ui.getSnapshot().canvasOverlays.find((o) => o.id.includes('version-preview'))?.space).toBe('world');
     expect(kernel.ui.getSnapshot().leftTreeTabs).toEqual([]);
 
     await kernel.disablePlugin(featureProjectIntelligencePlugin.manifest.id);
@@ -591,159 +590,7 @@ describe('feature-project-intelligence', () => {
     kernel.dispose();
   });
 
-  it('renders MaterialTrackBoard as stage swimlanes with material highlight chips, context menu, and merge', async () => {
-    const kernel = new FrontendKernel();
-    kernel.registerPlugin(featureProjectIntelligencePlugin);
-    await kernel.boot({ loadConfig: false });
-
-    const invokeSpy = vi.spyOn(kernel.bridge, 'invoke');
-    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
-    const snap = makeSnapshot();
-    snap.files.push({
-      id: 'f2',
-      relPath: '平面设计文件/102-海报.psd',
-      folderRelPath: '平面设计文件',
-      name: '102-海报.psd',
-      ext: 'psd',
-      size: 2000,
-      mtimeMs: 300,
-      firstSeenMs: 200,
-      stage: 'design',
-      policy: 'full',
-      core: '海报',
-      code: '102',
-      version: 0,
-      procs: [],
-      spec: null,
-      isBackup: false,
-      isNoise: false,
-      isPackage: false,
-      materials: ['海报'],
-      materialEvidence: '文件名',
-      delivered: false,
-      needsReview: false,
-    });
-    snap.materials = [
-      {
-        name: '拱门',
-        code: '101',
-        isAuxiliary: false,
-        subMaterials: [],
-        fileCount: 1,
-        hasDesign: false,
-        hasProduction: true,
-        hasOrder: false,
-        delivered: true,
-        needsReview: false,
-        latestDesignRelPath: null,
-        latestProductionRelPath: '平面设计文件/制作文件/101-拱门-制作文件.cdr',
-        latestOrderRelPath: null,
-        fileRelPaths: ['平面设计文件/制作文件/101-拱门-制作文件.cdr'],
-        branches: [],
-      },
-      {
-        name: '海报',
-        code: '102',
-        isAuxiliary: false,
-        subMaterials: [],
-        fileCount: 1,
-        hasDesign: true,
-        hasProduction: false,
-        hasOrder: false,
-        delivered: false,
-        needsReview: false,
-        latestDesignRelPath: '平面设计文件/102-海报.psd',
-        latestProductionRelPath: null,
-        latestOrderRelPath: null,
-        fileRelPaths: ['平面设计文件/102-海报.psd'],
-        branches: [],
-      },
-    ];
-    snap.aliasSuggestions = [
-      {
-        sourceName: '门头',
-        targetName: '拱门',
-        reason: '常见同义词',
-        score: 90,
-      },
-    ];
-    api.setSnapshot(snap);
-
-    // Hidden while in spatial mode
-    const { rerender } = render(createElement(MaterialTrackBoard, { ctx: kernel.ctx }));
-    expect(screen.queryByTestId('material-track-board')).not.toBeInTheDocument();
-
-    // Switch to track board mode
-    act(() => {
-      api.setCanvasDisplayMode('tracks');
-    });
-    rerender(createElement(MaterialTrackBoard, { ctx: kernel.ctx }));
-    expect(screen.getByTestId('material-track-board')).toBeInTheDocument();
-    expect(screen.getByText('拱门')).toBeInTheDocument();
-    expect(screen.getByText('101-拱门-制作文件.cdr')).toBeInTheDocument();
-    expect(document.querySelector('[data-track-stage="design"]')).not.toBeNull();
-    expect(document.querySelector('[data-track-stage="production"]')).not.toBeNull();
-    expect(document.querySelector('[data-track-stage="order"]')).not.toBeNull();
-
-    // Material chip highlights matching cards and dims non-matching ones
-    fireEvent.click(screen.getByRole('button', { name: '拱门' }));
-    expect(api.getFolderView('P:/Huawei/平面设计文件/制作文件')?.lensMatchedRelPaths.has(snap.files[0]!.relPath)).toBe(true);
-    const fileCard = screen
-      .getByText('101-拱门-制作文件.cdr')
-      .closest('[data-track-file="平面设计文件/制作文件/101-拱门-制作文件.cdr"]')!;
-    const posterCard = screen
-      .getByText('102-海报.psd')
-      .closest('[data-track-file="平面设计文件/102-海报.psd"]')!;
-    expect(fileCard).toHaveClass('is-highlighted');
-    expect(posterCard).toHaveClass('is-dimmed');
-
-    // Click chip again clears highlight
-    fireEvent.click(screen.getByRole('button', { name: '拱门' }));
-    expect(api.getActiveMaterialLens()).toBeNull();
-    expect(posterCard).not.toHaveClass('is-dimmed');
-
-    // Click file card inspects it for bottom lineage
-    fireEvent.click(fileCard);
-    expect(api.getInspectedFileRelPath()).toBe('平面设计文件/制作文件/101-拱门-制作文件.cdr');
-
-    // Double-click opens in OS default app
-    fireEvent.doubleClick(fileCard);
-    expect(invokeSpy).toHaveBeenCalledWith(IPC_COMMANDS.FS_OPEN_ENTRY, {
-      path: expect.stringContaining('101-拱门-制作文件.cdr'),
-    });
-
-    // Right-click opens minimal context menu with delivery, locate, and lens actions
-    fireEvent.contextMenu(fileCard);
-    expect(screen.getByTestId('track-card-context-menu')).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: '记录发出 / 客户确认…' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: '在空间目录中定位文件夹' })).toBeInTheDocument();
-
-    // The directory and the track layer stay visible together.
-    fireEvent.click(screen.getByRole('menuitem', { name: '在空间目录中透镜高亮「拱门」' }));
-    expect(api.getCanvasDisplayMode()).toBe('tracks');
-    expect(api.getActiveMaterialLens()).toBe('拱门');
-
-    // Click alias merge suggestion
-    fireEvent.click(screen.getByRole('button', { name: '合并' }));
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(invokeSpy).toHaveBeenCalledWith(
-      IPC_COMMANDS.INTEL_SET_CONFIG,
-      expect.objectContaining({
-        config: expect.objectContaining({
-          overrides: expect.objectContaining({
-            materialAliases: { 门头: '拱门' },
-          }),
-        }),
-      }),
-    );
-
-    cleanup();
-    kernel.dispose();
-  });
-
-  it('renders stacked deck cards and opens VersionStackPeekPopover from the version badge', async () => {
+  it('renders VersionStackPeekPopover for a folded group', async () => {
     const kernel = new FrontendKernel();
     kernel.registerPlugin(featureProjectIntelligencePlugin);
     await kernel.boot({ loadConfig: false });
@@ -771,26 +618,15 @@ describe('feature-project-intelligence', () => {
       },
     ];
     api.setSnapshot(snap);
-    act(() => {
-      api.setCanvasDisplayMode('tracks');
+    const group = snap.folderFolds[0]!.foldedGroups[0]!;
+    api.openVersionPeek({
+      primaryRelPath: group.primaryRelPath,
+      memberRelPaths: group.hiddenRelPaths,
+      title: '拱门',
+      anchorX: 100,
+      anchorY: 100,
     });
-
-    render(
-      createElement(
-        'div',
-        null,
-        createElement(MaterialTrackBoard, { ctx: kernel.ctx }),
-        createElement(VersionStackPeekPopover, { ctx: kernel.ctx }),
-      ),
-    );
-
-    const fileCard = screen
-      .getByText('101-拱门-制作文件.cdr')
-      .closest('[data-track-file="平面设计文件/制作文件/101-拱门-制作文件.cdr"]')!;
-    expect(fileCard).toHaveClass('is-stacked');
-    expect(fileCard).toHaveAttribute('data-stacked', 'true');
-
-    fireEvent.click(screen.getByRole('button', { name: '相关文件 3' }));
+    render(createElement(VersionStackPeekPopover, { ctx: kernel.ctx }));
     const popover = screen.getByTestId('version-stack-peek');
     expect(popover).toBeInTheDocument();
     expect(screen.getByText('当前最新')).toBeInTheDocument();
@@ -872,14 +708,6 @@ describe('feature-project-intelligence', () => {
     expect(api.isFoldGroupExpanded(group.primaryRelPath)).toBe(false);
     drag(card, 160, 160);
     expect(card).toHaveStyle({ left: '140px', top: '109px' });
-    act(() => api.setCanvasDisplayMode('tracks'));
-    const board = screen.getByTestId('material-track-board');
-    expect(board).not.toHaveClass('nowheel');
-    expect(board.querySelector('[data-track-file]')).toHaveAttribute('data-canvas-drag-source');
-    const anchor = board.closest('.fl-track-anchor')!;
-    expect(anchor).toHaveStyle({ left: '-80px', top: '0px' });
-    drag(board.querySelector('.fl-track-title')!, 300, 300);
-    expect(anchor).toHaveStyle({ left: '-80px', top: '0px' });
     expect(card).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '收回' }));
     expect(container.querySelector('[data-loose-file]')).toBeNull();
@@ -892,14 +720,9 @@ describe('feature-project-intelligence', () => {
     const folder = 'P:/Huawei/平面设计文件/制作文件';
     expect(api.getFolderView(folder)?.hiddenRelPaths).toEqual(new Set([group.hiddenRelPaths[1]]));
     expect(api.getFileStatus(member)?.materials).toEqual(['拱门']);
-    expect(container.querySelectorAll('[data-track-material="拱门"] [data-track-file]')).toHaveLength(2);
-    expect(container.querySelectorAll('[data-track-file]')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: '跟随折叠' }));
     expect(api.getFolderView(folder)?.hiddenRelPaths.has(member)).toBe(true);
-    expect(container.querySelectorAll('[data-track-file]')).toHaveLength(1);
     act(() => api.setFoldMode(false));
-    expect(container.querySelectorAll('[data-track-file]')).toHaveLength(2);
-    expect(container.querySelector('[data-stacked="true"]')).toBeNull();
     act(() => api.setFoldMode(true));
     fireEvent.click(screen.getByRole('button', { name: '放到画布' }));
     expect(container.querySelector('[data-loose-file]')).toHaveAttribute('data-loose-file', member);
@@ -919,7 +742,7 @@ describe('feature-project-intelligence', () => {
     kernel.dispose();
   });
 
-  it('stays opt-in by default on load and enables/analyzes when switching to tracks or toggling on', async () => {
+  it('stays opt-in and analyzes on explicit enable', async () => {
     const kernel = new FrontendKernel();
     kernel.registerPlugin(featureProjectIntelligencePlugin);
     await kernel.boot({ loadConfig: false });
@@ -955,9 +778,7 @@ describe('feature-project-intelligence', () => {
     );
 
     invokeSpy.mockClear();
-    act(() => {
-      api.setCanvasDisplayMode('tracks');
-    });
+    await act(async () => api.setEnabled(true));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -981,75 +802,6 @@ describe('feature-project-intelligence', () => {
     expect(doc.intelligence?.separateMembers).toContain('平面设计文件/制作文件/old.cdr');
     expect(doc.intelligence?.expandedFoldKeys).toContain('平面设计文件/制作文件/latest.cdr');
 
-    kernel.dispose();
-  });
-
-  it('falls back to rendering auxiliary/other-stage materials as tracks when no core stage exists', async () => {
-    const kernel = new FrontendKernel();
-    kernel.registerPlugin(featureProjectIntelligencePlugin);
-    await kernel.boot({ loadConfig: false });
-
-    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
-    const snap = makeSnapshot();
-    snap.files = [
-      {
-        id: 'u1',
-        relPath: '海报合集/春季活动海报.psd',
-        folderRelPath: '海报合集',
-        name: '春季活动海报.psd',
-        ext: 'psd',
-        size: 2048,
-        mtimeMs: 500,
-        firstSeenMs: 400,
-        stage: 'other',
-        policy: 'full',
-        core: '春季活动海报',
-        code: null,
-        version: 0,
-        procs: [],
-        spec: null,
-        isBackup: false,
-        isNoise: false,
-        isPackage: false,
-        materials: ['春季活动海报'],
-        materialEvidence: '文件名',
-        delivered: false,
-        needsReview: false,
-      },
-    ];
-    snap.materials = [
-      {
-        name: '春季活动海报',
-        code: null,
-        isAuxiliary: true,
-        subMaterials: [],
-        fileCount: 1,
-        hasDesign: false,
-        hasProduction: false,
-        hasOrder: false,
-        delivered: false,
-        needsReview: false,
-        latestDesignRelPath: null,
-        latestProductionRelPath: null,
-        latestOrderRelPath: null,
-        fileRelPaths: ['海报合集/春季活动海报.psd'],
-        branches: [],
-      },
-    ];
-    snap.folderFolds = [];
-    api.setSnapshot(snap);
-    act(() => {
-      api.setCanvasDisplayMode('tracks');
-    });
-
-    render(createElement(MaterialTrackBoard, { ctx: kernel.ctx }));
-    expect(document.querySelector('[data-track-stage="other"]')).not.toBeNull();
-    expect(screen.getByText('未分阶段')).toBeInTheDocument();
-    expect(screen.getByText('春季活动海报')).toBeInTheDocument();
-    expect(screen.getByText('春季活动海报.psd')).toBeInTheDocument();
-    expect(screen.queryByText('暂无文件')).not.toBeInTheDocument();
-
-    cleanup();
     kernel.dispose();
   });
 

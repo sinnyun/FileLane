@@ -10,6 +10,7 @@ import { uiQuicklookManifest } from './manifest';
 import type { QuickLookState } from './types';
 
 export const uiQuicklookPlugin: FrontendPluginDefinition = {
+  inject: ['bridge', 'canvasState', 'ui'],
   manifest: uiQuicklookManifest,
   apply(ctx: Context): void {
     const quickLookState: QuickLookState = {
@@ -73,3 +74,5 @@ export type { QuickLookState } from './types';
 export { isEditableTarget, shouldOpenQuickLook } from './logic/hotkey';
 export { QuickLookHint } from './components/QuickLookHint';
 export { uiQuicklookManifest } from './manifest';
+
+export default uiQuicklookPlugin;

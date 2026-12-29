@@ -214,8 +214,6 @@ export function getFormatBadge(item: Pick<CanvasItem, 'title' | 'sourcePath' | '
   return null;
 }
 
-/** Fixed canonical 6-stage Lattice workflow tracks. */
-export { LATTICE_STAGE_TRACKS, getNextLatticeStage } from '@shared/stages';
 
 /**
  * Computes a balanced bounding box matching a thumbnail's natural aspect ratio

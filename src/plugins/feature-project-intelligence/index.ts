@@ -30,6 +30,12 @@ import type { ProjectIntelligenceApi } from './types';
 const CHANGE_DEBOUNCE_MS = 400;
 
 export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
+  inject: {
+    bridge: { required: true },
+    canvasState: { required: true },
+    ui: { required: true },
+    lineagePanel: { required: false },
+  },
   manifest: featureProjectIntelligenceManifest,
   apply(ctx) {
     ctx.effect(() => {
@@ -155,7 +161,6 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
             }
             analyzeSeq++;
             store.analyzing = false;
-            store.canvasDisplayMode = 'spatial';
             store.activeMaterialLens = null;
             store.notify();
             return;
@@ -210,37 +215,6 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           store.foldMode = !store.foldMode;
           persistUiLayoutState();
           store.notify();
-        },
-        getCanvasDisplayMode: () => store.canvasDisplayMode,
-        setCanvasDisplayMode: (mode) => {
-          if (store.canvasDisplayMode !== mode) {
-            store.canvasDisplayMode = mode;
-            if (mode === 'spatial') store.activeMaterialLens = null;
-            store.notify();
-          }
-          if (mode === 'tracks') {
-            const activeRoot = ctx.canvasState.getState().rootPath;
-            if (!activeRoot && !store.snapshot) {
-              ctx.ui.pushToast('请先打开一个项目或本地文件夹，再查看「物料看板」', 'info', 2400);
-            } else if (activeRoot) {
-              if (store.config.enabled !== true) {
-                store.config = { ...store.config, enabled: true };
-                syncConfigToDocument();
-                store.notify();
-                void loadOrAnalyze(activeRoot);
-              } else if (
-                !store.snapshot ||
-                normalizePath(store.snapshot.rootPath).toLowerCase() !==
-                  normalizePath(activeRoot).toLowerCase() ||
-                store.snapshot.totalFiles === 0
-              ) {
-                void loadOrAnalyze(activeRoot);
-              }
-            }
-          }
-        },
-        toggleCanvasDisplayMode: () => {
-          api.setCanvasDisplayMode(store.canvasDisplayMode === 'tracks' ? 'spatial' : 'tracks');
         },
         getRevision: () => store.revision,
         subscribe: (listener) => {
@@ -644,7 +618,6 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         },
       };
 
-      ctx.provide('projectIntelligence', null);
       ctx.set('projectIntelligence', api);
 
       // Load user's global default folder rules once.
@@ -690,7 +663,7 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           }, CHANGE_DEBOUNCE_MS);
         }),
         ctx.ui.registerCanvasOverlay({
-          id: `${featureProjectIntelligenceManifest.id}-track-board`,
+          id: `${featureProjectIntelligenceManifest.id}-version-preview`,
           order: 30,
           space: 'world',
           component: ProjectCanvasLayer,
@@ -728,7 +701,6 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           if (next.rootPath !== prev.rootPath) {
             store.activeMaterialLens=null;
             store.inspectedFileRelPath=null;
-            store.canvasDisplayMode='spatial';
             store.notify();
           }
           if (nextKey !== lastAnalyzedRootKey) {
@@ -760,12 +732,6 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           id: `${featureProjectIntelligenceManifest.id}-delivery-modal`,
           order: 41,
           component: DeliveryModal,
-        }),
-        ctx.ui.registerContextMenuItem({
-          id:'intel-show-tracks',label:'物料看板',order:27,group:'utility',
-          when:({targetIds})=>targetIds.length===0 && api.isEnabled(),
-          isChecked:()=>api.getCanvasDisplayMode()==='tracks',
-          onSelect:()=>api.toggleCanvasDisplayMode(),
         }),
         ctx.ui.registerContextMenuItem({
           id: 'intel-record-delivery',
@@ -861,11 +827,6 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
           dispose();
         }
         store.listeners.clear();
-        try {
-          ctx.set('projectIntelligence', null);
-        } catch {
-          // ignore if context already disposed
-        }
       };
     });
   },
@@ -873,11 +834,9 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
 
 export { featureProjectIntelligenceManifest } from './manifest';
 export {
-  buildStageTrackColumns,
   computeFolderView,
   createEmptyIntelligenceConfig,
   createIntelligenceStore,
-  groupMaterialStageFiles,
   removeFolderRule,
   toProjectRelPath,
   upsertFolderRule,
@@ -887,19 +846,16 @@ export { FoldModeToolbarButton } from './components/FoldModeToolbarButton';
 export { FolderRuleModal } from './components/FolderRuleModal';
 export { IntelligenceResultsPanel } from './components/IntelligenceResultsPanel';
 export { MaterialProgressList } from './components/MaterialProgressList';
-export { MaterialTrackBoard } from './components/MaterialTrackBoard';
 export { VersionStackPeekPopover } from './components/VersionStackPeekPopover';
 export { POLICY_LABELS, WORK_STAGE_LABELS } from './types';
 export type {
-  CanvasDisplayMode,
   DeliveryModalTarget,
   FileStatusInfo,
   FolderFoldView,
-  MaterialTrackRowData,
   ProjectIntelligenceApi,
   RecordDeliveryInput,
   RuleModalTarget,
-  StageColumnData,
-  TrackStageFile,
   VersionPeekTarget,
 } from './types';
+
+export default featureProjectIntelligencePlugin;

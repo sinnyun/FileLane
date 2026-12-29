@@ -28,6 +28,7 @@ export interface QuickPeekPopoverProps {
   onClose: () => void;
   onModeChange: (mode: QuickPeekMode) => void;
   onSelectVersion: (itemId: string, versionId: string) => void;
+  onFileMenu?: import('../types/workspaceActions').WorkspaceActions['openFolderMenu'];
   onDragFile?: import('../types/workspaceActions').WorkspaceActions['startChildDrag'];
   onPinRef: (sourceFolderId: string, child: CanvasItem) => void;
   onOpenLightbox: (child: CanvasItem) => void;
@@ -64,6 +65,7 @@ export function QuickPeekPopover({
   onModeChange,
   onSelectVersion,
   onDragFile,
+  onFileMenu,
   onPinRef,
   onOpenLightbox,
 }: QuickPeekPopoverProps) {
@@ -93,7 +95,7 @@ export function QuickPeekPopover({
     total: 0,
   });
   const [retry,setRetry]=useState(0);
-  const pageRequest=useMemo(()=>({path:requestKey,attempt:retry}),[requestKey,retry]);
+  const pageRequest=useMemo(()=>({path:requestKey,attempt:retry,revision:item.metadata.scanRevision}),[requestKey,retry,item.metadata.scanRevision]);
   const [selectedPath,setSelectedPath]=useState<string|null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const firstPage=useEffectEvent((path:string)=>listFolderChildren!(path,0,LAZY_PAGE_SIZE));
@@ -364,6 +366,7 @@ export function QuickPeekPopover({
                 return (
                   <div
                     className="fl-rf-quickpeek-img-card"
+                    onContextMenu={e=>onFileMenu?.(item.id,activePath,[child],e)}
                     style={selectedPath && selectedPath===child.sourcePath?{outline:'2px solid var(--primary, #5794ed)',outlineOffset:-2}:undefined}
                     title={
                       isSubFolder
@@ -432,6 +435,7 @@ export function QuickPeekPopover({
           ) : (
             <FileCoverFlow
               items={versions}
+              onContextMenu={(version,event)=>onFileMenu?.(item.id,activePath,[versionFile(item,version)],event)}
               onDragFile={(version, event) => onDragFile?.(item.id, versionFile(item, version), event)}
               selectedId={activeVersionId}
               cover={(v) => ({ id: v.id, name: v.label, format: v.ext, color: v.color, url: v.url })}

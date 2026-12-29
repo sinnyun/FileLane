@@ -3,6 +3,7 @@ import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { SettingsButton } from './components/Settings';
 import { settingsManifest } from './manifest';
 export const settingsPlugin: FrontendPluginDefinition = {
+  inject: ['ui'],
   manifest: settingsManifest,
   apply(ctx) {
     ctx.effect(() =>
@@ -14,3 +15,5 @@ export const settingsPlugin: FrontendPluginDefinition = {
     );
   },
 };
+
+export default settingsPlugin;

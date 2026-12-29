@@ -1,0 +1,41 @@
+/* Encodes reference identity in shape and text rather than replacing the
+ * user/project's own color scheme. Workbench family outlines remain external. */
+[data-folder-reference] {
+  position:relative;
+  --fl-reference-ink:var(--card-foreground,#e6e9ef);
+  --fl-reference-line:color-mix(in srgb,var(--card-foreground,#e6e9ef) 66%,var(--card,#20242a));
+}
+[data-folder-reference]::after{
+  content:"";
+  position:absolute;
+  inset:3px 3px 3px 4px;
+  border:calc(1.5px * var(--fl-reference-ui,var(--fl-wb-ui,1))) dashed var(--fl-reference-line);
+  border-radius:9px;
+  pointer-events:none;
+  z-index:2;
+}
+[data-folder-reference][data-workbench-pane]::after{
+  /* The solid color rail/outline remains authoritative for the root family. */
+  border-left:0;
+}
+[data-folder-reference="reference"]::after{
+  border-style:dotted;
+}
+.fl-folder-reference-marker{
+  align-items:center;display:inline-flex;flex-shrink:0;gap:3px;
+  color:var(--fl-reference-ink,var(--card-foreground,#e6e9ef));
+  background:var(--card,#20242a);border:1px dashed var(--fl-reference-line,var(--border,#888));
+  border-radius:5px;
+  font-size:min(25px,calc(11px * var(--fl-reference-ui,var(--fl-wb-ui,1))));
+  font-weight:650;line-height:1;white-space:nowrap;
+  padding:2px 4px;user-select:none;
+}
+.fl-folder-reference-marker[data-folder-reference-marker="reference"]{border-style:dotted;}
+.fl-folder-reference-marker svg{flex:none;width:min(24px,calc(14px * var(--fl-reference-ui,var(--fl-wb-ui,1))));height:min(24px,calc(14px * var(--fl-reference-ui,var(--fl-wb-ui,1))));}
+.fl-folder-reference-marker[data-compact=true]{font-size:min(19px,calc(11px * var(--fl-reference-ui,var(--fl-wb-ui,1))));gap:1px;padding:1px 3px;}
+.fl-folder-reference-marker[data-compact=true] svg{width:min(17px,calc(12px * var(--fl-reference-ui,var(--fl-wb-ui,1))));height:min(17px,calc(12px * var(--fl-reference-ui,var(--fl-wb-ui,1))));}
+@media (forced-colors:active){
+  [data-folder-reference]::after,.fl-folder-reference-marker{border-color:CanvasText;}
+  .fl-folder-reference-marker{background:Canvas;color:CanvasText;}
+}
+

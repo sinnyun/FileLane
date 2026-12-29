@@ -32,6 +32,8 @@ import SparklesIcon from 'kubai-icons-react/line/icons/sparkles';
 import type { Context } from 'cordis';
 
 import type { CanvasItem, LODLevel } from '@shared/domain';
+import { CANVAS_EDGE_DASH_PATTERN, edgeRouteLabel, readCanvasEdgeAppearance } from '@shared/edgeAppearance';
+import { previewConnectionLineType, routeCanvasEdge } from '../logic/edgeAppearanceGeometry';
 import type { WorkspaceComponentProps } from '@core/services/workspace.service';
 import {
   toFlowEdges,
@@ -49,16 +51,6 @@ import {
   getLineagePanelService,
   getProjectIntelligenceService,
 } from '../logic/services';
-import {
-  computeCanvasSwimlaneFrame,
-  computeLaneColumnPatches,
-  computeNextLaneSlot,
-  computeSwimlaneArrangePatches,
-  computeSwimlaneReflow,
-  resolveItemStage,
-  type SwimlaneColumnRect,
-  type SwimlaneFrameLayout,
-} from '../logic/swimlanes';
 import { visibleGraphsEqual } from '../logic/visibility';
 import {
   INTERACTION_PROFILES,
@@ -72,15 +64,16 @@ import {
   type QuickPeekRequest,
 } from '../types/workspaceActions';
 import { NodeKindIcon } from './CanvasNodes';
-import { CanvasSwimlaneLayer } from './CanvasSwimlaneLayer';
 import { QuickPeekPopover } from './QuickPeekPopover';
 import './ReactFlowNodes.css';
 import './ReactFlowWorkspace.css';
 import './ReactFlowOverlays.css';
 import './ReactFlowFeatures.css';
+import { useFolderWorkbench } from './useFolderWorkbench';
 import { useCanvasDragSync, type DragSnapCache } from './useCanvasDragSync';
 import { createInsertedNoteItem } from '../logic/edgeMeta';
 import { FileTools } from '../../../core/file-tools/FileTools';
+import { FolderGridTransfer } from './FolderGridTransfer';
 import { useWorkspaceActions } from './useWorkspaceActions';
 import { GuideLayer, type GuideSetter } from './HelperLines';
 import {
@@ -101,6 +94,9 @@ import {
   type OverlayUpdater,
   type RenderOverlays,
 } from './workspaceHelpers';
+import { folderFitTarget } from './folderBlankDrag';
+
+const DASHED_CONNECTION_STYLE = { strokeDasharray: CANVAS_EDGE_DASH_PATTERN };
 
 const EMPTY_LINEAGE_PANEL_SNAP = {
   open: false,
@@ -111,6 +107,17 @@ const EMPTY_LINEAGE_PANEL_SNAP = {
 
 function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(()=>{
+    const stage=containerRef.current;if(!stage)return;
+    let previous='';
+    const update=()=>{
+      const z=ctx.canvasState.getState().viewport.zoom;
+      const next=Number.isFinite(z)&&z>0?Math.max(1,Math.min(2.6,1/z)).toFixed(2):'1';
+      if(previous!==next){previous=next;stage.style.setProperty('--fl-reference-ui',next);}
+    };
+    update();const off=ctx.canvasState.subscribeViewport(update);
+    return()=>{off();stage.style.removeProperty('--fl-reference-ui');};
+  },[ctx]);
   const [noteOverview] = useState(() => new NoteOverviewStore());
   const { fitView, fitBounds, screenToFlowPosition, getZoom } = useReactFlow<
     CanvasFlowNode,
@@ -128,25 +135,27 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     (listener) => ctx.ui.subscribe(listener),
     () => ctx.ui.getSnapshot(),
   );
-  const beforeRegion = useRef<Parameters<typeof fitBounds>[0] | null>(null);
   const canvas = useMemo(
     () => ({
       bounds: () => containerRef.current?.getBoundingClientRect() ?? null,
       toWorld: screenToFlowPosition,
+      routeEdge: routeCanvasEdge,
       fitRegion: (region: Parameters<typeof fitBounds>[0]) => {
         const rect = containerRef.current?.getBoundingClientRect();
         if (!rect?.width || !rect.height) return;
-        if (!beforeRegion.current) {
-          const start = screenToFlowPosition({ x: rect.left, y: rect.top });
-          const end = screenToFlowPosition({ x: rect.right, y: rect.bottom });
-          beforeRegion.current = { ...start, width: end.x - start.x, height: end.y - start.y };
-        }
-        // Leave canvas space around the material cards for dragging out references.
+        const start = screenToFlowPosition({ x: rect.left, y: rect.top });
+        const end = screenToFlowPosition({ x: rect.right, y: rect.bottom });
         const margin = Math.max(0, (rect.width - region.width) / 2);
         void fitBounds(
           { ...region, x: region.x - margin, width: region.width + 2 * margin },
           { padding: '8%', duration: 240 },
         );
+        return () => {
+          void fitBounds(
+            { ...start, width: end.x - start.x, height: end.y - start.y },
+            { padding: 0, duration: 240 },
+          );
+        };
       },
     }),
     [screenToFlowPosition, fitBounds],
@@ -158,6 +167,9 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   );
   const getSnapshot = useCallback(() => ctx.canvasState.getNonViewportState(), [ctx]);
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const edgeAppearance = readCanvasEdgeAppearance(state.extensions);
+  const hasExplicitEdgeAppearance = edgeAppearance.route !== 'default';
+  const workbench = useFolderWorkbench(ctx);
   const largeBoard = state.items.size >= 900;
   useEffect(() => {
     const root = containerRef.current;
@@ -221,7 +233,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       state.items,
       state.selection,
       handleExpandArchive,
-      buildNodeOverlays(overlays, state.relations),
+      {...buildNodeOverlays(overlays, state.relations), workbenchIds:workbench?.managedIds(), workbenchHiddenIds:workbench?.hiddenIds()},
     ),
   );
   const nodesRef = useRef<CanvasFlowNode[]>(nodes);
@@ -243,7 +255,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           current.items,
           current.selection,
           handleExpandArchive,
-          buildNodeOverlays(nextOverlays, current.relations),
+          {...buildNodeOverlays(nextOverlays, current.relations), workbenchIds:workbench?.managedIds(), workbenchHiddenIds:workbench?.hiddenIds()},
         ),
       );
       // Keep locally snapped positions for nodes currently being dragged.
@@ -264,8 +276,10 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         }),
       );
     },
-    [commitNodes, ctx, handleExpandArchive],
+    [commitNodes, ctx, handleExpandArchive, workbench],
   );
+
+  useEffect(()=>{rebuildNodes(overlaysRef.current);},[rebuildNodes]);
 
   const applyOverlays = useCallback(
     (updater: OverlayUpdater) => {
@@ -320,7 +334,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const activeProfile = useMemo(() => getInteractionProfile(profileId), [profileId]);
   const [smartRouting, setSmartRouting] = prefs.routing.useValue();
   const [showEdges, setShowEdges] = prefs.edges.useValue();
-  const [trackConstraint, setTrackConstraint] = prefs.constraint.useValue();
+  const [selectionHighlight, setSelectionHighlight] = prefs.selectionHighlight.useValue();
   const connectingStartRef = useRef<{
     nodeId: string;
     handleId: string | null;
@@ -347,34 +361,19 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   );
   const getIntelRevision = useCallback(() => (intelApi ? intelApi.getRevision() : 0), [intelApi]);
   useSyncExternalStore(subscribeIntel, getIntelRevision, getIntelRevision);
-  const intelDisplayMode = intelApi?.getCanvasDisplayMode() ?? 'spatial';
-  useEffect(() => {
-    if (intelDisplayMode === 'spatial' && beforeRegion.current) {
-      void fitBounds(beforeRegion.current, { padding: 0, duration: 240 });
-      beforeRegion.current = null;
-    }
-  }, [intelDisplayMode, fitBounds]);
-  const [legendOpen, setLegendOpen] = useState(false);
-  const [showSwimlanes, setShowSwimlanes] = useState(false);
-  const [swimlaneColumns, setSwimlaneColumns] = useState<Record<string, 1 | 2>>({});
-  const [columnsByItems] = useState(
-    () => new WeakMap<ReadonlyMap<string, CanvasItem>, Record<string, 1 | 2>>(),
-  );
   const [focusedContainerId, setFocusedContainerId] = useState<string | null>(null);
-  const [focusedSwimlaneStage, setFocusedSwimlaneStage] = useState<string | null>(null);
   useEffect(() => {
     const fine = window.matchMedia?.('(hover: hover) and (pointer: fine)');
     const sync = () => noteOverview.configure(Boolean(fine?.matches) &&
       state.items.size >= 900 && state.relations.size === 0 &&
-      !focusedContainerId && !focusedSwimlaneStage && !overlays.schemaMode,
+      !focusedContainerId && !overlays.schemaMode,
       getZoom());
     sync();
     fine?.addEventListener?.('change', sync);
     return () => {
       fine?.removeEventListener?.('change', sync);
     };
-  }, [noteOverview, state.items.size, state.relations.size, focusedContainerId, focusedSwimlaneStage, overlays.schemaMode, getZoom]);
-  const [hoveredSwimlaneStage, setHoveredSwimlaneStage] = useState<string | null>(null);
+  }, [noteOverview, state.items.size, state.relations.size, focusedContainerId, overlays.schemaMode, getZoom]);
   const [dropTargetFolderId, setDropTargetFolderId] = useState<string | null>(null);
   const [quickPeek, setQuickPeek] = useState<QuickPeekRequest | null>(null);
   const [sideExpandFolderId, setSideExpandFolderId] = useState<string | null>(null);
@@ -382,7 +381,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     (next: CanvasItem | null | ((prev: CanvasItem | null) => CanvasItem | null)) => {
       const resolved = typeof next === 'function' ? next(null) : next;
       if (resolved) {
-        ctx.emit('ui:open-lightbox', { itemId: resolved.id });
+        ctx.emit('ui:open-lightbox', { itemId: resolved.id, item: resolved });
       } else {
         ctx.emit('ui:close-lightbox');
       }
@@ -401,33 +400,6 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     };
   }, []);
 
-  const swimlaneFrame = useMemo<SwimlaneFrameLayout | null>(
-    () => (showSwimlanes ? computeCanvasSwimlaneFrame(state.items, swimlaneColumns) : null),
-    [showSwimlanes, state.items, swimlaneColumns],
-  );
-  useEffect(() => {
-    if (!showSwimlanes) return;
-    const unregister = ctx.canvasState.registerItemLayout({
-      group: resolveItemStage,
-      reflow: (previous, next) => computeSwimlaneReflow(previous, next, swimlaneColumns),
-    });
-    // Undo/redo restores the original item map. Retain its column configuration
-    // only as long as that snapshot is still reachable in history.
-    const unsubscribe = ctx.canvasState.subscribeNonViewport((next, prev) => {
-      if (next.items === prev.items) return;
-      columnsByItems.set(prev.items, swimlaneColumns);
-      const restored = columnsByItems.get(next.items);
-      if (restored) setSwimlaneColumns(restored);
-    });
-    return () => {
-      unsubscribe();
-      unregister();
-    };
-  }, [ctx, columnsByItems, showSwimlanes, swimlaneColumns]);
-  const swimlaneFrameRef = useRef<SwimlaneFrameLayout | null>(swimlaneFrame);
-  useEffect(() => {
-    swimlaneFrameRef.current = swimlaneFrame;
-  }, [swimlaneFrame]);
 
   // Sync initial profile's defaultRelationKind into core state once mounted (only when changed).
   useEffect(() => {
@@ -451,7 +423,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   // Escape exits Focus Mode cleanly.
   useEffect(() => {
-    if (quickPeek || (!focusedContainerId && !focusedSwimlaneStage)) {
+    if (quickPeek || !focusedContainerId) {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
@@ -462,13 +434,12 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         !intelApi?.getActiveMaterialLens?.()
       ) {
         setFocusedContainerId(null);
-        setFocusedSwimlaneStage(null);
         void fitView({ padding: 0.2, duration: 220 });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focusedContainerId, focusedSwimlaneStage, fitView, quickPeek, intelApi]);
+  }, [focusedContainerId, fitView, quickPeek, intelApi]);
 
   // Sync from core state. During a drag core doesn't commit, so local snapped
   // positions persist until drag stop.
@@ -642,8 +613,9 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   // Close context menu on unmount.
   useEffect(() => {
+    const uiService = ctx.ui;
     return () => {
-      ctx.ui.closeContextMenu();
+      uiService.closeContextMenu();
     };
   }, [ctx]);
 
@@ -657,7 +629,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     const forceEdgeType = smartRouting
       ? (activeProfile.edgeRoutingOverride ?? undefined)
       : 'smoothstep';
-    const base = toFlowEdges(relations, forceEdgeType, buildEdgeOverlays(overlays));
+    const base = toFlowEdges(relations, forceEdgeType, { ...buildEdgeOverlays(overlays), appearance: edgeAppearance });
     if (!selectedEdgeId) {
       return base;
     }
@@ -665,28 +637,27 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   }, [
     activeProfile.edgeRoutingOverride,
     state.relations,
+    edgeAppearance,
     smartRouting,
     showEdges,
     selectedEdgeId,
     overlays,
   ]);
 
-  const { handleNodesChange, handleNodeDragStart, handleNodeDragStop, handleConnect } =
+  const { handleNodesChange, handleNodeDragStart, handleNodeDrag, handleNodeDragStop, handleConnect } =
     useCanvasDragSync({
       ctx,
       containerRef,
       getZoom,
+      screenToFlowPosition,
       nodesRef,
       activeDragIdsRef,
       dragSnapCacheRef,
       dragPreviewRef,
-      swimlaneFrameRef,
-      trackConstraint,
       commitNodes,
       setGuides,
       setSelectedEdgeId,
       setDropTargetFolderId,
-      setHoveredSwimlaneStage,
     });
 
   const handleConnectStart: OnConnectStart = useCallback((_event, params) => {
@@ -798,6 +769,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         x: event.clientX,
         y: event.clientY,
         targetIds,
+        screenX:event.screenX, screenY:event.screenY, shiftKey:event.shiftKey,
         targetKind: 'node',
       });
     },
@@ -912,12 +884,11 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     [emitViewportChanged, noteOverview],
   );
 
-  const { actions, handleLoadDemo, handleQuickAdd, handleWorkspaceDragOver, handleWorkspaceDrop } =
+  const { actions, gridTransfer, finishGridTransfer, handleLoadDemo, handleQuickAdd, handleWorkspaceDragOver, handleWorkspaceDrop } =
     useWorkspaceActions({
       ctx,
       containerRef,
       childDragCleanupRef,
-      swimlaneFrameRef,
       lazyThumbStore,
       dropTargetFolderId,
       focusedContainerId,
@@ -1050,136 +1021,19 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     };
   }, [ctx, fitView, setLightboxItem]);
 
-  const arrangeTracks = useCallback((columns: Record<string, 1 | 2>) => {
-    const { items, relations } = ctx.canvasState.getState();
-    const plan = computeCanvasSwimlaneFrame(items, columns, 'arrange');
-    const patches = computeSwimlaneArrangePatches(items, plan);
-    // Retire generated groups in the same undo step. Preserve any group
-    // that has become an endpoint of a user-created connection.
-    const legacy = new Set<string>();
-    for (const item of items.values()) {
-      if (item.kind === 'group' && item.metadata.swimlane === true && item.id.startsWith('swimlane:')) {
-        legacy.add(item.id);
-      }
-    }
-    if (legacy.size) {
-      for (const relation of relations.values()) {
-        legacy.delete(relation.sourceId);
-        legacy.delete(relation.targetId);
-      }
-    }
-    if (patches.length || legacy.size) {
-      ctx.canvasState.commitGraph({
-        layoutApplied: true,
-        deletes: [...legacy],
-        patches: legacy.size
-          ? patches.map((patch) =>
-              legacy.has(items.get(patch.id)?.parentGroupId ?? '')
-                ? { ...patch, parentGroupId: null }
-                : patch,
-            )
-          : patches,
-      });
-    }
-    setShowSwimlanes(true);
-  }, [ctx]);
-
-  const showTracks = useCallback(() => {
-    arrangeTracks(swimlaneColumns);
-    setFocusedSwimlaneStage(null);
-    setHoveredSwimlaneStage(null);
-    window.requestAnimationFrame(() => {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect?.width || !rect.height) return;
-      const frame = computeCanvasSwimlaneFrame(ctx.canvasState.getState().items, swimlaneColumns);
-      void fitBounds(frame, { padding: '5%', duration: 260 });
-    });
-  }, [arrangeTracks, ctx, fitBounds, swimlaneColumns]);
-
-  const hideTracks = useCallback(() => {
-    setShowSwimlanes(false);
-    setFocusedSwimlaneStage(null);
-    setHoveredSwimlaneStage(null);
-  }, []);
-
-  useEffect(() => {
-    const dispose = ctx.on('intent:apply-swimlanes', ({ canvasLayer, clear }) => {
-      if (clear) hideTracks();
-      else if (canvasLayer) showTracks();
-    });
-    return () => { dispose(); };
-  }, [ctx, hideTracks, showTracks]);
-
-  const handleAddToSwimlane = useCallback(
-    (lane: SwimlaneColumnRect) => {
-      const currentItems = ctx.canvasState.getState().items;
-      const now = Date.now();
-      const itemId = `lane-item-${now}-${Math.floor(Math.random() * 1000)}`;
-      const pos = computeNextLaneSlot(lane, currentItems);
-      const item: CanvasItem = {
-        id: itemId,
-        kind: 'note',
-        title: `新文件_${lane.num}.md`,
-        sourcePath: null,
-        archiveSource: null,
-        mimeType: 'text/markdown',
-        position: pos,
-        size: { width: 220, height: 112 },
-        rotation: 0,
-        zIndex: Math.max(1, currentItems.size + 1),
-        parentGroupId: null,
-        displayUrl: null,
-        loadedLod: 'lod0',
-        metadata: { manual: true, stage: lane.stage, content: '双击编辑内容…' },
-      };
-      ctx.canvasState.commitGraph({ upserts: [item] });
-      ctx.canvasState.setSelection([itemId], false);
-      ctx.ui.pushToast(`已新建到「${lane.label}」`, 'success', 1800);
-    },
-    [ctx],
-  );
-
-  const handleToggleSwimlaneColumns = useCallback(
-    (stage: string) => {
-      if (!swimlaneFrame) return;
-      const count = swimlaneColumns[stage] === 2 ? 1 : 2;
-      const patches = computeLaneColumnPatches(
-        ctx.canvasState.getState().items, swimlaneFrame, stage, count,
-      );
-      setSwimlaneColumns({ ...swimlaneColumns, [stage]: count });
-      if (patches.length) ctx.canvasState.commitGraph({ patches, layoutApplied: true });
-    },
-    [ctx, swimlaneColumns, swimlaneFrame],
-  );
-
-  const handleToggleFocusSwimlane = useCallback(
-    (lane: SwimlaneColumnRect) => {
-      if (focusedSwimlaneStage === lane.stage) {
-        setFocusedSwimlaneStage(null);
-        if (swimlaneFrameRef.current) {
-          const f = swimlaneFrameRef.current;
-          void fitBounds(
-            { x: f.x, y: f.y, width: f.width, height: f.height },
-            { padding: '5%', duration: 220 },
-          );
-        }
-        return;
-      }
-      setFocusedContainerId(null);
-      setFocusedSwimlaneStage(lane.stage);
-      void fitBounds(
-        { x: lane.x, y: lane.y, width: lane.width, height: lane.height },
-        { padding: '12%', duration: 240 },
-      );
-    },
-    [fitBounds, focusedSwimlaneStage],
-  );
-
   return (
     <div className="fl-rf-workspace" data-testid="rf-workspace">
       <div
         className="fl-rf-stage"
         ref={containerRef}
+        onDoubleClickCapture={(event) => {
+          const id = folderFitTarget(event.target);
+          if (!id) return;
+          // Intercept before the canvas zooms around the pointer.
+          event.stopPropagation();
+          event.preventDefault();
+          void fitView({ nodes: [{ id }], padding: 0.15, duration: 240 });
+        }}
         onPointerOverCapture={(e) => {
           // A touch/pen synthesizes pointerover immediately before the first
           // contact, even on a hover-less device. Restore real controls before
@@ -1200,7 +1054,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         onPointerLeave={() => noteOverview.setHot('hover', null)}
         onFocusCapture={(e) => noteOverview.setHot('focus', noteHitId(e.target))}
         onBlurCapture={(e) => noteOverview.setHot('focus', noteHitId(e.relatedTarget))}
-        data-isolated-lineage={(state.relations.size === 0 && overlays.lineage.active) || undefined}
+        data-isolated-lineage={(selectionHighlight && state.relations.size === 0 && overlays.lineage.active) || undefined}
         onDragOver={handleWorkspaceDragOver}
         onDrop={handleWorkspaceDrop}
       >
@@ -1211,9 +1065,12 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             edges={edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
+            connectionLineType={previewConnectionLineType(edgeAppearance.route)}
+            connectionLineStyle={edgeAppearance.dashed ? DASHED_CONNECTION_STYLE : undefined}
             onlyRenderVisibleElements
             onNodesChange={handleNodesChange}
             onNodeDragStart={handleNodeDragStart}
+            onNodeDrag={handleNodeDrag}
             onNodeDragStop={handleNodeDragStop}
             onNodesDelete={handleNodesDelete}
             onEdgesDelete={handleEdgesDelete}
@@ -1221,6 +1078,13 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             onEdgeContextMenu={handleEdgeContextMenu}
             onNodeClick={handleNodeClick}
             onNodeContextMenu={handleNodeContextMenu}
+            onSelectionContextMenu={(event,selected)=>{
+              event.preventDefault();
+              if(selected.length)ctx.ui.openContextMenu({
+                x:event.clientX,y:event.clientY,screenX:event.screenX,screenY:event.screenY,shiftKey:event.shiftKey,
+                targetIds:selected.map(node=>node.id),targetKind:'node',
+              });
+            }}
             onPaneContextMenu={handlePaneContextMenu}
             onPaneClick={handlePaneClick}
             onMoveStart={handleMoveStart}
@@ -1260,16 +1124,6 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 space === 'world' ? <Layer key={id} ctx={ctx} canvas={canvas} /> : null,
               )}
             </ViewportPortal>
-            {swimlaneFrame ? (
-              <CanvasSwimlaneLayer
-                frame={swimlaneFrame}
-                focusedStage={focusedSwimlaneStage}
-                hoveredStage={hoveredSwimlaneStage}
-                onAddToLane={handleAddToSwimlane}
-                onToggleLaneColumns={handleToggleSwimlaneColumns}
-                onToggleFocusLane={handleToggleFocusSwimlane}
-              />
-            ) : null}
             <Panel position="bottom-left" className="fl-rf-quick-bar nodrag nopan">
               <FileTools
                 addNote={(text) => {
@@ -1300,27 +1154,17 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
               >
                 关联线
               </button>
-              {intelDisplayMode !== 'tracks' && (
-                <>
-                  <button
-                    type="button"
-                    className={trackConstraint ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-                    title="开启后拖拽卡片会磁吸对齐到泳道列"
-                    onClick={() => setTrackConstraint((v) => !v)}
-                  >
-                    拖动吸附
-                  </button>
-                  <button
-                    type="button"
-                    className={showSwimlanes ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-                    title={showSwimlanes ? '隐藏画布泳道框架' : '在画布中显示 6 阶段泳道框架'}
-                    aria-pressed={showSwimlanes}
-                    onClick={showSwimlanes ? hideTracks : showTracks}
-                  >
-                    阶段泳道
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                data-testid="toggle-selection-highlight"
+                aria-label="选中高亮"
+                aria-pressed={selectionHighlight}
+                className={selectionHighlight ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
+                title={selectionHighlight ? '关闭选中血缘高亮和无关节点淡化' : '开启选中血缘高亮和无关节点淡化'}
+                onClick={() => setSelectionHighlight((value) => !value)}
+              >
+                选中高亮
+              </button>
               {lineagePanelApi && (
                 <button
                   type="button"
@@ -1338,15 +1182,13 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 </button>
               )}
               {(focusedContainerId ||
-                focusedSwimlaneStage ||
                 intelApi?.getActiveMaterialLens?.() ||
                 overlays.lineage.active) && (
                 <button
                   type="button"
                   className="fl-rf-quick-pill"
                   onClick={() => {
-                    if (focusedContainerId || focusedSwimlaneStage) {
-                      setFocusedSwimlaneStage(null);
+                    if (focusedContainerId) {
                       actions.exitFocus();
                     }
                     intelApi?.setActiveMaterialLens?.(null);
@@ -1357,13 +1199,12 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 </button>
               )}
             </Panel>
-            {focusedContainerId || focusedSwimlaneStage ? (
+            {focusedContainerId ? (
               <Panel position="top-center" className="fl-rf-focus-banner nodrag nopan">
                 <span>
                   正在聚焦：
                   <strong>
-                    {focusedSwimlaneStage ??
-                      state.items.get(focusedContainerId!)?.title ??
+                    {state.items.get(focusedContainerId)?.title ??
                       focusedContainerId}
                   </strong>
                 </span>
@@ -1371,7 +1212,6 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                   type="button"
                   className="fl-rf-focus-exit"
                   onClick={() => {
-                    setFocusedSwimlaneStage(null);
                     actions.exitFocus();
                   }}
                 >
@@ -1380,68 +1220,55 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
               </Panel>
             ) : null}
             <Panel position="top-right" className="fl-rf-legend nodrag nopan">
-              {intelDisplayMode === 'tracks' ? (
-                <button
-                  type="button"
-                  aria-expanded={legendOpen}
-                  onClick={() => setLegendOpen((v) => !v)}
-                >
-                  连线与交互预设 {legendOpen ? '▴' : '▾'}
-                </button>
-              ) : (
-                <div className="fl-rf-legend-title">连线</div>
-              )}
-              {intelDisplayMode !== 'tracks' || legendOpen ? (
-                <>
-                  {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
-                    <div key={kind} className="fl-rf-legend-row" data-relation-kind={kind}>
-                      <span
-                        className="fl-rf-legend-swatch"
-                        style={{ background: RELATION_KIND_COLORS[kind] }}
-                      />
-                      <span className="fl-rf-legend-kind">{kind}</span>
-                      <span className="fl-rf-legend-routing">
-                        {smartRouting ? routing : '平滑阶梯'}
-                      </span>
-                    </div>
+              <div className="fl-rf-legend-title">连线</div>
+              {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
+                <div key={kind} className="fl-rf-legend-row" data-relation-kind={kind}>
+                  <span
+                    className="fl-rf-legend-swatch"
+                    style={{ background: RELATION_KIND_COLORS[kind] }}
+                  />
+                  <span className="fl-rf-legend-kind">{kind}</span>
+                  <span className="fl-rf-legend-routing">
+                    {hasExplicitEdgeAppearance ? edgeRouteLabel(edgeAppearance.route) : smartRouting ? routing : '平滑阶梯'}
+                  </span>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="fl-rf-legend-toggle"
+                data-smart-routing={smartRouting ? 'on' : 'off'}
+                title={hasExplicitEdgeAppearance ? '顶部选择原有默认后可切换智能布线' : '切换智能连线路由'}
+                disabled={hasExplicitEdgeAppearance}
+                onClick={() => setSmartRouting((value) => !value)}
+              >
+                {hasExplicitEdgeAppearance ? '使用顶部指定样式' : smartRouting ? '智能路由：开启' : '智能路由：关闭'}
+              </button>
+              <div className="fl-rf-profile-bar" data-testid="profile-switcher">
+                <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
+                <div className="fl-rf-profile-pills" role="group" aria-label="画布交互预设">
+                  {INTERACTION_PROFILES.map((profile) => (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      data-profile-id={profile.id}
+                      className={
+                        profile.id === activeProfile.id
+                          ? 'fl-rf-profile-pill is-active'
+                          : 'fl-rf-profile-pill'
+                      }
+                      title={profile.description}
+                      onClick={() => handleSelectProfile(profile.id)}
+                    >
+                      {profile.shortLabel}
+                    </button>
                   ))}
-                  <button
-                    type="button"
-                    className="fl-rf-legend-toggle"
-                    data-smart-routing={smartRouting ? 'on' : 'off'}
-                    title="切换智能连线路由"
-                    onClick={() => setSmartRouting((value) => !value)}
-                  >
-                    {smartRouting ? '智能路由：开启' : '智能路由：关闭'}
-                  </button>
-                  <div className="fl-rf-profile-bar" data-testid="profile-switcher">
-                    <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
-                    <div className="fl-rf-profile-pills" role="group" aria-label="画布交互预设">
-                      {INTERACTION_PROFILES.map((profile) => (
-                        <button
-                          key={profile.id}
-                          type="button"
-                          data-profile-id={profile.id}
-                          className={
-                            profile.id === activeProfile.id
-                              ? 'fl-rf-profile-pill is-active'
-                              : 'fl-rf-profile-pill'
-                          }
-                          title={profile.description}
-                          onClick={() => handleSelectProfile(profile.id)}
-                        >
-                          {profile.shortLabel}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              ) : null}
+                </div>
+              </div>
             </Panel>
           </ReactFlow>
         </WorkspaceActionsContext.Provider>
         </NoteOverviewContext.Provider>
-        {state.items.size === 0 && !showSwimlanes && intelDisplayMode !== 'tracks' ? (
+        {state.items.size === 0 ? (
           <div
             className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6"
             data-testid="canvas-empty-guide"
@@ -1513,12 +1340,14 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
               actions.updateItemMetadata(itemId, { activeVersionId: versionId });
               ctx.ui.pushToast(`已切换封面版本：${versionId}`, 'success', 1600);
             }}
+            onFileMenu={actions.openFolderMenu}
             onDragFile={actions.startChildDrag}
             onPinRef={(sourceFolderId, child) => actions.pinRefCard(sourceFolderId, child)}
             onOpenLightbox={(child) => setLightboxItem(child)}
           />
         ) : null}
 
+        {gridTransfer ? <FolderGridTransfer request={gridTransfer} finish={finishGridTransfer}/> : null}
         {childDragGhost ? (
           <div
             className={
@@ -1542,13 +1371,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
               <span className="fl-rf-child-drag-ghost-hint">
                 {childDragGhost.materialTarget
                   ? '追加所属物料 · ' + childDragGhost.materialTarget
-                  : childDragGhost.workingTarget
-                    ? childDragGhost.canDrop
-                      ? '松开加入修改中'
-                      : '仅限本文件夹的文件'
-                    : childDragGhost.canDrop
-                      ? '松开创建引用卡'
-                      : '拖到画布空白处'}
+                  : childDragGhost.paneHint ?? (childDragGhost.canDrop ? '松开创建引用卡' : '拖到画布空白处')}
               </span>
             </div>
           </div>

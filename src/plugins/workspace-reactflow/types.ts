@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { CanvasItem, CanvasRelationKind } from '@shared/domain';
+import type { ExplicitCanvasEdgeRoute } from '@shared/edgeAppearance';
 import type { LineageNodeRole } from './logic/lineage';
 import type { SchemaCardLayout } from './logic/schemaCards';
 
@@ -35,6 +36,7 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   kind: CanvasRelationKind;
   relationId: string;
   label: string | null;
+  appearanceRoute?: ExplicitCanvasEdgeRoute;
 }
 
 export type CanvasFlowEdge = Edge<CanvasEdgeData>;

@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context, Inject, type ScopeStatus } from 'cordis';
 import type { PluginsConfigFile } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { AssistService } from '../services/assist.service';
@@ -7,33 +7,61 @@ import { StateService } from '../services/state.service';
 import { TaskService } from '../services/task.service';
 import { UIService } from '../services/ui.service';
 import { WorkspaceService } from '../services/workspace.service';
-import type {
-  FrontendPluginDefinition,
-  KernelBootOptions,
-  PluginRuntimeInfo,
-} from './types';
+import type { FrontendPluginDefinition, KernelBootOptions, PluginRuntimeInfo } from './types';
+
+// Cordis 3.x declares an ambient const enum. Keep these values checked against it
+// without emitting a const-enum import under isolatedModules.
+const ACTIVE: ScopeStatus.ACTIVE = 2;
+const FAILED: ScopeStatus.FAILED = 3;
 
 type PluginFiber = ReturnType<Context['plugin']>;
 
 interface RegisteredPluginRecord {
   definition: FrontendPluginDefinition;
   enabled: boolean;
-  active: boolean;
-  error: string | null;
   fiber: PluginFiber | null;
-  customDisposer: (() => void) | null;
+}
+
+function createHost() {
+  const ctx = new Context();
+  const services = {
+    bridge: new BridgeService(ctx),
+    assist: new AssistService(ctx),
+    canvasState: new StateService(ctx),
+    tasks: new TaskService(ctx),
+    workspace: new WorkspaceService(ctx),
+    ui: new UIService(ctx),
+  };
+  for (const [key, service] of Object.entries(services)) ctx.set(key, service);
+  return { ctx, ...services };
 }
 
 export type KernelListener = () => void;
 
 export class FrontendKernel {
-  readonly ctx: Context;
-  readonly bridge: BridgeService;
-  readonly assist: AssistService;
-  readonly state: StateService;
-  readonly tasks: TaskService;
-  readonly workspace: WorkspaceService;
-  readonly ui: UIService;
+  private host = createHost();
+  private stopped = false;
+  get ctx() {
+    return this.host.ctx;
+  }
+  get bridge() {
+    return this.host.bridge;
+  }
+  get state() {
+    return this.host.canvasState;
+  }
+  get assist() {
+    return this.host.assist;
+  }
+  get tasks() {
+    return this.host.tasks;
+  }
+  get workspace() {
+    return this.host.workspace;
+  }
+  get ui() {
+    return this.host.ui;
+  }
 
   private readonly registry: Map<string, RegisteredPluginRecord> = new Map();
   private readonly listeners: Set<KernelListener> = new Set();
@@ -45,57 +73,49 @@ export class FrontendKernel {
   };
   private configPersistenceEnabled = false;
   private booted = false;
+  private saving = Promise.resolve();
   private bootEpoch = 0;
   private cachedPluginsList: PluginRuntimeInfo[] = [];
 
   constructor() {
-    this.ctx = new Context();
-    this.bridge = new BridgeService(this.ctx);
-    this.assist = new AssistService(this.ctx);
-    this.state = new StateService(this.ctx);
-    this.tasks = new TaskService(this.ctx);
-    this.workspace = new WorkspaceService(this.ctx);
-    this.ui = new UIService(this.ctx);
-    this.bindCoreServices();
+    this.observeRuntime();
   }
 
-  private bindCoreServices(): void {
-    this.ctx.provide('bridge', this.bridge);
-    this.ctx.set('bridge', this.bridge);
-    this.ctx.provide('assist', this.assist);
-    this.ctx.set('assist', this.assist);
-    this.ctx.provide('canvasState', this.state);
-    this.ctx.set('canvasState', this.state);
-    this.ctx.provide('tasks', this.tasks);
-    this.ctx.set('tasks', this.tasks);
-    this.ctx.provide('workspace', this.workspace);
-    this.ctx.set('workspace', this.workspace);
-    this.ctx.provide('ui', this.ui);
-    this.ctx.set('ui', this.ui);
+  private observeRuntime() {
+    const ctx = this.ctx;
+    let queued = false;
+    const refresh = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (ctx === this.ctx && !this.stopped) this.invalidateSnapshot();
+      });
+    };
+    ctx.on('internal/status', refresh);
+    ctx.on('internal/service', refresh);
   }
 
   registerPlugin(definition: FrontendPluginDefinition): void {
-    const id = definition.manifest.id;
-    const defaultEnabled = definition.manifest.defaultEnabled ?? true;
-    const existing = this.registry.get(id);
-    if (existing?.active) {
-      this.deactivateRecord(existing);
-    }
-
-    this.registry.set(id, {
+    const { id, defaultEnabled = true } = definition.manifest;
+    const previous = this.registry.get(id);
+    previous?.fiber?.dispose();
+    const record = {
       definition,
-      enabled: existing ? existing.enabled : defaultEnabled,
-      active: false,
-      error: null,
+      enabled: previous?.enabled ?? this.cachedConfig.frontend[id]?.enabled ?? defaultEnabled,
       fiber: null,
-      customDisposer: null,
-    });
+    };
+    this.registry.set(id, record);
+    if (this.booted && record.enabled) this.mount(record);
     this.invalidateSnapshot();
   }
 
   async boot(options: KernelBootOptions = {}): Promise<void> {
-    if (this.booted) {
-      return;
+    if (this.booted) return;
+    if (this.stopped) {
+      this.host = createHost();
+      this.stopped = false;
+      this.observeRuntime();
     }
     const epoch = ++this.bootEpoch;
     const loadConfig = options.loadConfig ?? true;
@@ -107,11 +127,13 @@ export class FrontendKernel {
         disposer();
         return;
       }
-      this.eventBridgeDisposer = disposer;
+      this.eventBridgeDisposer = this.ctx.effect(() => disposer);
     }
 
     if (loadConfig) {
       try {
+        await this.saving;
+        if (epoch !== this.bootEpoch) return;
         const config = await this.bridge.invoke(IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG, undefined);
         if (epoch !== this.bootEpoch) {
           return;
@@ -135,16 +157,10 @@ export class FrontendKernel {
       return;
     }
 
-    const orderedIds = this.topologicalSort();
-    for (const id of orderedIds) {
-      const record = this.registry.get(id);
-      if (record && record.enabled && !record.active) {
-        this.activateRecord(record);
-      }
-    }
-
+    for (const record of this.registry.values()) if (record.enabled) this.mount(record);
     this.booted = true;
-    this.invalidateSnapshot();
+    await this.ctx.start();
+    if (epoch === this.bootEpoch) this.invalidateSnapshot();
   }
 
   async enablePlugin(id: string): Promise<boolean> {
@@ -154,10 +170,11 @@ export class FrontendKernel {
     }
 
     record.enabled = true;
-    const ok = this.activateRecord(record);
-    await this.persistFrontendToggle(id, true);
+    if (record.fiber?.runtime.status === FAILED) this.unmount(record);
+    this.mount(record);
+    await Promise.all([this.ctx.events.flush(), this.persistFrontendToggle(id, true)]);
     this.invalidateSnapshot();
-    return ok;
+    return this.getPlugin(id)?.status !== 'failed';
   }
 
   async disablePlugin(id: string): Promise<boolean> {
@@ -167,7 +184,7 @@ export class FrontendKernel {
     }
 
     record.enabled = false;
-    this.deactivateRecord(record);
+    this.unmount(record);
     await this.persistFrontendToggle(id, false);
     this.invalidateSnapshot();
     return true;
@@ -190,96 +207,47 @@ export class FrontendKernel {
 
   dispose(): void {
     this.bootEpoch += 1;
-    const orderedIds = this.topologicalSort().reverse();
-    for (const id of orderedIds) {
-      const record = this.registry.get(id);
-      if (record?.active) {
-        this.deactivateRecord(record);
-      }
-    }
-
-    if (this.eventBridgeDisposer) {
-      this.eventBridgeDisposer();
-      this.eventBridgeDisposer = null;
-    }
-
+    for (const record of this.registry.values()) this.unmount(record);
+    this.eventBridgeDisposer?.();
+    this.eventBridgeDisposer = null;
     this.state.buffer.clearPending();
+    // An interrupted StrictMode boot has not started the root yet.
+    if (this.booted) {
+      this.stopped = true;
+      // Let React process the final removal notifications before releasing core services.
+      const root = this.ctx;
+      queueMicrotask(() => void root.stop());
+    }
     this.booted = false;
     this.invalidateSnapshot();
   }
 
-  private activateRecord(record: RegisteredPluginRecord): boolean {
-    if (record.active) {
-      return true;
-    }
-    record.error = null;
-    const deps = record.definition.manifest.dependencies ?? [];
-    for (const depId of deps) {
-      const depRecord = this.registry.get(depId);
-      if (depRecord && !depRecord.active) {
-        if (!depRecord.enabled) {
-          record.error = `Missing required plugin: ${depId}`;
-          record.active = false;
-          return false;
-        }
-        const depOk = this.activateRecord(depRecord);
-        if (!depOk) {
-          record.error = `Dependency failed to start: ${depId}`;
-          record.active = false;
-          return false;
-        }
-      }
-    }
-
-    try {
-      let returnedDisposer: (() => void) | null = null;
-      const fiber = this.ctx.plugin({
-        name: record.definition.manifest.id,
-        inject: ['bridge', 'assist', 'canvasState', 'tasks', 'workspace', 'ui'],
-        apply: (pluginCtx: Context) => {
-          const result = record.definition.apply(pluginCtx);
-          const { settings, manifest } = record.definition;
-          if (settings)
-            pluginCtx.effect(() =>
-              pluginCtx.ui.registerSettings({
-                ...(typeof settings === 'function' ? settings(pluginCtx) : settings),
-                id: manifest.id,
-              }),
-            );
-          if (typeof result === 'function') {
-            returnedDisposer = result;
-          }
-        },
-      });
-      record.fiber = fiber;
-      record.customDisposer = returnedDisposer;
-      record.active = true;
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      record.error = message;
-      record.active = false;
-      record.fiber = null;
-      record.customDisposer = null;
-      return false;
-    }
+  private mount(record: RegisteredPluginRecord) {
+    if (record.fiber) return;
+    const { manifest, settings, inject } = record.definition;
+    const services = Inject.resolve(inject);
+    if (settings) services.ui = { required: true };
+    record.fiber = this.ctx.plugin({
+      name: manifest.id,
+      inject: services,
+      apply(ctx: Context) {
+        const cleanup = record.definition.apply(ctx);
+        if (typeof cleanup === 'function') ctx.effect(() => cleanup);
+        if (settings)
+          ctx.effect(() =>
+            ctx.ui.registerSettings({
+              ...(typeof settings === 'function' ? settings(ctx) : settings),
+              id: manifest.id,
+            }),
+          );
+        if (typeof cleanup !== 'function') return cleanup;
+      },
+    });
   }
 
-  private deactivateRecord(record: RegisteredPluginRecord): void {
-    try {
-      if (record.customDisposer) {
-        record.customDisposer();
-        record.customDisposer = null;
-      }
-      if (record.fiber) {
-        record.fiber.dispose();
-        record.fiber = null;
-      }
-    } catch (err) {
-      record.error = err instanceof Error ? err.message : String(err);
-    } finally {
-      record.active = false;
-    }
+  private unmount(record: RegisteredPluginRecord) {
+    record.fiber?.dispose();
+    record.fiber = null;
   }
 
   private async persistFrontendToggle(id: string, enabled: boolean): Promise<void> {
@@ -293,51 +261,53 @@ export class FrontendKernel {
     if (!this.configPersistenceEnabled) {
       return;
     }
-    try {
-      await this.bridge.invoke(IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG, {
-        config: this.cachedConfig,
+    const config = this.cachedConfig;
+    const bridge = this.bridge;
+    this.saving = this.saving
+      .then(async () => {
+        await bridge.invoke(IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG, { config });
+      })
+      .catch((err: unknown) => {
+        console.warn(`[FrontendKernel] Failed to persist plugin toggle for ${id}:`, err);
       });
-    } catch (err) {
-      console.warn(`[FrontendKernel] Failed to persist plugin toggle for ${id}:`, err);
-    }
+    await this.saving;
   }
 
-  private topologicalSort(): string[] {
-    const visited = new Set<string>();
-    const visiting = new Set<string>();
-    const result: string[] = [];
-
-    const visit = (id: string): void => {
-      if (visited.has(id) || visiting.has(id)) {
-        return;
-      }
-      const record = this.registry.get(id);
-      if (!record) {
-        return;
-      }
-      visiting.add(id);
-      const deps = record.definition.manifest.dependencies ?? [];
-      for (const depId of deps) {
-        visit(depId);
-      }
-      visiting.delete(id);
-      visited.add(id);
-      result.push(id);
+  private describe({ definition, enabled, fiber }: RegisteredPluginRecord): PluginRuntimeInfo {
+    const runtime = fiber?.runtime;
+    const missing = Object.entries(runtime?.inject ?? {})
+      .filter(([key, meta]) => meta.required && this.ctx.get(key) == null)
+      .map(([key]) => key);
+    const failed = [runtime, fiber].find((scope) => scope?.status === FAILED);
+    const active =
+      !!runtime?.isActive &&
+      runtime.status === ACTIVE &&
+      !!fiber?.isActive &&
+      fiber.status === ACTIVE &&
+      !missing.length;
+    const status = !enabled
+      ? 'disabled'
+      : !fiber
+        ? 'idle'
+        : failed
+          ? 'failed'
+          : missing.length
+            ? 'waiting'
+            : active
+              ? 'active'
+              : 'starting';
+    return {
+      manifest: definition.manifest,
+      enabled,
+      active,
+      status,
+      missing,
+      error: failed ? String(failed.error ?? '插件启动失败') : null,
     };
-
-    for (const id of this.registry.keys()) {
-      visit(id);
-    }
-    return result;
   }
 
   private invalidateSnapshot(): void {
-    this.cachedPluginsList = Array.from(this.registry.values()).map((record) => ({
-      manifest: record.definition.manifest,
-      enabled: record.enabled,
-      active: record.active,
-      error: record.error,
-    }));
+    this.cachedPluginsList = Array.from(this.registry.values(), (record) => this.describe(record));
     for (const listener of this.listeners) {
       listener();
     }

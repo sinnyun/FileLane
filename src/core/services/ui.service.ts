@@ -1,6 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Service, type Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, Point2D, Size2D } from '@shared/domain';
+import type { RouteCanvasEdge } from '@shared/edgeAppearance';
 
 export interface SettingsSection {
   id: string;
@@ -21,6 +22,7 @@ export type SettingField = { label: string; subscribe?: (cb: () => void) => () =
 );
 
 export interface ToolbarActionSlot {
+  placement?: 'popover';
   id: string;
   label: string;
   order?: number;
@@ -56,6 +58,8 @@ export interface ContextMenuContext {
   edgeId: string | null;
   /** Resolved domain relation when `targetKind === 'edge'`. */
   relation: CanvasRelation | null;
+  /** Core already supplies disk operations for the complete selection. */
+  hasFileMenu?: boolean;
   /** Total number of items currently on the canvas. */
   allItemCount: number;
 }
@@ -86,7 +90,10 @@ export interface ContextMenuItemSlot {
 export interface CanvasCoordinates {
   bounds(): DOMRect | null;
   toWorld(point: Point2D): Point2D;
-  fitRegion?(region: Point2D & Size2D): void;
+  /** Optional native geometry for feature overlays; does not create a relation. */
+  routeEdge?: RouteCanvasEdge;
+  /** A temporary fit can return a disposer that restores the previous viewport. */
+  fitRegion?(region: Point2D & Size2D): void | (() => void);
 }
 
 export interface CanvasOverlaySlot {
@@ -104,6 +111,17 @@ export interface OmniModalSlot {
 }
 
 export interface OpenContextMenuState {
+  screenX?: number;
+  screenY?: number;
+  shiftKey?: boolean;
+  /** Folder tiles are ephemeral and must never resolve to the parent node. */
+  folderTarget?: {
+    ownerId: string;
+    items: readonly CanvasItem[];
+    path: string;
+    epoch: number;
+    actions?: readonly ContextMenuItemSlot[];
+  };
   x: number;
   y: number;
   targetIds: string[];
@@ -120,7 +138,36 @@ export interface ToastItem {
   durationMs: number;
 }
 
+export interface CanvasViewSlot {
+  id: string;
+  label: string;
+  order?: number;
+  component: ComponentType<{ ctx: Context }>;
+  showOverlays?: boolean;
+}
+
+export interface InspectorFieldSlot {
+  id: string;
+  order?: number;
+  component: ComponentType<{
+    ctx: Context;
+    item: CanvasItem;
+    commit: (key: string, value: string) => void;
+  }>;
+}
+
+export interface CommandSlot {
+  id: string;
+  label: string;
+  matches?: (event: KeyboardEvent) => boolean;
+  execute: () => void;
+}
+
 export interface UISnapshot {
+  canvasViews: CanvasViewSlot[];
+  activeCanvasView: CanvasViewSlot | null;
+  inspectorFields: InspectorFieldSlot[];
+  commands: CommandSlot[];
   toolbarActions: ToolbarActionSlot[];
   titleActions: ToolbarActionSlot[];
   settings: SettingsSection[];
@@ -175,7 +222,15 @@ export class UIService extends Service {
   private contextMenu: OpenContextMenuState | null = null;
   private toasts: ToastItem[] = [];
   private toastSeq = 0;
+  private readonly canvasViews = new Map<string, CanvasViewSlot>();
+  private readonly inspectorFields = new Map<string, InspectorFieldSlot>();
+  private readonly commands = new Map<string, CommandSlot>();
+  private activeViewId = '';
   private cachedSnapshot: UISnapshot = {
+    canvasViews: [],
+    activeCanvasView: null,
+    inspectorFields: [],
+    commands: [],
     toolbarActions: [],
     titleActions: [],
     settings: [],
@@ -190,6 +245,70 @@ export class UIService extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'ui', true);
+    // Capture a stable listener outside Cordis' per-plugin service proxies.
+    ctx.on('ready', () => {
+      if (typeof window === 'undefined') return;
+      const listener = this.handleCommand;
+      ctx.effect(() => {
+        window.addEventListener('keydown', listener);
+        return () => window.removeEventListener('keydown', listener);
+      });
+    });
+  }
+
+  private contribute<T extends { id: string }>(
+    entries: Map<string, T>,
+    slot: T,
+    onRemove?: () => void,
+  ) {
+    if (!slot.id || entries.has(slot.id))
+      throw new Error('Invalid or duplicate extension ID: ' + slot.id);
+    entries.set(slot.id, slot);
+    this.invalidate();
+    return () => {
+      if (entries.get(slot.id) !== slot) return;
+      entries.delete(slot.id);
+      onRemove?.();
+      this.invalidate();
+    };
+  }
+
+  registerCanvasView(slot: CanvasViewSlot) {
+    return this.contribute(this.canvasViews, slot, () => {
+      if (this.activeViewId === slot.id) this.activeViewId = '';
+    });
+  }
+
+  selectCanvasView(id: string) {
+    if (id && !this.canvasViews.has(id)) return false;
+    this.activeViewId = id;
+    this.invalidate();
+    return true;
+  }
+
+  registerInspectorField(slot: InspectorFieldSlot) {
+    return this.contribute(this.inspectorFields, slot);
+  }
+
+  private readonly handleCommand = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    for (const command of this.commands.values()) {
+      if (!command.matches?.(event)) continue;
+      event.preventDefault();
+      command.execute();
+      return;
+    }
+  };
+
+  registerCommand(slot: CommandSlot) {
+    return this.contribute(this.commands, slot);
+  }
+
+  executeCommand(id: string) {
+    const command = this.commands.get(id);
+    if (!command) return false;
+    command.execute();
+    return true;
   }
 
   registerSettings(slot: SettingsSection): () => void {
@@ -284,8 +403,7 @@ export class UIService extends Service {
     const inferredKind: ContextMenuScope =
       state.targetKind ?? (state.edgeId ? 'edge' : state.targetIds.length > 0 ? 'node' : 'canvas');
     this.contextMenu = {
-      x: state.x,
-      y: state.y,
+      ...state,
       targetIds: [...state.targetIds],
       targetKind: inferredKind,
       edgeId: state.edgeId ?? null,
@@ -353,6 +471,10 @@ export class UIService extends Service {
 
   private invalidate(): void {
     this.cachedSnapshot = {
+      canvasViews: sortByOrder(this.canvasViews.values()),
+      activeCanvasView: this.canvasViews.get(this.activeViewId) ?? null,
+      inspectorFields: sortByOrder(this.inspectorFields.values()),
+      commands: Array.from(this.commands.values()),
       toolbarActions: sortByOrder(this.toolbarActions.values()),
       titleActions: sortByOrder(this.titleActions.values()),
       settings: sortByOrder(this.settings.values()),

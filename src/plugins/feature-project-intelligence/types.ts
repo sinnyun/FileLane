@@ -64,37 +64,6 @@ export interface FolderFoldView {
   crossDirPairCount: number;
 }
 
-export type CanvasDisplayMode = 'spatial' | 'tracks';
-
-export interface TrackStageFile {
-  id: string;
-  relPath: string;
-  folderRelPath: string;
-  name: string;
-  ext: string;
-  size: number;
-  mtimeMs: number;
-  stage: WorkStage;
-  delivered: boolean;
-  needsReview: boolean;
-  isPackage: boolean;
-  /** How many hidden files (backups/old versions/exports) are folded under this file. */
-  groupLabel?: string;
-  foldedCount: number;
-  /** Relative paths of hidden files folded under this primary file. */
-  foldedRelPaths: string[];
-  /** Materials this file belongs to (for highlight filtering). */
-  materials: string[];
-}
-
-export interface StageColumnData {
-  stage: WorkStage;
-  num: string;
-  label: string;
-  accent: string;
-  files: TrackStageFile[];
-}
-
 export interface VersionPeekTarget {
   sourceId?: string;
   primaryRelPath: string;
@@ -102,13 +71,6 @@ export interface VersionPeekTarget {
   title: string;
   anchorX: number;
   anchorY: number;
-}
-
-export interface MaterialTrackRowData {
-  key: string;
-  label: string;
-  isBranch: boolean;
-  filesByStage: Record<WorkStage, TrackStageFile[]>;
 }
 
 export interface RuleModalTarget {
@@ -143,9 +105,6 @@ export interface ProjectIntelligenceApi {
   getFoldMode(): boolean;
   setFoldMode(enabled: boolean): void;
   toggleFoldMode(): void;
-  getCanvasDisplayMode(): CanvasDisplayMode;
-  setCanvasDisplayMode(mode: CanvasDisplayMode): void;
-  toggleCanvasDisplayMode(): void;
   getRevision(): number;
   subscribe(listener: () => void): () => void;
   getFolderView(folderAbsPath: string | null): FolderFoldView | null;

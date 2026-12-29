@@ -258,6 +258,22 @@
 }
 
 /* Folder container with live inner thumbnail grid */
+.fl-rf-folder-split {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.fl-rf-folder-split > .fl-rf-folder-body {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 0;
+}
+
 .fl-rf-folder-body {
   display: flex;
   flex-direction: column;
@@ -304,7 +320,7 @@
 }
 
 .fl-rf-folder-grid {
-  --fl-folder-tile-size: 84px;
+  --fl-folder-tile-size: var(--fl-folder-preview-size, 84px);
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
@@ -331,7 +347,7 @@
 
 .fl-rf-folder-grid .fl-rf-folder-tile {
   width: var(--fl-folder-tile-size);
-  contain-intrinsic-size: 84px 101px;
+  contain-intrinsic-size: var(--fl-folder-preview-size, 84px) var(--fl-folder-preview-row-height, 101px);
 }
 
 .fl-rf-folder-grid .fl-rf-folder-tile-thumb {
@@ -342,6 +358,16 @@
   aspect-ratio: 1 / 1;
 }
 
+/* Scoped containment for browser fallback when an individual wheel is uncancelable.
+   Normal events are explicitly assigned to their one world viewport. */
+.fl-rf-folder-split .fl-rf-folder-content,
+.fl-rf-folder-split .fl-rf-folder-grid--virtual,
+.fl-rf-folder-split .fl-rf-folder-list--virtual {
+  overscroll-behavior: contain;
+}
+[data-folder-blank-drag] :is(.fl-rf-folder-content,.fl-rf-folder-empty) {cursor:grab;}
+[data-folder-blank-drag] :is(.fl-rf-folder-content,.fl-rf-folder-empty):active {cursor:grabbing;}
+[data-folder-blank-drag] :is(.fl-rf-folder-content,.fl-rf-folder-empty) :is(button,input,select,a) {cursor:pointer;}
 /* Anchor NodeResizer inside .fl-rf-node so it shares the exact same compositor layer & transform. */
 .fl-rf-resizer-anchor {
   position: absolute;
@@ -399,11 +425,38 @@
   justify-content: center;
 }
 
-.fl-rf-folder-tile-thumb img {
+.fl-rf-folder-tile-thumb > img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
+}
+
+.fl-rf-folder-fallback {
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+  max-height: 100%;
+  color: var(--fl-text-dim);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.fl-rf-folder-fallback svg {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.fl-rf-folder-fallback span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl-rf-folder-list-thumb .fl-rf-folder-fallback {
+  font-size: 9px;
 }
 
 .fl-rf-folder-tile-icon {
@@ -885,7 +938,7 @@
 }
 
 .fl-rf-folder-list-thumb {
-  width: 18px;
+  width: 34px;
   height: 18px;
   border-radius: 4px;
   overflow: hidden;
@@ -899,7 +952,7 @@
 .fl-rf-folder-list-thumb img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .fl-rf-folder-list-name {

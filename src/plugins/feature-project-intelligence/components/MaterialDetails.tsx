@@ -5,18 +5,16 @@ import type { ProjectIntelligenceApi } from '../types';
 export function MaterialDetails({
   api,
   snapshot,
-  floating = false,
   bottom = false,
 }: {
   api: ProjectIntelligenceApi;
   snapshot: IntelligenceSnapshot;
-  floating?: boolean;
   bottom?: boolean;
 }) {
   const viewKey = JSON.stringify([
     'filelane.material-view.v1',
     snapshot.rootPath,
-    bottom ? 'bottom' : floating ? 'board' : 'sidebar',
+    bottom ? 'bottom' : 'sidebar',
   ]);
   const [initial] = useState(() => {
     try {
@@ -57,7 +55,7 @@ export function MaterialDetails({
     return { files, paths, deliveries, reasons };
   }, [activeMaterialFilter, snapshot, records]);
   if (!activeMaterialFilter || !details)
-    return bottom ? <div>请在物料看板或侧栏选择物料</div> : null;
+    return bottom ? <div>请在侧栏选择物料</div> : null;
   const visible = details.files.filter(
     (f) => !review || f.needsReview || details.reasons.has(f.relPath),
   );
@@ -75,7 +73,6 @@ export function MaterialDetails({
         <section
           className="bg-popover text-popover-foreground"
           style={{
-            ...(floating ? ({ position: 'absolute', zIndex: 20, width: 340 } as const) : {}),
             padding: 12,
             maxHeight: 320,
             overflow: 'auto',

@@ -1,7 +1,7 @@
 import { IPC_COMMANDS } from '@shared/protocol';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
-import { connect, definitions, key, objectLinkId } from '../logic/objectGraph';
+import { connect, definitions, key, objectLinkId, removeObjectLink, updateObjectLink } from '../logic/objectGraph';
 import type { CanvasRelationKind } from '@shared/domain';
 import { buildMergedLineageGraph, getProjectIntelligenceLike } from '../logic/intelMerge';
 import { getLineagePanelApi, type LineagePanelState, type LineagePanelApi } from '../logic/panelStore';
@@ -156,15 +156,9 @@ function OpenLineageOverlay({ ctx, panel, panelApi }: {
       const snap = ctx.canvasState.getState();
       const graph=snap.objectGraph;
       if(graph && relationId.startsWith('object-link:')){
-        const current=graph.links.find(edge=>objectLinkId(edge)===relationId);
-        if(!current)return;
-        const type=patch.kind??current.type;
-        if(!definitions.some(d=>d.type===type)||graph.links.some(edge=>edge!==current&&edge.type===type&&
-           ((edge.from===current.from&&edge.to===current.to)||(type==='link'&&edge.from===current.to&&edge.to===current.from)))){
-          ctx.ui.pushToast('关系类型不支持或已存在','warning');return;
-        }
-        ctx.canvasState.setObjectGraph({...graph,links:graph.links.map(edge=>edge===current?
-          {...edge,id:edge.id??crypto.randomUUID(),type,...(patch.label!==undefined?{label:patch.label}:{})}:edge)});
+        const next=updateObjectLink(graph,relationId,{type:patch.kind,label:patch.label});
+        if(!next){ctx.ui.pushToast('关系类型不支持或已存在','warning');return;}
+        if(next!==graph)ctx.canvasState.setObjectGraph(next);
         return;
       }
       const existing = snap.relations.get(relationId);
@@ -201,10 +195,7 @@ function OpenLineageOverlay({ ctx, panel, panelApi }: {
       if (relationId.startsWith('object-link:')) {
         const graph = ctx.canvasState.getState().objectGraph;
         if (graph)
-          ctx.canvasState.setObjectGraph({
-            ...graph,
-            links: graph.links.filter(edge=>objectLinkId(edge)!==relationId),
-          });
+          ctx.canvasState.setObjectGraph(removeObjectLink(graph,relationId));
         return;
       }
       ctx.emit('intent:remove-relations', { ids: [relationId] });

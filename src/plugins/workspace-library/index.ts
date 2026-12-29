@@ -5,6 +5,7 @@ import { LibraryWorkspace } from './components/LibraryWorkspace';
 import { libraryManifest } from './manifest';
 export { LibraryWorkspace };
 export const workspaceLibraryPlugin: FrontendPluginDefinition = {
+  inject: ['bridge', 'ui', 'workspace'],
   settings: librarySettings,
   manifest: libraryManifest,
   apply(ctx) {
@@ -27,3 +28,5 @@ export const workspaceLibraryPlugin: FrontendPluginDefinition = {
     );
   },
 };
+
+export default workspaceLibraryPlugin;

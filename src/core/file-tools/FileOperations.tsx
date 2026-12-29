@@ -1,0 +1,63 @@
+import { useContext, type ReactNode } from 'react';
+import type { FrontendKernel } from '../kernel/kernel';
+import { Operations, useOperations } from './useFileOperations';
+import './file-menu.css';
+
+type ScopeProps = { kernel: FrontendKernel; children: ReactNode };
+function FileOperationsHost({ kernel, children }: ScopeProps) {
+  const { actions, transferPanel, dialog, setDialog, submit } = useOperations(kernel);
+  const title = dialog?.item ? '重命名磁盘项目' : '新建文件夹';
+  const nameDialog = dialog && (
+    <div className="fl-bw-modal-backdrop" onClick={() => setDialog(null)}>
+      <form
+        className="fl-bw-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') setDialog(null);
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <h3>{title}</h3>
+        <small>{dialog.parentPath}</small>
+        <input
+          autoFocus
+          type="text"
+          aria-label="名称"
+          placeholder={dialog.item ? '输入新名称' : '输入文件夹名称…'}
+          value={dialog.name}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setDialog({ ...dialog, name: e.target.value })}
+        />
+        <div className="fl-bw-modal-actions">
+          <button type="button" onClick={() => setDialog(null)}>
+            取消
+          </button>
+          <button type="submit" className="is-primary" disabled={!dialog.name.trim()}>
+            {dialog.item ? '重命名' : '创建'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+
+  return (
+    <Operations.Provider value={actions}>
+      {children}
+      {transferPanel}
+      {nameDialog}
+    </Operations.Provider>
+  );
+}
+
+// The app owns one clipboard, transfer queue and refresh revision across both views.
+// Standalone workspace mounts can supply the same scope locally.
+export function FileOperationsScope(props: ScopeProps) {
+  return useContext(Operations) ? props.children : <FileOperationsHost {...props} />;
+}

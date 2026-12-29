@@ -1,17 +1,19 @@
-import {openClassicNativeMenu,toPhysicalScreenPos} from './nativeMenu';
+import { copyFilePaths } from '../../file-tools/copyFilePaths';
+import { CommandMenu, FrameInterval, Splitter } from '../../shell/WorkspaceControls';
+import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { FileTools } from '../../file-tools/FileTools';
-import { syncDisk } from '../../file-tools/sync';
-import { useTransfer } from '../../file-tools/useTransfer';
+import { useFileOperations } from '../../file-tools/useFileOperations';
+import { FileOperationsScope } from '../../file-tools/FileOperations';
+import { referencePathValid,type BrowserFolderReferenceTarget } from '../../shell/folderReference';
+import { resolveBrowserReferencePath } from '../logic/referencePath';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import FolderKanbanIcon from 'kubai-icons-react/line/icons/folder-kanban';
 import FolderPlusIcon from 'kubai-icons-react/line/icons/folder-plus';
 import PanelRightCloseIcon from 'kubai-icons-react/line/icons/panel-right-close';
 import PanelRightIcon from 'kubai-icons-react/line/icons/panel-right';
-import type { CanvasItem } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import {
   defaultNormalizePath,
-  type FileBrowserClipboardState,
   type FileBrowserItem,
 } from '../../file-browser';
 import type { FrontendKernel } from '../../kernel/kernel';
@@ -55,27 +57,39 @@ import '../browser-workspace.css';
 
 export interface BrowserWorkspaceProps {
   kernel: FrontendKernel;
-  externalPathRequest?: { path: string; nonce: number } | null;
+  externalPathRequest?: { path: string; nonce: number; newTab?: boolean } | null;
   onPromoteToProject?: (path: string) => void;
+  folderReferenceTarget?:BrowserFolderReferenceTarget|null;
 }
 
 const EMPTY_SUMMARY = { folders: 0, files: 0, totalBytes: 0 };
 
-export function BrowserWorkspace({
+export function BrowserWorkspace(props: BrowserWorkspaceProps) {
+  return (
+    <FileOperationsScope kernel={props.kernel}>
+      <BrowserWorkspaceView {...props} />
+    </FileOperationsScope>
+  );
+}
+
+function BrowserWorkspaceView({
   kernel,
   externalPathRequest,
   onPromoteToProject,
+  folderReferenceTarget,
 }: BrowserWorkspaceProps) {
   const [ws, setWs] = useState<BrowserWorkspaceState>(() => loadBrowserWorkspaceState());
-  const [clipboard, setClipboard] = useState<FileBrowserClipboardState | null>(null);
-  const [systemClipboardHasFiles, setSystemClipboardHasFiles] = useState(false);
-  const [refreshTick, setRefreshTick] = useState(0);
+  const {
+    clipboard, systemClipboardHasFiles, refreshTick, bumpRefresh, handleQuickLook, handleOpenItem,
+    handleRevealPath, handleRenameItem, handleDeleteItems: deleteItems, handleCopyItems,
+    handleCutItems, handleTransferPaths, handlePaste, createFolder,
+  } = useFileOperations();
   const [projects, setProjects] = useState<ProjectRecord[]>(() => loadProjects());
 
   // Per-pane selection tracking
   const [selections, setSelections] = useState<{
-    left: { ids: Set<string>; items: FileBrowserItem[]; summary: typeof EMPTY_SUMMARY };
-    right: { ids: Set<string>; items: FileBrowserItem[]; summary: typeof EMPTY_SUMMARY };
+    left: { ids: Set<string>; items: FileBrowserItem[]; summary: typeof EMPTY_SUMMARY;scope?:string };
+    right: { ids: Set<string>; items: FileBrowserItem[]; summary: typeof EMPTY_SUMMARY;scope?:string };
   }>({
     left: { ids: new Set(), items: [], summary: EMPTY_SUMMARY },
     right: { ids: new Set(), items: [], summary: EMPTY_SUMMARY },
@@ -86,9 +100,6 @@ export function BrowserWorkspace({
     rename?: boolean;
   } | null>(null);
   const [sidebarMenu, setSidebarMenu] = useState<BrowserContextMenuRequest | null>(null);
-  const [newFolderModal, setNewFolderModal] = useState<{ parentPath: string; name: string } | null>(
-    null,
-  );
   const [favoriteManagerOpen, setFavoriteManagerOpen] = useState(false);
 
   const centerRef = useRef<HTMLDivElement | null>(null);
@@ -151,27 +162,6 @@ export function BrowserWorkspace({
     saveBrowserWorkspaceState(ws);
   }, [ws]);
 
-  // Sync Windows system clipboard availability on mount and window focus (for Explorer -> FileLane paste)
-  useEffect(() => {
-    let alive = true;
-    const syncClipboard = () => {
-      void kernel.bridge
-        .invoke(IPC_COMMANDS.FS_CLIPBOARD_HAS_FILES, {})
-        .then((res) => {
-          if (alive) setSystemClipboardHasFiles(Boolean(res.supported && res.hasFiles));
-        })
-        .catch(() => {
-          if (alive) setSystemClipboardHasFiles(false);
-        });
-    };
-    syncClipboard();
-    window.addEventListener('focus', syncClipboard);
-    return () => {
-      alive = false;
-      window.removeEventListener('focus', syncClipboard);
-    };
-  }, [kernel.bridge]);
-
   // Bootstrap first drive if panes are empty
   useEffect(() => {
     const leftEmpty = !getActiveTab(ws.panes.left).path;
@@ -207,7 +197,7 @@ export function BrowserWorkspace({
     if (!externalPathRequest || !externalPathRequest.path) return;
     if (lastExtNonceRef.current === externalPathRequest.nonce) return;
     lastExtNonceRef.current = externalPathRequest.nonce;
-    setWs((prev) => navigatePaneTab(prev, prev.activePane, externalPathRequest.path));
+    setWs((prev) => (externalPathRequest.newTab ? addTabToPane : navigatePaneTab)(prev, prev.activePane, externalPathRequest.path));
     setProjects(loadProjects());
   }, [externalPathRequest]);
 
@@ -237,8 +227,18 @@ export function BrowserWorkspace({
   const oppositeTab = getActiveTab(ws.panes[oppositePaneId]);
   const activeSelection = selections[activePaneId];
   const activePath = activeTab.path;
-
-  const bumpRefresh = useCallback(() => setRefreshTick((t) => t + 1), []);
+  const activeScope=activeTab.id+'|'+defaultNormalizePath(activePath);
+  const referencePath=resolveBrowserReferencePath(activePath,activeSelection.scope===activeScope?activeSelection.items:[]);
+  const [referencePending,setReferencePending]=useState(false);
+  const referenceBusy=useRef(false);
+  const [referenceMessage,setReferenceMessage]=useState('');
+  const handleAddFolderReference=async()=>{
+    if(referenceBusy.current||!folderReferenceTarget||!referencePath||!referencePathValid(referencePath))return;
+    referenceBusy.current=true;setReferencePending(true);setReferenceMessage('正在检查目录…');
+    try{const result=await folderReferenceTarget.add(referencePath);setReferenceMessage(result.message);}
+    catch{setReferenceMessage('未添加目录，请检查当前项目及目录权限');}
+    finally{referenceBusy.current=false;setReferencePending(false);}
+  };
 
   const handleAddFavoriteToGroup = useCallback((path: string, groupId: string | null) => {
     const trimmed = path.trim();
@@ -255,158 +255,17 @@ export function BrowserWorkspace({
     });
   }, []);
 
-  const handleQuickLook = useCallback(
-    (item: FileBrowserItem) => {
-      const previewItem: CanvasItem = {
-        id: item.id,
-        kind: item.isDir ? 'folder' : item.category === 'image' ? 'image' : item.category === 'archive' ? 'archive' : 'file',
-        title: item.name,
-        sourcePath: item.path,
-        archiveSource: null,
-        mimeType: null,
-        position: { x: 0, y: 0 },
-        size: { width: 400, height: 300 },
-        rotation: 0,
-        zIndex: 0,
-        parentGroupId: null,
-        displayUrl: null,
-        loadedLod: 'original',
-        metadata: {
-          size: item.size,
-          mtimeMs: item.mtimeMs,
-        },
-      };
-      void kernel.bridge.invoke(IPC_COMMANDS.HOST_OPEN_QUICKLOOK, { item: previewItem });
-    },
-    [kernel.bridge],
-  );
-
-  const handleOpenItem = useCallback(
-    (item: FileBrowserItem) => {
-      void kernel.bridge
-        .invoke(IPC_COMMANDS.FS_OPEN_ENTRY, { path: item.path })
-        .catch((err) => {
-          kernel.ui.pushToast(err instanceof Error ? err.message : '打开文件失败', 'error');
-        });
-    },
-    [kernel.bridge, kernel.ui],
-  );
-
-  const handleRevealPath = useCallback(
-    (path: string) => {
-      void kernel.bridge
-        .invoke(IPC_COMMANDS.FS_REVEAL_ENTRY, { path })
-        .catch((err) => {
-          kernel.ui.pushToast(err instanceof Error ? err.message : '定位失败', 'error');
-        });
-    },
-    [kernel.bridge, kernel.ui],
-  );
-
-  const handleRenameItem = useCallback(
-    async (item: FileBrowserItem, newName: string) => {
-      try {
-        const renamed=await kernel.bridge.invoke(IPC_COMMANDS.FS_RENAME_ENTRY, {
-          sourcePath: item.path,
-          newName,
-        });
-        if(renamed?.newPath)syncDisk(kernel.state,[{from:item.path,to:renamed.newPath}]);
-        kernel.ui.pushToast(`已重命名为「${newName}」`, 'success', 1400);
-        bumpRefresh();
-      } catch (err) {
-        kernel.ui.pushToast(err instanceof Error ? err.message : '重命名失败', 'error');
-      }
-    },
-    [kernel.bridge, kernel.ui, kernel.state, bumpRefresh],
-  );
-
-  const handleDeleteItems = useCallback(
-    (items: readonly FileBrowserItem[], permanent = false) => {
-      if (items.length === 0) return;
-      if (permanent && !window.confirm(`确定要永久删除选中的 ${items.length} 项吗？此操作无法撤销。`)) {
-        return;
-      }
-      void kernel.bridge
-        .invoke(IPC_COMMANDS.FS_DELETE_ENTRY, {
-          paths: items.map((it) => it.path),
-          permanent,
-        })
-        .then(() => {
-          syncDisk(kernel.state,items.map(it=>({from:it.path,to:''})));
-          kernel.ui.pushToast(
-            permanent ? `已永久删除 ${items.length} 项` : `已将 ${items.length} 项移至回收站`,
-            'success',
-            1600,
-          );
-          setSelections((prev) => ({
-            ...prev,
-            [activePaneId]: { ids: new Set(), items: [], summary: prev[activePaneId].summary },
-          }));
-          bumpRefresh();
-        })
-        .catch((err) => {
-          kernel.ui.pushToast(err instanceof Error ? err.message : '删除失败', 'error');
-        });
-    },
-    [kernel.bridge, kernel.ui, kernel.state, activePaneId, bumpRefresh],
-  );
-
-  const handleCopyItems = useCallback(
-    (items: readonly FileBrowserItem[]) => {
-      if (items.length === 0) return;
-      const paths = items.map((it) => it.path);
-      setClipboard({ mode: 'copy', paths });
-      void kernel.bridge
-        .invoke(IPC_COMMANDS.FS_CLIPBOARD_SET, { paths, mode: 'copy' })
-        .then((res) => {
-          if (res.supported && res.ok) setSystemClipboardHasFiles(true);
-        })
-        .catch(() => {});
-      kernel.ui.pushToast(`已复制 ${items.length} 项`, 'info', 1200);
-    },
-    [kernel.bridge, kernel.ui],
-  );
-
-  const handleCutItems = useCallback(
-    (items: readonly FileBrowserItem[]) => {
-      if (items.length === 0) return;
-      const paths = items.map((it) => it.path);
-      setClipboard({ mode: 'cut', paths });
-      void kernel.bridge
-        .invoke(IPC_COMMANDS.FS_CLIPBOARD_SET, { paths, mode: 'cut' })
-        .then((res) => {
-          if (res.supported && res.ok) setSystemClipboardHasFiles(true);
-        })
-        .catch(() => {});
-      kernel.ui.pushToast(`已剪切 ${items.length} 项`, 'info', 1200);
-    },
-    [kernel.bridge, kernel.ui],
-  );
+  const handleDeleteItems=useCallback((items:readonly FileBrowserItem[],permanent=false)=>{
+    deleteItems(items,permanent,()=>setSelections(prev=>({
+      ...prev,[activePaneId]:{ids:new Set(),items:[],summary:EMPTY_SUMMARY},
+    })));
+  },[deleteItems,activePaneId]);
 
   const handleCopyPaths = useCallback(
     (items: readonly FileBrowserItem[], quoted: boolean, fallbackPath?: string) => {
-      const paths =
-        items.length > 0
-          ? items.map((it) => it.path)
-          : fallbackPath
-            ? [fallbackPath]
-            : [];
-      if (paths.length === 0) return;
-      const text = paths.map((p) => (quoted ? `"${p}"` : p)).join('\n');
-      if (!navigator.clipboard?.writeText) {
-        kernel.ui.pushToast(`路径：${text}`, 'info', 2200);
-        return;
-      }
-      void navigator.clipboard
-        .writeText(text)
-        .then(() => {
-          kernel.ui.pushToast(quoted ? '已带引号复制路径' : '已复制路径', 'info', 1200);
-        })
-        .catch(() => {
-          kernel.ui.pushToast('剪贴板不可用，无法复制路径', 'warning', 2000);
-        });
+      copyFilePaths(kernel,items,quoted,fallbackPath);
     },
-    [kernel.ui],
+    [kernel],
   );
 
   const handleShowProperties = useCallback(
@@ -464,6 +323,7 @@ export function BrowserWorkspace({
       };
       const { screenX, screenY } = toPhysicalScreenPos(event);
       const nextRequest: BrowserContextMenuRequest = {
+        classic: event.shiftKey,
         x: event.clientX,
         y: event.clientY,
         screenX,
@@ -473,112 +333,9 @@ export function BrowserWorkspace({
         currentPath: path,
       };
 
-      if (event.shiftKey) {
-        setSidebarMenu(null);
-        void openClassicNativeMenu(
-          kernel,
-          {
-            targetKind: 'one',
-            paths: [path],
-            dir: path,
-            screenX,
-            screenY,
-            extended: true,
-          },
-          {
-            onOpenLocation: handleOpenLocation,
-            onRefresh: bumpRefresh,
-            onCreateFolder: () => setNewFolderModal({ parentPath: path, name: '新建文件夹' }),
-            onNewFileCreated: handleNewFileCreated,
-          },
-        ).then((opened) => {
-          if (!opened) {
-            setSidebarMenu(nextRequest);
-          }
-        });
-        return;
-      }
-
       setSidebarMenu(nextRequest);
     },
-    [kernel, handleOpenLocation, bumpRefresh, handleNewFileCreated],
-  );
-
-  const { startTransfer, transferPanel }=useTransfer(kernel,bumpRefresh,setClipboard,setSystemClipboardHasFiles);
-  const handleTransferPaths = useCallback(
-    async (
-      sourcePaths: readonly string[],
-      targetDir: string,
-      mode: 'copy' | 'move',
-      clearSystemClipboard = false,
-    ) => {
-      if (sourcePaths.length === 0 || !targetDir) return;
-      if(kernel.bridge.isTauri?.() && /Win/i.test(navigator.platform)){
-        await startTransfer(sourcePaths,targetDir,mode,clearSystemClipboard);
-        return;
-      }
-      const command = mode === 'copy' ? IPC_COMMANDS.FS_COPY_ENTRY : IPC_COMMANDS.FS_MOVE_ENTRY;
-      let ok = 0;
-      let failMsg: string | null = null;
-      for (const sourcePath of sourcePaths) {
-        try {
-          await kernel.bridge.invoke(command, { sourcePath, targetDir });
-          ok += 1;
-        } catch (err) {
-          failMsg = err instanceof Error ? err.message : '操作失败';
-        }
-      }
-      if (ok > 0) {
-        kernel.ui.pushToast(
-          `${mode === 'copy' ? '已复制' : '已移动'} ${ok} 项`,
-          'success',
-          1600,
-        );
-        if (mode === 'move') {
-          setClipboard(null);
-          if (clearSystemClipboard) {
-            setSystemClipboardHasFiles(false);
-            void kernel.bridge
-              .invoke(IPC_COMMANDS.FS_CLIPBOARD_SET, { paths: [], mode: 'copy' })
-              .catch(() => {});
-          }
-        }
-        bumpRefresh();
-      }
-      if (failMsg) {
-        kernel.ui.pushToast(failMsg, 'error');
-      }
-    },
-    [kernel.bridge, kernel.ui, bumpRefresh,startTransfer],
-  );
-
-  const handlePaste = useCallback(
-    (targetDir: string) => {
-      if (!targetDir) return;
-      void (async () => {
-        try {
-          const sys = await kernel.bridge.invoke(IPC_COMMANDS.FS_CLIPBOARD_GET, {});
-          if (sys.supported && sys.paths.length > 0 && sys.mode) {
-            await handleTransferPaths(
-              sys.paths,
-              targetDir,
-              sys.mode === 'cut' ? 'move' : 'copy',
-              sys.mode === 'cut',
-            );
-            return;
-          }
-        } catch {
-          // Fall back to in-app clipboard state below.
-        }
-        if (!clipboard || clipboard.paths.length === 0) return;
-        await handleTransferPaths(
-          clipboard.paths,
-          targetDir,
-          clipboard.mode === 'cut' ? 'move' : 'copy',
-        );
-      })();
-    },
-    [kernel.bridge, clipboard, handleTransferPaths],
+    [],
   );
 
   const handleTransferToOpposite = useCallback(
@@ -596,24 +353,6 @@ export function BrowserWorkspace({
     },
     [oppositeTab.path, handleTransferPaths, kernel.ui],
   );
-
-  const handleCreateFolderSubmit = async () => {
-    if (!newFolderModal) return;
-    const trimmed = newFolderModal.name.trim();
-    const parentPath = newFolderModal.parentPath;
-    setNewFolderModal(null);
-    if (!trimmed) return;
-    try {
-      await kernel.bridge.invoke(IPC_COMMANDS.FS_CREATE_DIR, {
-        parentPath,
-        name: trimmed,
-      });
-      kernel.ui.pushToast(`已创建文件夹「${trimmed}」`, 'success', 1400);
-      bumpRefresh();
-    } catch (err) {
-      kernel.ui.pushToast(err instanceof Error ? err.message : '创建文件夹失败', 'error');
-    }
-  };
 
   const handlePickDirectory = useCallback(() => {
     void kernel.bridge
@@ -654,7 +393,7 @@ export function BrowserWorkspace({
         onSelectionChange={(ids, items, summary) =>
           setSelections((prev) => ({
             ...prev,
-            [paneId]: { ids, items, summary },
+            [paneId]: { ids, items, summary,scope:getActiveTab(ws.panes[paneId]).id+'|'+defaultNormalizePath(getActiveTab(ws.panes[paneId]).path) },
           }))
         }
         onRenamingChange={setRenamingId}
@@ -666,7 +405,7 @@ export function BrowserWorkspace({
         onDropPaths={(sourcePaths, targetDir, mode) => {
           void handleTransferPaths(sourcePaths, targetDir, mode);
         }}
-        onCreateFolder={(parentPath) => setNewFolderModal({ parentPath, name: '新建文件夹' })}
+        onCreateFolder={createFolder}
         onQuickLook={handleQuickLook}
         onOpenItem={handleOpenItem}
         onOpenInOpposite={(path) => setWs((prev) => navigatePaneTab(prev, opp, path))}
@@ -735,14 +474,12 @@ export function BrowserWorkspace({
             type="button"
             className="fl-bw-btn"
             disabled={!activePath}
-            onClick={() => setNewFolderModal({ parentPath: activePath, name: '新建文件夹' })}
+            onClick={() => createFolder(activePath)}
             title="新建文件夹 (Ctrl+Shift+N)"
           >
             <FolderPlusIcon size={13} />
             新建文件夹
           </button>
-          {transferPanel}
-          <FileTools className="fl-bw-btn" bridge={kernel.bridge} state={kernel.state} refresh={bumpRefresh} paths={activeSelection.items.length?activeSelection.items.map(it=>it.path):activePath?[activePath]:[]} pair={isDual&&activePath&&oppositeTab.path?[activePath,oppositeTab.path]:undefined}/>
           <button
             type="button"
             className="fl-bw-btn"
@@ -768,9 +505,26 @@ export function BrowserWorkspace({
             粘贴
           </button>
 
+          <span className="fl-bw-sep" />
+
+          <button
+            type="button"
+            className="fl-bw-btn"
+            disabled={activeSelection.items.length !== 1}
+            onClick={() => setRenamingId(activeSelection.items[0]!.id)}
+          >
+            重命名
+          </button>
+          <button
+            type="button"
+            className="fl-bw-btn"
+            disabled={activeSelection.items.length === 0}
+            onClick={() => handleDeleteItems(activeSelection.items, false)}
+          >
+            删除
+          </button>
           {isDual ? (
-            <>
-              <span className="fl-bw-sep" />
+            <CommandMenu label="双栏操作">
               <button
                 type="button"
                 className="fl-bw-btn"
@@ -806,38 +560,22 @@ export function BrowserWorkspace({
               >
                 同步对侧
               </button>
-            </>
+            </CommandMenu>
           ) : null}
 
-          <span className="fl-bw-sep" />
 
-          <button
-            type="button"
-            className="fl-bw-btn"
-            disabled={activeSelection.items.length !== 1}
-            onClick={() => setRenamingId(activeSelection.items[0]!.id)}
-          >
-            重命名
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            disabled={activeSelection.items.length === 0}
-            onClick={() => handleDeleteItems(activeSelection.items, false)}
-          >
-            删除
-          </button>
         </div>
 
         <div className="fl-bw-cmd-group">
-          <button
-            type="button"
-            className={ws.showHidden ? 'fl-bw-btn is-active' : 'fl-bw-btn'}
-            aria-pressed={ws.showHidden}
-            onClick={() => setWs((prev) => ({ ...prev, showHidden: !prev.showHidden }))}
-            title="显示或隐藏以 . 开头的隐藏文件"
-          >
-            隐藏文件
+          <FileTools className="fl-bw-btn" bridge={kernel.bridge} state={kernel.state} refresh={bumpRefresh} paths={activeSelection.items.length?activeSelection.items.map(it=>it.path):activePath?[activePath]:[]} pair={isDual&&activePath&&oppositeTab.path?[activePath,oppositeTab.path]:undefined}/>
+          <span className="fl-bw-sep" />
+          <button type="button" className="fl-bw-btn fl-bw-btn-accent" data-testid="browser-add-folder-reference"
+            aria-label="添加到画布作为参考"
+            disabled={!folderReferenceTarget||!referencePath||!referencePathValid(referencePath)||referencePending}
+            title={!folderReferenceTarget?'请先打开一个可编辑项目的画布':!referencePath?'请选择单个文件夹或取消多选':
+              !referencePathValid(referencePath)?'所选不是可引用的目录':`把 ${referencePath} 作为引用添加到当前项目「${folderReferenceTarget.projectName}」`}
+            onClick={()=>void handleAddFolderReference()}>
+            <FolderPlusIcon size={13}/>{referencePending?'正在添加…':'添加到画布作为参考'}
           </button>
           {onPromoteToProject && activePath ? (
             <button
@@ -901,6 +639,7 @@ export function BrowserWorkspace({
           />
         ) : null}
 
+        {ws.sidebarOpen && <Splitter side="left" label="调整导航栏宽度" />}
         <div className="fl-bw-center" ref={centerRef}>
           {ws.layoutMode === 'columns' ? (
             <MillerColumnsView
@@ -928,12 +667,13 @@ export function BrowserWorkspace({
                     ids: item ? new Set([item.id]) : new Set(),
                     items: item ? [item] : [],
                     summary: prev[activePaneId].summary,
+                    scope:activeScope,
                   },
                 }))
               }
               onOpenItem={handleOpenItem}
               onQuickLook={handleQuickLook}
-              onCreateFolder={(parentPath) => setNewFolderModal({ parentPath, name: '新建文件夹' })}
+              onCreateFolder={createFolder}
               onRenameRequest={(item) => setRenamingId(item.id)}
               onCopyItems={handleCopyItems}
               onCutItems={handleCutItems}
@@ -972,6 +712,7 @@ export function BrowserWorkspace({
           )}
         </div>
 
+        {ws.previewOpen && <Splitter side="right" label="调整预览面板宽度" />}
         {ws.previewOpen ? (
           <BrowserPreviewPanel
             ctx={kernel.ctx}
@@ -992,6 +733,8 @@ export function BrowserWorkspace({
           />
         ) : null}
       </div>
+
+      <footer className="fl-statusbar"><span>已选 {activeSelection.items.length} 项</span>{referenceMessage?<span role="status" className="fl-bw-reference-status" title={referenceMessage}>{referenceMessage}</span>:null}<FrameInterval /></footer>
 
       {favoriteManagerOpen ? (
         <FavoriteManagerModal
@@ -1071,7 +814,7 @@ export function BrowserWorkspace({
         onCopyItems={handleCopyItems}
         onCutItems={handleCutItems}
         onPaste={handlePaste}
-        onCreateFolder={(parentPath) => setNewFolderModal({ parentPath, name: '新建文件夹' })}
+        onCreateFolder={createFolder}
         onDeleteItems={handleDeleteItems}
         onRevealPath={handleRevealPath}
         onOpenLocation={handleOpenLocation}
@@ -1092,43 +835,6 @@ export function BrowserWorkspace({
         )}
       />
 
-      {newFolderModal ? (
-        <div
-          className="fl-bw-modal-backdrop"
-          onClick={() => setNewFolderModal(null)}
-        >
-          <form
-            className="fl-bw-modal"
-            role="dialog"
-            aria-label="新建文件夹"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleCreateFolderSubmit();
-            }}
-          >
-            <h3>新建文件夹</h3>
-            <small>{newFolderModal.parentPath}</small>
-            <input
-              autoFocus
-              type="text"
-              placeholder="输入文件夹名称…"
-              value={newFolderModal.name}
-              onChange={(e) =>
-                setNewFolderModal((prev) => (prev ? { ...prev, name: e.target.value } : null))
-              }
-            />
-            <div className="fl-bw-modal-actions">
-              <button type="button" onClick={() => setNewFolderModal(null)}>
-                取消
-              </button>
-              <button type="submit" className="is-primary" disabled={!newFolderModal.name.trim()}>
-                创建
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -17,7 +17,7 @@ Windows 桌面端在浏览器命令栏、画布底部提供「文件工具」。
 
 ## 原始调研
 
-核对基线为 [Cargo.toml](../src-tauri/Cargo.toml) 和 Cargo.lock 锁定的 [rf-win](https://github.com/gelenmedya/rustyfiles/tree/9942fea6037a5a09a09da76aedda4dac9606a868/crates/rf-win/src) 与 [rf-core](https://github.com/gelenmedya/rustyfiles/tree/9942fea6037a5a09a09da76aedda4dac9606a868/crates/rf-core/src)。下表列出当前工作树中值得新增的接入点。依据为公开源码和调用点，尚未逐项运行 Windows 实机验证。两项依赖均在 Windows 条件下，其他平台需保留现有实现。
+下表沿用升级前的核对基线（9942fea），当前依赖版本见 [Cargo.toml](../src-tauri/Cargo.toml)。当时核对的是 [rf-win](https://github.com/gelenmedya/rustyfiles/tree/9942fea6037a5a09a09da76aedda4dac9606a868/crates/rf-win/src) 与 [rf-core](https://github.com/gelenmedya/rustyfiles/tree/9942fea6037a5a09a09da76aedda4dac9606a868/crates/rf-core/src)。表中列出当时值得新增的接入点。依据为公开源码和调用点，尚未逐项运行 Windows 实机验证。两项依赖均在 Windows 条件下，其他平台需保留现有实现。
 
 ## 已接入的部分
 

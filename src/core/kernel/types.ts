@@ -1,4 +1,5 @@
-import type { Context } from 'cordis';
+import type { Context, Inject } from 'cordis';
+import type { CanvasItem } from '@shared/domain';
 import type { FrontendEventMap, IpcEventMap } from '@shared/protocol';
 import type { AssistService } from '../services/assist.service';
 import type { BridgeService } from '../services/bridge.service';
@@ -15,21 +16,23 @@ export interface PluginManifest {
   version: string;
   category: PluginCategory;
   description: string;
-  dependencies?: string[];
   defaultEnabled?: boolean;
 }
 
 type PluginSettings = Omit<import('../services/ui.service').SettingsSection, 'id'>;
 export interface FrontendPluginDefinition {
   manifest: PluginManifest;
+  inject?: Inject;
   settings?: PluginSettings | ((ctx: Context) => PluginSettings);
-  apply: (ctx: Context) => void | (() => void);
+  apply: (ctx: Context) => void | Promise<void> | (() => void);
 }
 
 export interface PluginRuntimeInfo {
   manifest: PluginManifest;
   enabled: boolean;
   active: boolean;
+  status: 'idle' | 'disabled' | 'waiting' | 'starting' | 'active' | 'failed';
+  missing: string[];
   error: string | null;
 }
 
@@ -45,6 +48,7 @@ declare module 'cordis' {
     tasks: TaskService;
     workspace: WorkspaceService;
     ui: UIService;
+    inspectorFields: { register: UIService['registerInspectorField'] };
   }
 
   interface Events {
@@ -85,14 +89,13 @@ declare module 'cordis' {
     'intent:set-folder-collapse': (payload: FrontendEventMap['intent:set-folder-collapse']) => void;
     'lineage:changed': (payload: FrontendEventMap['lineage:changed']) => void;
     'folder-container:changed': (payload: FrontendEventMap['folder-container:changed']) => void;
-    'intent:apply-swimlanes': (payload: FrontendEventMap['intent:apply-swimlanes']) => void;
     'canvas:history-changed': (payload: FrontendEventMap['canvas:history-changed']) => void;
     'canvas:connection-rejected': (payload: FrontendEventMap['canvas:connection-rejected']) => void;
     'ui:open-rename-dialog': (payload: { itemId: string }) => void;
     'ui:close-rename-dialog': () => void;
     'ui:open-edge-label-dialog': (payload: { relationId: string }) => void;
     'ui:close-edge-label-dialog': () => void;
-    'ui:open-lightbox': (payload: { itemId: string }) => void;
+    'ui:open-lightbox': (payload: { itemId: string; item?: CanvasItem }) => void;
     'ui:close-lightbox': () => void;
   }
 }

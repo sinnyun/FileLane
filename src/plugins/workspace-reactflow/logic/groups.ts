@@ -39,7 +39,7 @@ export function findContainingGroup(
   let best: CanvasItem | null = null;
   let bestArea = Infinity;
   for (const item of items.values()) {
-    if (item.id === selfId || !isGroupLikeKind(item.kind)) {
+    if (item.id === selfId || item.metadata.swimlane === true || !isGroupLikeKind(item.kind)) {
       continue;
     }
     const { x, y } = item.position;
@@ -60,8 +60,7 @@ export function findContainingGroup(
 /**
  * Auto-expand / attach-to-parent behaviour: after a drag, every moved
  * non-group node whose center sits inside a group/folder gets that group as
- * its `parentGroupId` (or `null` when dropped outside). Top-level folders can
- * also attach to swimlane tracks (never into other regular folders/groups).
+ * its `parentGroupId` (or `null` when dropped outside). Folders keep their existing parent.
  * Positions stay in absolute world coordinates.
  */
 export function computeReparents(
@@ -71,7 +70,7 @@ export function computeReparents(
   const reparents: ReparentRequest[] = [];
   for (const node of moved) {
     const selfItem = items.get(node.id);
-    if (selfItem?.metadata.swimlane === true || node.kind === 'group') {
+    if (selfItem?.metadata.swimlane === true || node.kind === 'folder' || node.kind === 'group') {
       continue;
     }
     const center: Point2D = {
@@ -79,21 +78,6 @@ export function computeReparents(
       y: node.position.y + node.size.height / 2,
     };
     const group = findContainingGroup(center, node.id, items);
-    if (node.kind === 'folder') {
-      const nextParentId = group?.metadata.swimlane === true ? group.id : null;
-      const currentParent = node.parentGroupId ? items.get(node.parentGroupId) : undefined;
-      if (node.parentGroupId && currentParent?.metadata.swimlane !== true) {
-        continue;
-      }
-      if (nextParentId !== node.parentGroupId) {
-        reparents.push({
-          id: node.id,
-          parentGroupId: nextParentId,
-          position: { x: node.position.x, y: node.position.y },
-        });
-      }
-      continue;
-    }
     const nextParentId = group?.id ?? null;
     if (nextParentId !== node.parentGroupId) {
       reparents.push({

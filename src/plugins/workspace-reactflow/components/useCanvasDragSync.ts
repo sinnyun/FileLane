@@ -1,3 +1,4 @@
+import { getFolderWorkbench } from './useFolderWorkbench';
 import { canvasTransfer } from '@core/file-tools/transfer';
 import { syncDisk } from '../../../core/file-tools/sync';
 import { createDragPreview, type DragPreview } from './dragPreview';
@@ -17,11 +18,6 @@ import type { AssistGuide } from '@core/services/assist.service';
 import type { CanvasItem, CanvasRelation, Point2D } from '@shared/domain';
 import { computeReparents, type MovedNodeSnapshot } from '../logic/groups';
 import { snapDragPositions, type SnapRect, type SnapSize } from '../logic/snap';
-import {
-  findSwimlaneAtPoint,
-  getSwimlaneSnapXs,
-  type SwimlaneFrameLayout,
-} from '../logic/swimlanes';
 import type { CanvasFlowNode } from '../types';
 import { SNAP_THRESHOLD, resolveNodeSize, type NodeRect } from './workspaceHelpers';
 
@@ -30,51 +26,50 @@ export interface DragSnapCache {
   sizesById: Map<string, SnapSize>;
   others: SnapRect[];
   folderRects: Array<{ id: string; rect: NodeRect }>;
-  trackSnapXs: number[];
 }
 
 export interface UseCanvasDragSyncParams {
   containerRef?: { readonly current: HTMLDivElement | null };
   getZoom?: () => number;
+  screenToFlowPosition?: (point:Point2D)=>Point2D;
   ctx: Context;
   nodesRef: MutableRefObject<CanvasFlowNode[]>;
   activeDragIdsRef: MutableRefObject<Set<string>>;
   dragSnapCacheRef: MutableRefObject<DragSnapCache | null>;
   dragPreviewRef?: MutableRefObject<DragPreview | null>;
-  swimlaneFrameRef?: MutableRefObject<SwimlaneFrameLayout | null>;
-  trackConstraint: boolean;
   commitNodes: (next: CanvasFlowNode[]) => void;
   setGuides: Dispatch<SetStateAction<AssistGuide[]>>;
   setSelectedEdgeId: Dispatch<SetStateAction<string | null>>;
   setDropTargetFolderId: Dispatch<SetStateAction<string | null>>;
-  setHoveredSwimlaneStage?: Dispatch<SetStateAction<string | null>>;
+}
+
+function replacePreview(ref: MutableRefObject<DragPreview | null>, value: DragPreview | null) {
+  ref.current = value;
 }
 
 export function useCanvasDragSync({
   containerRef,
   getZoom,
+  screenToFlowPosition,
   ctx,
   nodesRef,
   activeDragIdsRef,
   dragSnapCacheRef,
   dragPreviewRef,
-  swimlaneFrameRef,
-  trackConstraint,
   commitNodes,
   setGuides,
   setSelectedEdgeId,
   setDropTargetFolderId,
-  setHoveredSwimlaneStage,
 }: UseCanvasDragSyncParams) {
   const localPreview = useRef<DragPreview | null>(null);
-  const preview = dragPreviewRef ?? localPreview;
+  const previewRef = dragPreviewRef ?? localPreview;
   const stopEchoGeneration = useRef(0);
   const previewRelations = useRef<ReadonlyMap<string, CanvasRelation> | null>(null);
   const clearPreview = useCallback(() => {
-    preview.current?.clear();
-    preview.current = null;
+    previewRef.current?.clear();
+    replacePreview(previewRef, null);
     previewRelations.current = null;
-  }, [preview]);
+  }, [previewRef]);
   useEffect(
     () => () => {
       stopEchoGeneration.current += 1;
@@ -86,7 +81,6 @@ export function useCanvasDragSync({
     ctx,
     setGuides,
     setDropTargetFolderId,
-    setHoveredSwimlaneStage,
   });
 
   const { beginDrag, finishDrag, filterCancelledChanges } = useDragCancellation({
@@ -98,7 +92,6 @@ export function useCanvasDragSync({
     clearPreview,
     clearGuides,
     setDropTargetFolderId,
-    setHoveredSwimlaneStage,
   });
 
   const handleNodesChange: OnNodesChange<CanvasFlowNode> = useCallback(
@@ -143,15 +136,13 @@ export function useCanvasDragSync({
                 (r) => r.sourceId === only.id || r.targetId === only.id,
               )
             ) {
-              preview.current = createDragPreview(containerRef.current, node, getZoom());
-              if (preview.current) previewRelations.current = relations;
+              replacePreview(previewRef, createDragPreview(containerRef.current, node, getZoom()));
+              if (previewRef.current) previewRelations.current = relations;
             }
           }
           const sizesById = new Map<string, SnapSize>();
           const others: SnapRect[] = [];
           const folderRects: Array<{ id: string; rect: NodeRect }> = [];
-          const activeFrame = swimlaneFrameRef?.current ?? null;
-          const trackSnapXs = activeFrame ? getSwimlaneSnapXs(activeFrame) : [];
           for (const node of prev) {
             const size = resolveNodeSize(node);
             if (draggedIds.has(node.id)) {
@@ -173,7 +164,7 @@ export function useCanvasDragSync({
             }
           }
           Object.freeze(others);
-          cache = { dragIdsKey, sizesById, others, folderRects, trackSnapXs };
+          cache = { dragIdsKey, sizesById, others, folderRects };
           dragSnapCacheRef.current = cache;
         }
 
@@ -188,9 +179,8 @@ export function useCanvasDragSync({
         });
         activeDragIdsRef.current = draggedIds;
 
-        // Detect hovered folder target and hovered swimlane column.
+        // Detect hovered folder target.
         let hoverFolderId: string | null = null;
-        let hoverLaneStage: string | null = null;
         const firstDrag = draggingChanges[0];
         if (firstDrag?.position) {
           const dragSize = cache.sizesById.get(firstDrag.id) ?? { width: 160, height: 100 };
@@ -210,51 +200,12 @@ export function useCanvasDragSync({
               }
             }
           }
-          const activeFrame = swimlaneFrameRef?.current ?? null;
-          if (activeFrame) {
-            hoverLaneStage = findSwimlaneAtPoint({ x: cx, y: cy }, activeFrame)?.stage ?? null;
-          }
         }
-        const TRACK_SNAP_THRESHOLD = 28;
-        const activeFrame = swimlaneFrameRef?.current ?? null;
         const dragPositions: Array<{ id: string; position: Point2D }> = [];
         for (const [id, position] of snap.positions) {
-          let finalPosition = position;
-          if (trackConstraint) {
-            const nodeSize = cache.sizesById.get(id) ?? { width: 160, height: 100 };
-            const cx = position.x + nodeSize.width / 2;
-            const cy = position.y + nodeSize.height / 2;
-            if (activeFrame) {
-              // Only magnetically snap nodes inside the swimlane frame; nodes outside move freely.
-              if (
-                cache.trackSnapXs.length > 0 &&
-                findSwimlaneAtPoint({ x: cx, y: cy }, activeFrame) !== null
-              ) {
-                let bestX = cache.trackSnapXs[0]!;
-                let bestDist = Math.abs(position.x - bestX);
-                for (let i = 1; i < cache.trackSnapXs.length; i += 1) {
-                  const candidate = cache.trackSnapXs[i]!;
-                  const dist = Math.abs(position.x - candidate);
-                  if (dist < bestDist) {
-                    bestDist = dist;
-                    bestX = candidate;
-                  }
-                }
-                if (bestDist <= TRACK_SNAP_THRESHOLD) {
-                  finalPosition = { x: bestX, y: position.y };
-                }
-              }
-            } else {
-              const gridX = Math.round((position.x - 40) / 300) * 300 + 40;
-              if (Math.abs(position.x - gridX) <= TRACK_SNAP_THRESHOLD) {
-                finalPosition = { x: gridX, y: position.y };
-              }
-            }
-          }
-          dragPositions.push({ id, position: finalPosition });
-          snap.positions.set(id, finalPosition);
+          dragPositions.push({ id, position });
         }
-        const floating = preview.current;
+        const floating = previewRef.current;
         const target = floating && snap.positions.get(floating.id);
         const currentRelations = ctx.canvasState.getState().relations;
         const newConnection =
@@ -283,7 +234,6 @@ export function useCanvasDragSync({
           positions: dragPositions,
           guides: snap.guides,
           folderId: hoverFolderId,
-          stageId: hoverLaneStage,
         });
         return;
       }
@@ -297,7 +247,7 @@ export function useCanvasDragSync({
         // React Flow's trailing `dragging: false` change carries the raw
         // pointer position. Keep the SNAPPED positions already on screen so
         // there's no jump before the core commit re-syncs.
-        const floating = preview.current;
+        const floating = previewRef.current;
         clearPreview();
         const prevById = new Map(prev.map((n) => [n.id, n]));
         const applied = changes.applyTo(prev);
@@ -340,7 +290,6 @@ export function useCanvasDragSync({
             }),
           );
           setDropTargetFolderId(null);
-          setHoveredSwimlaneStage?.(null);
           ctx.emit('canvas:drag-positions', { positions: [] });
         });
         return;
@@ -387,7 +336,7 @@ export function useCanvasDragSync({
       filterCancelledChanges,
       containerRef,
       getZoom,
-      preview,
+      previewRef,
       commitNodes,
       ctx,
       nodesRef,
@@ -395,15 +344,12 @@ export function useCanvasDragSync({
       dragSnapCacheRef,
       setDropTargetFolderId,
       queueVisualFrame,
-      setHoveredSwimlaneStage,
-      swimlaneFrameRef,
-      trackConstraint,
     ],
   );
 
   const handleNodeDragStart: OnNodeDrag<CanvasFlowNode> = useCallback(
-    (_event, node, draggedNodes) => {
-      const started = draggedNodes.length > 0 ? draggedNodes : node ? [node] : [];
+    (_event, startNode, draggedNodes) => {
+      const started = draggedNodes.length > 0 ? draggedNodes : startNode ? [startNode] : [];
       const ids = new Set<string>();
       for (const node of started) {
         ids.add(node.id);
@@ -431,6 +377,16 @@ export function useCanvasDragSync({
     ],
   );
 
+  const handleNodeDrag: OnNodeDrag<CanvasFlowNode> = useCallback((event,node,draggedNodes)=>{
+    const service=getFolderWorkbench(ctx);
+    if(!service||!screenToFlowPosition||draggedNodes.length>1||node.data.item.kind!=='folder')return;
+    const touch='touches' in event?event.touches[0]:event;
+    if(!touch)return;
+    const b=containerRef?.current?.getBoundingClientRect();
+    if(b&&(touch.clientX<b.left||touch.clientX>b.right||touch.clientY<b.top||touch.clientY>b.bottom)){service.cancelDrag();return;}
+    service.previewDrag(node.data.item,screenToFlowPosition({x:touch.clientX,y:touch.clientY}));
+  },[ctx,screenToFlowPosition,containerRef]);
+
   const handleNodeDragStop: OnNodeDrag<CanvasFlowNode> = useCallback(
     (_event, node, draggedNodes) => {
       stopEchoGeneration.current += 1;
@@ -438,11 +394,11 @@ export function useCanvasDragSync({
       activeDragIdsRef.current = new Set();
       dragSnapCacheRef.current = null;
       setDropTargetFolderId(null);
-      setHoveredSwimlaneStage?.(null);
       clearGuides();
-      const floating = preview.current;
+      const floating = previewRef.current;
       clearPreview();
       if (cancelled) {
+        getFolderWorkbench(ctx)?.cancelDrag();
         ctx.emit('canvas:drag-positions', { positions: [] });
         return;
       }
@@ -451,6 +407,21 @@ export function useCanvasDragSync({
         ctx.emit('canvas:drag-positions', { positions: [] });
         return;
       }
+      const service=getFolderWorkbench(ctx);
+      const stopPoint='changedTouches' in _event?_event.changedTouches[0]:_event;
+      if(rawList.length===1&&stopPoint&&screenToFlowPosition&&service&&rawList[0]?.data.item.kind==='folder'){
+        const point=screenToFlowPosition({x:stopPoint.clientX,y:stopPoint.clientY});
+        const b=containerRef?.current?.getBoundingClientRect();
+        if((!b||stopPoint.clientX>=b.left&&stopPoint.clientX<=b.right&&stopPoint.clientY>=b.top&&stopPoint.clientY<=b.bottom)&&service.isDropRegion(point)){
+          const accepted=service.dropDrag(rawList[0].data.item,point);
+          if(!accepted){
+            const stable=ctx.canvasState.getState().items.get(rawList[0].id);
+            if(stable)commitNodes(nodesRef.current.map(n=>n.id===stable.id?{...n,position:stable.position,dragging:false}:n));
+          }
+          ctx.emit('canvas:drag-positions',{positions:[]});return;
+        }
+      }
+      service?.cancelDrag();
       const localById = new Map(nodesRef.current.map((n) => [n.id, n]));
       const moves = rawList.map((n) => {
         const local = localById.get(n.id);
@@ -482,22 +453,6 @@ export function useCanvasDragSync({
         const item = projectedItems.get(id);
         if (item) {
           projectedItems.set(id, { ...item, position });
-        }
-      }
-      const activeFrame = swimlaneFrameRef?.current ?? null;
-      const stageUpdateById = new Map<string, string>();
-      if (activeFrame) {
-        for (const move of moves) {
-          const item = fresh.items.get(move.id);
-          if (!item || item.metadata.swimlane === true) {
-            continue;
-          }
-          const cx = move.position.x + item.size.width / 2;
-          const cy = move.position.y + item.size.height / 2;
-          const targetLane = findSwimlaneAtPoint({ x: cx, y: cy }, activeFrame);
-          if (targetLane && item.metadata.stage !== targetLane.stage) {
-            stageUpdateById.set(item.id, targetLane.stage);
-          }
         }
       }
 
@@ -542,26 +497,8 @@ export function useCanvasDragSync({
             continue;
           }
           const targetContainer = r.parentGroupId ? fresh.items.get(r.parentGroupId) : undefined;
-          const isSwimlaneDrop = targetContainer?.metadata.swimlane === true;
           const isFolderDrop = targetContainer?.kind === 'folder';
 
-          if (isSwimlaneDrop && targetContainer) {
-            const stageValue =
-              typeof targetContainer.metadata.swimlaneKey === 'string' &&
-              targetContainer.metadata.swimlaneKey.trim().length > 0
-                ? targetContainer.metadata.swimlaneKey.trim()
-                : targetContainer.title;
-            queuePatch({
-              id: item.id,
-              position: r.position,
-              parentGroupId: targetContainer.id,
-              metadata: {
-                ...item.metadata,
-                stage: stageValue,
-              },
-            });
-            continue;
-          }
 
           // Track the previous folder linked to this node (via ref metadata,
           // parentGroupId, or an incoming folder `contains`/`reference` edge).
@@ -676,21 +613,14 @@ export function useCanvasDragSync({
             patchById.delete(m.id);
             continue;
           }
-          const nextStage = stageUpdateById.get(m.id);
-          const currentItem = fresh.items.get(m.id);
-          const stagePatch =
-            nextStage && currentItem
-              ? { metadata: { ...currentItem.metadata, stage: nextStage } }
-              : {};
           if (reparentById.has(m.id)) {
             patches.push({
               id: m.id,
               position: m.position,
               parentGroupId: reparentById.get(m.id) ?? null,
-              ...stagePatch,
             });
           } else {
-            patches.push({ id: m.id, position: m.position, ...stagePatch });
+            patches.push({ id: m.id, position: m.position });
           }
         }
         for (const rest of extraPatches) {
@@ -819,20 +749,6 @@ export function useCanvasDragSync({
               ctx.ui.pushToast(`${verb}本地文件失败：${msg}`, 'error', 3400);
             });
         }
-      } else if (stageUpdateById.size > 0) {
-        const patches: Array<{ id: string } & Partial<CanvasItem>> = moves.map((m) => {
-          const nextStage = stageUpdateById.get(m.id);
-          const currentItem = fresh.items.get(m.id);
-          if (nextStage && currentItem) {
-            return {
-              id: m.id,
-              position: m.position,
-              metadata: { ...currentItem.metadata, stage: nextStage },
-            };
-          }
-          return { id: m.id, position: m.position };
-        });
-        ctx.canvasState.commitGraph({ patches });
       } else {
         ctx.emit('intent:move-items', { moves });
       }
@@ -842,14 +758,15 @@ export function useCanvasDragSync({
       clearGuides,
       clearPreview,
       finishDrag,
-      preview,
+      commitNodes,
+      containerRef,
+      screenToFlowPosition,
+      previewRef,
       ctx,
       nodesRef,
       activeDragIdsRef,
       dragSnapCacheRef,
       setDropTargetFolderId,
-      setHoveredSwimlaneStage,
-      swimlaneFrameRef,
     ],
   );
 
@@ -872,6 +789,7 @@ export function useCanvasDragSync({
     clearGuides,
     handleNodesChange,
     handleNodeDragStart,
+    handleNodeDrag,
     handleNodeDragStop,
     handleConnect,
   };

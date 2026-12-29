@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import XIcon from 'kubai-icons-react/line/icons/x';
 import type { CanvasItem } from '@shared/domain';
 
@@ -26,19 +26,34 @@ function NodeKindIcon({ kind }: { kind: CanvasItem['kind']; size?: number }) {
   );
 }
 
+export interface LightboxTextPreview {status:'loading'|'ready'|'failed';value?:string;}
+
 export interface LightboxModalProps {
   item: CanvasItem;
   onClose: () => void;
+  imageUrl?:string|null;
+  textPreview?:LightboxTextPreview;
+  onOpenOriginal?:()=>void;
+  onQuickLook?:()=>void;
 }
 
 /** Frameless image/file Lightbox viewer opened by double-clicking images or clicking inside QuickPeek. */
-export function LightboxModal({ item, onClose }: LightboxModalProps) {
+export function LightboxModal({ item, onClose, imageUrl, textPreview, onOpenOriginal, onQuickLook }: LightboxModalProps) {
   const badge = getFormatBadge(item);
+  const [failedUrls,setFailedUrls]=useState<string[]>([]);
+  const closeButton=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;closeButton.current?.focus({preventScroll:true});
+    return()=>{if(previous?.isConnected)previous.focus({preventScroll:true});};},[]);
+  const preferred=imageUrl??item.displayUrl;
+
+  const canImage=item.kind==='image'||item.mimeType?.startsWith('image/')||Boolean(imageUrl&&(item.metadata.cardType==='version-stack'||typeof item.metadata.versions==='string'));
+  const image=canImage?[preferred,item.displayUrl].find((url):url is string=>Boolean(url&&!failedUrls.includes(url))):undefined;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
@@ -53,6 +68,7 @@ export function LightboxModal({ item, onClose }: LightboxModalProps) {
       aria-modal="true"
       aria-label={`大图预览：${item.title}`}
       data-testid="rf-lightbox"
+      onKeyDown={e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();onClose();}}}
       onClick={onClose}
     >
       <div className="fl-rf-lightbox-inner" onClick={(e) => e.stopPropagation()}>
@@ -68,23 +84,33 @@ export function LightboxModal({ item, onClose }: LightboxModalProps) {
               </span>
             ) : null}
           </div>
-          <button type="button" className="fl-rf-btn-xs" onClick={onClose}>
-            <XIcon size={13} />
-            Esc 关闭
-          </button>
+          <div style={{display:'flex',gap:8,flexShrink:0}}>
+            {onOpenOriginal?<button type="button" className="fl-rf-btn-xs" onClick={onOpenOriginal}>打开原文件</button>:null}
+            {onQuickLook?<button type="button" className="fl-rf-btn-xs" onClick={onQuickLook}>原生预览</button>:null}
+            <button ref={closeButton} type="button" className="fl-rf-btn-xs" onClick={onClose}>
+              <XIcon size={13} />
+              Esc 关闭
+            </button>
+          </div>
         </div>
 
         <div className="fl-rf-lightbox-stage">
-          {item.displayUrl && item.kind === 'image' ? (
-            <img src={item.displayUrl} alt={item.title} />
+          {textPreview?.status==='ready'?(
+            <pre aria-label="文本预览" style={{whiteSpace:'pre-wrap',margin:0,overflow:'auto',width:'100%',maxHeight:'64vh',userSelect:'text',alignSelf:'flex-start'}}>
+              {textPreview.value||'文件为空或没有可显示的文本。'}
+            </pre>
+          ):textPreview?.status==='loading'?<span role="status">正在读取文本预览…</span>:
+          image ? (
+            <img src={image} alt={item.title} onError={()=>setFailedUrls(old=>old.includes(image)?old:[...old,image])} />
           ) : (
             <div className="fl-rf-lightbox-placeholder">
               <NodeKindIcon kind={item.kind} size={40} />
               <strong>{item.title}</strong>
-              <span>{item.sourcePath ?? item.mimeType ?? item.kind}</span>
+              <span>{textPreview?.status==='failed'?'无法读取文本预览':canImage?'无法读取图片预览':'此文件类型请使用原生预览或打开原文件'}</span>
             </div>
           )}
         </div>
+        {item.sourcePath?<div className="truncate" title={item.sourcePath} style={{padding:'8px 14px',fontSize:11,color:'var(--muted-foreground)'}}>{item.sourcePath}</div>:null}
       </div>
     </div>
   );

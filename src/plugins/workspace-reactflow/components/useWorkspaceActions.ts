@@ -1,13 +1,20 @@
 import {
   useCallback,
   useMemo,
+  useState,
+  useRef,
+  useEffect,
   type Dispatch,
   type MutableRefObject,
   type RefObject,
   type SetStateAction,
 } from 'react';
-import { stageCommands } from '@core/services/stageCommands';
-import { getWorkingToggleSize, markWorkingFile } from './workingFiles';
+import { fileParent, pathKey, physicalFile } from '../logic/folderGrid';
+import { gridDropTarget } from './gridDropTarget';
+import { performGridTransfer, type GridTransferRequest } from './gridTransfer';
+import { branchItem } from '@core/services/branchItem';
+import { getFolderPane, useFolderPane } from './useFolderPane';
+import { getFolderWorkbench, useFolderWorkbench } from './useFolderWorkbench';
 import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, IndexedEntrySummary, Point2D } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -27,14 +34,8 @@ import {
   computeSubfolderTreeLayout,
 } from '../logic/subfolderFlow';
 import { getLineagePanelService, getProjectIntelligenceService } from '../logic/services';
-import {
-  computeNextLaneSlot,
-  findSwimlaneAtPoint,
-  type SwimlaneFrameLayout,
-} from '../logic/swimlanes';
 import type { QuickPeekRequest, WorkspaceActions } from '../types/workspaceActions';
 import { resolveFileSource } from '../logic/fileReference';
-import { getNextLatticeStage } from './nodes/helpers';
 import {
   listDirectChildItems,
   type ChildDragGhostState,
@@ -45,7 +46,6 @@ export interface UseWorkspaceActionsParams {
   ctx: Context;
   containerRef: RefObject<HTMLDivElement | null>;
   childDragCleanupRef: MutableRefObject<(() => void) | null>;
-  swimlaneFrameRef: MutableRefObject<SwimlaneFrameLayout | null>;
   lazyThumbStore: LazyThumbStore;
   dropTargetFolderId: string | null;
   focusedContainerId: string | null;
@@ -68,7 +68,6 @@ export function useWorkspaceActions({
   ctx,
   containerRef,
   childDragCleanupRef,
-  swimlaneFrameRef,
   lazyThumbStore,
   dropTargetFolderId,
   focusedContainerId,
@@ -82,8 +81,20 @@ export function useWorkspaceActions({
   setFocusedContainerId,
   setChildDragGhost,
 }: UseWorkspaceActionsParams) {
+  const [gridTransfer,setGridTransfer]=useState<GridTransferRequest|null>(null);
+  const busy=useRef(false);
+  const finishGridTransfer=useCallback((op:'copy'|'move'|null)=>{
+    setGridTransfer(null);
+    if(!op||!gridTransfer||busy.current)return;
+    busy.current=true;
+    void performGridTransfer(ctx,gridTransfer,op).catch(e=>ctx.ui.pushToast(String(e),'warning')).finally(()=>{busy.current=false;});
+  },[ctx,gridTransfer]);
+  useEffect(()=>{if(!gridTransfer)return;const unsubscribe=ctx.on('canvas:items-removed',({ids})=>{
+    if(ids.includes(gridTransfer.sourceId)||ids.includes(gridTransfer.targetId))setGridTransfer(null);
+  });return()=>{unsubscribe();};},[ctx,gridTransfer]);
   const applyResizeItem = useCallback(
     (itemId: string, position: Point2D, size: { width: number; height: number }) => {
+      if (getFolderWorkbench(ctx)?.getPane(itemId)) return;
       const stateSnap = ctx.canvasState.getState();
       const existing = stateSnap.items.get(itemId);
       if (!existing) {
@@ -197,14 +208,6 @@ export function useWorkspaceActions({
     const size = isFolder
       ? { width: 320, height: 210 }
       : { width: 176, height: childItem.kind === 'image' ? 124 : 78 };
-    const frame = swimlaneFrameRef.current;
-    if (frame && worldPos) {
-      const lane = findSwimlaneAtPoint({
-        x: worldPos.x + size.width / 2,
-        y: worldPos.y + size.height / 2,
-      }, frame);
-      if (lane) metadata.stage = lane.stage;
-    }
     const refItem: CanvasItem = {
       ...childItem,
       id: refId,
@@ -245,9 +248,11 @@ export function useWorkspaceActions({
     ctx.tasks.completeTask(refTaskId, '已钉到画布（保留原文件）');
     ctx.ui.pushToast(`已创建「${childItem.title}」独立引用卡（保留原文件）`, 'success', 2400);
     return true;
-  }, [ctx, lazyThumbStore, swimlaneFrameRef]);
+  }, [ctx, lazyThumbStore]);
 
-  const actions = useMemo<WorkspaceActions>(
+  const folderPane = useFolderPane(ctx);
+  const folderWorkbench = useFolderWorkbench(ctx);
+  const baseActions = useMemo<WorkspaceActions>(
     () => ({
       insertOnRelation: (relationId, center) => {
         const item = createInsertedNoteItem(center);
@@ -287,7 +292,10 @@ export function useWorkspaceActions({
         ctx.emit('intent:duplicate-items', { ids });
       },
       removeItems: (ids) => {
-        ctx.emit('intent:remove-items', { ids });
+        const service=getFolderWorkbench(ctx);
+        const normal=ids.filter(id=>!service?.getPane(id));
+        for(const id of ids) if(service?.getPane(id))service.remove(id);
+        if(normal.length)ctx.emit('intent:remove-items', { ids:normal });
       },
       expandArchive: handleExpandArchive,
       toggleCollapse: (itemId) => {
@@ -332,30 +340,7 @@ export function useWorkspaceActions({
           );
         }
       },
-      advanceStage: (itemId) => {
-        const stateSnap = ctx.canvasState.getState();
-        const source = stateSnap.items.get(itemId);
-        if (!source) {
-          return;
-        }
-        const currentStage =
-          typeof source.metadata.stage === 'string' ? source.metadata.stage : undefined;
-        const nextStage = getNextLatticeStage(currentStage);
-        if (nextStage === currentStage) {
-          ctx.ui.pushToast(`已处于最终阶段「${nextStage}」`, 'info', 1800);
-          return;
-        }
-        const activeFrame = swimlaneFrameRef.current;
-        const targetLane = activeFrame?.lanes.find((lane) => lane.stage === nextStage);
-        const nextPos = targetLane
-          ? computeNextLaneSlot(targetLane, stateSnap.items, activeFrame?.headerHeight)
-          : {
-              x: source.position.x + source.size.width + 90,
-              y: source.position.y,
-            };
-        stageCommands(ctx).advanceItemStage(itemId,nextPos);
-      },
-      branchItem: (itemId) => { stageCommands(ctx).branchItem(itemId); },
+      branchItem: (itemId) => { branchItem(ctx, itemId); },
       focusContainer: (itemId) => {
         setFocusedContainerId(itemId);
         setQuickPeek(null);
@@ -377,7 +362,38 @@ export function useWorkspaceActions({
       openLightbox: (item) => {
         setLightboxItem(item);
       },
-      startChildDrag: (sourceFolderId, childItem, event, onPlaced) => {
+      getGridProject:()=>ctx.canvasState.getDocumentEpoch(),
+      getCanvasRootPath:()=>ctx.canvasState.getState().rootPath,
+      openFolderMenu:(ownerId,path,items,event)=>{
+        event.preventDefault();
+        event.stopPropagation();
+        ctx.ui.openContextMenu({
+          x:event.clientX,y:event.clientY,screenX:event.screenX,screenY:event.screenY,shiftKey:event.shiftKey,
+          targetKind:'node',targetIds:[],
+          folderTarget:{
+            ownerId,path,items,epoch:ctx.canvasState.getDocumentEpoch(),
+            actions:items.length===1?[{
+              id:'folder-pin-ref',label:'在画布上创建引用',
+              onSelect:()=>{pinRefCard(ownerId,items[0]!);},
+            }]:[],
+          },
+        });
+      },
+      accessOriginalFile:(sourceFolderId,child,op)=>{
+        const folder=ctx.canvasState.getState().items.get(sourceFolderId),pane=getFolderWorkbench(ctx)?.getPane(sourceFolderId);
+        if(!ctx.bridge.isTauri()||!physicalFile(child)||!child.sourcePath||!folder?.sourcePath||!pane||pane.pathStatus||fileParent(child.sourcePath)!==pathKey(folder.sourcePath))return;
+        const path=child.sourcePath;
+        const result=op==='open'?ctx.bridge.invoke(IPC_COMMANDS.FS_OPEN_ENTRY,{path}).then(res=>res.opened):
+          ctx.bridge.invoke(IPC_COMMANDS.FS_REVEAL_ENTRY,{path}).then(res=>res.revealed);
+        void result.then(ok=>{if(!ok)ctx.ui.pushToast('系统未能打开该文件或位置','warning');}).catch(e=>ctx.ui.pushToast(String(e),'warning'));
+      },
+      exportOriginalFile:(sourceFolderId,child)=>{
+        const folder=ctx.canvasState.getState().items.get(sourceFolderId);
+        if(!ctx.bridge.isTauri()||!physicalFile(child)||!child.sourcePath||!folder?.sourcePath||fileParent(child.sourcePath)!==pathKey(folder.sourcePath))return;
+        const rel=child.sourcePath.split(/[\\/]/).pop()!;
+        void ctx.bridge.invoke(IPC_COMMANDS.LIBRARY_DRAG,{root:folder.sourcePath,rel}).catch(e=>ctx.ui.pushToast(String(e),'warning'));
+      },
+      startChildDrag: (sourceFolderId, childItem, event, onPlaced, grid) => {
         if (event.button !== 0) {
           return;
         }
@@ -387,16 +403,21 @@ export function useWorkspaceActions({
         const startX = event.clientX;
         const startY = event.clientY;
         const sourceNodeEl = event.currentTarget.closest('.fl-rf-node, [data-canvas-drag-source]');
-        const fromWorkingPanel = Boolean(event.currentTarget.closest('[data-working-folder]'));
+        const sourceEl = event.currentTarget;
         const sourceRect = sourceNodeEl?.getBoundingClientRect() ?? null;
         let dragging = false;
         let exitedFocus = false;
-        let hoveredWorkingEl: HTMLElement | null = null;
+        let hoveredPaneEl: HTMLElement | null = null;
+        let hoveredGrid:HTMLElement|null=null;
+        const updateHoverGrid=(node?:HTMLElement)=>{if(hoveredGrid===node)return;if(hoveredGrid)delete hoveredGrid.dataset.gridDrop;
+          hoveredGrid=node??null;if(hoveredGrid)hoveredGrid.dataset.gridDrop='true';};
+        const gridTarget=(e:PointerEvent)=>grid?gridDropTarget(ctx,containerRef.current,
+          document.elementFromPoint?.(e.clientX,e.clientY)??null,sourceFolderId,grid):null;
 
-        const clearWorkingHover = () => {
-          if (hoveredWorkingEl) {
-            delete hoveredWorkingEl.dataset.workingDragOver;
-            hoveredWorkingEl = null;
+        const clearPaneHover = () => {
+          if (hoveredPaneEl) {
+            delete hoveredPaneEl.dataset.paneDragOver;
+            hoveredPaneEl = null;
           }
         };
 
@@ -404,7 +425,8 @@ export function useWorkspaceActions({
           rect !== null && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 
         const cleanup = () => {
-          clearWorkingHover();
+          clearPaneHover();updateHoverGrid();
+          getFolderWorkbench(ctx)?.cancelDrag();
           window.removeEventListener('pointermove', onMove, true);
           window.removeEventListener('pointerup', onUp, true);
           window.removeEventListener('pointercancel', onCancel, true);
@@ -416,27 +438,12 @@ export function useWorkspaceActions({
           setChildDragGhost(null);
         };
 
-        const getWorkingTargetEl = (moveOrUp: PointerEvent): HTMLElement | null => {
-          if (fromWorkingPanel) return null;
-          return (
-            document
-              .elementFromPoint?.(moveOrUp.clientX, moveOrUp.clientY)
-              ?.closest<HTMLElement>('[data-working-folder]') ?? null
-          );
-        };
+        const paneTarget = (e: PointerEvent) => childItem.kind==='folder'?null:getFolderPane(ctx)?.dropTarget(
+          sourceEl, document.elementFromPoint?.(e.clientX, e.clientY) ?? null, sourceFolderId, childItem,
+        ) ?? null;
 
         const materialTarget = (e:PointerEvent) =>
           document.elementFromPoint?.(e.clientX,e.clientY)?.closest<HTMLElement>('[data-material-chip]')?.dataset.materialChip;
-        const workingTarget = (moveOrUp: PointerEvent) => {
-          const panel = getWorkingTargetEl(moveOrUp);
-          if (!panel) return null;
-          return (
-            panel.dataset.workingFolder === sourceFolderId &&
-            childItem.kind !== 'folder' &&
-            childItem.kind !== 'group'
-          );
-        };
-
         const computeCanDrop = (x: number, y: number): boolean => {
           const wsRect = containerRef.current?.getBoundingClientRect() ?? null;
           if (!wsRect || !isInsideRect(x, y, wsRect)) {
@@ -456,30 +463,38 @@ export function useWorkspaceActions({
             dragging = true;
           }
           moveEvent.preventDefault();
-          const panelEl = getWorkingTargetEl(moveEvent);
-          const working = workingTarget(moveEvent);
-          if (working === true && panelEl) {
-            if (hoveredWorkingEl !== panelEl) {
-              clearWorkingHover();
-              hoveredWorkingEl = panelEl;
-              hoveredWorkingEl.dataset.workingDragOver = 'true';
+          const target = paneTarget(moveEvent);
+          const world=screenToFlowPosition({x:moveEvent.clientX,y:moveEvent.clientY});
+          const wb=getFolderWorkbench(ctx);
+          const withinCanvas=isInsideRect(moveEvent.clientX,moveEvent.clientY,containerRef.current?.getBoundingClientRect()??null);
+          const workbenchRegion=withinCanvas&&childItem.kind==='folder' && Boolean(wb?.isDropRegion(world));
+          const workbenchTarget=withinCanvas&&childItem.kind==='folder' && Boolean(wb?.previewDrag(childItem,world));
+          if(!withinCanvas)wb?.cancelDrag();
+          const panelEl = target?.element;
+          if (target?.allowed && panelEl) {
+            if (hoveredPaneEl !== panelEl) {
+              clearPaneHover();
+              hoveredPaneEl = panelEl;
+              hoveredPaneEl.dataset.paneDragOver = 'true';
             }
           } else {
-            clearWorkingHover();
+            clearPaneHover();
           }
-          const canDrop = working ?? computeCanDrop(moveEvent.clientX, moveEvent.clientY);
-          if (working === null && canDrop && !exitedFocus && focusedContainerId === sourceFolderId) {
+          const g=target||workbenchRegion||materialTarget(moveEvent)?null:gridTarget(moveEvent);
+          updateHoverGrid(g?.kind==='transfer'?g.element:undefined);
+          const canDrop = target?.allowed ?? (g?g.kind!=='blocked':workbenchRegion?workbenchTarget:computeCanDrop(moveEvent.clientX, moveEvent.clientY));
+          if (!target && !workbenchTarget && canDrop && !exitedFocus && focusedContainerId === sourceFolderId) {
             exitedFocus = true;
             setFocusedContainerId(null);
           }
           setChildDragGhost({
-            title: childItem.title,
+            title: grid&&grid.items.length>1?'已选 '+grid.items.length+' 个文件':childItem.title,
             kind: childItem.kind,
             displayUrl: childItem.displayUrl,
             x: moveEvent.clientX,
             y: moveEvent.clientY,
             materialTarget:materialTarget(moveEvent),
-            workingTarget: working !== null,
+            paneHint: target?.hint ?? g?.hint ?? (workbenchRegion?(workbenchTarget?'松开加入主容器':'此落点不可分割'):undefined),
             canDrop,
           });
         };
@@ -495,28 +510,37 @@ export function useWorkspaceActions({
             window.addEventListener('click', suppress, { capture: true, once: true });
             window.setTimeout(() => window.removeEventListener('click', suppress, true), 0);
           }
+          if(dragging&&grid&&!grid.isCurrent()){cleanup();return;}
           const material = dragging && materialTarget(upEvent);
           if(material){
             cleanup();
-            if(childItem.sourcePath && !childItem.archiveSource) void getProjectIntelligenceService(ctx)?.appendMaterial?.(childItem.sourcePath,material);
+            for(const entry of grid?.items??[childItem])if(entry.sourcePath&&!entry.archiveSource)void getProjectIntelligenceService(ctx)?.appendMaterial?.(entry.sourcePath,material);
             return;
           }
-          const working = dragging ? workingTarget(upEvent) : null;
-          if (working !== null) {
+          const target = dragging ? paneTarget(upEvent) : null;
+          if (target) {
             cleanup();
             const folder = ctx.canvasState.getState().items.get(sourceFolderId);
-            const patch = working && folder && markWorkingFile(folder, childItem);
-            if (folder && patch) {
-              if (folder.metadata.workingOpen !== true) {
-                applyResizeItem(
-                  sourceFolderId,
-                  folder.position,
-                  getWorkingToggleSize(folder.size, true, folder.metadata),
-                );
-              }
-              updateItemMetadata(sourceFolderId, patch);
+            if (target.allowed && folder) {
+              for(const entry of grid?.items??[childItem]){const latest=ctx.canvasState.getState().items.get(sourceFolderId);
+                if(latest&&entry.kind!=='folder'&&entry.kind!=='group')getFolderPane(ctx)?.drop(latest,entry,{resizeItem:applyResizeItem,updateItemMetadata},target.action);}
             }
             return;
+          }
+          const wb=getFolderWorkbench(ctx);
+          const point=screenToFlowPosition({x:upEvent.clientX,y:upEvent.clientY});
+          if(dragging&&childItem.kind==='folder'&&isInsideRect(upEvent.clientX,upEvent.clientY,containerRef.current?.getBoundingClientRect()??null)&&wb?.isDropRegion(point)){
+            const accepted=wb.dropDrag(childItem,point);
+            cleanup();if(accepted)onPlaced?.();return;
+          }
+          if(dragging&&grid){
+            const g=gridTarget(upEvent);
+            if(g){
+              cleanup();
+              if(g.kind==='reorder')grid.reorder(g.key);
+              else if(g.kind==='transfer'){if(busy.current)ctx.ui.pushToast('请等待当前传输结束','info');else setGridTransfer(g.request);}
+              return;
+            }
           }
           const wasDragging = dragging;
           const canDrop = wasDragging && computeCanDrop(upEvent.clientX, upEvent.clientY);
@@ -533,7 +557,10 @@ export function useWorkspaceActions({
             x: Math.round(worldPos.x - dropSize.width / 2),
             y: Math.round(worldPos.y - dropSize.height / 2),
           };
-          if (pinRefCard(sourceFolderId, childItem, dropPos)) onPlaced?.();
+          const batch=grid?.items??[childItem], cols=Math.max(1,Math.ceil(Math.sqrt(batch.length)));
+          let placed=false;
+          batch.forEach((entry,i)=>{if(pinRefCard(sourceFolderId,entry,{x:dropPos.x+(i%cols)*208,y:dropPos.y+Math.floor(i/cols)*150}))placed=true;});
+          if(placed)onPlaced?.();
         };
 
         const onCancel = (cancel: PointerEvent) => {
@@ -557,6 +584,7 @@ export function useWorkspaceActions({
       pinRefCard,
       getChildItems: (folderId) => listDirectChildItems(ctx.canvasState.getState().items, folderId),
       openSubFolderNode: (parentFolderId, subFolder) => {
+        if(getFolderWorkbench(ctx)?.openChild(parentFolderId,subFolder))return;
         const stateSnap = ctx.canvasState.getState();
         const plan = buildOpenSubFolderPlan(
           stateSnap.items,
@@ -616,24 +644,30 @@ export function useWorkspaceActions({
       collapseSubFolderNode: (subFolderId) => {
         const stateSnap = ctx.canvasState.getState();
         const target = stateSnap.items.get(subFolderId);
+        const wb=getFolderWorkbench(ctx);
+        if(wb?.getPane(subFolderId)){wb.remove(subFolderId);return;}
+        const protectedIds=new Set([...(wb?.managedIds()??[]),...(wb?.hiddenIds()??[])]);
         const plan = buildCloseSubFolderPlan(
           stateSnap.items,
           stateSnap.relations,
           subFolderId,
+          {protectedIds},
         );
         if (!plan) {
           return;
         }
-        ctx.canvasState.commitGraph({
+        if(plan.patches.length||plan.deletes.length)ctx.canvasState.commitGraph({
           ...(plan.patches.length > 0 ? { patches: plan.patches } : {}),
           ...(plan.deletes.length > 0 ? { deletes: plan.deletes } : {}),
           relations: plan.relations,
         });
+        if(plan.preserved?.length){ctx.ui.pushToast('该分支包含主容器引用，已保留相关路径和连线','info',2400);return;}
         if (target) {
           ctx.ui.pushToast(`已收起「${target.title}」分支`, 'info', 1800);
         }
       },
       toggleFolderCapsule: (itemId) => {
+        if(getFolderWorkbench(ctx)?.getPane(itemId))return;
         const state = ctx.canvasState.getState();
         if (state.items.get(itemId)?.metadata.locked === true) {
           return;
@@ -645,6 +679,7 @@ export function useWorkspaceActions({
       },
       resizeItem: applyResizeItem,
       fitFolderToContent: (itemId, itemCount) => {
+        if(getFolderWorkbench(ctx)?.getPane(itemId))return;
         const stateSnap = ctx.canvasState.getState();
         const existing = stateSnap.items.get(itemId);
         if (!existing || (existing.kind !== 'folder' && existing.kind !== 'group')) {
@@ -692,6 +727,7 @@ export function useWorkspaceActions({
         );
       },
       applyFolderAutoSize: (itemId, itemCount) => {
+        if(getFolderWorkbench(ctx)?.getPane(itemId))return;
         const stateSnap = ctx.canvasState.getState();
         const existing = stateSnap.items.get(itemId);
         if (!existing || existing.metadata.folderCapsule === true || !isDirectoryAutoSized(existing.metadata)) {
@@ -840,10 +876,19 @@ export function useWorkspaceActions({
       setQuickPeek,
       setSelectedEdgeId,
       setSideExpandFolderId,
-      swimlaneFrameRef,
       updateItemMetadata,
     ],
   );
+
+  // Only the optional contribution changes when it is toggled; existing IO callbacks stay stable.
+  const actions = useMemo(() => ({ ...baseActions, folderPane, folderWorkbench,
+    startWorkbenchDrag: folderWorkbench ? (item:CanvasItem,event:React.PointerEvent<HTMLElement>)=>
+      folderWorkbench.startHeaderDrag(item,event,(point)=>{
+        const b=containerRef.current?.getBoundingClientRect();
+        return b&&point.x>=b.left&&point.x<=b.right&&point.y>=b.top&&point.y<=b.bottom?
+          screenToFlowPosition(point):{x:NaN,y:NaN};
+      }) : undefined,
+  }), [baseActions, folderPane, folderWorkbench, screenToFlowPosition, containerRef]);
 
   const handleLoadDemo = useCallback(() => {
     const now = Date.now();
@@ -1190,14 +1235,11 @@ export function useWorkspaceActions({
         label: null,
       });
 
-      const frame = swimlaneFrameRef.current;
-      const lane = frame && findSwimlaneAtPoint(worldPos, frame);
       ctx.canvasState.commitGraph({
         patches: [
           {
             id: child.id,
             position: dropPos,
-            ...(lane ? { metadata: { ...child.metadata, stage: lane.stage } } : {}),
             parentGroupId: null,
             zIndex: Math.max(child.zIndex, sourceFolder.zIndex + 1),
           },
@@ -1207,11 +1249,13 @@ export function useWorkspaceActions({
       ctx.canvasState.setSelection([child.id], false);
       ctx.ui.pushToast(`已将「${child.title}」拖出到画布并连接「${sourceFolder.title}」`, 'success', 2400);
     },
-    [actions, ctx, focusedContainerId, screenToFlowPosition, setFocusedContainerId, swimlaneFrameRef],
+    [actions, ctx, focusedContainerId, screenToFlowPosition, setFocusedContainerId],
   );
 
   return {
     actions,
+    gridTransfer,
+    finishGridTransfer,
     handleLoadDemo,
     handleQuickAdd,
     handleWorkspaceDragOver,

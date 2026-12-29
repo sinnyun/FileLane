@@ -23,6 +23,7 @@ import { computeVisibleGraph, type VisibleGraph } from '../logic/visibility';
 import type { CanvasFlowNode } from '../types';
 import { CanvasItemNode } from './CanvasNodes';
 import {
+  AppearanceEdgeView,
   OrthogonalEdgeView,
   SmartBezierEdgeView,
   SmartStepEdgeView,
@@ -37,7 +38,7 @@ export interface ChildDragGhostState {
   y: number;
   canDrop: boolean;
   materialTarget?: string;
-  workingTarget?: boolean;
+  paneHint?: string;
 }
 
 
@@ -46,6 +47,7 @@ export const NODE_TYPES: NodeTypes = {
 };
 
 export const EDGE_TYPES: EdgeTypes = {
+  appearance: AppearanceEdgeView,
   smart: SmartBezierEdgeView,
   smartStep: SmartStepEdgeView,
   smoothstep: SmoothStepEdgeView,

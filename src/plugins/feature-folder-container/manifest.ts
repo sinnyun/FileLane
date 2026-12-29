@@ -6,6 +6,6 @@ export const featureFolderContainerManifest: PluginManifest = {
   version: '0.1.0',
   category: 'feature',
   description:
-    '子流程容器与轨道：折叠文件夹/分组以隐藏子项（实时显示数量），将跨边界关系代理至容器边缘，并支持将项目排列为水平/垂直轨道。',
+    '折叠文件夹或分组，显示子项数量，并将跨边界关系代理至容器边缘。',
   defaultEnabled: true,
 };

@@ -25,6 +25,8 @@ import {
 } from '../logic/orthogonal';
 import { useWorkspaceActions } from '../types/workspaceActions';
 import type { CanvasFlowEdge } from '../types';
+import { routeCanvasEdge } from '../logic/edgeAppearanceGeometry';
+import { isExplicitCanvasEdgeRoute } from '@shared/edgeAppearance';
 
 type EdgeViewProps = EdgeProps<CanvasFlowEdge>;
 
@@ -308,6 +310,20 @@ function useSmartRoute(props: EdgeViewProps, mode: 'bezier' | 'step'): SmartRout
     );
   }, [isDragging, corridorNodes, mode, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition]);
 }
+
+/** Explicit presentation modes share one renderer, keeping the same hit path,
+ * markers, selection toolbar and insertion semantics across all four shapes. */
+export const AppearanceEdgeView = memo(function AppearanceEdgeView(props: EdgeViewProps) {
+  const { sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition } = props;
+  const value = props.data?.appearanceRoute;
+  const mode = isExplicitCanvasEdgeRoute(value) ? value : 'curve';
+  const route = useMemo(() => routeCanvasEdge(mode,
+    { x: sourceX, y: sourceY, side: sourcePosition },
+    { x: targetX, y: targetY, side: targetPosition },
+  ), [mode, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition]);
+  return <RoutedEdge id={props.id} path={route.path} centerX={route.centerX} centerY={route.centerY}
+    {...edgeLabelProps(props)} />;
+});
 
 /** `link` relation: obstacle-avoiding smooth bezier (smart-edge). */
 export const SmartBezierEdgeView = memo(function SmartBezierEdgeView(props: EdgeViewProps) {

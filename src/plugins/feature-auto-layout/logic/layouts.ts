@@ -698,7 +698,7 @@ export async function applyAutoLayout(
   ids?: string[],
 ): Promise<AutoLayoutResult> {
   const state = ctx.canvasState.getState();
-  const allItems = Array.from(state.items.values());
+  const allItems = Array.from(state.items.values()).filter(item=>!ctx.canvasState.isGeometryConstrained(item.id));
   const allRelations = Array.from(state.relations.values());
 
   let items = allItems;
@@ -707,6 +707,7 @@ export async function applyAutoLayout(
   if (ids && ids.length >= 2) {
     const scope = new Set(ids);
     const scopedItems = allItems.filter((item) => scope.has(item.id));
+    if(scopedItems.length<2&&ids.some(id=>ctx.canvasState.isGeometryConstrained(id)))return {patches:[],algorithm:options.algorithm};
     if (scopedItems.length >= 2) {
       items = scopedItems;
       const scopeIds = new Set(items.map((item) => item.id));
@@ -755,8 +756,29 @@ export async function applyAutoLayout(
   }
 
   const patches = buildAutoLayoutPatches(items, positions, sizes).map(roundPatch);
+  // Preserve the relative geometry of an arranged free-node batch. If any planned
+  // card overlaps a reserved region, translate the entire batch to its right.
+  // The workbench registers its real outer bounds, including the empty state.
+  const exclusions=ctx.canvasState.getLayoutExclusions().sort((a,b)=>a.position.x-b.position.x);
+  const byId=new Map(items.map(item=>[item.id,item]));
+  let avoidsReserved=false;
+  for(const region of exclusions){
+    const proposed=patches.flatMap(p=>{
+      const item=byId.get(p.id);
+      if(!item)return [];
+      return [{patch:p,position:p.position??item.position,size:p.size??item.size}];
+    });
+    const edge=region.position.x+region.size.width;
+    const bottom=region.position.y+region.size.height;
+    if(!proposed.some(({position,size})=>position.x<edge&&position.x+size.width>region.position.x&&
+      position.y<bottom&&position.y+size.height>region.position.y))continue;
+    const minX=Math.min(...proposed.map(p=>p.position.x));
+    const shift=Math.ceil(edge+Math.max(48,options.nodeGap??48)-minX);
+    for(const entry of proposed)entry.patch.position={x:entry.position.x+shift,y:entry.position.y};
+    avoidsReserved=true;
+  }
   if (patches.length > 0) {
-    ctx.canvasState.commitGraph({ patches });
+    ctx.canvasState.commitGraph({ patches, ...(avoidsReserved?{layoutApplied:true}:{}) });
   }
   ctx.emit('intent:fit-view', { padding: 0.2 });
   return { patches, algorithm: options.algorithm };

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { FileOperationsScope } from '@core/file-tools/FileOperations';
+import { FALLBACK_WORKSPACE_ID } from '@core/services/workspace.service';
+import { createElement, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppShell, BrowserWorkspace, FrontendKernel } from '@core/index';
+import type { BrowserFolderReferenceTarget } from '@core/shell/folderReference';
 import { projectTree, projectSidebar } from '@core/shell/projectSettings';
 import { PluginManagerModal } from '@core/shell/PluginManagerModal';
 import { TitleBar } from '@core/shell/TitleBar';
-import { LibraryWorkspace } from '@plugins/workspace-library';
 import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
 
 type ActiveWorkspace = 'browse' | 'project' | 'library';
@@ -25,16 +27,39 @@ function pluginSettings(kernel:FrontendKernel) {
 export function App() {
   const [kernel] = useState<FrontendKernel>(createBootedKernel);
 
-  useEffect(
-    () =>
-      kernel.ui.registerSettings({
+  useEffect(() => {
+    let unregister: (() => void) | undefined;
+    function updateLayoutSettings() {
+      unregister?.();
+      unregister = kernel.ui.registerSettings({
         id: 'project-layout',
         title: '项目布局',
         order: 25,
-        fields: [projectTree, projectSidebar],
-      }),
-    [kernel],
-  );
+        fields: [
+          projectTree,
+          projectSidebar,
+          {
+            type: 'select',
+            label: '工作区引擎',
+            value: kernel.workspace.getActiveId(),
+            options: [
+              { id: FALLBACK_WORKSPACE_ID, label: '备用列表' },
+              ...kernel.workspace.listEngines()
+                .filter(engine => !engine.standalone && engine.id !== FALLBACK_WORKSPACE_ID)
+                .map(({ id, label }) => ({ id, label })),
+            ],
+            change: id => kernel.workspace.switchTo(id),
+          },
+        ],
+      });
+    }
+    updateLayoutSettings();
+    const unsubscribe = kernel.workspace.subscribe(updateLayoutSettings);
+    return () => {
+      unsubscribe();
+      unregister?.();
+    };
+  }, [kernel]);
   useEffect(
     () =>
       kernel.ui.registerSettings({
@@ -46,13 +71,14 @@ export function App() {
     [kernel],
   );
 
-  const libraryEnabled = useSyncExternalStore(
+  const LibraryWorkspace = useSyncExternalStore(
     (cb) => kernel.workspace.subscribe(cb),
-    () => kernel.workspace.listEngines().some((e) => e.id === 'workspace-library'),
+    () => kernel.workspace.listEngines().find((e) => e.id === 'workspace-library')?.component,
   );
   const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspace>('browse');
+  const [folderReferenceTarget,setFolderReferenceTarget]=useState<BrowserFolderReferenceTarget|null>(null);
   const [visited, setVisited] = useState({ project: false, library: false });
-  const [browseRequest, setBrowseRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const [browseRequest, setBrowseRequest] = useState<{ path: string; nonce: number; newTab?: boolean } | null>(null);
   const [pendingProjectPath, setPendingProjectPath] = useState<{
     path: string;
     nonce: number;
@@ -75,9 +101,9 @@ export function App() {
   }, []);
 
   const handleOpenInBrowse = useCallback(
-    (path?: string) => {
+    (path?: string, newTab = false) => {
       if (path) {
-        setBrowseRequest({ path, nonce: Date.now() });
+        setBrowseRequest({ path, newTab, nonce: Date.now() });
       }
       switchWorkspace('browse');
     },
@@ -96,42 +122,46 @@ export function App() {
     activeWorkspace === 'browse' ? '浏览' : activeWorkspace === 'project' ? '项目' : '项目库';
 
   return (
-    <div className="fl-main-window">
-      <TitleBar
-        kernel={kernel}
-        active={activeTitle}
-        onChange={(name) => {
-          switchWorkspace(name === '浏览' ? 'browse' : name === '项目' ? 'project' : 'library');
-        }}
-      />
-      <div hidden={activeWorkspace !== 'browse'} style={{ minHeight: 0, height: '100%' }}>
-        <BrowserWorkspace
+    <FileOperationsScope kernel={kernel}>
+      <div className="fl-main-window">
+        <TitleBar
           kernel={kernel}
-          externalPathRequest={browseRequest}
-          onPromoteToProject={handlePromoteToProject}
+          active={activeTitle}
+          onChange={(name) => {
+            switchWorkspace(name === '浏览' ? 'browse' : name === '项目' ? 'project' : 'library');
+          }}
         />
-      </div>
-      {visited.project && (
-        <div hidden={activeWorkspace !== 'project'} style={{ minHeight: 0, height: '100%' }}>
-          <AppShell
+        <div hidden={activeWorkspace !== 'browse'} style={{ minHeight: 0, height: '100%' }}>
+          <BrowserWorkspace
             kernel={kernel}
-            defaultProjectHome
-            hideTitleBar
-            pendingProjectPath={pendingProjectPath}
-            onOpenBrowsePath={handleOpenInBrowse}
+            externalPathRequest={browseRequest}
+            onPromoteToProject={handlePromoteToProject}
+            folderReferenceTarget={folderReferenceTarget}
           />
         </div>
-      )}
-      {visited.library && (
-        <div hidden={activeWorkspace !== 'library'} style={{ minHeight: 0 }}>
-          {libraryEnabled ? (
-            <LibraryWorkspace ctx={kernel.ctx} />
-          ) : (
-            <p>请在插件管理中启用项目库。</p>
-          )}
-        </div>
-      )}
-    </div>
+        {visited.project && (
+          <div hidden={activeWorkspace !== 'project'} style={{ minHeight: 0, height: '100%' }}>
+            <AppShell
+              kernel={kernel}
+              defaultProjectHome
+              hideTitleBar
+              pendingProjectPath={pendingProjectPath}
+              onOpenBrowsePath={handleOpenInBrowse}
+              onFolderReferenceTarget={setFolderReferenceTarget}
+            />
+          </div>
+        )}
+        {visited.library && (
+          <div hidden={activeWorkspace !== 'library'} style={{ minHeight: 0 }}>
+            {LibraryWorkspace ? (
+              createElement(LibraryWorkspace, { ctx: kernel.ctx })
+            ) : (
+              <p>请在插件管理中启用项目库。</p>
+            )}
+          </div>
+        )}
+      </div>
+    </FileOperationsScope>
   );
 }
 

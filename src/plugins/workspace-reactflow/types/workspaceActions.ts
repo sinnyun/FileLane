@@ -1,3 +1,5 @@
+import type { FolderWorkbenchService } from '@shared/folderWorkbench';
+import type { FolderPaneExtension } from '@shared/folderPane';
 import { createContext, useContext, type PointerEvent as ReactPointerEvent } from 'react';
 import type {
   CanvasItem,
@@ -33,6 +35,11 @@ export interface FolderChildrenPage {
  * `<ReactFlow>` reaches every custom edge/node.
  */
 export interface WorkspaceActions {
+  folderPane?: FolderPaneExtension;
+  getGridProject?:()=>number;
+  getCanvasRootPath?:()=>string|null;
+  folderWorkbench?: FolderWorkbenchService;
+  startWorkbenchDrag?: (item:CanvasItem,event:ReactPointerEvent<HTMLElement>)=>void;
   /** Inserts a new note on a relation (core splits source→note→target). */
   insertOnRelation: (relationId: string, center: Point2D) => void;
   /** Removes one relation. */
@@ -51,8 +58,6 @@ export interface WorkspaceActions {
   updateItemMetadata: (itemId: string, patch: Record<string, string | number | boolean | null | undefined>) => void;
   /** Toggles `metadata.locked` on one or more items (unlocks all if all are locked, otherwise locks all). */
   toggleLock: (ids: string[]) => void;
-  /** Advances a node to the next canonical Lattice stage track with a linked orthogonal edge. */
-  advanceStage: (itemId: string) => void;
   /** Duplicates a node as a parallel branch connected by a `derived` edge. */
   branchItem: (itemId: string) => void;
   /** Enters Focus Mode on a folder / container (recedes siblings). */
@@ -75,7 +80,11 @@ export interface WorkspaceActions {
     childItem: CanvasItem,
     event: ReactPointerEvent<HTMLElement>,
     onPlaced?: () => void,
+    grid?: import('../logic/folderGrid').GridDragBatch,
   ) => void;
+  exportOriginalFile?: (folderId:string,child:CanvasItem)=>void;
+  openFolderMenu?: (ownerId:string,path:string,items:readonly CanvasItem[],event:React.MouseEvent<HTMLElement>)=>void;
+  accessOriginalFile?: (folderId:string,child:CanvasItem,op:'open'|'reveal')=>void;
   /** Creates an independent reference card on the canvas while keeping the original inside the folder. */
   pinRefCard: (sourceFolderId: string, childItem: CanvasItem, worldPos?: Point2D) => void;
   /** Opens / expands a subfolder tile as a connected folder node directly to the right. */
@@ -151,7 +160,6 @@ export const EMPTY_WORKSPACE_ACTIONS: WorkspaceActions = {
   toggleCollapse: () => {},
   updateItemMetadata: () => {},
   toggleLock: () => {},
-  advanceStage: () => {},
   branchItem: () => {},
   focusContainer: () => {},
   exitFocus: () => {},

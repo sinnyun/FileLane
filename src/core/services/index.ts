@@ -38,4 +38,7 @@ export type {
   ToolbarActionSlot,
   UIChangeListener,
   UISnapshot,
+  InspectorFieldSlot,
+  CommandSlot,
+  CanvasViewSlot,
 } from './ui.service';

@@ -1,0 +1,29 @@
+.fl-folder-display-meta {
+  display:flex;align-items:center;gap:6px;min-width:0;min-height:20px;flex-shrink:0;
+}
+.fl-folder-display-meta > .fl-workbench-source {
+  min-width:0; flex:1 1 auto; padding:0 2px; max-width:none; overflow:hidden;
+}
+.fl-folder-grid-size {
+  display:inline-flex;align-items:center;gap:4px;min-width:0;
+  flex:0 1 156px;margin-left:auto;height:24px;
+  font-size:10px;color:var(--muted-foreground);white-space:nowrap;
+  cursor:default;
+}
+.fl-folder-grid-size-label {flex:none}
+.fl-folder-grid-size input {
+  flex:1 1 50px;min-width:16px;width:0;height:20px;margin:0;
+  padding:0;accent-color:var(--fl-wb-accent,var(--primary));cursor:ew-resize;
+  touch-action:none;
+}
+.fl-folder-grid-size input:disabled {cursor:not-allowed;}
+.fl-folder-grid-size input:focus-visible {outline:2px solid var(--ring);outline-offset:2px;border-radius:5px;}
+.fl-folder-grid-size-value {flex:none;min-width:3ch;font-variant-numeric:tabular-nums;text-align:right;color:var(--card-foreground);}
+[data-workbench-detail=overview] .fl-folder-grid-size-label {display:none}
+[data-workbench-detail=overview] .fl-folder-grid-size {
+  height:min(30px,calc(20px * var(--fl-wb-ui,1)));
+  font-size:min(23px,calc(10px * var(--fl-wb-ui,1)));
+}
+[data-workbench-detail=overview] .fl-folder-grid-size input {height:28px}
+.fl-folder-grid-size input:enabled::-webkit-slider-thumb {cursor:ew-resize; }
+@media (forced-colors:active) {.fl-folder-grid-size input:focus-visible {outline-color:Highlight;}}

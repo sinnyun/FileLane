@@ -6,6 +6,7 @@ import { createWebHostBridgeController } from './logic/controller';
 import { featureWebHostBridgeManifest } from './manifest';
 
 export const featureWebHostBridgePlugin: FrontendPluginDefinition = {
+  inject: ['bridge', 'canvasState', 'ui'],
   manifest: featureWebHostBridgeManifest,
   apply(ctx) {
     const controller = createWebHostBridgeController(ctx);
@@ -67,3 +68,5 @@ export {
   pickLocalDirectory,
 } from './logic/web-fs';
 export type { WebDirectoryPickerResult, WebHostBridgeState, WebIndexEntry } from './types';
+
+export default featureWebHostBridgePlugin;

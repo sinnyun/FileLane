@@ -73,6 +73,8 @@ export interface ObjectGraph {
 export interface WorkspaceDocument {
   baseSavedAt?: string;
   objectGraph?: ObjectGraph;
+  /** Versioned, namespaced extension state. Unknown keys must survive every save. */
+  extensions?: Record<string, unknown>;
   version: number;
   name: string;
   rootPath: string | null;
