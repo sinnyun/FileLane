@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Viewport } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { FrontendKernel } from '../kernel';
+import { workspaceReactFlowPlugin } from '@plugins/workspace-reactflow';
+import { WorkspaceScope } from '../shell/WorkspaceScope';
 import { AppShell } from '../shell/AppShell';
 import { BrowseAddressBar } from '../shell/BrowseAddressBar';
 import { ProjectHomeView } from '../shell/ProjectHomeView';
@@ -178,6 +180,7 @@ describe('ProjectHomeView', () => {
   it('adds multiple Chinese projects on the same drive and switches between them in AppShell', async () => {
     localStorage.removeItem(PROJECTS_STORAGE_KEY);
     const kernel = new FrontendKernel();
+    kernel.registerPlugin(workspaceReactFlowPlugin);
     await kernel.boot({ loadConfig: false });
 
     const pickedPaths = ['D:\\桌面文件夹\\测试', 'D:\\桌面文件夹\\新项目'];
@@ -187,7 +190,7 @@ describe('ProjectHomeView', () => {
     }));
 
     try {
-      render(<AppShell kernel={kernel} defaultProjectHome />);
+      render(<WorkspaceScope kernel={kernel} workspace="project" active><AppShell kernel={kernel} defaultProjectHome /></WorkspaceScope>);
 
       // Project Home is shown by default when defaultProjectHome is true.
       expect(await screen.findByTestId('project-home-view')).toBeInTheDocument();
@@ -211,6 +214,23 @@ describe('ProjectHomeView', () => {
       const tabA = screen.getByRole('tab', { name: /测试/ });
       const tabB = screen.getByRole('tab', { name: /新项目/ });
       expect(tabB).toHaveAttribute('aria-selected', 'true');
+
+      const strip = screen.getByTestId('project-document-bar');
+      expect(strip.parentElement).toHaveClass('fl-workspace-host');
+      expect(strip).toContainElement(tabA);
+      expect(strip.querySelector('[role=tablist]')?.nextElementSibling).toBe(screen.getByTestId('project-status-bar'));
+      const commands = screen.getByTestId('project-canvas-command-host');
+      expect(commands.closest('header')).toHaveClass('fl-topbar');
+      // Registered toolbar target hosts the actual engine controls, not replicas.
+      expect(commands.querySelector('[title*="Ctrl+F"]')).toHaveTextContent('搜节点');
+      const edges = commands.querySelector<HTMLButtonElement>('[title="切换关联线显隐"]')!;
+      const stage = screen.getByTestId('rf-workspace');
+      const before = stage.getAttribute('data-relation-ports');
+      fireEvent.click(edges);
+      expect(stage.getAttribute('data-relation-ports')).not.toBe(before);
+      expect(stage.querySelector('[title="切换关联线显隐"]')).toBeNull();
+      fireEvent.click(edges);
+      expect(screen.getByTestId('rf-workspace')).toBe(stage);
 
       // Switch back to first project tab.
       fireEvent.click(tabA);

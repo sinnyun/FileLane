@@ -1,3 +1,4 @@
+import { ProjectCanvasCommandHost } from '@core/shell/ProjectCanvasCommands';
 import {isSystemQuickLookItem,openQuickLook,openSystemQuickLook} from '@core/services/quickLook';
 import { createElement } from 'react';
 import { EdgeAppearanceToolbar } from './components/EdgeAppearanceToolbar';
@@ -31,6 +32,14 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
         id: workspaceReactFlowManifest.id,
         label: workspaceReactFlowManifest.name,
         component: ReactFlowWorkspace,
+      });
+
+      const disposeCommandHost = ctx.ui.registerWorkspaceContribution({
+        id: 'reactflow.project-canvas-commands',
+        region: 'toolbar',
+        workspaces: ['project'],
+        order: 10,
+        component: ProjectCanvasCommandHost,
       });
 
       const disposeEdgeAppearance = ctx.ui.registerToolbarAction({
@@ -90,6 +99,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
         disposeQuickLook();
         disposeInternalLook();
         disposeEdgeAppearance();
+        disposeCommandHost();
         disposeWorkspace();
       };
     });

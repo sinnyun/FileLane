@@ -6,6 +6,8 @@ import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import { toolbar, shortcuts } from '../../services/filePreferences';
 import { tabSettings } from '../logic/tabSettings';
 import { copyFilePaths } from '../../file-tools/copyFilePaths';
+import { createPortal } from 'react-dom';
+import { OpenFolderProjectButton, BrowserHeaderSearch } from './BrowserHeaderActions';
 import { CommandMenu, RailToggle } from '../../shell/WorkspaceControls';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { FileTools } from '../../file-tools/FileTools';
@@ -58,9 +60,11 @@ import { FavoriteManagerModal } from './FavoriteManagerModal';
 import { MillerColumnsView } from './MillerColumnsView';
 import type { BrowserLayoutMode, BrowserWorkspaceState, PaneId } from '../types';
 import '../browser-workspace.css';
+import '../browser-header.css';
 
 export interface BrowserWorkspaceProps {
   kernel: FrontendKernel;
+  searchHost?: HTMLElement | null;
   externalPathRequest?: { path: string; nonce: number; newTab?: boolean } | null;
   onPromoteToProject?: (path: string) => void;
   folderReferenceTarget?: BrowserFolderReferenceTarget | null;
@@ -78,7 +82,7 @@ const EMPTY_ACTIVE_SELECTION = {
 
 export function BrowserWorkspace(props: BrowserWorkspaceProps) {
   return (
-    <FileOperationsScope kernel={props.kernel}>
+    <FileOperationsScope kernel={props.kernel} showFloatingShelfTrigger={Boolean(props.focusedDirectory)}>
       {props.focusedDirectory ? (
         <EmbeddedWorkspace>
           <BrowserWorkspaceView {...props} />
@@ -93,11 +97,15 @@ export function BrowserWorkspace(props: BrowserWorkspaceProps) {
 function BrowserWorkspaceView({
   kernel,
   externalPathRequest,
+  searchHost,
   onPromoteToProject,
   folderReferenceTarget,
   focusedDirectory,
 }: BrowserWorkspaceProps) {
   const focused = Boolean(focusedDirectory);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [fallbackSearchHost, setFallbackSearchHost] = useState<HTMLDivElement | null>(null);
+  const [columnFilter, setColumnFilter] = useState('');
   const [ws, setWs] = useState<BrowserWorkspaceState>(() =>
     focusedDirectory
       ? {
@@ -506,9 +514,22 @@ function BrowserWorkspaceView({
     ((barClipboard || barEdit) && activeSelection.items.length > 0) ||
     (barClipboard && (!!clipboard?.paths.length || systemClipboardHasFiles));
 
+  const columns = !focused && ws.layoutMode === 'columns';
+  const sharedSearch = !focused && <BrowserHeaderSearch inputRef={searchRef} columns={columns}
+    pane={isDual ? activePaneId : undefined} query={columns ? columnFilter : activeTab.query}
+    onChange={columns ? setColumnFilter : (query) =>
+      setWs((prev) => updateActiveTab(prev, activePaneId, (tab) => ({ ...tab, query })))} />;
+
+  const host = searchHost ?? fallbackSearchHost;
+  // Keep the input in its pane's React event chain even though it is visually
+  // in the title bar: Ctrl+L, Alt+Up and other native pane shortcuts still work.
+  const searchPortal = host && sharedSearch ? createPortal(sharedSearch, host) : null;
+
   const renderPane = (paneId: PaneId) => {
     const opp: PaneId = paneId === 'left' ? 'right' : 'left';
     const paneTab = getActiveTab(ws.panes[paneId]);
+    const paneProject = !focused && paneTab.path
+      ? projects.find((project) => defaultNormalizePath(project.rootPath) === defaultNormalizePath(paneTab.path)) : null;
     const paneScope = paneTab.id + '|' + defaultNormalizePath(paneTab.path);
     return (
       <BrowserPane
@@ -517,6 +538,9 @@ function BrowserWorkspaceView({
         paneState={ws.panes[paneId]}
         isActive={activePaneId === paneId}
         isDualMode={isDual}
+        compactHeader={!focused}
+        searchPortal={activePaneId === paneId ? searchPortal : null}
+        addressProjectAction={<OpenFolderProjectButton project={paneProject} onOpen={onPromoteToProject} />}
         showHidden={ws.showHidden}
         clipboard={clipboard}
         refreshTick={refreshTick}
@@ -610,9 +634,15 @@ function BrowserWorkspaceView({
 
   return (
     <div
-      className="fl-bw-shell"
+      className={focused ? "fl-bw-shell" : "fl-bw-shell fl-bw-shell--main"}
       data-testid={focused ? 'focused-folder-browser' : 'browser-workspace'}
       data-browser-path={activePath}
+      onKeyDownCapture={(e) => {
+        if (focused || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey ||
+            e.key.toLowerCase() !== 'f' || (e.target as HTMLElement).closest('[role="dialog"], dialog')) return;
+        e.preventDefault(); e.stopPropagation();
+        searchRef.current?.focus(); searchRef.current?.select();
+      }}
       onKeyDown={(e) => {
         const target = e.target as HTMLElement | null;
         const isEditable =
@@ -680,7 +710,7 @@ function BrowserWorkspaceView({
 
         toolbar={
           <>
-            <div className="fl-bw-cmd-group">
+            <div className="fl-bw-cmd-group fl-bw-main-command-group">
               {!focused && (
                 <>
                   <RailToggle
@@ -867,7 +897,12 @@ function BrowserWorkspaceView({
               )}
             </div>
 
-            <div className="fl-bw-cmd-group">
+          </>
+        }
+        toolbarEnd={
+          <>
+            {!focused && !searchHost && <div className="fl-bw-fallback-search" ref={setFallbackSearchHost} />}
+            <div className="fl-bw-cmd-group fl-bw-end-actions">
               {barTools && (
                 <>
                   <FileTools
@@ -942,9 +977,6 @@ function BrowserWorkspaceView({
                 {shelfItems.length > 0 ? `收集篮 (${shelfItems.length})` : '收集篮'}
               </button>
             </div>
-          </>
-        }
-        toolbarEnd={
           <RailToggle
             className="fl-bw-btn"
             side="right"
@@ -952,6 +984,7 @@ function BrowserWorkspaceView({
             open={ws.previewOpen}
             onToggle={() => setWs((prev) => ({ ...prev, previewOpen: !prev.previewOpen }))}
           />
+          </>
         }
         left={
           !focused &&
@@ -1003,23 +1036,11 @@ function BrowserWorkspaceView({
         center={
           <>
             <div className="fl-bw-center" ref={centerRef}>
-              {matchedProject && onPromoteToProject ? (
-                <div role="status" className="fl-bw-project-banner">
-                  <span className="fl-bw-project-banner-text">
-                    <FolderKanbanIcon size={14} />
-                    当前目录属于项目「{matchedProject.name}」
-                  </span>
-                  <button
-                    type="button"
-                    className="fl-bw-btn fl-bw-btn-accent"
-                    onClick={() => onPromoteToProject(matchedProject.rootPath)}
-                  >
-                    在项目画布中打开
-                  </button>
-                </div>
-              ) : null}
+              {columns && searchPortal}
               {!focused && ws.layoutMode === 'columns' ? (
                 <MillerColumnsView
+                  filterQuery={columnFilter}
+                  addressProjectAction={<OpenFolderProjectButton project={matchedProject} onOpen={onPromoteToProject} />}
                   kernel={kernel}
                   currentPath={activePath}
                   history={activeTab.history}

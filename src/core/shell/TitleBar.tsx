@@ -1,4 +1,13 @@
-import { CopyIcon, InfoIcon, MinusIcon, SquareIcon, XIcon } from '@shared/icons';
+import {
+  ArchiveIcon,
+  FolderOpenIcon,
+  LayoutDashboardIcon,
+  CopyIcon,
+  InfoIcon,
+  MinusIcon,
+  SquareIcon,
+  XIcon,
+} from '@shared/icons';
 import type { FrontendKernel } from '../kernel/kernel';
 import { useEffect, useRef, useState, useSyncExternalStore, Fragment } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
@@ -7,6 +16,7 @@ import './TitleBar.css';
 
 import { workspaceLabels } from '../services/workspaceIds';
 const workspaces = Object.values(workspaceLabels);
+const workspaceIcons = { 浏览: FolderOpenIcon, 项目: LayoutDashboardIcon, 项目库: ArchiveIcon };
 const appWindow = isTauri() ? getCurrentWindow() : null;
 
 const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray<[string, string]> }> = [
@@ -43,10 +53,12 @@ type Workspace = (typeof workspaces)[number];
 export function TitleBar({
   kernel,
   active,
+  searchHostRef,
   onChange,
 }: {
   kernel?: FrontendKernel;
   active?: Workspace;
+  searchHostRef?: (node: HTMLDivElement | null) => void;
   onChange?: (name: Workspace) => void;
 }) {
   const actions = useSyncExternalStore(
@@ -95,7 +107,27 @@ export function TitleBar({
   const sizeLabel = maximized ? '还原' : '最大化';
   return (
     <>
-      <header className="fl-titlebar" data-tauri-drag-region>
+      <header
+        className="fl-titlebar"
+        data-tauri-drag-region
+        onKeyDown={(event) => {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === 'f'
+          ) {
+            const input = event.currentTarget.querySelector<HTMLInputElement>(
+              '.fl-titlebar-search-slot input[type="search"]',
+            );
+            if (input) {
+              event.preventDefault();
+              input.focus();
+              input.select();
+            }
+          }
+        }}
+      >
         <div className="fl-brand" data-tauri-drag-region>
           <strong data-tauri-drag-region>FileLane</strong>
           {actions?.map((action) => (
@@ -112,48 +144,57 @@ export function TitleBar({
           </button>
         </div>
         <div className="fl-workspace-switch" role="group" aria-label="工作空间">
-          {workspaces.map((name) => (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={(active ?? selected) === name}
-              onClick={() => {
-                setSelected(name);
-                onChange?.(name);
-              }}
-            >
-              {name}
-            </button>
-          ))}
+          {workspaces.map((name) => {
+            const Icon = workspaceIcons[name];
+            return (
+              <button
+                key={name}
+                aria-label={name}
+                title={name}
+                type="button"
+                aria-pressed={(active ?? selected) === name}
+                onClick={() => {
+                  setSelected(name);
+                  onChange?.(name);
+                }}
+              >
+                <Icon size={17} />
+                <span>{name}</span>
+              </button>
+            );
+          })}
         </div>
-        {appWindow && (
-          <div className="fl-window-controls">
-            <button
-              type="button"
-              title="最小化"
-              aria-label="最小化"
-              onClick={() => void appWindow.minimize()}
-            >
-              <MinusIcon size={12} />
-            </button>
-            <button
-              type="button"
-              title={sizeLabel}
-              aria-label={sizeLabel}
-              onClick={() => void appWindow.toggleMaximize()}
-            >
-              {maximized ? <CopyIcon size={12} /> : <SquareIcon size={12} />}
-            </button>
-            <button
-              type="button"
-              title="关闭"
-              aria-label="关闭"
-              onClick={() => void appWindow.close()}
-            >
-              <XIcon size={12} />
-            </button>
-          </div>
-        )}
+        <div className="fl-titlebar-end" data-tauri-drag-region>
+          <div className="fl-titlebar-search-slot" ref={searchHostRef} />
+          {appWindow && (
+            <div className="fl-window-controls">
+              <button
+                type="button"
+                title="最小化"
+                aria-label="最小化"
+                onClick={() => void appWindow.minimize()}
+              >
+                <MinusIcon size={12} />
+              </button>
+              <button
+                type="button"
+                title={sizeLabel}
+                aria-label={sizeLabel}
+                onClick={() => void appWindow.toggleMaximize()}
+              >
+                {maximized ? <CopyIcon size={12} /> : <SquareIcon size={12} />}
+              </button>
+              <button
+                type="button"
+                title="关闭"
+                aria-label="关闭"
+                onClick={() => void appWindow.close()}
+              >
+                <XIcon size={12} />
+              </button>
+            </div>
+          )}
+        </div>
       </header>
       {shortcutsOpen && (
         <div

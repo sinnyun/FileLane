@@ -1,0 +1,117 @@
+/* A stable project command row: selecting more nodes adds actions along the
+   row, never above the stage. Existing CommandMenu popovers open in the top layer. */
+.fl-shell > .fl-topbar {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  height: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.fl-shell > .fl-topbar > .fl-topbar-group:first-child {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+.fl-shell > .fl-topbar > .fl-toolbar-trailing { margin-inline-start: auto; }
+.fl-project-canvas-command-host:empty { display: none; }
+.fl-project-canvas-commands {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.fl-project-canvas-command-host:not(:empty) {
+  border-inline-start: 1px solid var(--fl-border);
+  padding-inline-start: 6px;
+}
+.fl-project-canvas-commands .fl-project-legend {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+}
+.fl-project-legend .fl-command-menu > summary { font-size: 12px; }
+.fl-project-canvas-commands .fl-btn[aria-pressed="true"] {
+  color: var(--fl-accent);
+  background: var(--fl-accent-soft);
+}
+.fl-project-document-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  width: 100%;
+  height: 44px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  background: var(--fl-surface);
+  border-bottom: 1px solid var(--fl-border);
+}
+.fl-project-document-bar > .fl-workspace-tabs {
+  flex: 0 1 auto;
+  min-width: min(165px, 55%);
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.fl-project-document-bar .fl-workspace-tabs > *,
+.fl-project-document-bar .fl-addr-action-btn,
+.fl-project-document-bar .fl-save-pill { flex: none; white-space: nowrap; }
+.fl-project-document-bar .fl-ws-tab { height: 32px; padding-inline: 11px; font-size: 13px; }
+.fl-project-document-bar .fl-ws-tab-add { height: 30px; width: 30px; }
+.fl-project-document-bar .fl-ws-tab-close { height: 24px; width: 24px; }
+.fl-project-document-bar > .fl-address-bar.is-compact {
+  margin: 0;
+  flex: 0 1 auto;
+  max-width: none;
+  min-width: max-content;
+  border-inline-start: 1px solid var(--fl-border);
+  padding-inline-start: 8px;
+}
+.fl-project-document-bar .fl-address-bar.is-compact .fl-addr-path-display {
+  flex: 0 1 auto;
+  max-width: clamp(90px, 15vw, 270px);
+  min-width: 0;
+}
+.fl-project-document-bar .fl-address-bar.is-compact .fl-addr-action-btn { height: 28px; }
+.fl-project-document-bar > .fl-breadcrumb { margin-inline-start: 0; }
+
+/* Respond to the actual middle pane: resizable rails can leave less space than
+   the window breakpoint suggests. Keep save/browse visible, scroll tabs only. */
+.fl-project-document-bar { container: project-document / inline-size; }
+@container project-document (max-width: 660px) {
+  .fl-project-document-bar > .fl-workspace-tabs {
+    flex: 0 1 auto;
+    min-width: min(95px, 28%);
+    max-width: 48%;
+  }
+  .fl-project-document-bar > .fl-address-bar.is-compact {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 3px;
+    padding-inline-start: 5px;
+  }
+  .fl-project-document-bar .fl-address-bar.is-compact .fl-addr-path-display {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 120px;
+    order: 0;
+  }
+  .fl-project-document-bar .fl-address-bar.is-compact .fl-addr-action-btn { padding-inline: 4px; }
+}
+@container project-document (max-width: 400px) {
+  .fl-project-document-bar > .fl-workspace-tabs { max-width: 39%; }
+  .fl-project-document-bar .fl-save-pill { max-width: 45px; text-overflow: ellipsis; overflow: hidden; }
+  .fl-project-document-bar .fl-address-bar.is-compact .fl-addr-path-display { max-width: 44px; }
+}

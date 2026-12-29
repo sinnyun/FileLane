@@ -13,11 +13,12 @@ import {
   subscribeShelf,
 } from './shelf';
 
-export function ShelfDrawer({ kernel }: { kernel: FrontendKernel }) {
+export function ShelfDrawer({ kernel, showFloatingTrigger = true }: { kernel: FrontendKernel; showFloatingTrigger?: boolean }) {
   const items = useSyncExternalStore(subscribeShelf, getShelfItems, getShelfItems);
   const open = useSyncExternalStore(subscribeShelf, isShelfOpen, isShelfOpen);
 
-  if ((items.length === 0 && !open) || typeof document === 'undefined') return null;
+  // Browsing already has a shelf trigger in its toolbar; avoid covering bottom panel actions.
+  if ((!open && (!showFloatingTrigger || items.length === 0)) || typeof document === 'undefined') return null;
 
   const canNative = canDragToWindows(kernel.bridge);
 
@@ -52,7 +53,7 @@ export function ShelfDrawer({ kernel }: { kernel: FrontendKernel }) {
       style={{
         position: 'fixed',
         right: 16,
-        bottom: 36,
+        ...(showFloatingTrigger ? { bottom: 36 } : { top: 84 }),
         zIndex: 950,
         display: 'flex',
         flexDirection: 'column',
@@ -65,7 +66,7 @@ export function ShelfDrawer({ kernel }: { kernel: FrontendKernel }) {
           aria-label="临时文件收集篮"
           style={{
             width: 300,
-            maxHeight: 280,
+            maxHeight: showFloatingTrigger ? 280 : 'min(280px, calc(100vh - 100px))',
             display: 'flex',
             flexDirection: 'column',
             borderRadius: 8,
@@ -150,7 +151,7 @@ export function ShelfDrawer({ kernel }: { kernel: FrontendKernel }) {
           )}
         </section>
       )}
-      {items.length > 0 && (
+      {showFloatingTrigger && items.length > 0 && (
         <button
           type="button"
           className="fl-bw-btn"

@@ -80,6 +80,8 @@ export interface FileBrowserViewProps {
   headerSlot?: ReactNode;
   filterSlot?: ReactNode;
   toolbarTrailingSlot?: ReactNode;
+  /** Put compact pane controls directly after the navigation copy action. */
+  toolbarInAddressBar?: boolean;
   subHeaderSlot?: ReactNode;
 
   // Controlled / uncontrolled view options

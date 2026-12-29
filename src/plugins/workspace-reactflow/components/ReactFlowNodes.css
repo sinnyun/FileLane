@@ -1307,8 +1307,16 @@
 @media (hover: hover) and (pointer: fine) {
   .fl-rf-node:not(:hover, :focus-within, .fl-rf-node--selected)
     .fl-rf-folder-header-actions:not(:has([aria-expanded='true'], [open]))
-    > .fl-rf-folder-mode-btn:not(.fl-workbench-handle, .is-active) {
+    > .fl-rf-folder-mode-btn:not(.fl-workbench-handle, .is-active, [data-workbench-actions]) {
     opacity: 0;
     pointer-events: none;
   }
+}
+
+
+/* Keep XYFlow handle boxes measurable for persisted edges while making hidden
+   ports unavailable to pointer hit testing and sequential keyboard focus. */
+.fl-rf-workspace[data-relation-ports="off"] :is(.react-flow__handle, [data-wb-relation-port]) {
+  visibility: hidden !important;
+  pointer-events: none !important;
 }

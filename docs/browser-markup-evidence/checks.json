@@ -1,0 +1,88 @@
+[
+  {
+    "check": "three named workspace buttons, visible icons, spacing and target size",
+    "浏览": {
+      "x": 555.84375,
+      "y": 5.5,
+      "w": 100.796875,
+      "h": 32,
+      "right": 656.640625,
+      "bottom": 37.5
+    },
+    "项目": {
+      "x": 669.59375,
+      "y": 5.5,
+      "w": 100.796875,
+      "h": 32,
+      "right": 770.390625,
+      "bottom": 37.5
+    },
+    "项目库": {
+      "x": 783.34375,
+      "y": 5.5,
+      "w": 100.796875,
+      "h": 32,
+      "right": 884.140625,
+      "bottom": 37.5
+    }
+  },
+  {
+    "check": "titlebar search follows active pane; local and recursive results differ; no lower duplicate"
+  },
+  {
+    "check": "sidebar major sections separated; dashed file group rows stay collapsible",
+    "sections": 5
+  },
+  {
+    "check": "bottom actions pinned and hit-testable with a nonempty collection; top basket opens and closes",
+    "gap": 0
+  },
+  {
+    "check": "collection and tools in trailing command group"
+  },
+  {
+    "check": "address-row controls and menus after copy path",
+    "side": "left",
+    "widths": [
+      27,
+      27,
+      27
+    ]
+  },
+  {
+    "check": "address-row controls and menus after copy path",
+    "side": "right",
+    "widths": [
+      27,
+      27,
+      27
+    ]
+  },
+  {
+    "check": "address-row controls and menus after copy path",
+    "side": "left",
+    "widths": [
+      22,
+      22,
+      22
+    ]
+  },
+  {
+    "check": "address-row controls and menus after copy path",
+    "side": "right",
+    "widths": [
+      22,
+      22,
+      22
+    ]
+  },
+  {
+    "check": "Miller active column uses top search; other filenames filtered"
+  },
+  {
+    "check": "single-pane layout and active search at 960x640 emulated CSS viewport"
+  },
+  {
+    "check": "compact project action opened registered project; focused real folder retained its search; title search hidden on canvas"
+  }
+]

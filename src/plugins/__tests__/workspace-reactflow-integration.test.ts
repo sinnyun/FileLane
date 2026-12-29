@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FrontendKernel } from '@core/kernel';
 import type { CanvasItem, CanvasRelation } from '@shared/domain';
@@ -99,9 +99,14 @@ describe('workspace-reactflow workspace component', () => {
     expect(container.querySelector('.react-flow')).not.toBeNull();
     expect(container.querySelector('[data-testid="canvas-swimlane-layer"]')).toBeNull();
     expect(container.textContent).not.toMatch(/阶段泳道|拖动吸附/);
-    // Legend + smart routing toggle are rendered as a Panel.
+    // A standalone engine retains these controls without needing a shell mount.
     expect(container.querySelector('.fl-rf-legend')).not.toBeNull();
     expect(container.querySelector('.fl-rf-legend-toggle')?.textContent).toBe('智能路由：开启');
+    act(() => kernel.state.setSelection(['a'], false));
+    const position = { ...kernel.state.getState().items.get('a')!.position };
+    fireEvent.keyDown(container.querySelector('[title="切换关联线显隐"]')!, { key: 'ArrowRight' });
+    expect(kernel.state.getState().items.get('a')!.position).toEqual(position);
+
 
     expect(EMPTY_WORKSPACE_ACTIONS.getRelations()).toEqual([]);
     expect(WorkspaceActionsContext).toBeDefined();

@@ -77,213 +77,197 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
         )}
       </div>
 
-      {single ? (
-        <div className="fl-bw-preview-body">
-          {media && <div className="fl-bw-preview-media"
-            onDragStart={event => { if (native) event.preventDefault(); }}
-            onPointerDown={event => {
-              if (single.category !== 'video' && single.category !== 'audio') {
-                startDrag(event, () => [single]);
-              }
-            }}>
-            {single.category === 'video' ? (
-              <video controls preload="metadata" src={bridge.toAssetUrl(single.path)} className="fl-bw-preview-thumb" />
-            ) : single.category === 'audio' ? (
-              <audio controls preload="metadata" src={bridge.toAssetUrl(single.path)} style={{ width: '100%' }} />
-            ) : (
-              <FileBrowserThumb ctx={ctx} bridge={bridge} item={single} className="fl-bw-preview-thumb" />
-            )}
-          </div>}
-          <h4 className="fl-bw-preview-name" title={single.name}>
-            <MiddleEllipsis text={single.name}/>
-          </h4>
-          {metadata && <dl className="fl-bw-preview-meta">
-            <dt>类型</dt>
-            <dd>
-              {single.isDir
-                ? '文件夹'
-                : single.ext
-                  ? `${single.ext.toUpperCase()} (${CATEGORY_LABELS[single.category]})`
-                  : CATEGORY_LABELS[single.category]}
-            </dd>
-            {!single.isDir ? (
-              <>
-                <dt>大小</dt>
-                <dd>{formatFileSize(single.size)}</dd>
-              </>
-            ) : null}
-            {single.mtimeMs > 0 ? (
-              <>
-                <dt>修改时间</dt>
-                <dd>{formatFileDate(single.mtimeMs)}</dd>
-              </>
-            ) : null}
-            <dt>路径</dt>
-            <dd className="fl-bw-preview-path fl-bw-preview-path-row" title={single.path}>
-              <MiddleEllipsis text={single.path} title={single.path} />
-              {onCopyPath ? (
-                <button
-                  type="button"
-                  className="fl-bw-icon-btn"
-                  aria-label="复制路径"
-                  title="复制完整路径"
-                  onClick={() => onCopyPath(single.path)}
-                >
-                  <CopyIcon size={12} />
-                </button>
+      <div className="fl-bw-preview-body">
+        {single ? (
+          <>
+            {media && <div className="fl-bw-preview-media"
+              onDragStart={event => { if (native) event.preventDefault(); }}
+              onPointerDown={event => {
+                if (single.category !== 'video' && single.category !== 'audio') {
+                  startDrag(event, () => [single]);
+                }
+              }}>
+              {single.category === 'video' ? (
+                <video controls preload="metadata" src={bridge.toAssetUrl(single.path)} className="fl-bw-preview-thumb" />
+              ) : single.category === 'audio' ? (
+                <audio controls preload="metadata" src={bridge.toAssetUrl(single.path)} style={{ width: '100%' }} />
+              ) : (
+                <FileBrowserThumb ctx={ctx} bridge={bridge} item={single} className="fl-bw-preview-thumb" />
+              )}
+            </div>}
+            <h4 className="fl-bw-preview-name" title={single.name}>
+              <MiddleEllipsis text={single.name}/>
+            </h4>
+            {metadata && <dl className="fl-bw-preview-meta">
+              <dt>类型</dt>
+              <dd>
+                {single.isDir
+                  ? '文件夹'
+                  : single.ext
+                    ? `${single.ext.toUpperCase()} (${CATEGORY_LABELS[single.category]})`
+                    : CATEGORY_LABELS[single.category]}
+              </dd>
+              {!single.isDir ? (
+                <>
+                  <dt>大小</dt>
+                  <dd>{formatFileSize(single.size)}</dd>
+                </>
               ) : null}
-            </dd>
-          </dl>}
-
-          <div className="fl-bw-preview-actions">
-            {!single.isDir ? (
-              <>
-                <button type="button" className="is-primary" onClick={() => onQuickLook(single)}>
-                  快速预览
-                </button>
-                <button type="button" onClick={() => onOpenItem(single)}>
-                  默认打开
-                </button>
-              </>
-            ) : null}
-            <button type="button" onClick={() => onRevealPath(single.path)}>
-              系统定位
-            </button>
-            <button type="button" onClick={() => onRenameItem(single)}>
-              重命名
-            </button>
-            <button type="button" onClick={() => onCopyItems([single])}>
-              复制
-            </button>
-            <button type="button" onClick={() => onCutItems([single])}>
-              剪切
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                addToShelf([{ path: single.path, name: single.name, isDir: single.isDir, source: 'browse' }])
-              }
-            >
-              加入收集篮
-            </button>
-            {isDualMode && onTransferToOpposite ? (
-              <>
-                <button type="button" onClick={() => onTransferToOpposite([single], 'copy')}>
-                  复制到对侧
-                </button>
-                <button type="button" onClick={() => onTransferToOpposite([single], 'move')}>
-                  移动到对侧
-                </button>
-              </>
-            ) : null}
-            {single.isDir && onPromoteToProject ? (
-              <button type="button" onClick={() => onPromoteToProject(single.path)}>
-                设为项目
-              </button>
-            ) : null}
-            <button type="button" className="is-danger" onClick={() => onDeleteItems([single])}>
-              删除
-            </button>
-          </div>
-        </div>
-      ) : selectedItems.length > 1 ? (
-        <div className="fl-bw-preview-body">
-          <h4>已选 {selectedItems.length} 项</h4>
-          <p className="fl-bw-tree-hint">
-            总大小：
-            {formatFileSize(
-              selectedItems.reduce((acc, it) => acc + (it.isDir ? 0 : it.size), 0),
-            )}
-          </p>
-          <div className="fl-bw-preview-actions">
-            <button type="button" onClick={() => onCopyItems(selectedItems)}>
-              复制
-            </button>
-            <button type="button" onClick={() => onCutItems(selectedItems)}>
-              剪切
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                addToShelf(
-                  selectedItems.map((it) => ({
-                    path: it.path,
-                    name: it.name,
-                    isDir: it.isDir,
-                    source: 'browse' as const,
-                  })),
-                )
-              }
-            >
-              加入收集篮
-            </button>
-            {isDualMode && onTransferToOpposite ? (
-              <>
-                <button type="button" onClick={() => onTransferToOpposite(selectedItems, 'copy')}>
-                  复制到对侧
-                </button>
-                <button type="button" onClick={() => onTransferToOpposite(selectedItems, 'move')}>
-                  移动到对侧
-                </button>
-              </>
-            ) : null}
-            <button type="button" className="is-danger" onClick={() => onDeleteItems(selectedItems)}>
-              批量删除
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="fl-bw-preview-body">
-          <h4 className="fl-bw-preview-name">{currentPath ? <MiddleEllipsis text={getPathLeaf(currentPath)} title={currentPath}/> : "浏览工作空间"}</h4>
-          {currentPath ? (
-            <>
-              <dl className="fl-bw-preview-meta">
-                <dt>文件夹</dt>
-                <dd>{folderSummary.folders} 个</dd>
-                <dt>文件</dt>
-                <dd>{folderSummary.files} 个</dd>
-                <dt>文件总大小</dt>
-                <dd>{formatFileSize(folderSummary.totalBytes)}</dd>
-                <dt>路径</dt>
-                <dd className="fl-bw-preview-path fl-bw-preview-path-row" title={currentPath}>
-                  <MiddleEllipsis text={currentPath} title={currentPath} />
-                  {onCopyPath ? (
-                    <button
-                      type="button"
-                      className="fl-bw-icon-btn"
-                      aria-label="复制目录路径"
-                      title="复制当前目录路径"
-                      onClick={() => onCopyPath(currentPath)}
-                    >
-                      <CopyIcon size={12} />
-                    </button>
-                  ) : null}
-                </dd>
-              </dl>
-              <div className="fl-bw-preview-actions">
-                {matchedProject && onPromoteToProject ? (
+              {single.mtimeMs > 0 ? (
+                <>
+                  <dt>修改时间</dt>
+                  <dd>{formatFileDate(single.mtimeMs)}</dd>
+                </>
+              ) : null}
+              <dt>路径</dt>
+              <dd className="fl-bw-preview-path fl-bw-preview-path-row" title={single.path}>
+                <MiddleEllipsis text={single.path} title={single.path} />
+                {onCopyPath ? (
                   <button
                     type="button"
-                    className="is-primary"
-                    onClick={() => onPromoteToProject(matchedProject.rootPath)}
+                    className="fl-bw-icon-btn"
+                    aria-label="复制路径"
+                    title="复制完整路径"
+                    onClick={() => onCopyPath(single.path)}
                   >
-                    在项目画布中打开
-                  </button>
-                ) : onPromoteToProject ? (
-                  <button type="button" onClick={() => onPromoteToProject(currentPath)}>
-                    设为项目
+                    <CopyIcon size={12} />
                   </button>
                 ) : null}
-                <button type="button" onClick={() => onRevealPath(currentPath)}>
-                  在资源管理器中打开
+              </dd>
+            </dl>}
+          </>
+        ) : selectedItems.length > 1 ? (
+          <>
+            <h4>已选 {selectedItems.length} 项</h4>
+            <p className="fl-bw-tree-hint">
+              总大小：
+              {formatFileSize(
+                selectedItems.reduce((acc, it) => acc + (it.isDir ? 0 : it.size), 0),
+              )}
+            </p>
+          </>
+        ) : (
+          <>
+            <h4 className="fl-bw-preview-name">{currentPath ? <MiddleEllipsis text={getPathLeaf(currentPath)} title={currentPath}/> : "浏览工作空间"}</h4>
+            {currentPath ? (
+              <>
+                <dl className="fl-bw-preview-meta">
+                  <dt>文件夹</dt>
+                  <dd>{folderSummary.folders} 个</dd>
+                  <dt>文件</dt>
+                  <dd>{folderSummary.files} 个</dd>
+                  <dt>文件总大小</dt>
+                  <dd>{formatFileSize(folderSummary.totalBytes)}</dd>
+                  <dt>路径</dt>
+                  <dd className="fl-bw-preview-path fl-bw-preview-path-row" title={currentPath}>
+                    <MiddleEllipsis text={currentPath} title={currentPath} />
+                    {onCopyPath ? (
+                      <button
+                        type="button"
+                        className="fl-bw-icon-btn"
+                        aria-label="复制目录路径"
+                        title="复制当前目录路径"
+                        onClick={() => onCopyPath(currentPath)}
+                      >
+                        <CopyIcon size={12} />
+                      </button>
+                    ) : null}
+                  </dd>
+                </dl>
+              </>
+            ) : (
+              <p className="fl-bw-tree-hint">在左侧选择驱动器或文件夹开始浏览。</p>
+            )}
+          </>
+        )}
+        <WorkspaceOutlet region="right" />
+      </div>
+      {(selectedItems.length > 0 || currentPath) ? (
+        <div className="fl-bw-preview-actions" role="group" aria-label="文件操作">
+          {selectedItems.length > 0 ? (
+            <>
+              {single ? (
+                <>
+                  {!single.isDir ? (
+                    <>
+                      <button type="button" className="is-primary" onClick={() => onQuickLook(single)}>
+                        快速预览
+                      </button>
+                      <button type="button" onClick={() => onOpenItem(single)}>
+                        默认打开
+                      </button>
+                    </>
+                  ) : null}
+                  <button type="button" onClick={() => onRevealPath(single.path)}>
+                    系统定位
+                  </button>
+                  <button type="button" onClick={() => onRenameItem(single)}>
+                    重命名
+                  </button>
+                </>
+              ) : null}
+              <button type="button" onClick={() => onCopyItems(selectedItems)}>
+                复制
+              </button>
+              <button type="button" onClick={() => onCutItems(selectedItems)}>
+                剪切
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  addToShelf(
+                    selectedItems.map((it) => ({
+                      path: it.path,
+                      name: it.name,
+                      isDir: it.isDir,
+                      source: 'browse' as const,
+                    })),
+                  )
+                }
+              >
+                加入收集篮
+              </button>
+              {isDualMode && onTransferToOpposite ? (
+                <>
+                  <button type="button" onClick={() => onTransferToOpposite(selectedItems, 'copy')}>
+                    复制到对侧
+                  </button>
+                  <button type="button" onClick={() => onTransferToOpposite(selectedItems, 'move')}>
+                    移动到对侧
+                  </button>
+                </>
+              ) : null}
+              {single?.isDir && onPromoteToProject ? (
+                <button type="button" onClick={() => onPromoteToProject(single.path)}>
+                  设为项目
                 </button>
-              </div>
+              ) : null}
+              <button type="button" className="is-danger" onClick={() => onDeleteItems(selectedItems)}>
+                {single ? '删除' : '批量删除'}
+              </button>
             </>
           ) : (
-            <p className="fl-bw-tree-hint">在左侧选择驱动器或文件夹开始浏览。</p>
+            <>
+              {matchedProject && onPromoteToProject ? (
+                <button
+                  type="button"
+                  className="is-primary"
+                  onClick={() => onPromoteToProject(matchedProject.rootPath)}
+                >
+                  在项目画布中打开
+                </button>
+              ) : onPromoteToProject ? (
+                <button type="button" onClick={() => onPromoteToProject(currentPath)}>
+                  设为项目
+                </button>
+              ) : null}
+              <button type="button" onClick={() => onRevealPath(currentPath)}>
+                在资源管理器中打开
+              </button>
+            </>
           )}
         </div>
-      )}
-    <WorkspaceOutlet region="right" /></aside>
+      ) : null}
+    </aside>
   );
 });

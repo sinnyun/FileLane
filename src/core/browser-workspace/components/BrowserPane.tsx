@@ -1,9 +1,9 @@
-import { PlusIcon, XIcon } from '@shared/icons';
+import { MoreHorizontalIcon, PlusIcon, XIcon, NetworkIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { fullPath, newTabFolders } from '../logic/tabSettings';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { Operations } from '../../file-tools/useFileOperations';
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { ArchiveEntry } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import {
@@ -34,6 +34,9 @@ export interface BrowserPaneProps {
   paneState: BrowserPaneState;
   isActive: boolean;
   isDualMode: boolean;
+  compactHeader?: boolean;
+  searchPortal?: ReactNode;
+  addressProjectAction?: ReactNode;
   showHidden: boolean;
   clipboard: FileBrowserClipboardState | null;
   refreshTick: number;
@@ -102,6 +105,9 @@ export const BrowserPane = memo(function BrowserPane({
   paneState,
   isActive,
   isDualMode,
+  compactHeader = false,
+  searchPortal,
+  addressProjectAction,
   showHidden,
   clipboard,
   refreshTick,
@@ -391,11 +397,22 @@ export const BrowserPane = memo(function BrowserPane({
     setMenu(nextRequest);
   };
 
+  const pageLabel = `加载更多 ${entries.length}/${total}`;
+  const pagination = loadingFolders && folderGrouped
+    ? <span role="status" title="正在读取子文件夹…">{compactHeader ? '…' : '正在读取子文件夹…'}</span>
+    : entries.length < total
+      ? <button type="button" className="fl-bw-btn" disabled={loadingMore}
+          aria-label={pageLabel} title={pageLabel} onClick={() => void loadDirectory(entries.length)}>
+          {compactHeader ? <MoreHorizontalIcon size={15} /> : pageLabel}
+        </button>
+      : null;
+
   return (
     <section
       className={isActive ? 'fl-bw-pane is-active' : 'fl-bw-pane'}
       data-testid={`bw-pane-${paneId}`}
       onMouseDown={onActivate}
+      onFocusCapture={onActivate}
     >
       <div className="fl-bw-pane-tabs" role="tablist" aria-label={`${paneId === 'left' ? '左栏' : '右栏'}标签`}>
         {paneState.tabs.map((tab) => {
@@ -484,26 +501,31 @@ export const BrowserPane = memo(function BrowserPane({
         <FileBrowserView
           items={items}
           ctx={kernel.ctx}
+          headerSlot={searchPortal}
           bridge={kernel.bridge}
           loading={loading || (isRecursiveActive && recursiveLoading)}
           error={error}
           disableInternalQueryFilter={isRecursiveActive}
-          toolbarTrailingSlot={
+          showSearchInput={!compactHeader}
+          toolbarInAddressBar={compactHeader}
+          toolbarTrailingSlot={<>
             <button
               type="button"
               className="fl-bw-btn"
               aria-pressed={recursiveSearch}
-              title="切换仅过滤当前层或递归搜索子目录"
+              aria-label={recursiveSearch ? '含子目录' : '当前层'}
+              title={recursiveSearch ? '搜索范围：含子目录，点击切换为当前层' : '搜索范围：当前层，点击包含子目录'}
               onClick={() => setRecursiveSearch((prev) => !prev)}
             >
-              {recursiveSearch ? '含子目录' : '当前层'}
+              {compactHeader ? <NetworkIcon size={15} /> : recursiveSearch ? '含子目录' : '当前层'}
             </button>
-          }
+            {compactHeader && pagination}
+          </>}
           emptyTitle={currentPath ? '此文件夹为空' : '尚未选择目录'}
           emptyDescription={currentPath ? undefined : '从左侧选择驱动器、收藏夹，或在地址栏输入路径'}
           navigation={{
             completePath,
-            trailingSlot: loadingFolders && folderGrouped ? <span>正在读取子文件夹…</span> : entries.length<total ? <button type="button" className="fl-bw-btn" disabled={loadingMore} onClick={()=>void loadDirectory(entries.length)}>加载更多 {entries.length}/{total}</button> : undefined,
+            trailingSlot: <>{addressProjectAction}{!compactHeader && pagination}</>,
             currentPath,
             breadcrumbs,
             canGoBack: canNavigateBack(activeTab.history),

@@ -77,6 +77,7 @@ export function App() {
     (cb) => kernel.workspace.subscribe(cb),
     () => kernel.workspace.listEngines().find((e) => e.id === 'workspace-library')?.component,
   );
+  const [browserSearchHost, setBrowserSearchHost] = useState<HTMLDivElement | null>(null);
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('browse');
   const [folderReferenceTarget, setFolderReferenceTarget] =
     useState<BrowserFolderReferenceTarget | null>(null);
@@ -159,6 +160,7 @@ export function App() {
     browse: (
       <BrowserWorkspace
         kernel={kernel}
+        searchHost={activeWorkspace === 'browse' ? browserSearchHost : null}
         externalPathRequest={browseRequest}
         onPromoteToProject={handlePromoteToProject}
         folderReferenceTarget={folderReferenceTarget}
@@ -182,10 +184,11 @@ export function App() {
     ),
   };
   return (
-    <FileOperationsScope kernel={kernel}>
+    <FileOperationsScope kernel={kernel} showFloatingShelfTrigger={activeWorkspace !== 'browse'}>
       <div className="fl-main-window">
         <TitleBar
           kernel={kernel}
+          searchHostRef={setBrowserSearchHost}
           active={workspaceLabels[activeWorkspace]}
           onChange={(name) => {
             const id = workspaceIds.find((key) => workspaceLabels[key] === name);

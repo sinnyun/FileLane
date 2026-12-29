@@ -31,6 +31,8 @@ import {
 export interface MillerColumnsViewProps {
   kernel: FrontendKernel;
   currentPath: string;
+  filterQuery?: string;
+  addressProjectAction?: import('react').ReactNode;
   history: NavigationHistoryState;
   showHidden: boolean;
   refreshTick: number;
@@ -90,6 +92,8 @@ function toBrowserItem(entry: IndexedEntrySummary): FileBrowserItem {
 export const MillerColumnsView = memo(function MillerColumnsView({
   kernel,
   currentPath,
+  filterQuery,
+  addressProjectAction,
   history,
   showHidden,
   refreshTick,
@@ -387,7 +391,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     }
   }, [breadcrumbs.length]);
 
-  const normalizedFilter = filterText.trim().toLowerCase();
+  const normalizedFilter = (filterQuery ?? filterText).trim().toLowerCase();
 
   return (
     <div
@@ -396,7 +400,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
       onKeyDown={handleContainerKeyDown}
     >
       <div className="fl-bw-columns-top">
-        <AddressBreadcrumbBar completePath={completePath}
+        <AddressBreadcrumbBar completePath={completePath} trailingSlot={addressProjectAction}
           currentPath={currentPath}
           breadcrumbs={breadcrumbs}
           canGoBack={canNavigateBack(history)}
@@ -415,13 +419,13 @@ export const MillerColumnsView = memo(function MillerColumnsView({
           onSelectHistoryIndex={onGoHistoryIndex}
         />
         <div className="fl-bw-columns-bar">
-          <input
+          {filterQuery === undefined && <input
             type="search"
             className="fl-bw-columns-filter"
             placeholder="筛选当前列…"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
-          />
+          />}
           <button
             type="button"
             disabled={!currentPath}

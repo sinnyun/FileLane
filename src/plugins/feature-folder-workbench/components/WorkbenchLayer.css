@@ -94,7 +94,7 @@
 [data-workbench-pane] .fl-rf-folder-header-actions :is([data-workbench-handle],[data-workbench-actions]) {
   display:inline-grid;place-items:center;width:min(36px,calc(28px * var(--fl-wb-ui,1)));height:min(36px,calc(28px * var(--fl-wb-ui,1)));
   padding:0;box-sizing:border-box;background:transparent;border:1px solid transparent;border-radius:5px;
-  color:var(--card-foreground);
+  color:var(--card-foreground);flex-shrink:0;pointer-events:auto;
 }
 [data-workbench-pane] .fl-rf-folder-header-actions :is([data-workbench-handle],[data-workbench-actions]) svg {
   width:min(30px,calc(16px * var(--fl-wb-ui,1)));height:min(30px,calc(16px * var(--fl-wb-ui,1)));

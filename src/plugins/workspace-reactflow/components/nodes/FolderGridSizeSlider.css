@@ -1,36 +1,42 @@
-.fl-folder-display {
-  flex: none;
-  min-width: 0;
-  max-height: 120px;
-  overflow: auto;
-  scrollbar-width: thin;
-  color: var(--muted-foreground);
-  font-size: 11px;
+/* The title owns the disclosure. Opening it overlays controls, not the grid layout. */
+.fl-rf-folder-header {
+  position: relative;
+  container: fl-folder-header / inline-size;
 }
+.fl-rf-folder-header:has(.fl-folder-display[open]) {z-index:4;}
+.fl-rf-folder-header .fl-workbench-source {
+  min-width:0; flex:0 1 40%; overflow:hidden; padding:0;
+}
+.fl-folder-display {flex:none; color:var(--muted-foreground); font-size:11px;}
 .fl-folder-display summary {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
-  cursor: pointer;
-  padding: 2px 4px;
-  min-height: 22px;
-  list-style: none;
-  white-space: nowrap;
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;
+  box-sizing:border-box;min-width:26px;min-height:26px;padding:2px 4px;border-radius:5px;
+  list-style:none;white-space:nowrap;
 }
-.fl-folder-display summary:hover, .fl-folder-display[open] summary {
-  color: var(--card-foreground);
-  background: var(--fl-accent-soft);
+.fl-folder-display summary::-webkit-details-marker {display:none;}
+.fl-folder-display summary:hover,.fl-folder-display[open] summary {
+  color:var(--card-foreground);background:var(--fl-accent-soft);
 }
-.fl-folder-display[open] summary > svg {transform: rotate(180deg);}
-.fl-folder-display-sort {display: inline-flex; align-items: center; gap: 2px;}
-.fl-folder-display-group {min-width: 0; overflow: hidden; text-overflow: ellipsis;}
+.fl-folder-display summary:focus-visible {outline:2px solid var(--ring);outline-offset:-2px;}
+.fl-folder-display-sort {display:inline-flex;align-items:center;gap:2px;}
+.fl-folder-display-group {min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .fl-folder-display-meta {
-  padding-block: 5px;
-  display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;min-width:0;min-height:20px;flex-shrink:0;
+  position:absolute;inset-inline-end:0;top:100%;z-index:1;
+  display:flex;align-items:center;flex-wrap:wrap;gap:5px 7px;
+  width:min(100%,320px);max-height:120px;overflow:auto;scrollbar-width:thin;
+  box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);
+  border-radius:var(--radius,6px);background:var(--popover);color:var(--popover-foreground);
+  box-shadow:0 4px 12px rgb(0 0 0 / 18%);
 }
-.fl-folder-display .fl-workbench-source {
-  min-width:0; flex:1 1 90px; padding:0 2px; max-width:none; overflow:hidden;
+@container fl-folder-header (max-width:480px) {
+  .fl-folder-display-label {display:none;}
+}
+@container fl-folder-header (max-width:325px) {
+  .fl-rf-folder-header .fl-workbench-source {flex:0 1 auto;}
+  .fl-rf-folder-header .fl-workbench-path {display:none;}
+}
+@container fl-folder-header (max-width:230px) {
+  .fl-rf-folder-header .fl-workbench-source {display:none;}
 }
 .fl-folder-grid-size {
   display:inline-flex;align-items:center;gap:4px;min-width:0;

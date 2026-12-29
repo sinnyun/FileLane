@@ -6,8 +6,8 @@ import { Operations, useOperations } from './useFileOperations';
 import { ShelfDrawer } from './ShelfDrawer';
 import './file-menu.css';
 
-type ScopeProps = { kernel: FrontendKernel; children: ReactNode };
-function FileOperationsHost({ kernel, children }: ScopeProps) {
+type ScopeProps = { kernel: FrontendKernel; children: ReactNode; showFloatingShelfTrigger?: boolean };
+function FileOperationsHost({ kernel, children, showFloatingShelfTrigger = true }: ScopeProps) {
   const { actions, transferPanel, dialog, setDialog, submit } = useOperations(kernel);
   const title = dialog?.item
     ? '重命名磁盘项目'
@@ -65,7 +65,7 @@ function FileOperationsHost({ kernel, children }: ScopeProps) {
       {children}
       {transferPanel}
       {nameDialog}
-      <ShelfDrawer kernel={kernel} />
+      <ShelfDrawer kernel={kernel} showFloatingTrigger={showFloatingShelfTrigger} />
     </Operations.Provider>
   );
 }

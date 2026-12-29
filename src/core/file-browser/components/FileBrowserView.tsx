@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, SearchIcon } from '@shared/icons';
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LayoutGridIcon, SearchIcon } from '@shared/icons';
 import { CommandMenu } from '../../shell/WorkspaceControls';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
@@ -122,6 +122,7 @@ export function FileBrowserView({
   headerSlot,
   filterSlot,
   toolbarTrailingSlot,
+  toolbarInAddressBar = false,
   subHeaderSlot,
   viewMode: controlledView,
   onViewModeChange,
@@ -883,19 +884,9 @@ export function FileBrowserView({
 
   const isGrouped = groupBy !== 'none' && groupBy !== 'browse';
   let remaining = limit;
-
-  return (
-    <div
-      className={className ? `fl-fb-root ${className}` : 'fl-fb-root'}
-      onKeyDown={handleKeyDown}
-      onMouseUp={handleMouseUp}
-    >
-      {headerSlot}
-
-      {navigation ? <AddressBreadcrumbBar ref={addressBarRef} {...navigation} /> : null}
-
-      {showToolbar ? (
-        <div className="fl-fb-toolbar">
+  const inlineToolbar = toolbarInAddressBar && Boolean(navigation);
+  const toolbarControls = showToolbar ? (
+        <div className={inlineToolbar ? "fl-fb-toolbar fl-fb-toolbar--inline" : "fl-fb-toolbar"}>
           {showSearchInput ? (
             <div className="fl-fb-search-field">
               <SearchIcon size={14} />
@@ -916,10 +907,10 @@ export function FileBrowserView({
             name={`排序与分组，${SORT_LABELS[sortBy]}${sortDir === 'asc' ? '升序' : '降序'}，${GROUP_LABELS[groupBy]}`}
             label={
               <>
-                {groupBy !== 'none' && (
+                {!inlineToolbar && groupBy !== 'none' && (
                   <span className="fl-fb-group-label">{GROUP_LABELS[groupBy]}</span>
                 )}
-                {SORT_LABELS[sortBy]}
+                {!inlineToolbar && SORT_LABELS[sortBy]}
                 {sortDir === 'asc' ? <ArrowUpIcon size={13} /> : <ArrowDownIcon size={13} />}
               </>
             }
@@ -998,7 +989,7 @@ export function FileBrowserView({
           </CommandMenu>
 
           {availableViews.length > 1 || (viewMode !== 'details' && viewMode !== 'list') ? (
-            <CommandMenu popover name={`视图模式，${VIEW_LABELS[viewMode]}`} label={VIEW_LABELS[viewMode]}>
+            <CommandMenu popover name={`视图模式，${VIEW_LABELS[viewMode]}`} label={inlineToolbar ? <LayoutGridIcon size={15} /> : VIEW_LABELS[viewMode]}>
               {availableViews.length > 1 && (
                 <div className="fl-fb-view-group" role="group" aria-label="视图模式">
                   {availableViews.map((v) => (
@@ -1034,7 +1025,22 @@ export function FileBrowserView({
 
           {toolbarTrailingSlot}
         </div>
-      ) : null}
+      ) : null;
+
+
+  return (
+    <div
+      className={className ? `fl-fb-root ${className}` : 'fl-fb-root'}
+      onKeyDown={handleKeyDown}
+      onMouseUp={handleMouseUp}
+    >
+      {headerSlot}
+
+      {navigation ? <AddressBreadcrumbBar ref={addressBarRef} {...navigation}
+        trailingSlot={inlineToolbar ? <>{navigation.trailingSlot}{toolbarControls}</> : navigation.trailingSlot}
+      /> : null}
+
+      {!inlineToolbar && toolbarControls}
 
       {filterSlot ? <div className="fl-fb-filterbar">{filterSlot}</div> : null}
 
@@ -1133,19 +1139,22 @@ export function FileBrowserView({
             return (
               <section key={groupKey}>
                 {isGrouped ? (
-                  <button
-                    type="button"
-                    className="fl-fb-group-heading"
-                    onClick={() =>
-                      setClosedGroups(
-                        folded
-                          ? closedGroups.filter((k) => k !== groupKey)
-                          : [...closedGroups, groupKey],
-                      )
-                    }
-                  >
-                    {folded ? <ChevronRightIcon size={14} /> : <ChevronDownIcon size={14} />} {groupKey} · {list.length}{groupBytes > 0 ? ` · ${formatFileSize(groupBytes)}` : ''}
-                  </button>
+                  <div className="fl-fb-group-title-row">
+                    <button
+                      type="button"
+                      className="fl-fb-group-heading"
+                      aria-expanded={!folded}
+                      onClick={() =>
+                        setClosedGroups(
+                          folded
+                            ? closedGroups.filter((k) => k !== groupKey)
+                            : [...closedGroups, groupKey],
+                        )
+                      }
+                    >
+                      {folded ? <ChevronRightIcon size={14} /> : <ChevronDownIcon size={14} />} {groupKey} · {list.length}{groupBytes > 0 ? ` · ${formatFileSize(groupBytes)}` : ''}
+                    </button>
+                  </div>
                 ) : null}
 
                 {!folded && viewMode === 'details' ? (

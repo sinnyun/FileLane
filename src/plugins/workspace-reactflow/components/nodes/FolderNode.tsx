@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, GripVerticalIcon, MinusIcon } from '@shared/icons';
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, GripVerticalIcon, MinusIcon, SettingsIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { FolderBrowserToolbarAction } from './FolderBrowserToolbarAction';
 import {
@@ -240,6 +240,29 @@ export const FolderNode = memo(function FolderNode({
   );
   const workbench=actions.folderWorkbench;
   const workbenchPane=workbench?.getPane(item.id);
+  const displayDisclosure=useRef<HTMLDetailsElement>(null);
+  const [displayOpen,setDisplayOpen]=useState(false);
+  useEffect(()=>{
+    if(!displayOpen)return;
+    const disclosure=displayDisclosure.current;
+    if(!disclosure)return;
+    const close=(event:Event)=>{
+      if(event.target instanceof Node&&!disclosure.contains(event.target))disclosure.open=false;
+    };
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key!=='Escape'||!disclosure.open)return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      disclosure.open=false;
+      disclosure.querySelector('summary')?.focus({preventScroll:true});
+    };
+    window.addEventListener('pointerdown',close,true);
+    window.addEventListener('keydown',escape,true);
+    return ()=>{
+      window.removeEventListener('pointerdown',close,true);
+      window.removeEventListener('keydown',escape,true);
+    };
+  },[displayOpen]);
 
   useSyncExternalStore(workbenchPane&&workbench?workbench.subscribeAppearance:noopAppearanceSubscribe,
     workbenchPane&&workbench?workbench.getAppearanceRevision:emptyAppearanceRevision,
@@ -1468,10 +1491,16 @@ export const FolderNode = memo(function FolderNode({
             <span className="fl-rf-folder-icon">
               <FolderIcon size={15} />
             </span>
-            <MiddleEllipsis text={item.title} className={'fl-rf-folder-title'+(workbenchPane?' fl-workbench-handle nodrag nopan':'')} title={workbenchPane ? item.title+' · 拖动标题移动分区（不移动文件）' : item.title+(item.sourcePath&&item.sourcePath!==item.title?' · '+item.sourcePath:'')}
+            <MiddleEllipsis text={item.title} className={'fl-rf-folder-title'+(workbenchPane?' fl-workbench-handle nodrag nopan':'')} title={workbenchPane ? item.title+' · '+workbenchPane.path+' · 拖动标题移动分区（不移动文件）' : item.title+(item.sourcePath&&item.sourcePath!==item.title?' · '+item.sourcePath:'')}
               tabIndex={workbenchPane?0:undefined}
               onKeyDown={workbenchPane?event=>{if(event.key==='Escape'){event.stopPropagation();actions.folderWorkbench?.cancelDrag();}}:undefined}
               onPointerDown={workbenchPane?event=>actions.startWorkbenchDrag?.(item,event):undefined}/>
+            {workbenchPane && (
+              <span className="fl-workbench-source" title={workbenchPane.path}>
+                {appearance && <span className="fl-workbench-depth">{appearance.depthLabel}</span>}
+                <span className="fl-workbench-path">{workbenchPane.path}</span>
+              </span>
+            )}
             {referenceMarker?<FolderReferenceMarker kind={referenceMarker} path={item.sourcePath} confirmedPath={workbenchPane?.path} compact={item.size.width<220}/>:null}
             {intelView && intelView.stage !== 'other' && item.sourcePath ? (
               <button
@@ -1524,6 +1553,79 @@ export const FolderNode = memo(function FolderNode({
               </span>
             ) : null}
             <div className="fl-rf-folder-header-actions nodrag nopan">
+              <details
+                ref={displayDisclosure}
+                onToggle={event=>setDisplayOpen(event.currentTarget.open)}
+                className="fl-folder-display nodrag nopan nowheel"
+                onBlur={event => {
+                  if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+                    event.currentTarget.open = false;
+                  }
+                }}
+                onPointerDown={event => event.stopPropagation()}
+                onMouseDownCapture={event => {
+                  // The canvas can suppress native mouse focus; preserve keyboard ownership
+                  // after clicking an inner button (e.g. the sort direction toggle).
+                  const button = event.target instanceof Element ? event.target.closest('button') : null;
+                  if (button && !button.disabled) button.focus({ preventScroll: true });
+                }}
+                onMouseDown={event => event.stopPropagation()}
+                onClick={event => event.stopPropagation()}
+                onDoubleClick={event => event.stopPropagation()}
+                onKeyDownCapture={event => {
+                  if (event.key !== 'Escape' || !event.currentTarget.open) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector('summary')?.focus();
+                }}
+                onKeyDown={event => event.stopPropagation()}
+              >
+                <summary aria-label={'排列与显示 ' + item.title} title="排列与显示：排序、分组、版本显示和缩略图">
+                  <SettingsIcon size={15} aria-hidden="true" />
+                  <span className="fl-folder-display-label">排列与显示</span>
+                </summary>
+                <div className="fl-folder-display-meta">
+                  {isGrouped && <span className="fl-folder-display-group">{FOLDER_GROUP_LABELS[groupBy]}</span>}
+                  {loadingFolders && groupBy === 'folder' && <span role="status">读取中…</span>}
+                  {workbenchPane && !isGrouped && item.metadata.gridItemOrder ? (
+                    <span>手动排序</span>
+                  ) : explicitSort || isGrouped ? (
+                    <span className="fl-folder-display-sort">
+                      {FOLDER_SORT_LABELS[sortBy]}
+                      {sortDir === 'asc' ? <ArrowUpIcon size={12} /> : <ArrowDownIcon size={12} />}
+                    </span>
+                  ) : null}
+                  <FolderOrganizeControls
+                    id={item.id}
+                    title={item.title}
+                    groupBy={groupBy}
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                    hasCollapsedGroups={closedGroups.length > 0}
+                    canToggleAllGroups={groupedBuckets.length > 0}
+                    loadingFolders={loadingFolders}
+                    disabled={isItemLocked(item) || folderUnavailable}
+                    onGroupByChange={handleGroupByChange}
+                    onSortByChange={handleSortByChange}
+                    onSortDirChange={handleSortDirChange}
+                    onToggleAllGroups={handleToggleAllGroups}
+                  />
+                  <span className="fl-folder-organize nodrag nopan" onPointerDown={event=>event.stopPropagation()}
+                    onMouseDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}>
+                    <select className="fl-folder-organize-select" aria-label="版本显示" data-folder-version-display={item.id}
+                      title={viewMode!=='grid'||isGrouped?'同框展开仅用于未分组的网格视图；其他排列保留原折叠方式':'版本与相关文件可折叠为一张卡，或在统一边框中分别显示'}
+                      value={versionDisplay} disabled={isItemLocked(item)||folderUnavailable||viewMode!=='grid'||isGrouped}
+                      onChange={event=>actions.updateItemMetadata(item.id,{[FOLDER_VERSION_DISPLAY_KEY]:event.target.value})}>
+                      <option value="folded">版本折叠</option><option value="framed">同框展开</option>
+                    </select>
+                  </span>
+                  {viewMode==='grid'?<FolderGridSizeSlider key={gridSession} id={item.id} title={item.title}
+                    persisted={persistedGridSize} value={gridSize} effective={gridMetrics.size}
+                    disabled={isItemLocked(item)||folderUnavailable}
+                    onPreview={previewGridSize} onCommit={saveGridSize}/>:null}
+                </div>
+              </details>
               {item.kind==='folder' && item.sourcePath && actions.folderWorkbench ? (
                 <button type="button" className="fl-rf-folder-mode-btn fl-workbench-handle nodrag nopan"
                   data-workbench-handle={item.id} aria-label={workbenchPane?'移动分区 '+item.title:'加入主容器 '+item.title}
@@ -1572,72 +1674,6 @@ export const FolderNode = memo(function FolderNode({
               </>}
             </div>
           </div>
-
-          <details
-            className="fl-folder-display nodrag nopan nowheel"
-            onPointerDown={event => event.stopPropagation()}
-            onMouseDown={event => event.stopPropagation()}
-            onClick={event => event.stopPropagation()}
-            onDoubleClick={event => event.stopPropagation()}
-            onKeyDown={event => {
-              event.stopPropagation();
-              if (event.key === 'Escape') {
-                event.currentTarget.open = false;
-                event.currentTarget.querySelector('summary')?.focus();
-              }
-            }}
-          >
-            <summary aria-label={'排列与显示 ' + item.title} title="调整排序、分组、版本显示和缩略图">
-              {workbenchPane && (
-                <span className="fl-workbench-source" title={workbenchPane.path}>
-                  {appearance && <span className="fl-workbench-depth">{appearance.depthLabel}</span>}
-                  <span className="fl-workbench-path">{workbenchPane.path}</span>
-                </span>
-              )}
-              {isGrouped && <span className="fl-folder-display-group">{FOLDER_GROUP_LABELS[groupBy]}</span>}
-              {loadingFolders && groupBy === 'folder' && <span role="status">读取中…</span>}
-              {workbenchPane && !isGrouped && item.metadata.gridItemOrder ? (
-                <span>手动排序</span>
-              ) : explicitSort || isGrouped ? (
-                <span className="fl-folder-display-sort">
-                  {FOLDER_SORT_LABELS[sortBy]}
-                  {sortDir === 'asc' ? <ArrowUpIcon size={12} /> : <ArrowDownIcon size={12} />}
-                </span>
-              ) : null}
-              <span>排列与显示</span>
-              <ChevronDownIcon size={13} />
-            </summary>
-            <div className="fl-folder-display-meta">
-              <FolderOrganizeControls
-                id={item.id}
-                title={item.title}
-                groupBy={groupBy}
-                sortBy={sortBy}
-                sortDir={sortDir}
-                hasCollapsedGroups={closedGroups.length > 0}
-                canToggleAllGroups={groupedBuckets.length > 0}
-                loadingFolders={loadingFolders}
-                disabled={isItemLocked(item) || folderUnavailable}
-                onGroupByChange={handleGroupByChange}
-                onSortByChange={handleSortByChange}
-                onSortDirChange={handleSortDirChange}
-                onToggleAllGroups={handleToggleAllGroups}
-              />
-              <span className="fl-folder-organize nodrag nopan" onPointerDown={event=>event.stopPropagation()}
-                onMouseDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}>
-                <select className="fl-folder-organize-select" aria-label="版本显示" data-folder-version-display={item.id}
-                  title={viewMode!=='grid'||isGrouped?'同框展开仅用于未分组的网格视图；其他排列保留原折叠方式':'版本与相关文件可折叠为一张卡，或在统一边框中分别显示'}
-                  value={versionDisplay} disabled={isItemLocked(item)||folderUnavailable||viewMode!=='grid'||isGrouped}
-                  onChange={event=>actions.updateItemMetadata(item.id,{[FOLDER_VERSION_DISPLAY_KEY]:event.target.value})}>
-                  <option value="folded">版本折叠</option><option value="framed">同框展开</option>
-                </select>
-              </span>
-              {viewMode==='grid'?<FolderGridSizeSlider key={gridSession} id={item.id} title={item.title}
-                persisted={persistedGridSize} value={gridSize} effective={gridMetrics.size}
-                disabled={isItemLocked(item)||folderUnavailable}
-                onPreview={previewGridSize} onCommit={saveGridSize}/>:null}
-            </div>
-          </details>
   </>;
   const renderedPane=!folderUnavailable&&pane?.render({
           item, actions, previews: previewList, resolvePreview, documentEpoch:actions.getGridProject?.(),

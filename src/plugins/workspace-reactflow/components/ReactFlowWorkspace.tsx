@@ -1,5 +1,6 @@
+import { ProjectCanvasCommands } from '@core/shell/ProjectCanvasCommands';
 import { CanvasControls } from './CanvasControls';
-import { ChevronDownIcon, FolderPlusIcon, PlusIcon, SearchIcon, SparklesIcon } from '@shared/icons';
+import { FolderPlusIcon, PlusIcon, SearchIcon, SparklesIcon } from '@shared/icons';
 import { CommandMenu } from '@core/shell/WorkspaceControls';
 import { flushSync } from 'react-dom';
 import { invalidateFolderPreviewForChanges } from '@core/file-browser';
@@ -1208,7 +1209,232 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   }, [ctx, fitView, setLightboxItem]);
 
   return (
-    <div className="fl-rf-workspace" data-testid="rf-workspace">
+    <div className="fl-rf-workspace" data-testid="rf-workspace" data-relation-ports={showEdges ? 'on' : 'off'}>
+      {/* Portal events bubble through React ancestors. Keep chrome outside stage drag/keyboard handlers. */}
+      <ProjectCanvasCommands>
+          <button
+            type="button"
+            className="fl-btn"
+            title="搜索当前画布节点 / 便签 (Ctrl+F)"
+            onClick={() => {
+              setCanvasSearchOpen(true);
+              setCanvasSearchIdx(0);
+            }}
+          >
+            <SearchIcon size={13} />
+            搜节点
+          </button>
+          <CommandMenu label="镜头书签" popover>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 168, padding: 4 }}>
+              {['1', '2', '3', '4', '5'].map((slot) => {
+                const bookmarkKey = `filelane.cameraBookmarks.${state.rootPath ?? 'default'}`;
+                return (
+                  <div key={slot} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 12 }}>
+                    <span>书签 {slot}</span>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="fl-btn"
+                        title={`保存当前视角到书签 ${slot} (Ctrl+Shift+${slot})`}
+                        onClick={() => {
+                          try {
+                            const map = JSON.parse(localStorage.getItem(bookmarkKey) ?? '{}') as Record<
+                              string,
+                              { x: number; y: number; zoom: number }
+                            >;
+                            map[slot] = getViewport();
+                            localStorage.setItem(bookmarkKey, JSON.stringify(map));
+                            ctx.ui.pushToast(`已保存镜头书签 ${slot}`, 'info', 1200);
+                          } catch {
+                            // ignore storage errors
+                          }
+                        }}
+                      >
+                        保存
+                      </button>
+                      <button
+                        type="button"
+                        className="fl-btn"
+                        title={`跳转到书签 ${slot} (Alt+${slot})`}
+                        onClick={() => {
+                          try {
+                            const map = JSON.parse(localStorage.getItem(bookmarkKey) ?? '{}') as Record<
+                              string,
+                              { x: number; y: number; zoom: number }
+                            >;
+                            const vp = map[slot];
+                            if (vp) {
+                              void setViewport(vp, { duration: 220 });
+                              ctx.ui.pushToast(`已跳转至镜头书签 ${slot}`, 'info', 1200);
+                            } else {
+                              ctx.ui.pushToast(`书签 ${slot} 尚未保存`, 'warning', 1200);
+                            }
+                          } catch {
+                            // ignore storage errors
+                          }
+                        }}
+                      >
+                        跳转
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CommandMenu>
+          <button
+            type="button"
+            className="fl-btn"
+            title="批量替换画布节点旧盘符/路径前缀"
+            onClick={() => setRelinkOpen(true)}
+          >
+            路径修复
+          </button>
+          {canDragToWindows(ctx.bridge) && state.selection.size > 0 &&
+            Array.from(state.selection).every(id => {
+              const item = state.items.get(id);
+              return item && isDiskEntry(item);
+            }) && (
+              <button
+                type="button"
+                className="fl-btn"
+                draggable
+                title="按住拖到其他程序，或按 Alt 拖动文件卡片"
+                onDragStart={event => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  dragCanvasFiles(ctx, Array.from(state.selection, id => state.items.get(id)!));
+                }}
+              >
+                拖出原文件{state.selection.size > 1 ? ' × ' + state.selection.size : ''}
+              </button>
+            )}
+          <FileTools
+            addNote={(text) => {
+              const source = state.items.get(Array.from(state.selection)[0]!);
+              if (!source) return;
+              const note = createInsertedNoteItem({
+                x: source.position.x + source.size.width + 160,
+                y: source.position.y + 100,
+              });
+              note.metadata.content = text;
+              note.title = '图片识字';
+              ctx.canvasState.commitGraph({ upserts: [note] });
+              ctx.canvasState.setSelection([note.id], false);
+            }}
+            className="fl-btn"
+            bridge={ctx.bridge}
+            state={ctx.canvasState}
+            paths={Array.from(state.selection).flatMap((id) => {
+              const path = state.items.get(id)?.sourcePath;
+              return path ? [path] : [];
+            })}
+          />
+          <button
+            type="button"
+            className={showEdges ? 'fl-btn is-active' : 'fl-btn'}
+            aria-pressed={showEdges}
+            title="切换关联线显隐"
+            onClick={() => setShowEdges((v) => !v)}
+          >
+            关联线
+          </button>
+          <button
+            type="button"
+            data-testid="toggle-selection-highlight"
+            aria-label="选中高亮"
+            aria-pressed={selectionHighlight}
+            className={selectionHighlight ? 'fl-btn is-active' : 'fl-btn'}
+            title={selectionHighlight ? '关闭选中血缘高亮和无关节点淡化' : '开启选中血缘高亮和无关节点淡化'}
+            onClick={() => setSelectionHighlight((value) => !value)}
+          >
+            选中高亮
+          </button>
+          {lineagePanelApi && (
+            <button
+              type="button"
+              data-testid="toggle-bottom-lineage"
+              aria-pressed={lineagePanelSnap.open}
+              className={
+                lineagePanelSnap.open ? 'fl-btn is-active' : 'fl-btn'
+              }
+              title="打开/关闭底部关联面板（上下游、目录配对与临时对照）"
+              onClick={() => lineagePanelApi?.toggle()}
+            >
+              关联
+              {lineagePanelSnap.compareIds.length > 0
+                ? ` · ${lineagePanelSnap.compareIds.length}`
+                : ''}
+            </button>
+          )}
+          {(focusedContainerId ||
+            intelApi?.getActiveMaterialLens?.() ||
+            overlays.lineage.active) && (
+            <button
+              type="button"
+              className="fl-btn"
+              onClick={() => {
+                if (focusedContainerId) {
+                  actions.exitFocus();
+                }
+                intelApi?.setActiveMaterialLens?.(null);
+                if (overlays.lineage.active) ctx.canvasState.setSelection([]);
+              }}
+            >
+              清除全部高亮与聚焦
+            </button>
+          )}
+          <div className="fl-project-legend fl-rf-legend">
+            <CommandMenu label={`图例 · ${activeProfile.label}`} name="连线图例、智能路由与交互预设" popover>
+            <div className="fl-rf-legend-content">
+              <div className="fl-rf-legend-title">连线</div>
+              {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
+                <div key={kind} className="fl-rf-legend-row" data-relation-kind={kind}>
+                  <span
+                    className="fl-rf-legend-swatch"
+                    style={{ background: RELATION_KIND_COLORS[kind] }}
+                  />
+                  <span className="fl-rf-legend-kind">{kind}</span>
+                  <span className="fl-rf-legend-routing">
+                    {hasExplicitEdgeAppearance ? edgeRouteLabel(edgeAppearance.route) : smartRouting ? routing : '平滑阶梯'}
+                  </span>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="fl-rf-legend-toggle"
+                data-smart-routing={smartRouting ? 'on' : 'off'}
+                title={hasExplicitEdgeAppearance ? '顶部选择原有默认后可切换智能布线' : '切换智能连线路由'}
+                disabled={hasExplicitEdgeAppearance}
+                onClick={() => setSmartRouting((value) => !value)}
+              >
+                {hasExplicitEdgeAppearance ? '使用顶部指定样式' : smartRouting ? '智能路由：开启' : '智能路由：关闭'}
+              </button>
+              <div className="fl-rf-profile-bar" data-testid="profile-switcher">
+                <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
+                <div className="fl-rf-profile-pills" role="group" aria-label="画布交互预设">
+                  {INTERACTION_PROFILES.map((profile) => (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      data-profile-id={profile.id}
+                      className={
+                        profile.id === activeProfile.id
+                          ? 'fl-rf-profile-pill is-active'
+                          : 'fl-rf-profile-pill'
+                      }
+                      title={profile.description}
+                      onClick={() => handleSelectProfile(profile.id)}
+                    >
+                      {profile.shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            </CommandMenu>
+          </div>
+      </ProjectCanvasCommands>
       <div
         className="fl-rf-stage"
         ref={containerRef}
@@ -1250,6 +1476,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         <NoteOverviewContext.Provider value={noteOverview}>
         <WorkspaceActionsContext.Provider value={actions}>
           <ReactFlow<CanvasFlowNode, CanvasFlowEdge>
+            nodesConnectable={showEdges}
             nodes={nodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
@@ -1313,100 +1540,6 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 space === 'world' ? <Layer key={id} ctx={ctx} canvas={canvas} /> : null,
               )}
             </ViewportPortal>
-            <Panel position="bottom-left" className="fl-rf-quick-bar nodrag nopan">
-              {canDragToWindows(ctx.bridge) && state.selection.size > 0 &&
-                Array.from(state.selection).every(id => {
-                  const item = state.items.get(id);
-                  return item && isDiskEntry(item);
-                }) && (
-                  <button
-                    type="button"
-                    className="fl-rf-quick-pill"
-                    draggable
-                    title="按住拖到其他程序，或按 Alt 拖动文件卡片"
-                    onDragStart={event => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      dragCanvasFiles(ctx, Array.from(state.selection, id => state.items.get(id)!));
-                    }}
-                  >
-                    拖出原文件{state.selection.size > 1 ? ' × ' + state.selection.size : ''}
-                  </button>
-                )}
-              <FileTools
-                addNote={(text) => {
-                  const source = state.items.get(Array.from(state.selection)[0]!);
-                  if (!source) return;
-                  const note = createInsertedNoteItem({
-                    x: source.position.x + source.size.width + 160,
-                    y: source.position.y + 100,
-                  });
-                  note.metadata.content = text;
-                  note.title = '图片识字';
-                  ctx.canvasState.commitGraph({ upserts: [note] });
-                  ctx.canvasState.setSelection([note.id], false);
-                }}
-                className="fl-rf-quick-pill"
-                bridge={ctx.bridge}
-                state={ctx.canvasState}
-                paths={Array.from(state.selection).flatMap((id) => {
-                  const path = state.items.get(id)?.sourcePath;
-                  return path ? [path] : [];
-                })}
-              />
-              <button
-                type="button"
-                className={showEdges ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-                title="切换关联线显隐"
-                onClick={() => setShowEdges((v) => !v)}
-              >
-                关联线
-              </button>
-              <button
-                type="button"
-                data-testid="toggle-selection-highlight"
-                aria-label="选中高亮"
-                aria-pressed={selectionHighlight}
-                className={selectionHighlight ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
-                title={selectionHighlight ? '关闭选中血缘高亮和无关节点淡化' : '开启选中血缘高亮和无关节点淡化'}
-                onClick={() => setSelectionHighlight((value) => !value)}
-              >
-                选中高亮
-              </button>
-              {lineagePanelApi && (
-                <button
-                  type="button"
-                  data-testid="toggle-bottom-lineage"
-                  className={
-                    lineagePanelSnap.open ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'
-                  }
-                  title="打开/关闭底部关联面板（上下游、目录配对与临时对照）"
-                  onClick={() => lineagePanelApi?.toggle()}
-                >
-                  关联
-                  {lineagePanelSnap.compareIds.length > 0
-                    ? ` · ${lineagePanelSnap.compareIds.length}`
-                    : ''}
-                </button>
-              )}
-              {(focusedContainerId ||
-                intelApi?.getActiveMaterialLens?.() ||
-                overlays.lineage.active) && (
-                <button
-                  type="button"
-                  className="fl-rf-quick-pill"
-                  onClick={() => {
-                    if (focusedContainerId) {
-                      actions.exitFocus();
-                    }
-                    intelApi?.setActiveMaterialLens?.(null);
-                    if (overlays.lineage.active) ctx.canvasState.setSelection([]);
-                  }}
-                >
-                  清除全部高亮与聚焦
-                </button>
-              )}
-            </Panel>
             {focusedContainerId ? (
               <Panel position="top-center" className="fl-rf-focus-banner nodrag nopan">
                 <span>
@@ -1427,139 +1560,6 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 </button>
               </Panel>
             ) : null}
-            <Panel position="top-left" className="nodrag nopan" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <button
-                type="button"
-                className="fl-btn"
-                title="搜索当前画布节点 / 便签 (Ctrl+F)"
-                onClick={() => {
-                  setCanvasSearchOpen(true);
-                  setCanvasSearchIdx(0);
-                }}
-              >
-                <SearchIcon size={13} />
-                搜节点
-              </button>
-              <CommandMenu label="镜头书签" popover>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 168, padding: 4 }}>
-                  {['1', '2', '3', '4', '5'].map((slot) => {
-                    const bookmarkKey = `filelane.cameraBookmarks.${state.rootPath ?? 'default'}`;
-                    return (
-                      <div key={slot} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 12 }}>
-                        <span>书签 {slot}</span>
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          <button
-                            type="button"
-                            className="fl-btn"
-                            title={`保存当前视角到书签 ${slot} (Ctrl+Shift+${slot})`}
-                            onClick={() => {
-                              try {
-                                const map = JSON.parse(localStorage.getItem(bookmarkKey) ?? '{}') as Record<
-                                  string,
-                                  { x: number; y: number; zoom: number }
-                                >;
-                                map[slot] = getViewport();
-                                localStorage.setItem(bookmarkKey, JSON.stringify(map));
-                                ctx.ui.pushToast(`已保存镜头书签 ${slot}`, 'info', 1200);
-                              } catch {
-                                // ignore storage errors
-                              }
-                            }}
-                          >
-                            保存
-                          </button>
-                          <button
-                            type="button"
-                            className="fl-btn"
-                            title={`跳转到书签 ${slot} (Alt+${slot})`}
-                            onClick={() => {
-                              try {
-                                const map = JSON.parse(localStorage.getItem(bookmarkKey) ?? '{}') as Record<
-                                  string,
-                                  { x: number; y: number; zoom: number }
-                                >;
-                                const vp = map[slot];
-                                if (vp) {
-                                  void setViewport(vp, { duration: 220 });
-                                  ctx.ui.pushToast(`已跳转至镜头书签 ${slot}`, 'info', 1200);
-                                } else {
-                                  ctx.ui.pushToast(`书签 ${slot} 尚未保存`, 'warning', 1200);
-                                }
-                              } catch {
-                                // ignore storage errors
-                              }
-                            }}
-                          >
-                            跳转
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CommandMenu>
-              <button
-                type="button"
-                className="fl-btn"
-                title="批量替换画布节点旧盘符/路径前缀"
-                onClick={() => setRelinkOpen(true)}
-              >
-                路径修复
-              </button>
-            </Panel>
-            <Panel position="top-right" className="fl-rf-legend nodrag nopan">
-              <details>
-                <summary title="连线图例、智能路由与交互预设">
-                  图例 · {activeProfile.label} <ChevronDownIcon size={13} />
-                </summary>
-                <div className="fl-rf-legend-content">
-                  <div className="fl-rf-legend-title">连线</div>
-                  {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
-                    <div key={kind} className="fl-rf-legend-row" data-relation-kind={kind}>
-                      <span
-                        className="fl-rf-legend-swatch"
-                        style={{ background: RELATION_KIND_COLORS[kind] }}
-                      />
-                      <span className="fl-rf-legend-kind">{kind}</span>
-                      <span className="fl-rf-legend-routing">
-                        {hasExplicitEdgeAppearance ? edgeRouteLabel(edgeAppearance.route) : smartRouting ? routing : '平滑阶梯'}
-                      </span>
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    className="fl-rf-legend-toggle"
-                    data-smart-routing={smartRouting ? 'on' : 'off'}
-                    title={hasExplicitEdgeAppearance ? '顶部选择原有默认后可切换智能布线' : '切换智能连线路由'}
-                    disabled={hasExplicitEdgeAppearance}
-                    onClick={() => setSmartRouting((value) => !value)}
-                  >
-                    {hasExplicitEdgeAppearance ? '使用顶部指定样式' : smartRouting ? '智能路由：开启' : '智能路由：关闭'}
-                  </button>
-                  <div className="fl-rf-profile-bar" data-testid="profile-switcher">
-                    <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
-                    <div className="fl-rf-profile-pills" role="group" aria-label="画布交互预设">
-                      {INTERACTION_PROFILES.map((profile) => (
-                        <button
-                          key={profile.id}
-                          type="button"
-                          data-profile-id={profile.id}
-                          className={
-                            profile.id === activeProfile.id
-                              ? 'fl-rf-profile-pill is-active'
-                              : 'fl-rf-profile-pill'
-                          }
-                          title={profile.description}
-                          onClick={() => handleSelectProfile(profile.id)}
-                        >
-                          {profile.shortLabel}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </details>
-            </Panel>
           </ReactFlow>
         </WorkspaceActionsContext.Provider>
         </NoteOverviewContext.Provider>

@@ -1,0 +1,50 @@
+[
+  {
+    "check": "central project tab/status, complete root path and working save",
+    "path": "F:\\演示资料\\合成焦点项目"
+  },
+  {
+    "check": "central top canvas commands without duplicates"
+  },
+  {
+    "check": "folder path outside controls; actual popup opens, full tool controls are reachable, Escape closes; header unchanged",
+    "header": {
+      "x": 318.5400085449219,
+      "y": 233.3800048828125,
+      "w": 350.3199768066406,
+      "h": 18.55999755859375,
+      "right": 668.8599853515625,
+      "bottom": 251.94000244140625
+    },
+    "focus": {
+      "x": 311.58001708984375,
+      "y": 253.10000610351562,
+      "w": 364.23992919921875,
+      "h": 75.39999389648438,
+      "right": 675.8199462890625,
+      "bottom": 328.5
+    },
+    "main": {
+      "x": 311.58001708984375,
+      "y": 332.55999755859375,
+      "w": 364.23992919921875,
+      "h": 183.8599853515625,
+      "right": 675.8199462890625,
+      "bottom": 516.4199829101562
+    }
+  },
+  {
+    "check": "existing edge and precise handle positions survive off/on; display/hit testing disabled while off; camera and nodes unchanged",
+    "handles": 6,
+    "edges": 1
+  },
+  {
+    "check": "58 percent zoom folder ellipsis remains visible, pointer-hit reachable and opens real partition action menu"
+  },
+  {
+    "check": "960x640 project page has reachable single-row toolbar controls and relation switch works"
+  },
+  {
+    "check": "status bar Browse action opens actual directory in browser workspace"
+  }
+]

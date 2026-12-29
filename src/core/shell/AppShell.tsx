@@ -48,6 +48,8 @@ import {
 import { TaskPanel } from './TaskPanel';
 import { GlobalLayers } from './WorkspaceScope';
 import './AppShell.css';
+import { ProjectCanvasCommandMount, ProjectCanvasCommandTarget } from './ProjectCanvasCommands';
+import './ProjectCanvasChrome.css';
 import './AppShellPanels.css';
 
 export interface AppShellProps {
@@ -124,6 +126,7 @@ export function AppShell({
   onOpenBrowsePath,
   onFolderReferenceTarget,
 }: AppShellProps) {
+  const [canvasCommandTarget, setCanvasCommandTarget] = useState<HTMLDivElement | null>(null);
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [projectManagerOpen, setProjectManagerOpen] = useState(false);
   const [addItemMode, setAddItemMode] = useState<AddItemMode | null>(null);
@@ -795,108 +798,110 @@ export function AppShell({
   const selectedItem = selectedFirstId ? canvasState.items.get(selectedFirstId) : undefined;
   const breadcrumbLabel = selectedItem?.sourcePath || selectedItem?.title || null;
 
+  const projectDocumentBar = (
+    <div className="fl-project-document-bar" data-testid="project-document-bar">
+      <div className="fl-workspace-tabs" role="tablist" aria-label="工作区标签栏">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={showProjectHome || activeProjectId === null}
+          className={
+            showProjectHome || activeProjectId === null
+              ? 'fl-ws-tab fl-ws-tab-home is-active'
+              : 'fl-ws-tab fl-ws-tab-home'
+          }
+          onClick={handleGoProjectHome}
+        >
+          <FolderKanbanIcon size={15} />
+          项目主页
+        </button>
+        {openProjects.map((proj) => {
+          const isSelected = !showProjectHome && proj.id === activeProjectId;
+          return (
+            <div
+              key={proj.id}
+              className={
+                isSelected ? 'fl-ws-tab-group is-active' : 'fl-ws-tab-group'
+              }
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  handleCloseProjectTab(proj.id);
+                }
+              }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                className={
+                  isSelected ? 'fl-ws-tab fl-ws-tab-proj is-active' : 'fl-ws-tab fl-ws-tab-proj'
+                }
+                onClick={() => {
+                  if (proj.id !== activeProjectId || showProjectHome) {
+                    void openProjectRecord(proj);
+                  }
+                }}
+              >
+                <span className="truncate" style={{ maxWidth: 150 }}>
+                  {proj.name}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="fl-ws-tab-close"
+                title={`关闭「${proj.name}」标签（自动保存）`}
+                aria-label={`关闭 ${proj.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCloseProjectTab(proj.id);
+                }}
+              >
+                <XIcon size={13} />
+              </button>
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          className="fl-ws-tab-add"
+          title="回到项目主页打开或新建项目"
+          aria-label="打开更多项目"
+          onClick={handleGoProjectHome}
+        >
+          <PlusIcon size={16} />
+        </button>
+      </div>
+      {!showProjectHome && activeProject ? (
+        <BrowseAddressBar
+          compact
+          activeProject={activeProject}
+          projectSaveState={projectSaveState}
+          onOpenProjectManager={() => setProjectManagerOpen(true)}
+          onSaveProject={() => {
+            void persistProjectDoc(activeProject);
+          }}
+          onBrowseProjectRoot={() => {
+            onOpenBrowsePath?.(activeProject.rootPath);
+          }}
+        />
+      ) : !showProjectHome && (breadcrumbLabel || !activeProject) ? (
+        <div className="fl-breadcrumb" title={breadcrumbLabel ?? canvasState.workspaceName}>
+          <span className="truncate">{breadcrumbLabel || canvasState.workspaceName || 'FileLane'}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+
   const shell = (
     <div
       className="fl-shell"
       style={library ? { display: 'none' } : undefined}
       data-testid="app-shell"
     >
+      <ProjectCanvasCommandMount.Provider value={setCanvasCommandTarget}>
       <WorkspaceFrame
         layout="canvas"
-        tabs={
-          <>
-            <div className="fl-workspace-tabs" role="tablist" aria-label="工作区标签栏">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={showProjectHome || activeProjectId === null}
-                className={
-                  showProjectHome || activeProjectId === null
-                    ? 'fl-ws-tab fl-ws-tab-home is-active'
-                    : 'fl-ws-tab fl-ws-tab-home'
-                }
-                onClick={handleGoProjectHome}
-              >
-                <FolderKanbanIcon size={11} />
-                项目主页
-              </button>
-              {openProjects.map((proj) => {
-                const isSelected = !showProjectHome && proj.id === activeProjectId;
-                return (
-                  <div
-                    key={proj.id}
-                    className={
-                      isSelected ? 'fl-ws-tab-group is-active' : 'fl-ws-tab-group'
-                    }
-                    onAuxClick={(e) => {
-                      if (e.button === 1) {
-                        e.preventDefault();
-                        handleCloseProjectTab(proj.id);
-                      }
-                    }}
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={isSelected}
-                      className={
-                        isSelected ? 'fl-ws-tab fl-ws-tab-proj is-active' : 'fl-ws-tab fl-ws-tab-proj'
-                      }
-                      onClick={() => {
-                        if (proj.id !== activeProjectId || showProjectHome) {
-                          void openProjectRecord(proj);
-                        }
-                      }}
-                    >
-                      <span className="truncate" style={{ maxWidth: 150 }}>
-                        {proj.name}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="fl-ws-tab-close"
-                      title={`关闭「${proj.name}」标签（自动保存）`}
-                      aria-label={`关闭 ${proj.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleCloseProjectTab(proj.id);
-                      }}
-                    >
-                      <XIcon size={10} />
-                    </button>
-                  </div>
-                );
-              })}
-              <button
-                type="button"
-                className="fl-ws-tab-add"
-                title="回到项目主页打开或新建项目"
-                aria-label="打开更多项目"
-                onClick={handleGoProjectHome}
-              >
-                <PlusIcon size={12} />
-              </button>
-              {!showProjectHome && activeProject ? (
-                <BrowseAddressBar
-                  compact
-                  activeProject={activeProject}
-                  projectSaveState={projectSaveState}
-                  onOpenProjectManager={() => setProjectManagerOpen(true)}
-                  onSaveProject={() => {
-                    void persistProjectDoc(activeProject);
-                  }}
-                  onBrowseProjectRoot={() => {
-                    onOpenBrowsePath?.(activeProject.rootPath);
-                  }}
-                />
-              ) : !showProjectHome && (breadcrumbLabel || !activeProject) ? (
-                <div className="fl-breadcrumb" title={breadcrumbLabel ?? canvasState.workspaceName}>
-                  <span className="truncate">{breadcrumbLabel || canvasState.workspaceName || 'FileLane'}</span>
-                </div>
-              ) : null}
-            </div>
-          </>
-        }
         toolbar={
           <>
             <div className="fl-topbar-group">
@@ -1058,6 +1063,7 @@ export function AppShell({
         center={
           <>
             <div className="fl-workspace-host" style={{ display: 'flex', flexDirection: 'column' }}>
+              {projectDocumentBar}
               <div style={{ position: 'relative', flex: '1 1 0', minHeight: 0, width: '100%' }}>
                 {showProjectHome ? (
                   <ProjectHomeView
@@ -1083,10 +1089,12 @@ export function AppShell({
                     onOpenBrowsePath={onOpenBrowsePath}
                   >
                     <div className="fl-workspace-canvas-wrap">
-                      <ActiveWorkspaceComponent
-                        key={activeProject?.id ?? 'draft'}
-                        ctx={kernel.ctx}
-                      />
+                      <ProjectCanvasCommandTarget.Provider value={canvasCommandTarget}>
+                        <ActiveWorkspaceComponent
+                          key={activeProject?.id ?? 'draft'}
+                          ctx={kernel.ctx}
+                        />
+                      </ProjectCanvasCommandTarget.Provider>
                     </div>
                     {uiSnapshot.canvasOverlays.length > 0 && (
                       <div className="fl-overlays-layer">
@@ -1216,6 +1224,7 @@ export function AppShell({
           </>
         }
       />
+      </ProjectCanvasCommandMount.Provider>
     </div>
   );
 

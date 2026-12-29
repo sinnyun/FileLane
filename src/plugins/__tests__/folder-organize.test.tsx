@@ -456,6 +456,31 @@ describe('FolderNode grouping and sorting UI', () => {
     try {
       const names = () =>
         Array.from(ui.container.querySelectorAll('.fl-rf-folder-tile-name')).map((el) => el.textContent);
+      const header = ui.container.querySelector<HTMLElement>('.fl-rf-folder-header')!;
+      const source = header.querySelector<HTMLElement>('.fl-workbench-source')!;
+      const display = within(header).getByLabelText(/^排列与显示 /);
+      expect(source.title).toBe(wb.getPane('wb-a')?.path);
+      expect(source.querySelector('.fl-workbench-depth')).not.toBeNull();
+      expect(source.closest('details')).toBeNull();
+      expect(display.closest('.fl-rf-folder-header-actions')).not.toBeNull();
+      const menuButton = within(header).getByRole('button', { name: '分区操作 WB' });
+      expect(menuButton).not.toBeDisabled();
+      fireEvent.click(menuButton);
+      const menu = ui.getByRole('dialog', { name: 'WB 分区操作' });
+      expect(within(menu).getByRole('button', { name: '聚焦' })).toBeInTheDocument();
+      fireEvent.keyDown(menu, { key: 'Escape' });
+      expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+      expect(menuButton).toHaveFocus();
+      fireEvent.click(display);
+      expect(display.closest('details')).toHaveAttribute('open');
+      expect(within(header).getByLabelText('版本显示')).toBeInTheDocument();
+      const innerSort = within(header).getByLabelText('排序');
+      innerSort.focus();
+      fireEvent.keyDown(innerSort, { key: 'Escape' });
+      expect(display.closest('details')).not.toHaveAttribute('open');
+      expect(display).toHaveFocus();
+      fireEvent.click(display);
+
       // Saved manual order applies initially
       expect(names()).toEqual(['z.txt', 'a.txt']);
 
