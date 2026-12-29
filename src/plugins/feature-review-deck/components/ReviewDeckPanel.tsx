@@ -46,7 +46,7 @@ export function ReviewDeckToolbarButton({ ctx }: { ctx: Context }) {
   return (
     <button
       type="button"
-      className={open ? 'is-active' : undefined}
+      className={open ? 'fl-btn is-active' : 'fl-btn'}
       aria-pressed={open}
       title="打开审阅编排台与合 PDF"
       onClick={() => service.togglePanel()}

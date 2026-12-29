@@ -126,7 +126,7 @@ it('allows saving a launch preference in developer mode, without trying to eleva
     await screen.findByText(dev.unavailableReason);
     expect(control()).toBeEnabled();
     fireEvent.click(control());
-    expect(await screen.findByText(/启动偏好已保存：管理员模式 · 请使用正式版或 start-static.bat 重启生效/)).toBeTruthy();
+    expect(await screen.findByText(/启动偏好已保存：管理员模式 · 请使用正式版重启生效/)).toBeTruthy();
     expect(screen.getByText('当前进程：普通权限')).toBeTruthy();
     expect(control()).toBeChecked();
     expect(setter).toHaveBeenCalledExactlyOnceWith({ enabled: true });

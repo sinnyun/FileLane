@@ -41,7 +41,7 @@ export function OrderPackToolbarButton({ ctx }: { ctx: Context }) {
   return (
     <button
       type="button"
-      className={open ? 'is-active' : undefined}
+      className={open ? 'fl-btn is-active' : 'fl-btn'}
       aria-pressed={open}
       title="打开制作下单整理与打包"
       onClick={() => service.togglePanel()}

@@ -20,8 +20,9 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 6px 10px;
+  gap: 6px 8px;
+  min-height: var(--fl-toolbar-h, 38px);
+  padding: 5px 10px;
   background: var(--fl-surface);
   border-bottom: 1px solid var(--fl-border);
   flex-shrink: 0;
@@ -60,16 +61,18 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 27px;
+  height: var(--fl-btn-h, 28px);
   padding: 0 9px;
   border: 1px solid var(--fl-border);
-  border-radius: 6px;
+  border-radius: var(--fl-radius-sm, 6px);
   background: var(--fl-surface-elevated);
   color: var(--fl-text);
   font: inherit;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 140ms var(--ux-ease), border-color 140ms var(--ux-ease), color 140ms var(--ux-ease);
 }
 
 .fl-bw-btn:hover:not(:disabled) {
@@ -268,7 +271,6 @@
   color: var(--fl-text);
   font: inherit;
   font-size: 12px;
-  outline: none;
 }
 
 .fl-bw-fav-groups {
@@ -506,8 +508,37 @@
   min-width: 0;
   min-height: 0;
   display: flex;
+  flex-direction: column;
+  gap: 6px;
   overflow: hidden;
   padding: 6px;
+  background: var(--fl-bg);
+}
+
+.fl-bw-project-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--fl-accent) 28%, var(--fl-border));
+  border-radius: var(--fl-radius-sm, 6px);
+  background: var(--fl-accent-soft);
+  color: var(--fl-text);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.fl-bw-project-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fl-bw-dual-grid {
@@ -547,18 +578,27 @@
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
-  border-top: 2px solid transparent;
-  background: var(--fl-surface);
+  border: 1px solid var(--fl-border);
+  border-top: 2px solid var(--fl-border);
+  border-radius: var(--fl-radius-sm, 6px);
+  background: var(--fl-surface-content, var(--fl-surface));
   overflow: hidden;
 }
 
 .fl-bw-dual-grid .fl-bw-pane.is-active {
   border-top-color: var(--fl-accent);
+  border-color: color-mix(in srgb, var(--fl-accent) 32%, var(--fl-border));
+}
+.fl-bw-dual-grid .fl-bw-pane:not(.is-active) .fl-bw-pane-tabs {
+  opacity: 0.78;
+}
+.fl-bw-dual-grid .fl-bw-pane.is-active .fl-bw-pane-tabs {
+  background: color-mix(in srgb, var(--fl-accent) 6%, var(--fl-surface));
 }
 .fl-bw-dual-grid .fl-bw-pane.is-active .fl-bw-tab.is-active {
   color: var(--fl-accent);
-  background: var(--fl-accent-soft);
-  border-color: transparent;
+  background: var(--fl-surface-content, var(--fl-surface));
+  border-color: color-mix(in srgb, var(--fl-accent) 35%, var(--fl-border));
 }
 
 .fl-bw-pane-tabs {
@@ -793,9 +833,38 @@
 }
 
 .fl-bw-preview-header {
-  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--fl-border);
   font-size: 12px;
+}
+
+.fl-bw-preview-path-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fl-bw-preview-path-row > .fl-middle-ellipsis {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.fl-bw-preview-actions button.is-primary {
+  background: var(--fl-accent);
+  border-color: var(--fl-accent);
+  color: var(--primary-foreground, #ffffff);
+  font-weight: 600;
+}
+
+.fl-bw-preview-actions button.is-primary:hover {
+  background: var(--fl-accent-hover);
+  border-color: var(--fl-accent-hover);
 }
 
 .fl-bw-preview-body {
@@ -848,7 +917,7 @@
 
 .fl-bw-preview-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 94px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr));
   gap: 5px;
 }
 .fl-bw-preview-actions button:only-child,
@@ -865,6 +934,7 @@
   color: var(--fl-text);
   font: inherit;
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
   text-align: center;
 }

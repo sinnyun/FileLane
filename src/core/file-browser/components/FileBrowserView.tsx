@@ -155,6 +155,9 @@ export function FileBrowserView({
   onItemContextMenu,
   onBackgroundContextMenu,
   onRenameItem,
+  onBatchRename,
+  onUndo,
+  onOpenFolderInNewTab,
   renamingItemId: controlledRenamingId,
   onRenamingItemIdChange,
   onDeleteItems,
@@ -168,6 +171,7 @@ export function FileBrowserView({
   onItemDragStart,
   onDropPaths,
   renderItemMeta,
+  onLoadMore,
   resetKey,
   showStatusBar = true,
   showToolbar = true,
@@ -388,6 +392,28 @@ export function FileBrowserView({
     await onRenameItem(item, trimmed);
   };
 
+  const scrollItemIntoView = useCallback((itemId: string) => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const el = container.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(itemId)}"]`);
+    el?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
+
+  const getGridColumnCount = useCallback((): number => {
+    if (viewMode === 'details' || viewMode === 'list') return 1;
+    const container = scrollRef.current;
+    if (!container) return 1;
+    const cards = container.querySelectorAll<HTMLElement>('.fl-fb-card');
+    if (cards.length < 2) return 1;
+    const firstTop = cards[0]!.offsetTop;
+    let cols = 1;
+    for (let i = 1; i < cards.length; i++) {
+      if (Math.abs(cards[i]!.offsetTop - firstTop) <= 4) cols++;
+      else break;
+    }
+    return Math.max(1, cols);
+  }, [viewMode]);
+
   const handleSortHeaderClick = (field: FileBrowserSortField) => {
     if (sortBy === field) {
       setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
@@ -528,6 +554,14 @@ export function FileBrowserView({
       return;
     }
 
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      updateSelection(
+        new Set(flatVisibleOrder.filter((it) => !selectedIds.has(it.id)).map((it) => it.id)),
+      );
+      return;
+    }
+
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
       event.preventDefault();
       updateSelection(new Set(flatVisibleOrder.map((it) => it.id)));
@@ -592,10 +626,29 @@ export function FileBrowserView({
       return;
     }
 
-    if (shortcuts.rename.matches(event) && onRenameItem && selectedItems.length === 1) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === 'z' &&
+      onUndo
+    ) {
       event.preventDefault();
-      setRenamingId(selectedItems[0]!.id);
+      onUndo();
       return;
+    }
+
+    if (shortcuts.rename.matches(event)) {
+      if (selectedItems.length === 1 && onRenameItem) {
+        event.preventDefault();
+        setRenamingId(selectedItems[0]!.id);
+        return;
+      }
+      if (selectedItems.length > 1 && onBatchRename) {
+        event.preventDefault();
+        onBatchRename(selectedItems);
+        return;
+      }
     }
 
     if (event.key === 'Delete' && onDeleteItems && selectedItems.length > 0) {
@@ -639,21 +692,31 @@ export function FileBrowserView({
       return;
     }
 
-    // Arrow key navigation
+    // Home / End and Arrow key navigation (row-aware in grid views)
     if (
       (event.key === 'ArrowDown' ||
         event.key === 'ArrowUp' ||
         event.key === 'ArrowRight' ||
-        event.key === 'ArrowLeft') &&
+        event.key === 'ArrowLeft' ||
+        event.key === 'Home' ||
+        event.key === 'End') &&
       flatVisibleOrder.length > 0
     ) {
       event.preventDefault();
-      const delta = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
       const currentIdx = flatVisibleOrder.findIndex((it) => selectedIds.has(it.id));
-      const nextIdx =
-        currentIdx < 0
-          ? 0
-          : Math.max(0, Math.min(flatVisibleOrder.length - 1, currentIdx + delta));
+      let nextIdx: number;
+      if (event.key === 'Home') {
+        nextIdx = 0;
+      } else if (event.key === 'End') {
+        nextIdx = flatVisibleOrder.length - 1;
+      } else {
+        const cols = event.key === 'ArrowDown' || event.key === 'ArrowUp' ? getGridColumnCount() : 1;
+        const delta = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? cols : -cols;
+        nextIdx =
+          currentIdx < 0
+            ? 0
+            : Math.max(0, Math.min(flatVisibleOrder.length - 1, currentIdx + delta));
+      }
       const nextItem = flatVisibleOrder[nextIdx];
       if (!nextItem) return;
       if (event.shiftKey && anchorIdRef.current) {
@@ -668,6 +731,7 @@ export function FileBrowserView({
         anchorIdRef.current = nextItem.id;
         updateSelection(new Set([nextItem.id]));
       }
+      scrollItemIntoView(nextItem.id);
       return;
     }
 
@@ -694,6 +758,7 @@ export function FileBrowserView({
       if (match) {
         anchorIdRef.current = match.id;
         updateSelection(new Set([match.id]));
+        scrollItemIntoView(match.id);
       }
     }
   };
@@ -778,6 +843,19 @@ export function FileBrowserView({
             if (e.key === 'Enter') {
               e.preventDefault();
               void commitRename(item);
+            } else if (e.key === 'Tab') {
+              e.preventDefault();
+              const idx = flatVisibleOrder.findIndex((it) => it.id === item.id);
+              const nextIdx = idx + (e.shiftKey ? -1 : 1);
+              const nextItem = flatVisibleOrder[nextIdx];
+              void commitRename(item).then(() => {
+                if (nextItem) {
+                  anchorIdRef.current = nextItem.id;
+                  updateSelection(new Set([nextItem.id]));
+                  setRenamingId(nextItem.id);
+                  scrollItemIntoView(nextItem.id);
+                }
+              });
             } else if (e.key === 'Escape') {
               e.preventDefault();
               setRenamingId(null);
@@ -891,6 +969,31 @@ export function FileBrowserView({
                   {closedGroups.length ? '展开' : '折叠'}全部
                 </button>
               ) : null}
+              <button
+                type="button"
+                title="反选当前可见项 (Ctrl+Shift+A)"
+                onClick={() =>
+                  updateSelection(
+                    new Set(flatVisibleOrder.filter((it) => !selectedIds.has(it.id)).map((it) => it.id)),
+                  )
+                }
+              >
+                反选
+              </button>
+              <button
+                type="button"
+                disabled={!(selectedItems.length === 1 && !selectedItems[0]!.isDir)}
+                title="选中同扩展名的所有文件"
+                onClick={() => {
+                  const ext = selectedItems[0]?.ext;
+                  if (ext === undefined) return;
+                  updateSelection(
+                    new Set(flatVisibleOrder.filter((it) => !it.isDir && it.ext === ext).map((it) => it.id)),
+                  );
+                }}
+              >
+                选同扩展名
+              </button>
             </div>
           </CommandMenu>
 
@@ -942,11 +1045,20 @@ export function FileBrowserView({
       <div
         ref={scrollRef}
         tabIndex={0}
+        data-drop-dir={onDropPaths && navigation?.currentPath ? navigation.currentPath : undefined}
         className={bgDropActive ? 'fl-fb-scroll is-drop-target' : 'fl-fb-scroll'}
+        onWheel={(e) => {
+          if ((e.ctrlKey || e.metaKey) && viewMode !== 'details' && viewMode !== 'list') {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 16 : -16;
+            setZoom(Math.max(90, Math.min(320, zoom + delta)));
+          }
+        }}
         onScroll={(e) => {
           const el = e.currentTarget;
           if (el.scrollTop + el.clientHeight > el.scrollHeight - 400) {
             setLimit((n) => n + 180);
+            onLoadMore?.();
           }
         }}
         onClick={(e) => {
@@ -1032,7 +1144,7 @@ export function FileBrowserView({
                       )
                     }
                   >
-                    {folded ? <ChevronRightIcon size={14} /> : <ChevronDownIcon size={14} />} {groupKey} · {list.length} · {formatFileSize(groupBytes)}
+                    {folded ? <ChevronRightIcon size={14} /> : <ChevronDownIcon size={14} />} {groupKey} · {list.length}{groupBytes > 0 ? ` · ${formatFileSize(groupBytes)}` : ''}
                   </button>
                 ) : null}
 
@@ -1098,9 +1210,17 @@ export function FileBrowserView({
                               .filter(Boolean)
                               .join(' ')}
                             aria-selected={selected}
+                            data-item-id={item.id}
                             data-marquee-key={marqueeEnabled?item.id:undefined}
                             title={item.path}
                             {...dragProps(item)}
+                            onAuxClick={(e) => {
+                              if (e.button === 1 && item.isDir && onOpenFolderInNewTab) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onOpenFolderInNewTab(item.path);
+                              }
+                            }}
                             onDragOver={(e) => {
                               if (!item.isDir || !onDropPaths) return;
                               if (Array.from(e.dataTransfer.types).includes(FILE_BROWSER_DRAG_MIME)) {
@@ -1183,9 +1303,17 @@ export function FileBrowserView({
                             .filter(Boolean)
                             .join(' ')}
                           aria-pressed={selected}
+                          data-item-id={item.id}
                           data-marquee-key={marqueeEnabled?item.id:undefined}
                           title={item.relPath || item.path}
                           {...dragProps(item)}
+                          onAuxClick={(e) => {
+                            if (e.button === 1 && item.isDir && onOpenFolderInNewTab) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onOpenFolderInNewTab(item.path);
+                            }
+                          }}
                           onDragOver={(e) => {
                             if (!item.isDir || !onDropPaths) return;
                             if (Array.from(e.dataTransfer.types).includes(FILE_BROWSER_DRAG_MIME)) {

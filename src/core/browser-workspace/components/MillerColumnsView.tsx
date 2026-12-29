@@ -54,6 +54,9 @@ export interface MillerColumnsViewProps {
   onCutItems?: (items: FileBrowserItem[]) => void;
   onPaste?: (targetDir: string) => void;
   onDeleteItems?: (items: FileBrowserItem[], permanent: boolean) => void;
+  onDropPaths?: (sourcePaths: string[], targetDir: string, mode: 'copy' | 'move') => void;
+  onUndo?: () => void;
+  onSelectionChange?: (ids: Set<string>, items: FileBrowserItem[]) => void;
   onRevealPath?: (path: string) => void;
   onOpenLocation?: (targetPath: string) => void;
   onNewFileCreated?: (filePath: string) => void;
@@ -110,6 +113,9 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   onCutItems,
   onPaste,
   onDeleteItems,
+  onDropPaths,
+  onUndo,
+  onSelectionChange,
   onRevealPath,
   onOpenLocation,
   onNewFileCreated,
@@ -132,8 +138,18 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   const [renameDraft, setRenameDraft] = useState<string|null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const startDrag = useBrowserDrag(scrollerRef, currentPath, undefined,
-    canDragToWindows(kernel.bridge) ? items => dragPaths(kernel.ctx, items.map(it => it.path)) : undefined,
+  const [multiSelectedIds, setMultiSelectedIds] = useState<Set<string>>(() => new Set());
+  const anchorRef = useRef<string | null>(null);
+  const startDrag = useBrowserDrag(
+    scrollerRef,
+    currentPath,
+    onDropPaths
+      ? (sourcePaths, targetDir, mode) => {
+          const dest = targetDir || currentPath;
+          if (dest) onDropPaths(sourcePaths, dest, mode);
+        }
+      : undefined,
+    canDragToWindows(kernel.bridge) ? (items) => dragPaths(kernel.ctx, items.map((it) => it.path)) : undefined,
   );
 
   const openColumnMenu = (
@@ -254,7 +270,16 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     }
     if (isEditable) return;
 
-    const picked = selectedItem ? [selectedItem] : [];
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && onUndo) {
+      e.preventDefault();
+      onUndo();
+      return;
+    }
+    const multiPicked =
+      multiSelectedIds.size > 0
+        ? allLoadedItems.filter((it) => multiSelectedIds.has(it.id))
+        : [];
+    const picked = multiPicked.length > 0 ? multiPicked : selectedItem ? [selectedItem] : [];
     if (shortcuts.create.matches(e)) {
       if (currentPath) {
         e.preventDefault();
@@ -441,6 +466,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                 </div>
                 <div
                   className="fl-bw-column-list"
+                  data-drop-dir={onDropPaths ? seg.path : undefined}
                   onContextMenu={(e) => {
                     const target = e.target;
                     const isBlank = !(
@@ -459,10 +485,11 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                     filtered.map((entry) => {
                       const isDir = entry.kind === 'folder';
                       const entryKey = defaultNormalizePath(entry.path);
+                      const item = toBrowserItem(entry);
                       const isSelected =
+                        multiSelectedIds.has(item.id) ||
                         (nextSegKey !== null && entryKey === nextSegKey) ||
                         (selectedPath !== null && entryKey === defaultNormalizePath(selectedPath));
-                      const item = toBrowserItem(entry);
                       const isRenaming =
                         renamingItemId !== null &&
                         defaultNormalizePath(renamingItemId) === entryKey;
@@ -502,10 +529,47 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                         <button
                           key={entry.path}
                           type="button"
+                          data-drop-dir={isDir ? entry.path : undefined}
                           className={isSelected ? 'fl-bw-col-item is-selected' : 'fl-bw-col-item'}
                           title={entry.path}
-                          onPointerDown={event => startDrag(event, () => [item])}
-                          onClick={() => {
+                          onPointerDown={(event) =>
+                            startDrag(event, () =>
+                              multiSelectedIds.has(item.id) && multiSelectedIds.size > 1
+                                ? allLoadedItems.filter((it) => multiSelectedIds.has(it.id))
+                                : [item],
+                            )
+                          }
+                          onClick={(event) => {
+                            const isCtrl = event.ctrlKey || event.metaKey;
+                            const isShift = event.shiftKey;
+                            if (isShift && anchorRef.current) {
+                              const colItems = filtered.map(toBrowserItem);
+                              const aIdx = colItems.findIndex((it) => it.id === anchorRef.current);
+                              const tIdx = colItems.findIndex((it) => it.id === item.id);
+                              if (aIdx >= 0 && tIdx >= 0) {
+                                const [s, e] = aIdx <= tIdx ? [aIdx, tIdx] : [tIdx, aIdx];
+                                const next = new Set(isCtrl ? multiSelectedIds : []);
+                                for (let i = s; i <= e; i++) next.add(colItems[i]!.id);
+                                setMultiSelectedIds(next);
+                                onSelectionChange?.(next, allLoadedItems.filter((it) => next.has(it.id)));
+                                onSelectItem(item);
+                                return;
+                              }
+                            }
+                            if (isCtrl) {
+                              const next = new Set(multiSelectedIds);
+                              if (next.has(item.id)) next.delete(item.id);
+                              else next.add(item.id);
+                              anchorRef.current = item.id;
+                              setMultiSelectedIds(next);
+                              onSelectionChange?.(next, allLoadedItems.filter((it) => next.has(it.id)));
+                              onSelectItem(item);
+                              return;
+                            }
+                            anchorRef.current = item.id;
+                            const single = new Set([item.id]);
+                            setMultiSelectedIds(single);
+                            onSelectionChange?.(single, [item]);
                             if (isDir) {
                               onSelectItem(item);
                               onNavigate(entry.path);

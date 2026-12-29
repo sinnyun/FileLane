@@ -1,6 +1,6 @@
-import { CopyIcon, MinusIcon, SquareIcon, XIcon } from '@shared/icons';
+import { CopyIcon, InfoIcon, MinusIcon, SquareIcon, XIcon } from '@shared/icons';
 import type { FrontendKernel } from '../kernel/kernel';
-import { useEffect, useState, useSyncExternalStore, Fragment } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, Fragment } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './TitleBar.css';
@@ -8,6 +8,36 @@ import './TitleBar.css';
 import { workspaceLabels } from '../services/workspaceIds';
 const workspaces = Object.values(workspaceLabels);
 const appWindow = isTauri() ? getCurrentWindow() : null;
+
+const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray<[string, string]> }> = [
+  {
+    title: '全局与工作空间',
+    rows: [
+      ['Ctrl + 1 / 2 / 3', '在「浏览 / 项目 / 项目库」之间切换'],
+      ['Ctrl + /', '打开或关闭本快捷键速查'],
+      ['Space', '调用系统 Quick Look 快速预览选中文件'],
+      ['Alt + 拖拽', '将文件拖出到外部软件（保留原文件）'],
+    ],
+  },
+  {
+    title: '浏览工作空间',
+    rows: [
+      ['Tab', '双栏模式下切换当前活动窗格'],
+      ['Ctrl + T / W', '新建标签页 / 关闭当前标签页'],
+      ['Ctrl + L / Ctrl + F', '聚焦地址栏 / 搜索当前目录'],
+      ['Alt + 左 / 右 / 上', '后退 / 前进 / 返回上一级'],
+    ],
+  },
+  {
+    title: '项目画布与项目库',
+    rows: [
+      ['滚轮缩放', '缩小自动切入「全景概览」，放大自动切入「精细看稿」'],
+      ['Ctrl + Z / Ctrl + Shift + Z', '撤销 / 重做画布布局与连线'],
+      ['Esc', '依次关闭弹窗、取消文件选择、返回上级'],
+      ['只读挂载 / 检出', '只读挂载不占磁盘空间；检出将归档文件释放到工作区编辑'],
+    ],
+  },
+];
 
 type Workspace = (typeof workspaces)[number];
 export function TitleBar({
@@ -25,6 +55,34 @@ export function TitleBar({
   );
   const [selected, setSelected] = useState<(typeof workspaces)[number]>('浏览');
   const [maximized, setMaximized] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutsModalRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!kernel) return;
+    const offToggle = kernel.ui.registerCommand({
+      id: 'shell.toggle-shortcuts',
+      label: '打开或关闭快捷键速查',
+      matches: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && e.key === '/',
+      execute: () => setShortcutsOpen((prev) => !prev),
+    });
+    const offEsc = kernel.ui.registerCommand({
+      id: 'shell.close-shortcuts-esc',
+      label: '按 Esc 关闭快捷键速查',
+      matches: (e) => e.key === 'Escape' && shortcutsOpen,
+      execute: () => setShortcutsOpen(false),
+    });
+    return () => {
+      offToggle();
+      offEsc();
+    };
+  }, [kernel, shortcutsOpen]);
+
+  useEffect(() => {
+    if (shortcutsOpen) {
+      shortcutsModalRef.current?.focus();
+    }
+  }, [shortcutsOpen]);
 
   useEffect(() => {
     if (!appWindow) return;
@@ -36,56 +94,119 @@ export function TitleBar({
 
   const sizeLabel = maximized ? '还原' : '最大化';
   return (
-    <header className="fl-titlebar" data-tauri-drag-region>
-      <div className="fl-brand" data-tauri-drag-region>
-        <strong data-tauri-drag-region>FileLane</strong>
-        {actions?.map((action) => (
-          <Fragment key={action.id}>{action.render()}</Fragment>
-        ))}
-      </div>
-      <div className="fl-workspace-switch" role="group" aria-label="工作空间">
-        {workspaces.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={(active ?? selected) === name}
-            onClick={() => {
-              setSelected(name);
-              onChange?.(name);
-            }}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-      {appWindow && (
-        <div className="fl-window-controls">
+    <>
+      <header className="fl-titlebar" data-tauri-drag-region>
+        <div className="fl-brand" data-tauri-drag-region>
+          <strong data-tauri-drag-region>FileLane</strong>
+          {actions?.map((action) => (
+            <Fragment key={action.id}>{action.render()}</Fragment>
+          ))}
           <button
             type="button"
-            title="最小化"
-            aria-label="最小化"
-            onClick={() => void appWindow.minimize()}
+            title="快捷键与工作流说明 (Ctrl+/)"
+            aria-label="快捷键与工作流说明"
+            aria-expanded={shortcutsOpen}
+            onClick={() => setShortcutsOpen((prev) => !prev)}
           >
-            <MinusIcon size={12} />
-          </button>
-          <button
-            type="button"
-            title={sizeLabel}
-            aria-label={sizeLabel}
-            onClick={() => void appWindow.toggleMaximize()}
-          >
-            {maximized ? <CopyIcon size={12} /> : <SquareIcon size={12} />}
-          </button>
-          <button
-            type="button"
-            title="关闭"
-            aria-label="关闭"
-            onClick={() => void appWindow.close()}
-          >
-            <XIcon size={12} />
+            <InfoIcon size={14} />
           </button>
         </div>
+        <div className="fl-workspace-switch" role="group" aria-label="工作空间">
+          {workspaces.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={(active ?? selected) === name}
+              onClick={() => {
+                setSelected(name);
+                onChange?.(name);
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        {appWindow && (
+          <div className="fl-window-controls">
+            <button
+              type="button"
+              title="最小化"
+              aria-label="最小化"
+              onClick={() => void appWindow.minimize()}
+            >
+              <MinusIcon size={12} />
+            </button>
+            <button
+              type="button"
+              title={sizeLabel}
+              aria-label={sizeLabel}
+              onClick={() => void appWindow.toggleMaximize()}
+            >
+              {maximized ? <CopyIcon size={12} /> : <SquareIcon size={12} />}
+            </button>
+            <button
+              type="button"
+              title="关闭"
+              aria-label="关闭"
+              onClick={() => void appWindow.close()}
+            >
+              <XIcon size={12} />
+            </button>
+          </div>
+        )}
+      </header>
+      {shortcutsOpen && (
+        <div
+          className="fl-modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShortcutsOpen(false);
+          }}
+        >
+          <div
+            ref={shortcutsModalRef}
+            className="fl-modal fl-shortcuts-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="快捷键与工作流说明"
+            tabIndex={-1}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setShortcutsOpen(false);
+              }
+            }}
+          >
+            <div className="fl-modal-header">
+              <h3 className="fl-modal-title">快捷键与工作流速查</h3>
+              <button
+                type="button"
+                className="fl-btn"
+                aria-label="关闭快捷键速查"
+                onClick={() => setShortcutsOpen(false)}
+              >
+                <XIcon size={14} />
+              </button>
+            </div>
+            <div className="fl-modal-body">
+              {SHORTCUT_GROUPS.map((group) => (
+                <section key={group.title} className="fl-shortcut-section">
+                  <h4 className="fl-section-heading">{group.title}</h4>
+                  <dl className="fl-shortcut-list">
+                    {group.rows.map(([keys, desc]) => (
+                      <div key={keys} className="fl-shortcut-row">
+                        <dt>
+                          <kbd>{keys}</kbd>
+                        </dt>
+                        <dd>{desc}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
-    </header>
+    </>
   );
 }

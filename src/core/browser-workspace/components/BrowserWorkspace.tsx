@@ -1,5 +1,5 @@
 import {
-  ClipboardIcon, CopyIcon, FolderKanbanIcon, FolderPlusIcon, PencilIcon, ScissorsIcon, TrashIcon,
+  ArchiveIcon, ClipboardIcon, CopyIcon, FileTextIcon, FolderKanbanIcon, FolderPlusIcon, PencilIcon, ScissorsIcon, TrashIcon, UndoIcon,
 } from '@shared/icons';
 import { EmbeddedWorkspace } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
@@ -9,11 +9,13 @@ import { copyFilePaths } from '../../file-tools/copyFilePaths';
 import { CommandMenu, RailToggle } from '../../shell/WorkspaceControls';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { FileTools } from '../../file-tools/FileTools';
+import { useExternalFileDrop } from '../../file-tools/externalDrop';
+import { getShelfItems, isShelfOpen, subscribeShelf, toggleShelfOpen } from '../../file-tools/shelf';
 import { useFileOperations } from '../../file-tools/useFileOperations';
 import { FileOperationsScope } from '../../file-tools/FileOperations';
 import { referencePathValid, type BrowserFolderReferenceTarget } from '../../shell/folderReference';
 import { resolveBrowserReferencePath } from '../logic/referencePath';
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { defaultNormalizePath, type FileBrowserItem } from '../../file-browser';
 import type { FrontendKernel } from '../../kernel/kernel';
@@ -21,10 +23,13 @@ import { getParentPath, loadProjects, type ProjectRecord } from '../../shell/pro
 import {
   addFavorite,
   addTabToPane,
+  closeOtherTabsInPane,
   closeTabInPane,
+  closeTabsToRightInPane,
   createFavoriteGroup,
   createInitialWorkspaceState,
   deleteFavoriteGroup,
+  duplicateTabInPane,
   getActiveTab,
   goBackPaneTab,
   goForwardPaneTab,
@@ -36,6 +41,7 @@ import {
   navigatePaneTab,
   renameFavorite,
   renameFavoriteGroup,
+  reorderTabInPane,
   saveBrowserWorkspaceState,
   swapPanes,
   switchTabInPane,
@@ -109,6 +115,9 @@ function BrowserWorkspaceView({
     systemClipboardHasFiles,
     refreshTick,
     bumpRefresh,
+    canUndo,
+    undoLabel,
+    handleUndo,
     handleQuickLook,
     handleOpenItem,
     handleRevealPath,
@@ -119,8 +128,17 @@ function BrowserWorkspaceView({
     handleTransferPaths,
     handlePaste,
     createFolder,
+    createFile,
   } = useFileOperations();
+  const shelfItems = useSyncExternalStore(subscribeShelf, getShelfItems, getShelfItems);
+  const shelfOpen = useSyncExternalStore(subscribeShelf, isShelfOpen, isShelfOpen);
   const [projects, setProjects] = useState<ProjectRecord[]>(() => loadProjects());
+  const [fileToolsRequest, setFileToolsRequest] = useState<{
+    op: 'rename';
+    paths: string[];
+    nonce: number;
+  } | null>(null);
+  const closedTabsRef = useRef<Array<{ paneId: PaneId; path: string }>>([]);
 
   // Per-pane selection tracking
   const [folderSummary, setFolderSummary] = useState(EMPTY_SUMMARY);
@@ -139,6 +157,7 @@ function BrowserWorkspaceView({
   } | null>(null);
   const [sidebarMenu, setSidebarMenu] = useState<BrowserContextMenuRequest | null>(null);
   const [favoriteManagerOpen, setFavoriteManagerOpen] = useState(false);
+  const [syncBrowse, setSyncBrowse] = useState(false);
 
   const centerRef = useRef<HTMLDivElement | null>(null);
   const draggingSplitRef = useRef(false);
@@ -301,6 +320,11 @@ function BrowserWorkspaceView({
   const oppositeTab = getActiveTab(ws.panes[oppositePaneId]);
   const activePath = activeTab.path;
   const activeScope = activeTab.id + '|' + defaultNormalizePath(activePath);
+  const matchedProject = useMemo(() => {
+    if (focused || !activePath) return null;
+    const key = defaultNormalizePath(activePath);
+    return projects.find((proj) => defaultNormalizePath(proj.rootPath) === key) ?? null;
+  }, [focused, activePath, projects]);
   // File commands must not act on a selection belonging to a previous tab/path.
   const activeSelection =
     selections[activePaneId].scope === activeScope
@@ -350,6 +374,17 @@ function BrowserWorkspaceView({
       };
     });
   }, []);
+
+  useExternalFileDrop(kernel.bridge.isTauri() && !focused, (paths, target) => {
+    if (target.kind === 'dir' && target.path) {
+      void handleTransferPaths(paths, target.path, 'copy');
+    } else if (target.kind === 'favorite') {
+      for (const p of paths) {
+        handleAddFavoriteToGroup(p, target.groupId);
+      }
+      kernel.ui.pushToast(`已将 ${paths.length} 项加入收藏夹`, 'success', 1400);
+    }
+  });
 
   const handleDeleteItems = useCallback(
     (items: readonly FileBrowserItem[], permanent = false) => {
@@ -494,8 +529,47 @@ function BrowserWorkspaceView({
         }
         onSwitchTab={(tabId) => setWs((prev) => switchTabInPane(prev, paneId, tabId))}
         onAddTab={(path) => setWs((prev) => addTabToPane(prev, paneId, path))}
-        onCloseTab={(tabId) => setWs((prev) => closeTabInPane(prev, paneId, tabId))}
-        onNavigate={(path) => setWs((prev) => navigatePaneTab(prev, paneId, path))}
+        onCloseTab={(tabId) =>
+          setWs((prev) => {
+            const tab = prev.panes[paneId].tabs.find((t) => t.id === tabId);
+            if (tab && prev.panes[paneId].tabs.length > 1) {
+              closedTabsRef.current = [{ paneId, path: tab.path }, ...closedTabsRef.current].slice(0, 20);
+            }
+            return closeTabInPane(prev, paneId, tabId);
+          })
+        }
+        onDuplicateTab={(tabId) => setWs((prev) => duplicateTabInPane(prev, paneId, tabId))}
+        onCloseOtherTabs={(tabId) => setWs((prev) => closeOtherTabsInPane(prev, paneId, tabId))}
+        onCloseTabsToRight={(tabId) => setWs((prev) => closeTabsToRightInPane(prev, paneId, tabId))}
+        onReorderTab={(fromId, toId) => setWs((prev) => reorderTabInPane(prev, paneId, fromId, toId))}
+        onUndo={() => void handleUndo()}
+        onBatchRename={(items) =>
+          setFileToolsRequest({
+            op: 'rename',
+            paths: items.map((it) => it.path),
+            nonce: Date.now(),
+          })
+        }
+        onNavigate={(path) =>
+          setWs((prev) => {
+            const curPath = getActiveTab(prev.panes[paneId]).path;
+            let next = navigatePaneTab(prev, paneId, path);
+            if (syncBrowse && isDual && curPath) {
+              const oppPath = getActiveTab(prev.panes[opp]).path;
+              const normCur = defaultNormalizePath(curPath);
+              const normNext = defaultNormalizePath(path);
+              if (oppPath && normNext.startsWith(`${normCur}/`)) {
+                const rel = path.slice(curPath.replace(/[\\/]+$/, '').length + 1);
+                const sep = oppPath.includes('\\') ? '\\' : '/';
+                next = navigatePaneTab(next, opp, `${oppPath.replace(/[\\/]+$/, '')}${sep}${rel}`);
+              } else if (oppPath && normCur === `${normNext}/${normCur.split('/').pop()}`) {
+                const oppParent = getParentPath(oppPath);
+                if (oppParent) next = navigatePaneTab(next, opp, oppParent);
+              }
+            }
+            return next;
+          })
+        }
         onGoBack={() => setWs((prev) => goBackPaneTab(prev, paneId))}
         onGoForward={() => setWs((prev) => goForwardPaneTab(prev, paneId))}
         onGoHistoryIndex={(idx) => setWs((prev) => goHistoryIndexPaneTab(prev, paneId, idx))}
@@ -540,8 +614,51 @@ function BrowserWorkspaceView({
       data-testid={focused ? 'focused-folder-browser' : 'browser-workspace'}
       data-browser-path={activePath}
       onKeyDown={(e) => {
+        const target = e.target as HTMLElement | null;
+        const isEditable =
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable);
+        if (!focused && !isEditable && (e.ctrlKey || e.metaKey) && !e.altKey) {
+          const k = e.key.toLowerCase();
+          if (k === 't' && !e.shiftKey) {
+            e.preventDefault();
+            setWs((prev) => addTabToPane(prev, activePaneId, activePath));
+            return;
+          }
+          if (k === 't' && e.shiftKey) {
+            const last = closedTabsRef.current.shift();
+            if (last) {
+              e.preventDefault();
+              setWs((prev) => addTabToPane(prev, last.paneId, last.path));
+            }
+            return;
+          }
+          if (k === 'w' && !e.shiftKey) {
+            const pane = ws.panes[activePaneId];
+            if (pane.tabs.length > 1) {
+              e.preventDefault();
+              const cur = getActiveTab(pane);
+              closedTabsRef.current = [{ paneId: activePaneId, path: cur.path }, ...closedTabsRef.current].slice(0, 20);
+              setWs((prev) => closeTabInPane(prev, activePaneId, cur.id));
+            }
+            return;
+          }
+          if (e.key === 'Tab') {
+            const pane = ws.panes[activePaneId];
+            if (pane.tabs.length > 1) {
+              e.preventDefault();
+              const idx = pane.tabs.findIndex((t) => t.id === pane.activeTabId);
+              const nextIdx = (idx + (e.shiftKey ? -1 : 1) + pane.tabs.length) % pane.tabs.length;
+              const nextTab = pane.tabs[nextIdx];
+              if (nextTab) setWs((prev) => switchTabInPane(prev, activePaneId, nextTab.id));
+            }
+            return;
+          }
+        }
         if (e.key === 'Tab' && isDual) {
-          const target = e.target as HTMLElement | null;
           if (
             target &&
             (target.tagName === 'INPUT' ||
@@ -609,6 +726,27 @@ function BrowserWorkspaceView({
                     <FolderPlusIcon size={13} />
                     新建文件夹
                   </button>
+                  <button
+                    type="button"
+                    className="fl-bw-btn"
+                    disabled={!activePath}
+                    onClick={() => createFile(activePath)}
+                    title="在当前目录新建文件"
+                  >
+                    <FileTextIcon size={13} />
+                    新建文件
+                  </button>
+                  <button
+                    type="button"
+                    className="fl-bw-btn"
+                    disabled={!canUndo}
+                    aria-label="撤销磁盘操作"
+                    onClick={() => void handleUndo()}
+                    title={canUndo ? `撤销：${undoLabel} (Ctrl+Z)` : '无可撤销的磁盘操作 (Ctrl+Z)'}
+                  >
+                    <UndoIcon size={13} />
+                    撤销
+                  </button>
                 </>
               )}
               {isDual && barDual ? (
@@ -647,6 +785,15 @@ function BrowserWorkspaceView({
                     title="将对侧栏同步为当前栏目录"
                   >
                     同步对侧
+                  </button>
+                  <button
+                    type="button"
+                    className="fl-bw-btn"
+                    aria-pressed={syncBrowse}
+                    onClick={() => setSyncBrowse((v) => !v)}
+                    title="开启后，左右栏按相对子目录同步进入/返回"
+                  >
+                    {syncBrowse ? '同步漫游：开' : '同步漫游：关'}
                   </button>
                 </CommandMenu>
               ) : null}
@@ -728,6 +875,7 @@ function BrowserWorkspaceView({
                     bridge={kernel.bridge}
                     state={kernel.state}
                     refresh={bumpRefresh}
+                    openRequest={fileToolsRequest}
                     paths={
                       activeSelection.items.length
                         ? activeSelection.items.map((it) => it.path)
@@ -783,15 +931,27 @@ function BrowserWorkspaceView({
                   ) : null}
                 </CommandMenu>
               )}
-              <RailToggle
+              <button
+                type="button"
                 className="fl-bw-btn"
-                side="right"
-                label="预览面板"
-                open={ws.previewOpen}
-                onToggle={() => setWs((prev) => ({ ...prev, previewOpen: !prev.previewOpen }))}
-              />
+                aria-pressed={shelfOpen}
+                onClick={toggleShelfOpen}
+                title="打开或收起跨工作区临时文件收集篮"
+              >
+                <ArchiveIcon size={13} />
+                {shelfItems.length > 0 ? `收集篮 (${shelfItems.length})` : '收集篮'}
+              </button>
             </div>
           </>
+        }
+        toolbarEnd={
+          <RailToggle
+            className="fl-bw-btn"
+            side="right"
+            label="预览面板"
+            open={ws.previewOpen}
+            onToggle={() => setWs((prev) => ({ ...prev, previewOpen: !prev.previewOpen }))}
+          />
         }
         left={
           !focused &&
@@ -843,6 +1003,21 @@ function BrowserWorkspaceView({
         center={
           <>
             <div className="fl-bw-center" ref={centerRef}>
+              {matchedProject && onPromoteToProject ? (
+                <div role="status" className="fl-bw-project-banner">
+                  <span className="fl-bw-project-banner-text">
+                    <FolderKanbanIcon size={14} />
+                    当前目录属于项目「{matchedProject.name}」
+                  </span>
+                  <button
+                    type="button"
+                    className="fl-bw-btn fl-bw-btn-accent"
+                    onClick={() => onPromoteToProject(matchedProject.rootPath)}
+                  >
+                    在项目画布中打开
+                  </button>
+                </div>
+              ) : null}
               {!focused && ws.layoutMode === 'columns' ? (
                 <MillerColumnsView
                   kernel={kernel}
@@ -881,6 +1056,16 @@ function BrowserWorkspaceView({
                   onCutItems={handleCutItems}
                   onPaste={handlePaste}
                   onDeleteItems={handleDeleteItems}
+                  onDropPaths={(sourcePaths, targetDir, mode) => {
+                    void handleTransferPaths(sourcePaths, targetDir, mode);
+                  }}
+                  onUndo={() => void handleUndo()}
+                  onSelectionChange={(ids, items) =>
+                    setSelections((prev) => ({
+                      ...prev,
+                      [activePaneId]: { ids, items, scope: activeScope },
+                    }))
+                  }
                   onRevealPath={handleRevealPath}
                   onOpenLocation={handleOpenLocation}
                   onNewFileCreated={handleNewFileCreated}
@@ -938,10 +1123,12 @@ function BrowserWorkspaceView({
                 currentPath={activePath}
                 selectedItems={activeSelection.items}
                 folderSummary={folderSummary}
+                matchedProject={matchedProject}
                 isDualMode={isDual}
                 onQuickLook={handleQuickLook}
                 onOpenItem={handleOpenItem}
                 onRevealPath={handleRevealPath}
+                onCopyPath={(p) => handleCopyPaths([], false, p)}
                 onRenameItem={(item) => setRenamingId(item.id)}
                 onDeleteItems={(items) => handleDeleteItems(items, false)}
                 onCopyItems={handleCopyItems}

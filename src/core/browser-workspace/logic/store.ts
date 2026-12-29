@@ -486,6 +486,66 @@ export function switchTabInPane(
   }));
 }
 
+export function duplicateTabInPane(
+  state: BrowserWorkspaceState,
+  paneId: PaneId,
+  tabId: string,
+): BrowserWorkspaceState {
+  return updatePane(state, paneId, (pane) => {
+    const src = pane.tabs.find((t) => t.id === tabId);
+    if (!src) return pane;
+    const copy = createDefaultTab(src.path);
+    const idx = pane.tabs.indexOf(src);
+    const tabs = [...pane.tabs];
+    tabs.splice(idx + 1, 0, { ...copy, viewMode: src.viewMode, sortBy: src.sortBy, sortDir: src.sortDir, groupBy: src.groupBy, zoom: src.zoom });
+    return { tabs, activeTabId: copy.id };
+  });
+}
+
+export function closeOtherTabsInPane(
+  state: BrowserWorkspaceState,
+  paneId: PaneId,
+  tabId: string,
+): BrowserWorkspaceState {
+  return updatePane(state, paneId, (pane) => {
+    const keep = pane.tabs.find((t) => t.id === tabId);
+    if (!keep || pane.tabs.length <= 1) return pane;
+    return { tabs: [keep], activeTabId: keep.id };
+  });
+}
+
+export function closeTabsToRightInPane(
+  state: BrowserWorkspaceState,
+  paneId: PaneId,
+  tabId: string,
+): BrowserWorkspaceState {
+  return updatePane(state, paneId, (pane) => {
+    const idx = pane.tabs.findIndex((t) => t.id === tabId);
+    if (idx < 0 || idx === pane.tabs.length - 1) return pane;
+    const tabs = pane.tabs.slice(0, idx + 1);
+    const activeTabId = tabs.some((t) => t.id === pane.activeTabId) ? pane.activeTabId : tabId;
+    return { tabs, activeTabId };
+  });
+}
+
+export function reorderTabInPane(
+  state: BrowserWorkspaceState,
+  paneId: PaneId,
+  fromTabId: string,
+  toTabId: string,
+): BrowserWorkspaceState {
+  if (fromTabId === toTabId) return state;
+  return updatePane(state, paneId, (pane) => {
+    const fromIdx = pane.tabs.findIndex((t) => t.id === fromTabId);
+    const toIdx = pane.tabs.findIndex((t) => t.id === toTabId);
+    if (fromIdx < 0 || toIdx < 0) return pane;
+    const tabs = [...pane.tabs];
+    const [moved] = tabs.splice(fromIdx, 1);
+    tabs.splice(toIdx, 0, moved!);
+    return { ...pane, tabs };
+  });
+}
+
 export function swapPanes(state: BrowserWorkspaceState): BrowserWorkspaceState {
   return {
     ...state,

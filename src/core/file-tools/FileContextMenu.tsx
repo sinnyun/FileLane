@@ -2,6 +2,7 @@ import { ArrowRightIcon, CheckIcon, ChevronRightIcon, ClipboardIcon, Columns2Ico
 import { menu, shortcuts } from '../services/filePreferences';
 import { syncDisk } from './sync';
 import { copyFilePaths } from './copyFilePaths';
+import { addToShelf } from './shelf';
 import './file-menu.css';
 import { openClassicNativeMenu } from './nativeMenu';
 import {
@@ -57,6 +58,13 @@ export interface FileContextMenuProps {
   onCutItems: (items: FileBrowserItem[]) => void;
   onPaste: (targetDir: string) => void;
   onCreateFolder: (parentPath: string) => void;
+  onCreateFile?: (parentPath: string) => void;
+  onZipItems?: (items: FileBrowserItem[]) => void;
+  onUnzipItem?: (item: FileBrowserItem) => void;
+  onOpenTerminal?: (dirPath: string) => void;
+  onGroupIntoFolder?: (items: FileBrowserItem[], parentPath: string) => void;
+  onUnwrapFolder?: (folderItem: FileBrowserItem) => void;
+  onBrowseArchive?: (item: FileBrowserItem) => void;
   onDeleteItems: (items: FileBrowserItem[], permanent: boolean) => void;
   onRevealPath: (path: string) => void;
   onOpenLocation?: (targetPath: string) => void;
@@ -516,6 +524,13 @@ function MenuSession(props: FileContextMenuProps) {
     onCutItems,
     onPaste,
     onCreateFolder,
+    onCreateFile,
+    onZipItems,
+    onUnzipItem,
+    onOpenTerminal,
+    onGroupIntoFolder,
+    onUnwrapFolder,
+    onBrowseArchive,
     onDeleteItems,
     onRevealPath,
     onOpenLocation,
@@ -1501,6 +1516,129 @@ function MenuSession(props: FileContextMenuProps) {
               </span>
             </button>
           ) : null}
+          {!readOnly && !isSidebarOne && onGroupIntoFolder && request.items.length > 0 && request.currentPath ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="fl-cm-item"
+              onClick={() => {
+                const list = request.items;
+                onClose();
+                onGroupIntoFolder(list, request.currentPath);
+              }}
+            >
+              <span className="fl-cm-item-main">
+                <span className="fl-cm-icon-slot">
+                  <FolderPlusIcon size={14} />
+                </span>
+                <span className="fl-cm-label">
+                  {request.items.length > 1 ? `将所选 ${request.items.length} 项放入新文件夹` : '放入新文件夹'}
+                </span>
+              </span>
+            </button>
+          ) : null}
+          {!readOnly && !isSidebarOne && singleDir && onUnwrapFolder ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="fl-cm-item"
+              onClick={() => {
+                onClose();
+                onUnwrapFolder(singleItem!);
+              }}
+            >
+              <span className="fl-cm-item-main">
+                <span className="fl-cm-icon-slot">
+                  <FolderOpenIcon size={14} />
+                </span>
+                <span className="fl-cm-label">提取内容到上一级</span>
+              </span>
+            </button>
+          ) : null}
+          {!isSidebarOne && request.items.length > 0 ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="fl-cm-item"
+              onClick={() => {
+                const list = request.items;
+                onClose();
+                addToShelf(
+                  list.map((it) => ({
+                    path: it.path,
+                    name: it.name,
+                    isDir: it.isDir,
+                    source: surface === 'canvas' ? 'project' : 'browse',
+                  })),
+                );
+                kernel.ui.pushToast(`已加入收集篮（${list.length} 项）`, 'success', 1200);
+              }}
+            >
+              <span className="fl-cm-item-main">
+                <span className="fl-cm-icon-slot">
+                  <PlusIcon size={14} />
+                </span>
+                <span className="fl-cm-label">
+                  {request.items.length > 1 ? `加入收集篮 (${request.items.length})` : '加入收集篮'}
+                </span>
+              </span>
+            </button>
+          ) : null}
+          {!readOnly && !isSidebarOne && onZipItems && request.items.length > 0 ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="fl-cm-item"
+              onClick={() => {
+                const list = request.items;
+                onClose();
+                onZipItems(list);
+              }}
+            >
+              <span className="fl-cm-item-main">
+                <span className="fl-cm-icon-slot" />
+                <span className="fl-cm-label">压缩为 ZIP</span>
+              </span>
+            </button>
+          ) : null}
+          {singleFile && /\.(zip|7z|rar)$/i.test(singleItem!.name) ? (
+            <>
+              {onBrowseArchive ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="fl-cm-item"
+                  onClick={() => {
+                    onClose();
+                    onBrowseArchive(singleItem!);
+                  }}
+                >
+                  <span className="fl-cm-item-main">
+                    <span className="fl-cm-icon-slot">
+                      <EyeIcon size={14} />
+                    </span>
+                    <span className="fl-cm-label">在 FileLane 中查看压缩包内容</span>
+                  </span>
+                </button>
+              ) : null}
+              {!readOnly && onUnzipItem && /\.zip$/i.test(singleItem!.name) ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="fl-cm-item"
+                  onClick={() => {
+                    onClose();
+                    onUnzipItem(singleItem!);
+                  }}
+                >
+                  <span className="fl-cm-item-main">
+                    <span className="fl-cm-icon-slot" />
+                    <span className="fl-cm-label">解压到同名文件夹</span>
+                  </span>
+                </button>
+              ) : null}
+            </>
+          ) : null}
           {menu.favorite.value && singleDir && onToggleFavorite ? (
             <button
               type="button"
@@ -1585,6 +1723,43 @@ function MenuSession(props: FileContextMenuProps) {
             </span>
             <span className="fl-cm-hint">{shortcuts.create.value === 'off' ? '' : shortcuts.create.value}</span>
           </button>
+          {onCreateFile ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="fl-cm-item"
+              disabled={readOnly || !request.currentPath}
+              onClick={() => {
+                onClose();
+                if (request.currentPath) onCreateFile(request.currentPath);
+              }}
+            >
+              <span className="fl-cm-item-main">
+                <span className="fl-cm-icon-slot">
+                  <PlusIcon size={14} />
+                </span>
+                <span className="fl-cm-label">新建文件</span>
+              </span>
+            </button>
+          ) : null}
+          {onOpenTerminal && request.currentPath ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="fl-cm-item"
+              onClick={() => {
+                onClose();
+                onOpenTerminal(request.currentPath);
+              }}
+            >
+              <span className="fl-cm-item-main">
+                <span className="fl-cm-icon-slot">
+                  <ExternalLinkIcon size={14} />
+                </span>
+                <span className="fl-cm-label">在此打开终端</span>
+              </span>
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"

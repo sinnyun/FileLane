@@ -43,6 +43,11 @@ export interface UseCanvasDragSyncParams {
   setGuides: Dispatch<SetStateAction<AssistGuide[]>>;
   setSelectedEdgeId: Dispatch<SetStateAction<string | null>>;
   setDropTargetFolderId: Dispatch<SetStateAction<string | null>>;
+  onRequestFolderTransfer?: (req: {
+    paths: string[];
+    targetDir: string;
+    execute: (op: 'copy' | 'move') => void;
+  }) => void;
 }
 
 function replacePreview(ref: MutableRefObject<DragPreview | null>, value: DragPreview | null) {
@@ -62,6 +67,7 @@ export function useCanvasDragSync({
   setGuides,
   setSelectedEdgeId,
   setDropTargetFolderId,
+  onRequestFolderTransfer,
 }: UseCanvasDragSyncParams) {
   const localPreview = useRef<DragPreview | null>(null);
   const previewRef = dragPreviewRef ?? localPreview;
@@ -653,10 +659,10 @@ export function useCanvasDragSync({
         });
 
         // Actually move local files on disk (or update simulated web index) when moved into another folder.
-        for (const op of moveOps) {
-          const verb = copy ? '复制' : '移动';
+        const runMoveOp = (op: (typeof moveOps)[number], isCopy: boolean) => {
+          const verb = isCopy ? '复制' : '移动';
           const moveTaskId = ctx.tasks.startTask({
-            category: copy ? 'copy' : 'move',
+            category: isCopy ? 'copy' : 'move',
             title: `${verb}文件 · ${op.title}`,
             detail: `${verb}至「${op.targetTitle}」`,
             total: 1,
@@ -664,8 +670,8 @@ export function useCanvasDragSync({
           const request = { sourcePath: op.sourcePath, targetDir: op.targetDir };
           const operation =
             ctx.bridge.isTauri() && /Win/i.test(navigator.platform)
-              ? canvasTransfer(ctx.bridge, ctx.tasks, moveTaskId, op.sourcePath, op.targetDir, copy)
-              : copy
+              ? canvasTransfer(ctx.bridge, ctx.tasks, moveTaskId, op.sourcePath, op.targetDir, isCopy)
+              : isCopy
                 ? ctx.bridge
                     .invoke('fs:copy-entry', request)
                     .then(({ newPath }) => ({ newPath, moved: true, simulated: false }))
@@ -677,7 +683,7 @@ export function useCanvasDragSync({
                 const refreshPatches: Array<{ id: string } & Partial<CanvasItem>> = [];
                 const current = latest.items.get(op.itemId);
                 const relations = new Map(latest.relations);
-                if (!copy && current?.sourcePath === op.sourcePath) {
+                if (!isCopy && current?.sourcePath === op.sourcePath) {
                   const linked = latest.items.has(op.targetFolderId);
                   refreshPatches.push({
                     id: current.id,
@@ -713,9 +719,6 @@ export function useCanvasDragSync({
                     }
                   }
                 }
-                // Bump `scanRevision` on both source and target folders (plus any
-                // folder pointing at the same directories) so lazy FolderNodes
-                // immediately re-fetch and remove the moved card from the old folder.
                 const oldDirNorm = parentDirOf(op.sourcePath);
                 const newDirNorm = normalizeDirPath(op.targetDir);
                 const foldersToRefresh = new Set<string>([op.targetFolderId]);
@@ -750,9 +753,9 @@ export function useCanvasDragSync({
                 }
                 ctx.canvasState.commitGraph({
                   patches: refreshPatches,
-                  ...(!copy ? { relations } : {}),
+                  ...(!isCopy ? { relations } : {}),
                 });
-                if (!copy)
+                if (!isCopy)
                   syncDisk(ctx.canvasState, [{ from: op.sourcePath, to: res.newPath }], [], true);
                 const detail = `已${verb}「${op.title}」至「${op.targetTitle}」${res.simulated ? '（网页模拟）' : ''}`;
                 ctx.tasks.completeTask(moveTaskId, detail);
@@ -767,6 +770,21 @@ export function useCanvasDragSync({
               ctx.tasks.failTask(moveTaskId, msg);
               ctx.ui.pushToast(`${verb}本地文件失败：${msg}`, 'error', 3400);
             });
+        };
+        if (moveOps.length > 0 && onRequestFolderTransfer) {
+          onRequestFolderTransfer({
+            paths: moveOps.map((op) => op.sourcePath),
+            targetDir: moveOps[0]!.targetDir,
+            execute: (chosenOp) => {
+              for (const op of moveOps) {
+                runMoveOp(op, chosenOp === 'copy');
+              }
+            },
+          });
+        } else {
+          for (const op of moveOps) {
+            runMoveOp(op, copy);
+          }
         }
       } else {
         ctx.emit('intent:move-items', { moves });
@@ -786,6 +804,7 @@ export function useCanvasDragSync({
       activeDragIdsRef,
       dragSnapCacheRef,
       setDropTargetFolderId,
+      onRequestFolderTransfer,
     ],
   );
 

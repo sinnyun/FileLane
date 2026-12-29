@@ -109,6 +109,55 @@ pub fn write_shared_mirror_prefix(prefix: &str) -> ToolResult<()> {
     Ok(())
 }
 
+/// Return the configured storage root for managed external apps, falling back
+/// to the default `%LOCALAPPDATA%\FileLane\tools` directory.
+pub fn read_apps_storage_dir() -> Result<PathBuf, String> {
+    let custom = read_tools_config()
+        .get("storageDir")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    if let Some(dir) = custom {
+        return Ok(dir);
+    }
+    managed_tools_dir()
+}
+
+/// Persist (or clear) the configured storage root in `tools/config.json`.
+pub fn write_apps_storage_dir(dir: Option<&str>) -> ToolResult<()> {
+    let trimmed = dir.map(str::trim).filter(|s| !s.is_empty()).map(ToOwned::to_owned);
+    update_tools_config(|map| match trimmed {
+        Some(value) => {
+            map.insert("storageDir".to_string(), Value::String(value));
+        }
+        None => {
+            map.remove("storageDir");
+        }
+    })?;
+    Ok(())
+}
+
+/// Extract a `.zip` archive to `dest_dir` using the built-in `tar.exe` utility.
+pub fn extract_zip_to_dir(zip_path: &Path, dest_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(dest_dir).map_err(|e| format!("创建解压目录失败：{e}"))?;
+    let mut cmd = Command::new("tar.exe");
+    cmd.arg("-xf")
+        .arg(zip_path)
+        .arg("-C")
+        .arg(dest_dir)
+        .stdin(std::process::Stdio::null());
+    hide_window(&mut cmd);
+    let output = cmd
+        .output()
+        .map_err(|e| format!("调用 tar.exe 解压压缩包失败：{e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("解压压缩包失败：{stderr}"));
+    }
+    Ok(())
+}
+
 /// Apply an optional GitHub mirror prefix: trailing `/` concatenates directly,
 /// otherwise inserts `/`.
 pub fn apply_mirror_prefix(raw_url: &str, mirror_prefix: &str) -> String {

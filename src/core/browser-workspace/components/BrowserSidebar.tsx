@@ -204,6 +204,8 @@ export const BrowserSidebar = memo(function BrowserSidebar({
       return (
         <div key={dir.path}>
           <div
+            data-drop-dir={dir.path}
+            data-drop-expand={!isExp ? 'true' : undefined}
             className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}
             style={{ paddingLeft: 8 + depth * 14 }}
           >
@@ -248,6 +250,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
     return (
       <div
         key={fav.path}
+        data-drop-dir={fav.path}
         className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}
         style={indented ? { paddingLeft: 18 } : undefined}
         draggable={Boolean(onMoveFavoriteToGroup)}
@@ -334,6 +337,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
                 <button
                   key={entry.id}
                   type="button"
+                  data-drop-dir={entry.path}
                   className={isActive ? 'fl-bw-quick-btn is-active' : 'fl-bw-quick-btn'}
                   title={entry.path}
                   aria-label={entry.label}
@@ -361,7 +365,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
         </section>
       ) : null}
 
-      <section className="fl-bw-sidebar-section" aria-label="收藏夹">
+      <section className="fl-bw-sidebar-section" aria-label="收藏夹" data-drop-fav="">
         <div className="fl-bw-sidebar-title">
           {sectionToggle('favorites', '收藏夹')}
           {(onCreateFavoriteGroup || onOpenFavoriteManager) ? (
@@ -456,6 +460,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
               return (
                 <div key={group.id} className="fl-bw-fav-group">
                   <div
+                    data-drop-fav={group.id}
                     className={
                       isDropTarget
                         ? 'fl-bw-fav-group-header is-drop-target'
@@ -609,7 +614,11 @@ export const BrowserSidebar = memo(function BrowserSidebar({
                     ].join('\n');
                     return (
                       <div key={drive.path}>
-                        <div className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}>
+                        <div
+                          data-drop-dir={drive.path}
+                          data-drop-expand={!isExp ? 'true' : undefined}
+                          className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}
+                        >
                           <button
                             type="button"
                             className="fl-bw-tree-caret"
@@ -663,7 +672,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
           {projects.slice(0, 8).map((proj) => {
             const isActive = defaultNormalizePath(proj.rootPath) === activeKey;
             return (
-              <div key={proj.id} className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}>
+              <div key={proj.id} data-drop-dir={proj.rootPath} className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}>
                 <button
                   type="button"
                   className="fl-bw-nav-item"
@@ -686,37 +695,47 @@ export const BrowserSidebar = memo(function BrowserSidebar({
         </section>
       ) : null}
 
-      {recents.length > 0 ? (
-        <section className="fl-bw-sidebar-section" aria-label="最近访问">
-          <div className="fl-bw-sidebar-title">
-            {sectionToggle('recents', '最近访问')}
-          </div>
-          <div className="fl-bw-section-items" hidden={collapsed.includes('recents')}>
-          {recents.slice(0, 8).map((recentPath) => {
-            const isActive = defaultNormalizePath(recentPath) === activeKey;
-            return (
-              <div key={recentPath} className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}>
-                <button
-                  type="button"
-                  className="fl-bw-nav-item"
-                  title={recentPath}
-                  onClick={() => onNavigate(recentPath)}
-                  onContextMenu={(e) => {
-                    if (!onPathContextMenu) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onPathContextMenu(recentPath, getPathLeaf(recentPath), e);
-                  }}
-                >
-                  <FolderIcon size={13} />
-                  <MiddleEllipsis className="truncate" text={getPathLeaf(recentPath)} title={recentPath} style={{flex:"1 1 0"}}/>
-                </button>
-              </div>
-            );
-          })}
-          </div>
-        </section>
-      ) : null}
+      {(() => {
+        const pinnedKeys = new Set([
+          ...projects.slice(0, 8).map((proj) => defaultNormalizePath(proj.rootPath)),
+          ...favorites.map((fav) => defaultNormalizePath(fav.path)),
+        ]);
+        const filteredRecents = recents
+          .filter((recentPath) => !pinnedKeys.has(defaultNormalizePath(recentPath)))
+          .slice(0, 6);
+        if (filteredRecents.length === 0) return null;
+        return (
+          <section className="fl-bw-sidebar-section" aria-label="最近访问">
+            <div className="fl-bw-sidebar-title">
+              {sectionToggle('recents', '最近访问')}
+            </div>
+            <div className="fl-bw-section-items" hidden={collapsed.includes('recents')}>
+            {filteredRecents.map((recentPath) => {
+              const isActive = defaultNormalizePath(recentPath) === activeKey;
+              return (
+                <div key={recentPath} data-drop-dir={recentPath} className={isActive ? 'fl-bw-nav-row is-active' : 'fl-bw-nav-row'}>
+                  <button
+                    type="button"
+                    className="fl-bw-nav-item"
+                    title={recentPath}
+                    onClick={() => onNavigate(recentPath)}
+                    onContextMenu={(e) => {
+                      if (!onPathContextMenu) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onPathContextMenu(recentPath, getPathLeaf(recentPath), e);
+                    }}
+                  >
+                    <FolderIcon size={13} />
+                    <MiddleEllipsis className="truncate" text={getPathLeaf(recentPath)} title={recentPath} style={{flex:"1 1 0"}}/>
+                  </button>
+                </div>
+              );
+            })}
+            </div>
+          </section>
+        );
+      })()}
     <WorkspaceOutlet region="left" /></aside>
   );
 });

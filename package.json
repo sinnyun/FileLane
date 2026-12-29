@@ -15,7 +15,6 @@
     "guard:plugins": "vitest run src/core/__tests__/architecture-guard.test.ts src/core/__tests__/cordis-guard.test.ts src/core/__tests__/cordis-runtime.test.ts",
     "build": "bun run guard:plugins && tsc -b && vite build",
     "build:app": "tauri build",
-    "build:app:debug": "tauri build --debug --no-bundle",
     "preview:web": "vite preview",
     "typecheck": "tsc -b",
     "lint": "oxlint --deny-warnings",

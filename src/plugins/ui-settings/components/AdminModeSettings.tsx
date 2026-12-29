@@ -50,7 +50,7 @@ export function AdminModeSettings({ ctx }: { ctx: Context }) {
         />
       </label>
       <p className="fl-settings-note">
-        默认关闭。此选项适用于整个 FileLane，不仅是项目库。保存后下次正常启动正式版生效，也可使用项目的 start-static.bat，不会立即重启程序。
+        默认关闭。此选项适用于整个 FileLane，不仅是项目库。保存后下次正常启动正式版生效，不会立即重启程序。
       </p>
       {!desktop ? (
         <p role="status">仅支持 Windows 桌面端。</p>
@@ -64,7 +64,7 @@ export function AdminModeSettings({ ctx }: { ctx: Context }) {
               ? !status.supported ? (status.unavailableReason || '当前位置不支持此设置。')
                 : status.enabled !== status.currentElevated
                   ? status.unavailableReason
-                    ? `启动偏好已保存：${status.enabled ? '管理员' : '普通'}模式 · 请使用正式版或 start-static.bat 重启生效`
+                    ? `启动偏好已保存：${status.enabled ? '管理员' : '普通'}模式 · 请使用正式版重启生效`
                     : `启动偏好已保存 · 待重启（下次以${status.enabled ? '管理员' : '普通'}身份启动）`
                   : `启动偏好：${status.enabled ? '管理员模式' : '普通模式'}`
               : '启动偏好暂不可用。请重新打开设置后重试。'}

@@ -1,3 +1,4 @@
+import { showDevMetrics } from '@core/shell/projectSettings';
 import type { LodSchedulerStats } from '../types';
 
 export interface LodStatusBadgeProps {
@@ -5,7 +6,8 @@ export interface LodStatusBadgeProps {
 }
 
 export function LodStatusBadge({ stats }: LodStatusBadgeProps) {
-  if (stats.indexedCount === 0 && stats.cacheSize === 0) {
+  const [showMetrics] = showDevMetrics.useValue();
+  if (!showMetrics || (stats.indexedCount === 0 && stats.cacheSize === 0)) {
     return null;
   }
   return (

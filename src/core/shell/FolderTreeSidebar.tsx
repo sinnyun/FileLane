@@ -23,14 +23,20 @@ export interface FolderTreeSidebarProps {
   onCollapseSubFolder: (subFolderId: string) => void;
 }
 
-const FORMAT_LEGEND = [
-  { label: 'PSD', color: '#004369' },
-  { label: 'PNG', color: '#1b6e4b' },
-  { label: 'JPG', color: '#8e4e0c' },
-  { label: 'DWG', color: '#5d5b7d' },
-  { label: 'PDF', color: '#ba1a1a' },
-  { label: 'MD', color: '#2e3039' },
-] as const;
+const STUDIO_FORMAT_COLORS: ReadonlyArray<{ label: string; exts: readonly string[]; color: string }> = [
+  { label: 'PSD/PSB', exts: ['psd', 'psb'], color: 'var(--fmt-psd, #2563eb)' },
+  { label: 'CDR', exts: ['cdr'], color: 'var(--fmt-cdr, #15803d)' },
+  { label: 'AI/EPS', exts: ['ai', 'eps', 'af', 'afdesign'], color: 'var(--fmt-ai, #c2410c)' },
+  { label: 'TIF/PNG', exts: ['tif', 'tiff', 'png'], color: 'var(--fmt-img, #7c3aed)' },
+  { label: 'JPG', exts: ['jpg', 'jpeg', 'webp'], color: '#b45309' },
+  { label: 'PDF', exts: ['pdf'], color: 'var(--fmt-pdf, #dc2626)' },
+  { label: 'ZIP/RAR', exts: ['zip', 'rar', '7z', 'zpaq'], color: 'var(--fmt-zip, #6d28d9)' },
+  { label: 'DOC/XLS', exts: ['xlsx', 'xls', 'csv', 'docx', 'doc', 'md'], color: 'var(--fmt-doc, #0f766e)' },
+];
+
+function isInternalHiddenFolder(name: string): boolean {
+  return name.startsWith('.');
+}
 
 const TREE_PAGE_LIMIT = 200;
 
@@ -42,7 +48,8 @@ function isFolderLike(item: CanvasItem | undefined): item is CanvasItem {
   return (
     item !== undefined &&
     (item.kind === 'folder' || item.kind === 'group') &&
-    item.metadata.swimlane !== true
+    item.metadata.swimlane !== true &&
+    !isInternalHiddenFolder(item.title)
   );
 }
 
@@ -622,12 +629,22 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
       <div className="fl-left-sidebar-legend" aria-label="格式色标图例">
         <div className="fl-legend-mini-title">格式色标</div>
         <div className="fl-legend-mini-grid">
-          {FORMAT_LEGEND.map((item) => (
-            <span key={item.label} className="fl-legend-mini-chip">
-              <i style={{ background: item.color }} />
-              {item.label}
-            </span>
-          ))}
+          {(() => {
+            const seen = new Set<string>();
+            for (const item of items.values()) {
+              const name = item.sourcePath || item.title;
+              const dot = name.lastIndexOf('.');
+              if (dot > 0) seen.add(name.slice(dot + 1).toLowerCase());
+            }
+            const matched = STUDIO_FORMAT_COLORS.filter((f) => f.exts.some((e) => seen.has(e)));
+            const list = matched.length > 0 ? matched : STUDIO_FORMAT_COLORS.slice(0, 6);
+            return list.map((item) => (
+              <span key={item.label} className="fl-legend-mini-chip">
+                <i style={{ background: item.color }} />
+                {item.label}
+              </span>
+            ));
+          })()}
         </div>
       </div>
     </aside>

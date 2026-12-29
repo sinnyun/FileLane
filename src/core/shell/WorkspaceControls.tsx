@@ -1,11 +1,14 @@
 import { ChevronDownIcon, PanelRightCloseIcon, PanelRightIcon } from '@shared/icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { showDevMetrics } from './projectSettings';
 import './WorkspaceControls.css';
 
 export function FrameInterval() {
+  const [visible] = showDevMetrics.useValue();
   const [ms, setMs] = useState<number>();
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
+    if (!visible) return;
     let start = 0,
       frames = 0,
       id = 0;
@@ -28,7 +31,8 @@ export function FrameInterval() {
       cancelAnimationFrame(id);
       document.removeEventListener('visibilitychange', reset);
     };
-  }, []);
+  }, [visible]);
+  if (!visible) return null;
   return (
     <span ref={ref} title="最近一秒的平均画面刷新间隔（毫秒/帧）">
       帧间隔 {ms?.toFixed(1) ?? '—'} ms

@@ -275,6 +275,7 @@ export const AddressBreadcrumbBar = memo(
                     <span key={`${seg.path}-${index}`} className="fl-fb-crumb-item">
                       <button
                         type="button"
+                        data-drop-dir={seg.path || undefined}
                         className={isLast ? 'fl-fb-crumb-btn is-current' : 'fl-fb-crumb-btn'}
                         onClick={(e) => {
                           e.stopPropagation();

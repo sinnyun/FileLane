@@ -1,10 +1,12 @@
 import { CanvasControls } from './CanvasControls';
-import { ChevronDownIcon, FolderPlusIcon, PlusIcon, SparklesIcon } from '@shared/icons';
+import { ChevronDownIcon, FolderPlusIcon, PlusIcon, SearchIcon, SparklesIcon } from '@shared/icons';
+import { CommandMenu } from '@core/shell/WorkspaceControls';
 import { flushSync } from 'react-dom';
 import { invalidateFolderPreviewForChanges } from '@core/file-browser';
 import { watchNotePaperSkin } from './notePaperSkin';
 import { NoteOverviewContext, NoteOverviewStore, noteHitId } from './noteOverviewStore';
 import { canDragToWindows, dragCanvasFiles } from '@core/file-tools/nativeDrag';
+import { useExternalFileDrop } from '@core/file-tools/externalDrop';
 import { isDiskEntry } from '@shared/diskEntry';
 import { mapNodeClass, settleIncidentPreview, type DragPreview } from './dragPreview';
 import * as prefs from '../settings';
@@ -100,6 +102,7 @@ import { folderFitTarget } from './folderBlankDrag';
 import { useOpenFolderInBrowser } from '@core/browser-workspace';
 import { FolderBrowserOverlay } from './FolderBrowserOverlay';
 import { isFocusedFolderCurrent, type FocusedFolderRequest } from '../logic/folderBrowserFocus';
+import { relinkPathPrefix } from '../logic/brokenLinkRelink';
 
 const DASHED_CONNECTION_STYLE = { strokeDasharray: CANVAS_EDGE_DASH_PATTERN };
 
@@ -115,16 +118,19 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   useEffect(()=>{
     const stage=containerRef.current;if(!stage)return;
     let previous='';
+    let previousTier='';
     const update=()=>{
       const z=ctx.canvasState.getState().viewport.zoom;
       const next=Number.isFinite(z)&&z>0?Math.max(1,Math.min(2.6,1/z)).toFixed(2):'1';
       if(previous!==next){previous=next;stage.style.setProperty('--fl-reference-ui',next);}
+      const tier=!Number.isFinite(z)?'balanced':z<0.65?'overview':z>=1.25?'detail':'balanced';
+      if(previousTier!==tier){previousTier=tier;stage.dataset.zoomTier=tier;}
     };
     update();const off=ctx.canvasState.subscribeViewport(update);
-    return()=>{off();stage.style.removeProperty('--fl-reference-ui');};
+    return()=>{off();stage.style.removeProperty('--fl-reference-ui');delete stage.dataset.zoomTier;};
   },[ctx]);
   const [noteOverview] = useState(() => new NoteOverviewStore());
-  const { fitView, fitBounds, screenToFlowPosition, getZoom } = useReactFlow<
+  const { fitView, fitBounds, screenToFlowPosition, getZoom, getViewport, setViewport } = useReactFlow<
     CanvasFlowNode,
     CanvasFlowEdge
   >();
@@ -431,6 +437,106 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const childDragCleanupRef = useRef<(() => void) | null>(null);
   const [rejection, setRejection] = useState<string | null>(null);
   const rejectionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [canvasSearchOpen, setCanvasSearchOpen] = useState(false);
+  const [canvasSearchQuery, setCanvasSearchQuery] = useState('');
+  const [canvasSearchIdx, setCanvasSearchIdx] = useState(0);
+  const [relinkOpen, setRelinkOpen] = useState(false);
+  const [relinkOld, setRelinkOld] = useState('');
+  const [relinkNew, setRelinkNew] = useState('');
+  const relinkPreview = useMemo(
+    () => (relinkOpen ? relinkPathPrefix(state.items, relinkOld, relinkNew) : []),
+    [relinkOpen, state.items, relinkOld, relinkNew],
+  );
+  const canvasSearchMatches = useMemo(() => {
+    if (!canvasSearchOpen) return [];
+    const q = canvasSearchQuery.trim().toLowerCase();
+    const all = Array.from(state.items.values());
+    if (!q) return all.slice(0, 20);
+    return all
+      .filter(
+        (it) =>
+          it.title.toLowerCase().includes(q) ||
+          (it.sourcePath ?? '').toLowerCase().includes(q) ||
+          String(it.metadata.content ?? '').toLowerCase().includes(q),
+      )
+      .slice(0, 30);
+  }, [canvasSearchOpen, canvasSearchQuery, state.items]);
+
+  const handleCanvasKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable || activeFocusedFolder) return;
+      const bookmarkKey = `filelane.cameraBookmarks.${state.rootPath ?? 'default'}`;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setCanvasSearchOpen(true);
+        setCanvasSearchIdx(0);
+        return;
+      }
+      if (/^[1-9]$/.test(e.key) && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        try {
+          const map = JSON.parse(localStorage.getItem(bookmarkKey) ?? '{}') as Record<
+            string,
+            { x: number; y: number; zoom: number }
+          >;
+          map[e.key] = getViewport();
+          localStorage.setItem(bookmarkKey, JSON.stringify(map));
+          ctx.ui.pushToast(`已保存镜头书签 ${e.key}`, 'info', 1200);
+        } catch {
+          // ignore storage errors
+        }
+        return;
+      }
+      if (
+        !canvasSearchOpen &&
+        !relinkOpen &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+        state.selection.size > 0
+      ) {
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const moves: Array<{ id: string; position: { x: number; y: number } }> = [];
+        for (const id of state.selection) {
+          const item = state.items.get(id);
+          if (!item || item.metadata.locked === true) continue;
+          moves.push({ id, position: { x: item.position.x + dx, y: item.position.y + dy } });
+        }
+        if (moves.length > 0) {
+          e.preventDefault();
+          ctx.emit('intent:move-items', { moves });
+        }
+        return;
+      }
+      if (/^[1-9]$/.test(e.key) && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        try {
+          const map = JSON.parse(localStorage.getItem(bookmarkKey) ?? '{}') as Record<
+            string,
+            { x: number; y: number; zoom: number }
+          >;
+          const vp = map[e.key];
+          if (vp) {
+            e.preventDefault();
+            void setViewport(vp, { duration: 220 });
+            ctx.ui.pushToast(`已跳转至镜头书签 ${e.key}`, 'info', 1200);
+          }
+        } catch {
+          // ignore storage errors
+        }
+      }
+    },
+    [activeFocusedFolder, canvasSearchOpen, relinkOpen, ctx, getViewport, setViewport, state.rootPath, state.selection, state.items],
+  );
 
   useEffect(() => {
     return () => {
@@ -683,6 +789,42 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     overlays,
   ]);
 
+  const [pendingNodeTransfer, setPendingNodeTransfer] = useState<{
+    paths: string[];
+    targetDir: string;
+    execute: (op: 'copy' | 'move') => void;
+  } | null>(null);
+
+  useExternalFileDrop(ctx.bridge.isTauri(), (paths, target, pos) => {
+    if (target.kind !== 'canvas') return;
+    const world = screenToFlowPosition(pos);
+    const created: CanvasItem[] = paths.map((rawPath, index) => {
+      const normalized = rawPath.replace(/\\/g, '/').replace(/\/+$/, '');
+      const title = normalized.split('/').pop() || rawPath;
+      const isImage = /\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i.test(title);
+      return {
+        id: `ext-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: isImage ? 'image' : 'file',
+        title,
+        sourcePath: rawPath,
+        archiveSource: null,
+        mimeType: null,
+        position: { x: Math.round(world.x + index * 28), y: Math.round(world.y + index * 28) },
+        size: { width: isImage ? 196 : 180, height: isImage ? 140 : 88 },
+        rotation: 0,
+        zIndex: 10,
+        parentGroupId: null,
+        displayUrl: null,
+        loadedLod: 'lod0',
+        metadata: { externalDrop: true },
+      };
+    });
+    if (created.length > 0) {
+      ctx.emit('intent:add-items', { items: created, select: true });
+      ctx.ui.pushToast(`已添加 ${created.length} 个文件引用到画布`, 'success', 1600);
+    }
+  });
+
   const { handleNodesChange, handleNodeDragStart, handleNodeDrag, handleNodeDragStop, handleConnect } =
     useCanvasDragSync({
       ctx,
@@ -697,6 +839,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       setGuides,
       setSelectedEdgeId,
       setDropTargetFolderId,
+      onRequestFolderTransfer: setPendingNodeTransfer,
     });
 
   const handleConnectStart: OnConnectStart = useCallback((_event, params) => {
@@ -1097,6 +1240,9 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         onPointerLeave={() => noteOverview.setHot('hover', null)}
         onFocusCapture={(e) => noteOverview.setHot('focus', noteHitId(e.target))}
         onBlurCapture={(e) => noteOverview.setHot('focus', noteHitId(e.relatedTarget))}
+        data-drop-canvas="true"
+        tabIndex={-1}
+        onKeyDown={handleCanvasKeyDown}
         data-isolated-lineage={(selectionHighlight && state.relations.size === 0 && overlays.lineage.active) || undefined}
         onDragOver={handleWorkspaceDragOver}
         onDrop={handleWorkspaceDrop}
@@ -1281,6 +1427,86 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 </button>
               </Panel>
             ) : null}
+            <Panel position="top-left" className="nodrag nopan" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="fl-btn"
+                title="搜索当前画布节点 / 便签 (Ctrl+F)"
+                onClick={() => {
+                  setCanvasSearchOpen(true);
+                  setCanvasSearchIdx(0);
+                }}
+              >
+                <SearchIcon size={13} />
+                搜节点
+              </button>
+              <CommandMenu label="镜头书签" popover>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 168, padding: 4 }}>
+                  {['1', '2', '3', '4', '5'].map((slot) => {
+                    const bookmarkKey = `filelane.cameraBookmarks.${state.rootPath ?? 'default'}`;
+                    return (
+                      <div key={slot} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 12 }}>
+                        <span>书签 {slot}</span>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="fl-btn"
+                            title={`保存当前视角到书签 ${slot} (Ctrl+Shift+${slot})`}
+                            onClick={() => {
+                              try {
+                                const map = JSON.parse(localStorage.getItem(bookmarkKey) ?? '{}') as Record<
+                                  string,
+                                  { x: number; y: number; zoom: number }
+                                >;
+                                map[slot] = getViewport();
+                                localStorage.setItem(bookmarkKey, JSON.stringify(map));
+                                ctx.ui.pushToast(`已保存镜头书签 ${slot}`, 'info', 1200);
+                              } catch {
+                                // ignore storage errors
+                              }
+                            }}
+                          >
+                            保存
+                          </button>
+                          <button
+                            type="button"
+                            className="fl-btn"
+                            title={`跳转到书签 ${slot} (Alt+${slot})`}
+                            onClick={() => {
+                              try {
+                                const map = JSON.parse(localStorage.getItem(bookmarkKey) ?? '{}') as Record<
+                                  string,
+                                  { x: number; y: number; zoom: number }
+                                >;
+                                const vp = map[slot];
+                                if (vp) {
+                                  void setViewport(vp, { duration: 220 });
+                                  ctx.ui.pushToast(`已跳转至镜头书签 ${slot}`, 'info', 1200);
+                                } else {
+                                  ctx.ui.pushToast(`书签 ${slot} 尚未保存`, 'warning', 1200);
+                                }
+                              } catch {
+                                // ignore storage errors
+                              }
+                            }}
+                          >
+                            跳转
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CommandMenu>
+              <button
+                type="button"
+                className="fl-btn"
+                title="批量替换画布节点旧盘符/路径前缀"
+                onClick={() => setRelinkOpen(true)}
+              >
+                路径修复
+              </button>
+            </Panel>
             <Panel position="top-right" className="fl-rf-legend nodrag nopan">
               <details>
                 <summary title="连线图例、智能路由与交互预设">
@@ -1420,6 +1646,25 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         {activeFocusedFolder?<FolderBrowserOverlay key={activeFocusedFolder.epoch+'|'+activeFocusedFolder.itemId+'|'+activeFocusedFolder.path}
           ctx={ctx} request={activeFocusedFolder} onClose={()=>setFocusedFolderBrowser(null)}/>:null}
         {gridTransfer ? <FolderGridTransfer request={gridTransfer} finish={finishGridTransfer}/> : null}
+        {pendingNodeTransfer ? (
+          <FolderGridTransfer
+            request={{
+              sourceId: '',
+              targetId: '',
+              sourceDir: '',
+              paths: pendingNodeTransfer.paths,
+              targetDir: pendingNodeTransfer.targetDir,
+              root: state.rootPath,
+              project: currentEpoch,
+              sourceCurrent: () => true,
+            }}
+            finish={(op) => {
+              const req = pendingNodeTransfer;
+              setPendingNodeTransfer(null);
+              if (op) req.execute(op);
+            }}
+          />
+        ) : null}
         {childDragGhost ? (
           <div
             className={
@@ -1452,6 +1697,153 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         {rejection ? (
           <div className="fl-rf-rejection" role="status" data-testid="connection-rejected">
             连接被拒绝：{rejection}
+          </div>
+        ) : null}
+        {relinkOpen ? (
+          <div
+            className="fl-bw-modal-backdrop nodrag nopan"
+            onClick={() => setRelinkOpen(false)}
+          >
+            <div
+              className="fl-bw-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="批量修复路径前缀"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Escape') setRelinkOpen(false);
+              }}
+            >
+              <h3>批量修复路径前缀</h3>
+              <label style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>
+                旧路径前缀
+                <input
+                  type="text"
+                  placeholder="例如 D:\素材"
+                  value={relinkOld}
+                  onChange={(e) => setRelinkOld(e.target.value)}
+                  style={{ width: '100%', marginTop: 4 }}
+                />
+              </label>
+              <label style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>
+                新路径前缀
+                <input
+                  type="text"
+                  placeholder="例如 E:\素材"
+                  value={relinkNew}
+                  onChange={(e) => setRelinkNew(e.target.value)}
+                  style={{ width: '100%', marginTop: 4 }}
+                />
+              </label>
+              <small>将更新 {relinkPreview.length} 个匹配节点</small>
+              <div className="fl-bw-modal-actions">
+                <button type="button" onClick={() => setRelinkOpen(false)}>
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="is-primary"
+                  disabled={relinkPreview.length === 0}
+                  onClick={() => {
+                    ctx.canvasState.commitGraph({ patches: relinkPreview });
+                    ctx.ui.pushToast(`已重定位 ${relinkPreview.length} 个节点路径`, 'success', 1800);
+                    setRelinkOpen(false);
+                  }}
+                >
+                  应用替换
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+        {canvasSearchOpen ? (
+          <div
+            role="dialog"
+            aria-label="画布节点搜索"
+            className="nodrag nopan"
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 50,
+              width: 'min(360px, 86vw)',
+              borderRadius: 8,
+              border: '1px solid var(--border, rgba(128,128,128,0.3))',
+              background: 'var(--card, #1e1e24)',
+              color: 'var(--foreground, #eee)',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
+              padding: 8,
+            }}
+          >
+            <input
+              autoFocus
+              type="search"
+              placeholder="搜索当前画布节点 / 便签… (Esc 关闭)"
+              value={canvasSearchQuery}
+              onChange={(e) => {
+                setCanvasSearchQuery(e.target.value);
+                setCanvasSearchIdx(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setCanvasSearchOpen(false);
+                } else if (e.key === 'ArrowDown' && canvasSearchMatches.length > 0) {
+                  e.preventDefault();
+                  setCanvasSearchIdx((prev) => (prev + 1) % canvasSearchMatches.length);
+                } else if (e.key === 'ArrowUp' && canvasSearchMatches.length > 0) {
+                  e.preventDefault();
+                  setCanvasSearchIdx(
+                    (prev) => (prev - 1 + canvasSearchMatches.length) % canvasSearchMatches.length,
+                  );
+                } else if (e.key === 'Enter' && canvasSearchMatches.length > 0) {
+                  const target = canvasSearchMatches[Math.min(canvasSearchIdx, canvasSearchMatches.length - 1)];
+                  if (target) {
+                    e.preventDefault();
+                    ctx.canvasState.setSelection([target.id], false);
+                    void fitView({ nodes: [{ id: target.id }], padding: 0.35, duration: 220 });
+                    setCanvasSearchOpen(false);
+                  }
+                }
+              }}
+              style={{ width: '100%', padding: '5px 8px', borderRadius: 4, fontSize: 12 }}
+            />
+            {canvasSearchMatches.length > 0 && (
+              <div style={{ maxHeight: 220, overflow: 'auto', marginTop: 6 }}>
+                {canvasSearchMatches.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      ctx.canvasState.setSelection([item.id], false);
+                      void fitView({ nodes: [{ id: item.id }], padding: 0.35, duration: 220 });
+                      setCanvasSearchOpen(false);
+                    }}
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '4px 6px',
+                      borderRadius: 4,
+                      fontSize: 12,
+                      background:
+                        idx === Math.min(canvasSearchIdx, canvasSearchMatches.length - 1)
+                          ? 'var(--accent, rgba(128,128,128,0.22))'
+                          : 'transparent',
+                    }}
+                  >
+                    <div className="truncate">{item.title}</div>
+                    {item.sourcePath && (
+                      <small className="truncate" style={{ display: 'block', opacity: 0.65 }}>
+                        {item.sourcePath}
+                      </small>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ) : null}
       </div>

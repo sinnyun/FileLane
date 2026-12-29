@@ -51,29 +51,66 @@
   --ring: #5b8cff;
   --radius: 0.5rem;
 
-  /* Canvas & FileLane semantic tokens */
+  /* Layer 1: Studio Primitive Palette (file formats & neutral scale) */
+  --fmt-psd: #2563eb;
+  --fmt-cdr: #15803d;
+  --fmt-ai: #c2410c;
+  --fmt-pdf: #dc2626;
+  --fmt-img: #7c3aed;
+  --fmt-zip: #6d28d9;
+  --fmt-doc: #0f766e;
+
+  /* Layer 2: Canvas & FileLane Semantic Tokens (dark default) */
   --fl-canvas-bg: #121316;
   --fl-canvas-dot: #262a34;
   --fl-node-bg: #1a1d24;
   --fl-node-border: #2b2f3a;
   --fl-bg: var(--background);
   --fl-surface: var(--card);
+  --fl-surface-content: var(--card);
   --fl-surface-elevated: var(--popover);
   --fl-border: var(--border);
-  --fl-border-strong: color-mix(in srgb, var(--border) 65%, var(--foreground) 35%);
+  --fl-border-control: color-mix(in srgb, var(--border) 62%, var(--foreground) 38%);
+  --fl-border-strong: color-mix(in srgb, var(--border) 58%, var(--foreground) 42%);
   --fl-text: var(--foreground);
   --fl-text-muted: var(--muted-foreground);
-  --fl-text-dim: color-mix(in srgb, var(--muted-foreground) 72%, var(--background) 28%);
+  --fl-text-dim: color-mix(in srgb, var(--muted-foreground) 80%, var(--background) 20%);
   --fl-accent: var(--primary);
-  --fl-accent-hover: color-mix(in srgb, var(--primary) 82%, #ffffff 18%);
+  --fl-accent-hover: color-mix(in srgb, var(--primary) 84%, #ffffff 16%);
   --fl-accent-soft: color-mix(in srgb, var(--primary) 18%, transparent);
   --fl-success: #34d399;
   --fl-danger: var(--destructive);
   --fl-warning: #fbbf24;
+
+  /* Layer 3: Shared Component & Operate Motion Tokens */
   --fl-radius: var(--radius);
   --fl-radius-sm: calc(var(--radius) - 2px);
+  --fl-btn-h: 28px;
+  --fl-toolbar-h: 38px;
+  --fl-statusbar-h: 26px;
+  --fl-space-1: 4px;
+  --fl-space-2: 8px;
+  --fl-space-3: 12px;
+  --fl-space-4: 16px;
+  --ux-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ux-spring: cubic-bezier(0.2, 0, 0, 1);
   --fl-font: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --fl-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Light-mode WCAG 2.1 AA semantic overrides (contrast >= 4.5:1 text, >= 3:1 UI) */
+:root[data-color-scheme='light'] {
+  --fl-surface: var(--muted);
+  --fl-surface-content: var(--card);
+  --fl-surface-elevated: var(--card);
+  --fl-border-control: var(--input);
+  --fl-border-strong: color-mix(in srgb, var(--border) 48%, var(--foreground) 52%);
+  --fl-text-dim: color-mix(in srgb, var(--muted-foreground) 88%, var(--foreground) 12%);
+  --fl-accent-hover: color-mix(in srgb, var(--primary) 84%, #000000 16%);
+  --fl-accent-soft: color-mix(in srgb, var(--primary) 12%, transparent);
+  --fl-success: #15803d;
+  --fl-warning: #b45309;
+  --fl-danger: #b91c1c;
 }
 
 @layer base {
@@ -95,5 +132,15 @@
     font-size: 13px;
     line-height: 1.4;
     overflow: hidden;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--fl-accent) 24%, transparent);
+    color: var(--fl-text);
+  }
+
+  :is(button, a, summary, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--fl-accent);
+    outline-offset: 2px;
   }
 }

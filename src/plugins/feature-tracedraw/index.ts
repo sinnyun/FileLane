@@ -1,5 +1,4 @@
 import type { FrontendPluginDefinition } from '@core/kernel/types';
-import { TraceDrawSettingsPanel } from './components/TraceDrawSettingsPanel';
 import { createTraceDrawClientService } from './logic/service';
 import { traceDrawManifest } from './manifest';
 
@@ -14,18 +13,6 @@ export const featureTraceDrawPlugin: FrontendPluginDefinition = {
         ctx.set('tracedraw', undefined);
       }
     });
-
-    if (ctx.bridge.isTauri()) {
-      ctx.effect(() =>
-        ctx.ui.registerSettings({
-          id: 'tracedraw-tool',
-          title: 'CDR / TraceDraw 工具',
-          keywords: ['CDR', 'TraceDraw', 'MCP', '矢量', '模板', '转曲'],
-          order: 46,
-          component: TraceDrawSettingsPanel,
-        }),
-      );
-    }
   },
 };
 

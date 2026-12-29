@@ -49,6 +49,7 @@ export const featureReviewDeckPlugin: FrontendPluginDefinition = {
         id: 'review-deck.toolbar',
         region: 'toolbar',
         workspaces: ['project'],
+        group: '工作室工具',
         order: 37,
         component: ({ ctx: innerCtx }) => ReviewDeckToolbarButton({ ctx: innerCtx }),
       }),

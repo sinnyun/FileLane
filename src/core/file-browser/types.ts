@@ -133,6 +133,9 @@ export interface FileBrowserViewProps {
 
   // File operations
   onRenameItem?: (item: FileBrowserItem, newName: string) => void | Promise<void>;
+  onBatchRename?: (items: FileBrowserItem[]) => void;
+  onUndo?: () => void;
+  onOpenFolderInNewTab?: (path: string) => void;
   renamingItemId?: string | null;
   onRenamingItemIdChange?: (id: string | null) => void;
   onDeleteItems?: (items: FileBrowserItem[], permanent: boolean) => void;
@@ -155,6 +158,7 @@ export interface FileBrowserViewProps {
   renderItemMeta?: (item: FileBrowserItem) => ReactNode;
 
   // Scroll & layout
+  onLoadMore?: () => void;
   resetKey?: string;
   showStatusBar?: boolean;
   showToolbar?: boolean;

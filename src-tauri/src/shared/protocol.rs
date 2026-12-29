@@ -22,6 +22,7 @@ pub mod commands {
     pub const HOST_CLOSE_QUICKLOOK: &str = "host:close-quicklook";
     pub const HOST_PICK_DIRECTORY: &str = "host:pick-directory";
     pub const HOST_LIST_QUICK_ACCESS: &str = "host:list-quick-access";
+    pub const APPS_MANAGE: &str = "apps:manage";
 
     pub const FS_SCAN_DIRECTORY: &str = "fs:scan-directory";
     pub const FS_CANCEL_SCAN: &str = "fs:cancel-scan";
@@ -107,6 +108,7 @@ pub mod events {
     pub const TRACEDRAW_PROGRESS: &str = "tracedraw:progress";
     pub const REVIEW_PROGRESS: &str = "review:progress";
     pub const ORDER_PROGRESS: &str = "order:progress";
+    pub const APPS_PROGRESS: &str = "apps:progress";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

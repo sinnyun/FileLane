@@ -75,6 +75,7 @@ function ScopedWorkingPane({
 
   return workingOpen ? <>
     <aside className="fl-working" data-working-folder={item.id} data-open="true"
+      data-empty={workingFiles.length === 0 ? 'true' : undefined}
       aria-label="焦点区" style={{'--fl-working-pane-height':`${actualHeight}px`} as CSSProperties}>
       <div className="fl-working-header">
         <span className="fl-working-dot" aria-hidden="true"/>

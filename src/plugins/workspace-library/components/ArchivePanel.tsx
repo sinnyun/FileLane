@@ -866,13 +866,21 @@ export function useArchive(
                 : ''}
             </small>
 
-            <div className={lockState === 'locked' ? 'lib-lock-banner is-locked' : 'lib-lock-banner'}>
+            <div
+              className={
+                lockState === 'locked'
+                  ? 'lib-lock-banner is-locked'
+                  : lockState === 'partial' || lockState === 'unknown'
+                    ? 'lib-lock-banner is-warning'
+                    : 'lib-lock-banner'
+              }
+            >
               <small>
                 <b>{{
                   locked: <><LockIcon size={14} /> NTFS 防删锁已开启</>,
                   unlocked: <><LockOpenIcon size={14} /> 归档未上防删锁</>,
                   partial: <><TriangleAlertIcon size={14} /> 防删锁只部分生效</>,
-                  unknown: '防删锁状态待核验',
+                  unknown: <><TriangleAlertIcon size={14} /> 防删锁状态待核验</>,
                   unsupported: '当前位置不支持防删锁',
                 }[lockState]}</b>
                 <br />
@@ -880,10 +888,21 @@ export function useArchive(
                   locked: '允许读取与同步上传，已保护的分卷不能被删除、修改或重命名。',
                   unlocked: '开启后可防止误删归档分卷。',
                   partial: '项目目录和分卷的权限不一致。可重新上锁，或在迁移前重新解除。',
-                  unknown: '尚未确认目录和全部分卷的权限；请勿据此迁移项目。',
+                  unknown: '尚未确认目录和全部分卷的权限；建议先核验后再迁移项目。',
                   unsupported: '请检查存储位置和文件系统。',
                 }[lockState]}
               </small>
+              {lockState === 'unknown' && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={store.busy || running}
+                  title="只读检测磁盘分卷与目录的 NTFS 权限状态，不修改任何文件"
+                  onClick={() => void store.update([p], true)}
+                >
+                  立即核验权限
+                </button>
+              )}
               {lockState !== 'unsupported' && <>
                 {lockState !== 'locked' && button('lock', [p])}
                 {lockState !== 'unlocked' && button('unlock', [p])}

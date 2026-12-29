@@ -28,6 +28,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
         id: 'public-archive.toolbar',
         region: 'toolbar',
         workspaces: ['browse', 'project'],
+        group: '工作室工具',
         order: 35,
         component: ({ ctx: innerCtx }) => PublicArchiveToolbarButton({ ctx: innerCtx }),
       }),

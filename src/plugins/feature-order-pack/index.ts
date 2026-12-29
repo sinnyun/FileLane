@@ -46,6 +46,7 @@ export const featureOrderPackPlugin: FrontendPluginDefinition = {
         id: 'order-pack.toolbar',
         region: 'toolbar',
         workspaces: ['project'],
+        group: '工作室工具',
         order: 38,
         component: ({ ctx: innerCtx }) => OrderPackToolbarButton({ ctx: innerCtx }),
       }),

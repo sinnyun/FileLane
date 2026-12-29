@@ -20,38 +20,175 @@ pub(super) fn created(host: &BackendKernel, p: &Path) {
 fn change(src: &Path, dst: &Path) -> Value {
     json!({"from":src,"to":dst})
 }
+fn unique_copy_path(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
+    let name_path = Path::new(name);
+    let stem = name_path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_string_lossy().into_owned());
+    let ext = name_path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let first = dir.join(format!("{stem} - 副本{ext}"));
+    if first.symlink_metadata().is_err() {
+        return first;
+    }
+    for n in 2..=9999 {
+        let candidate = dir.join(format!("{stem} - 副本 ({n}){ext}"));
+        if candidate.symlink_metadata().is_err() {
+            return candidate;
+        }
+    }
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    dir.join(format!("{stem} - 副本 ({nonce}){ext}"))
+}
+
+fn copy_entry_to(src: &Path, dst: &Path, j: &Arc<Job>) -> Result<()> {
+    j.check()?;
+    let meta = src.symlink_metadata().map_err(err)?;
+    if meta.is_file() {
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent).map_err(err)?;
+        }
+        fs::copy(src, dst).map_err(err)?;
+        return Ok(());
+    }
+    if meta.is_dir() {
+        fs::create_dir_all(dst).map_err(err)?;
+        for entry in fs::read_dir(src).map_err(err)? {
+            let entry = entry.map_err(err)?;
+            let child_src = entry.path();
+            let child_dst = dst.join(entry.file_name());
+            copy_entry_to(&child_src, &child_dst, j)?;
+        }
+        return Ok(());
+    }
+    Err("不支持复制此条目类型".into())
+}
+
+fn merge_dir(src: &Path, dst: &Path, copy: bool, j: &Arc<Job>) -> Result<()> {
+    j.check()?;
+    fs::create_dir_all(dst).map_err(err)?;
+    for entry in fs::read_dir(src).map_err(err)? {
+        let entry = entry.map_err(err)?;
+        let child_src = entry.path();
+        let child_dst = dst.join(entry.file_name());
+        let src_meta = child_src.symlink_metadata().map_err(err)?;
+        if src_meta.is_dir() {
+            if child_dst.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+                merge_dir(&child_src, &child_dst, copy, j)?;
+            } else if copy {
+                copy_entry_to(&child_src, &child_dst, j)?;
+            } else {
+                match fileops::rename_no_replace(&child_src, &child_dst) {
+                    Ok(()) => {}
+                    Err(_) => {
+                        copy_entry_to(&child_src, &child_dst, j)?;
+                        fs::remove_dir_all(&child_src).map_err(err)?;
+                    }
+                }
+            }
+        } else if src_meta.is_file() {
+            fs::copy(&child_src, &child_dst).map_err(err)?;
+            if !copy {
+                fs::remove_file(&child_src).map_err(err)?;
+            }
+        }
+    }
+    if !copy {
+        let _ = fs::remove_dir(src);
+    }
+    Ok(())
+}
+
 fn transfer(host: &BackendKernel, r: &Request, j: &Arc<Job>) -> Result<Value> {
     let src = r.path()?;
     let dir = &r.target;
     if !dir.is_absolute() || !dir.is_dir() {
         return Err("请选择有效目标目录".into());
     }
-    let dst = dir.join(src.file_name().ok_or("不能移动卷根目录")?);
+    let name = src.file_name().ok_or("不能移动卷根目录")?;
+    let dst = dir.join(name);
     let copy = r.mode == "copy";
     if !copy && r.mode != "move" {
         return Err("无效操作".into());
     }
     let input = src.symlink_metadata().map_err(err)?;
     let sources = &[src.to_owned()];
-    fileops::refuse_into_own_folder(sources, dir).map_err(err)?;
     let mut replace = false;
+    let final_dst = dst.clone();
     if let Ok(existing) = dst.symlink_metadata() {
         let same = src.canonicalize().map_err(err)? == dst.canonicalize().map_err(err)?
             || (src.components().next() == dst.components().next()
                 && rf_win::usn::file_id(src)
                     .is_some_and(|id| Some(id) == rf_win::usn::file_id(&dst)));
+        if (copy && same) || r.query == "keepBoth" {
+            let unique_dst = unique_copy_path(dir, name);
+            if copy {
+                copy_entry_to(src, &unique_dst, j)?;
+            } else {
+                match fileops::rename_no_replace(src, &unique_dst) {
+                    Ok(()) => {}
+                    Err(_) => {
+                        copy_entry_to(src, &unique_dst, j)?;
+                        if input.is_dir() {
+                            fs::remove_dir_all(src).map_err(err)?;
+                        } else {
+                            fs::remove_file(src).map_err(err)?;
+                        }
+                    }
+                }
+            }
+            created(host, &unique_dst);
+            if !copy {
+                update(host, src, FsChangeKind::Removed);
+            }
+            return Ok(
+                json!({"changed":true,"newPath":unique_dst,"changes":if copy{vec![]}else{vec![change(src,&unique_dst)]}}),
+            );
+        }
+        let can_merge = !same
+            && input.is_dir()
+            && existing.is_dir()
+            && (existing.file_attributes() | input.file_attributes()) & 0x400 == 0;
+        if r.query == "merge" && can_merge {
+            fileops::refuse_into_own_folder(sources, dir).map_err(err)?;
+            merge_dir(src, &dst, copy, j)?;
+            created(host, &dst);
+            if !copy {
+                update(host, src, FsChangeKind::Removed);
+            }
+            return Ok(
+                json!({"changed":true,"newPath":dst,"changes":if copy{vec![]}else{vec![change(src,&dst)]}}),
+            );
+        }
         let can_replace = !same
             && input.is_file()
             && existing.is_file()
             && (existing.file_attributes() | input.file_attributes()) & 0x400 == 0;
         if r.query != "replace" || !can_replace {
-            return Ok(json!({"conflict":true,"canReplace":can_replace,"text":dst}));
+            return Ok(json!({
+                "conflict": true,
+                "canReplace": can_replace,
+                "canMerge": can_merge,
+                "isDir": input.is_dir(),
+                "text": dst,
+                "srcSize": input.len(),
+                "dstSize": existing.len(),
+                "srcMtime": input.modified().ok().map(system_time_to_ms).unwrap_or(0),
+                "dstMtime": existing.modified().ok().map(system_time_to_ms).unwrap_or(0),
+            }));
         }
         replace = true;
     }
+    fileops::refuse_into_own_folder(sources, dir).map_err(err)?;
     let mut moved = false;
     if !copy && !replace {
-        match fileops::rename_no_replace(src, &dst) {
+        match fileops::rename_no_replace(src, &final_dst) {
             Ok(()) => moved = true,
             Err(e) if e.raw_os_error() == Some(17) => {}
             Err(e) => return Err(err(e)),
@@ -67,14 +204,16 @@ fn transfer(host: &BackendKernel, r: &Request, j: &Arc<Job>) -> Result<Value> {
             return Err("传输已取消或发生冲突，请检查目标".into());
         }
     }
-    if !dst.try_exists().map_err(err)? || (!copy && src.try_exists().map_err(err)?) {
+    if !final_dst.try_exists().map_err(err)? || (!copy && src.try_exists().map_err(err)?) {
         return Err("未完全传输，请检查源和目标目录".into());
     }
-    created(host, &dst);
+    created(host, &final_dst);
     if !copy {
         update(host, src, FsChangeKind::Removed)
     }
-    Ok(json!({"changed":true,"newPath":dst,"changes":if copy{vec![]}else{vec![change(src,&dst)]}}))
+    Ok(
+        json!({"changed":true,"newPath":final_dst,"changes":if copy{vec![]}else{vec![change(src,&final_dst)]}}),
+    )
 }
 fn category(p: &Path) -> String {
     let ext = p
@@ -190,6 +329,118 @@ fn plan(r: &Request) -> Result<Vec<PathBuf>> {
         .collect()
 }
 pub(super) fn run(host: &BackendKernel, r: &Request, j: &Arc<Job>) -> Result<Value> {
+    if r.op == "createFile" {
+        let dir = &r.target;
+        if !dir.is_absolute() || !dir.is_dir() {
+            return Err("请选择有效目标目录".into());
+        }
+        let name = r.query.trim();
+        rename::validate(name).map_err(|_| "文件名无效")?;
+        let mut dst = dir.join(name);
+        if dst.symlink_metadata().is_ok() {
+            if r.mode == "autoUnique" {
+                dst = unique_copy_path(dir, std::ffi::OsStr::new(name));
+            } else {
+                return Err(format!("目标已存在，未覆盖：{}", dst.display()));
+            }
+        }
+        fs::write(&dst, r.replace.as_bytes()).map_err(err)?;
+        created(host, &dst);
+        return Ok(json!({"changed":true,"newPath":dst,"text":dst}));
+    }
+    if r.op == "zip" {
+        let first = r.path()?;
+        let parent = first.parent().ok_or("无法确定父目录")?;
+        let names: Vec<String> = r
+            .paths
+            .iter()
+            .map(|p| {
+                if p.parent() != Some(parent) {
+                    return Err("仅支持压缩同一目录下的条目".into());
+                }
+                p.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .ok_or_else(|| "无效条目名".into())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let base_name = if r.paths.len() == 1 {
+            format!(
+                "{}.zip",
+                first
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            )
+        } else {
+            "归档.zip".into()
+        };
+        let mut out_zip = parent.join(&base_name);
+        if out_zip.symlink_metadata().is_ok() {
+            out_zip = unique_copy_path(parent, std::ffi::OsStr::new(&base_name));
+        }
+        let mut cmd = std::process::Command::new("tar.exe");
+        cmd.arg("-a").arg("-c").arg("-f").arg(&out_zip).arg("-C").arg(parent);
+        for n in &names {
+            cmd.arg(n);
+        }
+        let output = cmd.output().map_err(|e| format!("无法调用 tar.exe：{e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("压缩失败：{stderr}"));
+        }
+        created(host, &out_zip);
+        return Ok(json!({"changed":true,"newPath":out_zip,"text":out_zip}));
+    }
+    if r.op == "unzip" {
+        let archive = r.path()?;
+        let parent = archive.parent().ok_or("无法确定父目录")?;
+        let stem = archive
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "解压".into());
+        let mut dest = parent.join(&stem);
+        if dest.symlink_metadata().is_ok() {
+            dest = unique_copy_path(parent, std::ffi::OsStr::new(&stem));
+        }
+        fs::create_dir_all(&dest).map_err(err)?;
+        let output = std::process::Command::new("tar.exe")
+            .arg("-x")
+            .arg("-f")
+            .arg(archive)
+            .arg("-C")
+            .arg(&dest)
+            .output()
+            .map_err(|e| format!("无法调用 tar.exe：{e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("解压失败：{stderr}"));
+        }
+        created(host, &dest);
+        return Ok(json!({"changed":true,"newPath":dest,"text":dest}));
+    }
+    if r.op == "openTerminal" {
+        let dir = if !r.target.as_os_str().is_empty() {
+            r.target.as_path()
+        } else {
+            r.path()?
+        };
+        if !dir.is_dir() {
+            return Err("目录不存在".into());
+        }
+        let wt = std::process::Command::new("wt.exe")
+            .arg("-d")
+            .arg(dir)
+            .spawn();
+        if wt.is_err() {
+            let escaped = dir.display().to_string().replace('\'', "''");
+            std::process::Command::new("powershell.exe")
+                .args(["-NoExit", "-Command", &format!("Set-Location -LiteralPath '{escaped}'")])
+                .spawn()
+                .map_err(|e| format!("打开终端失败：{e}"))?;
+        }
+        return Ok(json!({"text":"已打开终端"}));
+    }
     if r.op == "transfer" {
         return transfer(host, r, j);
     }
@@ -340,4 +591,68 @@ pub(super) fn run(host: &BackendKernel, r: &Request, j: &Arc<Job>) -> Result<Val
     Ok(
         json!({"changed":!changes.is_empty(),"changes":changes,"text":format!("已变更 {} 项\n{}",changes.len(),errors.join("\n"))}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "filelane-mut-test-{}-{}",
+            label,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn unique_copy_path_increments_suffix() {
+        let dir = temp_dir("unique");
+        let orig = dir.join("report.txt");
+        fs::write(&orig, "v1").unwrap();
+        let c1 = unique_copy_path(&dir, OsStr::new("report.txt"));
+        assert_eq!(c1.file_name().unwrap(), "report - 副本.txt");
+        fs::write(&c1, "v2").unwrap();
+        let c2 = unique_copy_path(&dir, OsStr::new("report.txt"));
+        assert_eq!(c2.file_name().unwrap(), "report - 副本 (2).txt");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_dir_combines_files_and_subfolders() {
+        let root = temp_dir("merge");
+        let src = root.join("src");
+        let dst = root.join("dst");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::create_dir_all(dst.join("sub")).unwrap();
+        fs::write(src.join("a.txt"), "new-a").unwrap();
+        fs::write(src.join("sub/b.txt"), "from-src").unwrap();
+        fs::write(dst.join("c.txt"), "keep-c").unwrap();
+        let job = Arc::new(Job::default());
+        merge_dir(&src, &dst, false, &job).unwrap();
+        assert_eq!(fs::read_to_string(dst.join("a.txt")).unwrap(), "new-a");
+        assert_eq!(fs::read_to_string(dst.join("sub/b.txt")).unwrap(), "from-src");
+        assert_eq!(fs::read_to_string(dst.join("c.txt")).unwrap(), "keep-c");
+        assert!(!src.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn create_file_writes_content_and_supports_auto_unique() {
+        let dir = temp_dir("create-file");
+        let name = "note.txt";
+        let first = dir.join(name);
+        fs::write(&first, "hello").unwrap();
+        let next = unique_copy_path(&dir, OsStr::new(name));
+        assert_eq!(next.file_name().unwrap(), "note - 副本.txt");
+        fs::write(&next, "world").unwrap();
+        assert_eq!(fs::read_to_string(&next).unwrap(), "world");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

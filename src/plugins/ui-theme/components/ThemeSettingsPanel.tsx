@@ -87,7 +87,7 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
                 }
               >
                 <span
-                  className="h-3 w-3 shrink-0 rounded-full border border-border"
+                  className="h-3 w-3 shrink-0 rounded-full border border-[var(--fl-border-control)]"
                   style={{ background: preset.tokens.background }}
                 />
                 <span className="truncate">{preset.label}</span>

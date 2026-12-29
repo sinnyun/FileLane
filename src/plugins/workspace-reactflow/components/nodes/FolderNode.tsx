@@ -1087,7 +1087,6 @@ export const FolderNode = memo(function FolderNode({
             </span>
           )}
           {progress}
-          {button}
           {badge ? (
             <span
               className="fl-rf-folder-tile-badge"
@@ -1104,6 +1103,7 @@ export const FolderNode = memo(function FolderNode({
           </div>
         </div>
         <MiddleEllipsis className="fl-rf-folder-tile-name" text={child.title}/>
+        {button ? <div className="fl-rf-folder-tile-footer">{button}</div> : null}
       </div>
     );
   };

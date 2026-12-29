@@ -1,6 +1,9 @@
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { BridgeService } from '../services/bridge.service';
 import type { TaskService } from '../services/task.service';
+import type { ConflictChoice, ConflictInfo } from './TransferConflictDialog';
+
+export type { ConflictChoice, ConflictInfo };
 
 export async function transferFile(
   bridge: BridgeService,
@@ -9,16 +12,42 @@ export async function transferFile(
   target: string,
   mode: 'copy' | 'move',
   cancelled: () => boolean,
+  resolveConflict?: (info: ConflictInfo) => Promise<ConflictChoice>,
+  remainingCount = 0,
 ) {
   const req = { op: 'transfer' as const, paths: [path], target, mode, job };
   let res = await bridge.invoke(IPC_COMMANDS.FS_TOOLS, req);
-  if (
-    res.conflict &&
-    res.canReplace &&
-    !cancelled() &&
-    window.confirm('已存在同名文件，是否覆盖目标文件？取消将跳过此项。\n' + res.text)
-  ) {
-    res = await bridge.invoke(IPC_COMMANDS.FS_TOOLS, { ...req, query: 'replace' });
+  if (res.conflict && !cancelled()) {
+    const info: ConflictInfo = {
+      targetPath: res.text ?? target,
+      canReplace: Boolean(res.canReplace),
+      canMerge: Boolean(res.canMerge),
+      isDir: Boolean(res.isDir),
+      srcSize: res.srcSize,
+      dstSize: res.dstSize,
+      srcMtime: res.srcMtime,
+      dstMtime: res.dstMtime,
+      remainingCount,
+    };
+    let choice: ConflictChoice = 'skip';
+    if (resolveConflict) {
+      choice = await resolveConflict(info);
+    } else if (
+      info.canReplace &&
+      window.confirm('已存在同名文件，是否覆盖目标文件？取消将跳过此项。\n' + info.targetPath)
+    ) {
+      choice = 'replace';
+    }
+    if (choice === 'cancel') {
+      throw new DOMException('已取消', 'AbortError');
+    }
+    if (choice === 'replace' && info.canReplace) {
+      res = await bridge.invoke(IPC_COMMANDS.FS_TOOLS, { ...req, query: 'replace' });
+    } else if (choice === 'merge' && info.canMerge) {
+      res = await bridge.invoke(IPC_COMMANDS.FS_TOOLS, { ...req, query: 'merge' });
+    } else if (choice === 'keepBoth') {
+      res = await bridge.invoke(IPC_COMMANDS.FS_TOOLS, { ...req, query: 'keepBoth' });
+    }
   }
   if (res.conflict) throw new Error('同名冲突，已跳过');
   return res;

@@ -26,6 +26,8 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
   const windows = ctx.bridge.isTauri() && navigator.userAgent.includes('Windows');
   const [scope, setScope] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const [result, setResult] = useState<{
     query: string;
     scope: string | null;
@@ -101,6 +103,32 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
     getPhotoWallController(ctx)?.setSearchOpen(false);
   }, [ctx]);
 
+  const browseParent = useCallback(
+    (entry: IndexedEntrySummary) => {
+      const normalized = entry.path.replace(/\\/g, '/').replace(/\/+$/, '');
+      const idx = normalized.lastIndexOf('/');
+      const parent = idx > 0 ? normalized.slice(0, idx) : entry.path;
+      ctx.emit('nav:open-browse', { path: parent, newTab: true });
+      closeModal();
+    },
+    [ctx, closeModal],
+  );
+
+  const openEntryDefault = useCallback(
+    (entry: IndexedEntrySummary) => {
+      void ctx.bridge.invoke('fs:open-entry', { path: entry.path }).catch(() => {});
+      closeModal();
+    },
+    [ctx, closeModal],
+  );
+
+  const clampedActive = entries.length > 0 ? Math.min(activeIndex, entries.length - 1) : 0;
+
+  useEffect(() => {
+    const btn = listRef.current?.querySelector<HTMLElement>(`[data-omni-idx="${clampedActive}"]`);
+    btn?.scrollIntoView?.({ block: 'nearest' });
+  }, [clampedActive]);
+
   const focusEntry = useCallback(
     (entry: IndexedEntrySummary) => {
       const state = ctx.canvasState.getState();
@@ -162,16 +190,25 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
+              setActiveIndex(0);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.preventDefault();
                 closeModal();
+              } else if (e.key === 'ArrowDown' && entries.length > 0) {
+                e.preventDefault();
+                setActiveIndex((prev) => (prev + 1) % entries.length);
+              } else if (e.key === 'ArrowUp' && entries.length > 0) {
+                e.preventDefault();
+                setActiveIndex((prev) => (prev - 1 + entries.length) % entries.length);
               } else if (e.key === 'Enter' && entries.length > 0) {
-                const first = entries[0];
-                if (first) {
+                const picked = entries[clampedActive] ?? entries[0];
+                if (picked) {
                   e.preventDefault();
-                  focusEntry(first);
+                  if (e.altKey) browseParent(picked);
+                  else if (e.ctrlKey || e.metaKey) openEntryDefault(picked);
+                  else focusEntry(picked);
                 }
               }
             }}
@@ -232,7 +269,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
           <span>{loading ? '搜索中…' : `${elapsedMs.toFixed(1)} ms`}</span>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-1.5">
+        <div ref={listRef} className="flex-1 overflow-y-auto p-1.5">
           {error ? (
             <div className="p-3.5 text-[13px] text-destructive">{error}</div>
           ) : entries.length === 0 ? (
@@ -244,20 +281,44 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
                   : '未找到匹配的条目。'}
             </div>
           ) : (
-            entries.map((entry) => (
-              <button
+            entries.map((entry, idx) => (
+              <div
                 key={entry.id}
-                type="button"
-                onClick={() => {
-                  focusEntry(entry);
-                }}
-                className="flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-foreground transition-colors hover:bg-accent"
+                data-omni-idx={idx}
+                className={[
+                  'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 transition-colors hover:bg-accent',
+                  idx === clampedActive ? 'bg-accent' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
               >
-                <span className="text-[13px] font-medium">{entry.name}</span>
-                <span className="max-w-full truncate text-[11px] text-muted-foreground">
-                  {entry.path}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => focusEntry(entry)}
+                  className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 border-0 bg-transparent p-0 text-left text-foreground"
+                >
+                  <span className="text-[13px] font-medium">{entry.name}</span>
+                  <span className="max-w-full truncate text-[11px] text-muted-foreground">
+                    {entry.path}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => browseParent(entry)}
+                  title="在浏览中定位所在目录 (Alt+Enter)"
+                  className="cursor-pointer rounded border border-border bg-transparent px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  浏览定位
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openEntryDefault(entry)}
+                  title="默认程序打开 (Ctrl+Enter)"
+                  className="cursor-pointer rounded border border-border bg-transparent px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  打开
+                </button>
+              </div>
             ))
           )}
         </div>

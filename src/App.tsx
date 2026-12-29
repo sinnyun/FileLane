@@ -5,7 +5,7 @@ import { FALLBACK_WORKSPACE_ID } from '@core/services/workspace.service';
 import { createElement, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppShell, BrowserWorkspace, FrontendKernel } from '@core/index';
 import type { BrowserFolderReferenceTarget } from '@core/shell/folderReference';
-import { projectTree, projectSidebar } from '@core/shell/projectSettings';
+import { projectTree, projectSidebar, showDevMetrics } from '@core/shell/projectSettings';
 import { PluginManagerModal } from '@core/shell/PluginManagerModal';
 import { TitleBar } from '@core/shell/TitleBar';
 import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
@@ -38,6 +38,7 @@ export function App() {
         fields: [
           projectTree,
           projectSidebar,
+          showDevMetrics,
           {
             type: 'select',
             label: '工作区引擎',
@@ -119,6 +120,40 @@ export function App() {
     },
     [switchWorkspace],
   );
+
+  useEffect(() => {
+    const offBrowse = kernel.ctx.on('nav:open-browse', ({ path, newTab }) => {
+      handleOpenInBrowse(path, Boolean(newTab));
+    });
+    const offProject = kernel.ctx.on('nav:open-project', ({ path }) => {
+      handlePromoteToProject(path);
+    });
+    const disposers = [
+      kernel.ui.registerCommand({
+        id: 'workspace.switch-browse',
+        label: '切换到浏览工作空间',
+        matches: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '1',
+        execute: () => switchWorkspace('browse'),
+      }),
+      kernel.ui.registerCommand({
+        id: 'workspace.switch-project',
+        label: '切换到项目工作空间',
+        matches: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '2',
+        execute: () => switchWorkspace('project'),
+      }),
+      kernel.ui.registerCommand({
+        id: 'workspace.switch-library',
+        label: '切换到项目库工作空间',
+        matches: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '3',
+        execute: () => switchWorkspace('library'),
+      }),
+    ];
+    return () => {
+      offBrowse();
+      offProject();
+      for (const dispose of disposers) dispose();
+    };
+  }, [kernel, handleOpenInBrowse, handlePromoteToProject, switchWorkspace]);
 
   const views: Record<WorkspaceId, React.ReactNode> = {
     browse: (

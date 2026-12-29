@@ -64,6 +64,7 @@ declare module 'cordis' {
     'tracedraw:progress': (payload: IpcEventMap['tracedraw:progress']) => void;
     'review:progress': (payload: IpcEventMap['review:progress']) => void;
     'order:progress': (payload: IpcEventMap['order:progress']) => void;
+    'apps:progress': (payload: IpcEventMap['apps:progress']) => void;
     'canvas:items-added': (payload: FrontendEventMap['canvas:items-added']) => void;
     'canvas:items-updated': (payload: FrontendEventMap['canvas:items-updated']) => void;
     'canvas:items-removed': (payload: FrontendEventMap['canvas:items-removed']) => void;
@@ -72,6 +73,8 @@ declare module 'cordis' {
     'canvas:drag-positions': (payload: FrontendEventMap['canvas:drag-positions']) => void;
     'viewport:changed': (payload: FrontendEventMap['viewport:changed']) => void;
     'workspace:switched': (payload: FrontendEventMap['workspace:switched']) => void;
+    'nav:open-browse': (payload: FrontendEventMap['nav:open-browse']) => void;
+    'nav:open-project': (payload: FrontendEventMap['nav:open-project']) => void;
     'intent:move-items': (payload: FrontendEventMap['intent:move-items']) => void;
     'intent:resize-items': (payload: FrontendEventMap['intent:resize-items']) => void;
     'intent:connect-items': (payload: FrontendEventMap['intent:connect-items']) => void;

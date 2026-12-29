@@ -1,12 +1,13 @@
 .fl-library {
   display: flex;
+  flex-direction: column;
   height: 100%;
   position: relative;
-  padding-bottom: 34px;
   box-sizing: border-box;
   background: var(--fl-bg);
   color: var(--fl-text);
   font-size: 13px;
+  overflow: hidden;
   & * {
     box-sizing: border-box;
   }
@@ -16,7 +17,7 @@
     padding: 12px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     overflow: auto;
   }
   & main {
@@ -27,15 +28,15 @@
   }
   & aside {
     background: var(--fl-surface);
-    width: var(--fl-size-left, clamp(180px, 18vw, 280px));
+    width: var(--fl-size-left, clamp(190px, 18vw, 270px));
     border-right: 1px solid var(--fl-border);
     overflow-wrap: anywhere;
   }
   & aside.lib-right {
-    width: var(--fl-size-right, clamp(248px, 22vw, 320px));
+    width: var(--fl-size-right, clamp(256px, 22vw, 320px));
     border-left: 1px solid var(--fl-border);
     border-right: none;
-    gap: 9px;
+    gap: 10px;
   }
   & aside > * {
     flex-shrink: 0;
@@ -92,6 +93,16 @@
   }
   & button[aria-pressed='true'],
   & button.primary {
+    background: var(--fl-accent);
+    color: var(--primary-foreground, #ffffff);
+    border-color: var(--fl-accent);
+    font-weight: 600;
+  }
+  & button.primary:hover:not(:disabled) {
+    background: var(--fl-accent-hover);
+    border-color: var(--fl-accent-hover);
+  }
+  & button[aria-pressed='true']:not(.primary) {
     background: var(--fl-accent-soft);
     color: var(--fl-accent);
     border-color: var(--fl-accent);
@@ -299,19 +310,14 @@
   }
 }
 @media (max-width: 800px) {
-  .fl-library main > .lib-row:first-child {
-    anchor-name: --library-toolbar;
-  }
   .fl-library aside.lib-right {
     position: absolute;
-    position-anchor: --library-toolbar;
     right: 0;
-    top: 52px;
-    top: calc(anchor(bottom, 44px) + 8px);
+    top: var(--fl-toolbar-h, 38px);
     max-width: 100%;
-    bottom: 34px;
-    z-index: 1;
-    box-shadow: -8px 0 24px #0002;
+    bottom: 28px;
+    z-index: 12;
+    box-shadow: -8px 0 24px rgba(15, 23, 42, 0.16);
   }
   .fl-library main {
     padding: 10px;
@@ -555,8 +561,143 @@
   white-space: nowrap;
 }
 .fl-library .lib-lock-banner.is-locked {
-  border-color: var(--fl-success, #16a34a);
-  background: color-mix(in srgb, var(--fl-success, #16a34a) 8%, transparent);
+  border-color: color-mix(in srgb, var(--fl-success) 55%, var(--fl-border));
+  background: color-mix(in srgb, var(--fl-success) 8%, var(--fl-surface-elevated));
+}
+.fl-library .lib-lock-banner.is-warning {
+  border-color: color-mix(in srgb, var(--fl-warning) 60%, var(--fl-border));
+  background: color-mix(in srgb, var(--fl-warning) 9%, var(--fl-surface-elevated));
+}
+.fl-library .lib-lock-banner.is-warning b {
+  color: var(--fl-warning);
+}
+
+/* Dual-tab right inspector & file preview */
+.fl-library .lib-right-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--fl-bg);
+  border: 1px solid var(--fl-border);
+}
+.fl-library .lib-right-tab {
+  flex: 1 1 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fl-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.fl-library .lib-right-tab.is-active {
+  background: var(--fl-surface-content, var(--fl-surface-elevated));
+  color: var(--fl-text);
+  border-color: var(--fl-border);
+  font-weight: 600;
+}
+.fl-library .lib-right-heading {
+  font-size: 13px;
+  font-weight: 600;
+}
+.fl-library .lib-file-preview-box {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--fl-border);
+  background: var(--fl-bg);
+}
+.fl-library .lib-file-preview-thumb {
+  height: 148px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+.fl-library .lib-file-primary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.fl-library .lib-file-primary-actions > button {
+  flex: 1 1 auto;
+}
+.fl-library .lib-archive-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent);
+}
+.fl-library .lib-year-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.fl-library .lib-year-group-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--fl-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fl-library .lib-proj-date {
+  flex: none;
+  font-family: var(--fl-mono);
+  font-size: 10.5px;
+  color: var(--fl-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.fl-library .lib-proj-meta-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+}
+.fl-library .lib-proj-status-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fl-text-muted);
+}
+.fl-library .lib-proj-status-icon.is-locked {
+  color: var(--fl-success);
+}
+.fl-library .lib-proj-status-icon.is-warn {
+  color: var(--fl-warning);
+}
+.fl-library .lib-batch-table-wrap {
+  max-height: 60vh;
+  overflow: auto;
+  min-width: min(760px, 85vw);
+}
+.fl-library .lib-batch-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.fl-library .lib-batch-table th {
+  text-align: left;
+  padding: 6px;
+  border-bottom: 1px solid var(--fl-border);
+  color: var(--fl-text-muted);
+}
+.fl-library .lib-batch-table td {
+  padding: 4px;
+}
+.fl-context-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1199;
 }
 .fl-library .lib-state-box,
 .fl-library .lib-plan-summary,
@@ -634,25 +775,27 @@
   padding-top: 6px;
 }
 
-/* Dedicated Progress Center Dock */
+/* Dedicated Progress Center Dock (aligned with Browse & Project single bottom bar) */
 .fl-library .lib-progress-dock {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  position: relative;
+  flex-shrink: 0;
   z-index: 15;
   display: flex;
   flex-direction: column;
 }
 .fl-library .lib-progress-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
   display: flex;
   flex-direction: column;
   gap: 10px;
   max-height: 46vh;
   padding: 12px 16px;
   border-top: 2px solid var(--fl-accent);
-  background: var(--fl-surface);
-  box-shadow: 0 -8px 28px #0003;
+  background: var(--fl-surface-content, var(--fl-surface));
+  box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.16);
 }
 .fl-library .lib-progress-header {
   justify-content: space-between;
@@ -675,9 +818,10 @@
   align-items: center;
   gap: 10px;
   padding: 0 12px;
-  height: 34px;
+  height: 28px;
   border-top: 1px solid var(--fl-border);
   background: var(--fl-surface);
+  font-size: 11px;
 }
 .fl-library .lib-progress-toggle {
   display: inline-flex;

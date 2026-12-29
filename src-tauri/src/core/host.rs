@@ -865,6 +865,18 @@ pub fn register_host_commands(
             },
         );
     }
+
+    // apps:manage
+    {
+        let events = kernel.events().clone();
+        let _ = bridge.register_typed(
+            commands::APPS_MANAGE,
+            move |req: super::managed_apps::ManagedAppsRequest| {
+                let events = events.clone();
+                async move { super::managed_apps::handle_apps_manage(&events, req).await }
+            },
+        );
+    }
 }
 
 #[cfg(test)]

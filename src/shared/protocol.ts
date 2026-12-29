@@ -99,6 +99,7 @@ export const IPC_COMMANDS = {
   ORDER_INSPECT_FILE: 'order:inspect-file',
   ORDER_EXECUTE_PACK: 'order:execute-pack',
   ORDER_MCP_CONFIG: 'order:mcp-config',
+  APPS_MANAGE: 'apps:manage',
 } as const;
 
 export const IPC_EVENTS = {
@@ -112,6 +113,7 @@ export const IPC_EVENTS = {
   TRACEDRAW_PROGRESS: 'tracedraw:progress',
   REVIEW_PROGRESS: 'review:progress',
   ORDER_PROGRESS: 'order:progress',
+  APPS_PROGRESS: 'apps:progress',
 } as const;
 
 export type IpcCommandName = (typeof IPC_COMMANDS)[keyof typeof IPC_COMMANDS];
@@ -462,6 +464,10 @@ export interface IpcCommandMap {
     request: EmptyRequest | void;
     response: OrderMcpConfigResponse;
   };
+  [IPC_COMMANDS.APPS_MANAGE]: {
+    request: ManagedAppsRequest;
+    response: ManagedAppsSnapshot;
+  };
 }
 
 export interface IpcEventMap {
@@ -509,6 +515,10 @@ export interface IpcEventMap {
   [IPC_EVENTS.ORDER_PROGRESS]: {
     message: string;
   };
+  [IPC_EVENTS.APPS_PROGRESS]: {
+    appId: string;
+    message: string;
+  };
 }
 
 export interface IpcPushEnvelope {
@@ -530,6 +540,8 @@ export interface FrontendEventMap {
   'canvas:drag-positions': { positions: Array<{ id: string; position: Point2D }> };
   'viewport:changed': { viewport: Viewport };
   'workspace:switched': { workspaceId: string };
+  'nav:open-browse': { path: string; newTab?: boolean };
+  'nav:open-project': { path: string };
   'intent:move-items': { moves: Array<{ id: string; position: Point2D }> };
   'intent:resize-items': { resizes: Array<{ id: string; size: Size2D; position?: Point2D }> };
   'intent:connect-items': {
@@ -645,7 +657,7 @@ export interface ShellListOpenWithResponse {
 export type FrontendEventName = keyof FrontendEventMap;
 
 export interface FileToolRequest {
-  op: 'status'|'cancel'|'sequence'|'complete'|'details'|'size'|'locks'|'hash'|'preview'|'ocr'|'compare'|'duplicates'|'usage'|'everything'|'bin'|'restore'|'interrupted'|'resume'|'discard'|'rename'|'applyRename'|'organize'|'applyOrganize'|'transfer';
+  op: 'status'|'cancel'|'sequence'|'complete'|'details'|'size'|'locks'|'hash'|'preview'|'ocr'|'compare'|'duplicates'|'usage'|'everything'|'bin'|'restore'|'interrupted'|'resume'|'discard'|'rename'|'applyRename'|'organize'|'applyOrganize'|'transfer'|'createFile'|'zip'|'unzip'|'openTerminal';
   job?: string; paths?: readonly string[]; target?: string; mode?: string; query?: string;
   hidden?: boolean; replace?: string; key?: string; expected?: string[];
 }
@@ -654,6 +666,7 @@ export interface FileToolResult {
   text?: string; newPath?: string; paths?: string[]; changes?: DiskChange[]; changed?: boolean;
   rows?: {label:string; value:string; key?:string; time?:number; path?:string; rect?:number[]}[];
   done?:number; total?:number; sequence?:number; conflict?:boolean; canReplace?:boolean;
+  canMerge?:boolean; isDir?:boolean; srcSize?:number; dstSize?:number; srcMtime?:number; dstMtime?:number;
 }
 
 export type TraceDrawToolSource = 'custom' | 'managed' | 'system' | 'none';
@@ -819,4 +832,110 @@ export interface OrderMcpConfigResponse {
   executablePath: string;
   headlessConfigJson: string;
   windowBridgeHint: string;
+}
+
+export type AppCategory = 'builtin' | 'system' | 'dev' | 'productivity' | 'custom';
+
+export type AppDownloadSource =
+  | {
+      kind: 'githubRelease';
+      owner: string;
+      repo: string;
+      assetPatterns: string[];
+      includePrerelease: boolean;
+    }
+  | {
+      kind: 'directUrl';
+      downloadUrl: string;
+      fileName?: string | null;
+    }
+  | {
+      kind: 'manualPage';
+      downloadPageUrl: string;
+    };
+
+export type AppInstallKind =
+  | 'auto'
+  | 'portableExe'
+  | 'portableZip'
+  | 'installerExe'
+  | 'installerMsi'
+  | 'manual';
+
+export type AppIntegrationKind = 'none' | 'zpaq' | 'winfsp' | 'tracedraw';
+
+export interface ManagedAppSpec {
+  id: string;
+  name: string;
+  category: AppCategory;
+  description: string;
+  homepageUrl: string;
+  builtin?: boolean;
+  integrationKind?: AppIntegrationKind;
+  source: AppDownloadSource;
+  installKind?: AppInstallKind;
+  executableName?: string | null;
+  systemPaths?: string[];
+  launchArgs?: string[];
+  notes?: string | null;
+}
+
+export interface ManagedAppStatus {
+  spec: ManagedAppSpec;
+  installed: boolean;
+  source: 'custom' | 'managed' | 'system' | 'localfolio' | 'none';
+  path: string | null;
+  managedDir: string;
+  customPath: string | null;
+  installedVersion: string | null;
+  latestVersion: string | null;
+  latestReleaseUrl: string | null;
+  hasUpdate: boolean;
+  launchable: boolean;
+  minimumVersion: string | null;
+  versionOk: boolean;
+  error: string | null;
+}
+
+export interface ManagedAppsSettings {
+  storageDir: string;
+  defaultStorageDir: string;
+  mirrorPrefix: string;
+}
+
+export interface ManagedAppsSnapshot {
+  apps: ManagedAppStatus[];
+  settings: ManagedAppsSettings;
+  message?: string;
+  cancelled?: boolean;
+  openedUrl?: string;
+  resolvedApp?: ManagedAppSpec;
+}
+
+export interface ManagedAppsRequest {
+  action:
+    | 'status'
+    | 'saveSettings'
+    | 'pickStorageDir'
+    | 'openStorageDir'
+    | 'checkUpdate'
+    | 'checkAllUpdates'
+    | 'install'
+    | 'launch'
+    | 'pickCustomPath'
+    | 'setCustomPath'
+    | 'clearCustomPath'
+    | 'uninstall'
+    | 'reveal'
+    | 'openHomepage'
+    | 'upsertCustomApp'
+    | 'removeCustomApp'
+    | 'resolveGithubUrl'
+    | 'addFromGithubUrl';
+  appId?: string;
+  mirrorPrefix?: string;
+  storageDir?: string;
+  customPath?: string;
+  githubUrl?: string;
+  app?: ManagedAppSpec;
 }

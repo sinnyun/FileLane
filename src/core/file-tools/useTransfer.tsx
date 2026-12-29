@@ -1,4 +1,5 @@
-import { transferFile } from './transfer';
+import { transferFile, type ConflictChoice, type ConflictInfo } from './transfer';
+import { TransferConflictDialog } from './TransferConflictDialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { FrontendKernel } from '../kernel/kernel';
@@ -20,16 +21,30 @@ interface Status {
   running: boolean;
   name: string;
 }
+interface PendingConflict {
+  info: ConflictInfo;
+  resolve: (choice: ConflictChoice, applyAll: boolean) => void;
+}
+
 export function useTransfer(
   kernel: FrontendKernel,
   refresh: () => void,
   setClipboard: (s: FileBrowserClipboardState | null) => void,
   setHasFiles: (s: boolean) => void,
+  onMoveCompleted?: (changes: DiskChange[]) => void,
 ) {
   const { bridge } = kernel;
   const active = useRef<{ job: string; cancel: boolean } | null>(null);
+  const queueRef = useRef<Batch[]>([]);
+  const [queuedCount, setQueuedCount] = useState(0);
   const [status, setStatus] = useState<Status>();
   const [progress, setProgress] = useState<FileToolResult>({});
+  const [conflictPrompt, setConflictPrompt] = useState<PendingConflict | null>(null);
+  const onMoveCompletedRef = useRef(onMoveCompleted);
+  useEffect(() => {
+    onMoveCompletedRef.current = onMoveCompleted;
+  }, [onMoveCompleted]);
+
   useEffect(() => {
     if (!status?.running) return;
     const timer = setInterval(() => {
@@ -44,15 +59,37 @@ export function useTransfer(
     }, 220);
     return () => clearInterval(timer);
   }, [bridge, status?.running]);
-  const startTransfer = useCallback(
-    async (paths: readonly string[], target: string, mode: Batch['mode'], clear = false) => {
-      if (active.current) {
-        kernel.ui.pushToast('请等待当前传输结束', 'warning');
-        return;
-      }
+
+  const askConflict = useCallback(
+    (info: ConflictInfo): Promise<{ choice: ConflictChoice; applyAll: boolean }> =>
+      new Promise((resolve) => {
+        setConflictPrompt({
+          info,
+          resolve: (choice, applyAll) => {
+            setConflictPrompt(null);
+            resolve({ choice, applyAll });
+          },
+        });
+      }),
+    [],
+  );
+
+  const runBatchRef = useRef<((batch: Batch) => Promise<void>) | null>(null);
+
+  const drainQueue = useCallback(() => {
+    if (active.current) return;
+    const next = queueRef.current.shift();
+    setQueuedCount(queueRef.current.length);
+    if (next && runBatchRef.current) {
+      void runBatchRef.current(next);
+    }
+  }, []);
+
+  const runBatch = useCallback(
+    async (batch: Batch) => {
+      const { paths, target, mode, clear } = batch;
       const task = { job: '', cancel: false };
       active.current = task;
-      const batch = { paths, target, mode, clear };
       const taskId = kernel.tasks.startTask({
         category: mode,
         title: (mode === 'move' ? '移动' : '复制') + ' · ' + paths.length + ' 项',
@@ -70,6 +107,7 @@ export function useTransfer(
         errors: string[] = [],
         changes: DiskChange[] = [];
       let done = 0;
+      let batchChoice: ConflictChoice | null = null;
       const show = (name: string, running = true) =>
         setStatus({ batch, done, failed: [...failed], errors: [...errors], name, running });
       show('正在准备');
@@ -87,17 +125,47 @@ export function useTransfer(
           setProgress({});
           show(path);
           try {
-            const res = await transferFile(bridge, task.job, path, target, mode, () => task.cancel);
+            const remaining = paths.length - i - 1;
+            const res = await transferFile(
+              bridge,
+              task.job,
+              path,
+              target,
+              mode,
+              () => task.cancel,
+              async (info) => {
+                if (batchChoice) {
+                  if (batchChoice === 'replace' && !info.canReplace) return 'skip';
+                  if (batchChoice === 'merge' && !info.canMerge) return 'skip';
+                  return batchChoice;
+                }
+                const { choice, applyAll } = await askConflict(info);
+                if (applyAll && choice !== 'cancel') {
+                  batchChoice = choice;
+                }
+                return choice;
+              },
+              remaining,
+            );
             changes.push(...(res.changes ?? []));
             done++;
             kernel.tasks.updateTask(taskId, { completed: done, detail: path });
           } catch (e) {
+            if (e instanceof DOMException && e.name === 'AbortError') {
+              task.cancel = true;
+              failed.push(...paths.slice(i));
+              errors.push('已取消，未完成的条目可重试');
+              break;
+            }
             failed.push(path);
             errors.push(path + ' · ' + String(e));
           }
         }
         if (done) {
           syncDisk(kernel.state, changes, [target]);
+          if (mode === 'move' && changes.length > 0) {
+            onMoveCompletedRef.current?.(changes);
+          }
           refresh();
           if (mode === 'move' && clear) {
             const current = await bridge.invoke(IPC_COMMANDS.FS_CLIPBOARD_GET, {});
@@ -123,62 +191,92 @@ export function useTransfer(
         else kernel.tasks.completeTask(taskId, target);
         active.current = null;
         show('已完成 ' + done + ' / ' + paths.length, false);
+        drainQueue();
       }
     },
-    [bridge, kernel, refresh, setClipboard, setHasFiles],
+    [bridge, kernel, refresh, setClipboard, setHasFiles, askConflict, drainQueue],
   );
-  const transferPanel =
-    status &&
-    createPortal(
-      <section className="fl-transfer" aria-label="文件传输">
-        <header>
-          <strong>
-            {status.batch.mode === 'copy' ? '复制' : '移动'} · {status.done}/
-            {status.batch.paths.length}
-          </strong>
-          {status.running ? (
-            <button
-              onClick={() => {
-                const task = active.current;
-                if (task) {
-                  task.cancel = true;
-                  if (task.job)
-                    void bridge.invoke(IPC_COMMANDS.FS_TOOLS, { op: 'cancel', job: task.job });
+
+  useEffect(() => {
+    runBatchRef.current = runBatch;
+  }, [runBatch]);
+
+  const startTransfer = useCallback(
+    async (paths: readonly string[], target: string, mode: Batch['mode'], clear = false) => {
+      const batch: Batch = { paths, target, mode, clear };
+      if (active.current) {
+        queueRef.current.push(batch);
+        setQueuedCount(queueRef.current.length);
+        kernel.ui.pushToast(`已加入传输队列（排队 ${queueRef.current.length} 批）`, 'info', 1600);
+        return;
+      }
+      await runBatch(batch);
+    },
+    [kernel.ui, runBatch],
+  );
+
+  const transferPanel = (
+    <>
+      {status &&
+        createPortal(
+          <section className="fl-transfer" aria-label="文件传输">
+            <header>
+              <strong>
+                {status.batch.mode === 'copy' ? '复制' : '移动'} · {status.done}/
+                {status.batch.paths.length}
+                {queuedCount > 0 ? `（排队 ${queuedCount} 批）` : ''}
+              </strong>
+              {status.running ? (
+                <button
+                  onClick={() => {
+                    const task = active.current;
+                    if (task) {
+                      task.cancel = true;
+                      if (task.job)
+                        void bridge.invoke(IPC_COMMANDS.FS_TOOLS, { op: 'cancel', job: task.job });
+                    }
+                  }}
+                >
+                  取消
+                </button>
+              ) : (
+                <button onClick={() => setStatus(undefined)}>关闭</button>
+              )}
+            </header>
+            <progress
+              max={status.batch.paths.length}
+              value={
+                status.done +
+                (status.running && progress.total ? (progress.done ?? 0) / progress.total : 0)
+              }
+            />
+            {status.name}
+            {status.running && progress.text && <div>{progress.text}</div>}
+            <pre>{status.errors.join('\n')}</pre>
+            {!status.running && status.failed.length > 0 && (
+              <button
+                onClick={() =>
+                  void startTransfer(
+                    status.failed,
+                    status.batch.target,
+                    status.batch.mode,
+                    status.batch.clear,
+                  )
                 }
-              }}
-            >
-              取消
-            </button>
-          ) : (
-            <button onClick={() => setStatus(undefined)}>关闭</button>
-          )}
-        </header>
-        <progress
-          max={status.batch.paths.length}
-          value={
-            status.done +
-            (status.running && progress.total ? (progress.done ?? 0) / progress.total : 0)
-          }
-        />
-        {status.name}
-        {status.running && progress.text && <div>{progress.text}</div>}
-        <pre>{status.errors.join('\n')}</pre>
-        {!status.running && status.failed.length > 0 && (
-          <button
-            onClick={() =>
-              void startTransfer(
-                status.failed,
-                status.batch.target,
-                status.batch.mode,
-                status.batch.clear,
-              )
-            }
-          >
-            重试未完成的 {status.failed.length} 项
-          </button>
+              >
+                重试未完成的 {status.failed.length} 项
+              </button>
+            )}
+          </section>,
+          document.body,
         )}
-      </section>,
-      document.body,
-    );
+      {conflictPrompt && (
+        <TransferConflictDialog
+          conflict={conflictPrompt.info}
+          onResolve={conflictPrompt.resolve}
+        />
+      )}
+    </>
+  );
   return { startTransfer, transferPanel };
 }

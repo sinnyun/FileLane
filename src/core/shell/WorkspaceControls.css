@@ -111,23 +111,92 @@
   gap: 10px;
 }
 .fl-bw-shell > .fl-statusbar {
-  justify-content: flex-end;
+  justify-content: space-between;
 }
 .fl-command-menu > .fl-command-popover {
   padding: 10px;
 }
+/* Shared full-width command bar & three-column body for Library (aligned with Browse & Project) */
+.fl-lib-commandbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-height: var(--fl-toolbar-h, 38px);
+  padding: 5px 10px;
+  background: var(--fl-surface);
+  border-bottom: 1px solid var(--fl-border);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.fl-lib-cmd-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fl-lib-body {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fl-lib-main {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--fl-surface-content, var(--fl-bg));
+  overflow: hidden;
+}
+
+.fl-toolbar-trailing {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.fl-toolbar-trailing:empty {
+  display: none;
+}
+
+/* Guarantee any plugin-contributed toolbar button stays single-line and height-aligned */
+:is(.fl-bw-commandbar, .fl-topbar, .fl-lib-commandbar) > .fl-toolbar-trailing > button,
+:is(.fl-bw-commandbar, .fl-topbar, .fl-lib-commandbar) .fl-command-menu > div > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--fl-btn-h, 28px);
+  padding: 0 8px;
+  border-radius: var(--fl-radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 /* Keep command surfaces quiet until hover, focus or selection. */
-:is(.fl-bw-commandbar, .fl-topbar, .fl-library main > .lib-row, .fl-fb-toolbar)
-  :is(.fl-btn, .fl-bw-btn, .fl-select, .fl-toolbar-btn):not(:hover, :focus-visible, .is-active, .fl-btn-primary, [aria-pressed='true'], [open] > summary) {
+:is(.fl-bw-commandbar, .fl-topbar, .fl-lib-commandbar, .fl-library main > .lib-row, .fl-fb-toolbar)
+  :is(.fl-btn, .fl-bw-btn, .fl-select, .fl-toolbar-btn, .fl-toolbar-trailing > button):not(:hover, :focus-visible, .is-active, .fl-btn-primary, [aria-pressed='true'], [open] > summary) {
   border-color: transparent;
   background: transparent;
 }
-:is(.fl-bw-commandbar, .fl-topbar, .fl-library main > .lib-row, .fl-fb-toolbar)
+:is(.fl-bw-commandbar, .fl-topbar, .fl-lib-commandbar, .fl-library main > .lib-row, .fl-fb-toolbar)
   .fl-command-menu > summary {
   gap: 5px;
   padding-inline: 7px;
 }
-:is(.fl-bw-commandbar, .fl-topbar, .fl-library main > .lib-row, .fl-fb-toolbar)
+:is(.fl-bw-commandbar, .fl-topbar, .fl-lib-commandbar, .fl-library main > .lib-row, .fl-fb-toolbar)
   .fl-command-menu > summary:hover {
   background: var(--fl-accent-soft);
   border-color: transparent;

@@ -138,6 +138,9 @@ pub fn register(kernel: &Arc<BackendKernel>) {
                             | "resume"
                             | "restore"
                             | "discard"
+                            | "createFile"
+                            | "zip"
+                            | "unzip"
                     );
                     let _guard = if write {
                         Some(writes.lock().map_err(|_| "写入任务异常，请重启")?)
@@ -378,7 +381,9 @@ fn run(host: &BackendKernel, r: &Request, j: &Arc<Job>) -> Result<Value> {
             Ok(rows(jobs))
         }
         "resume" | "discard" | "rename" | "applyRename" | "organize" | "applyOrganize"
-        | "transfer" => mutations::run(host, r, j),
+        | "transfer" | "createFile" | "zip" | "unzip" | "openTerminal" => {
+            mutations::run(host, r, j)
+        }
         _ => analysis::run(r, j),
     }
 }

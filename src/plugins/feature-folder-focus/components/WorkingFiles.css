@@ -129,6 +129,21 @@
   transition: background 140ms ease, box-shadow 140ms ease;
 }
 
+/* Empty focus zone collapses to a compact drop strip so files stay prominent. */
+.fl-working[data-empty='true'] {
+  flex: 0 0 auto;
+  padding: 4px 12px 5px;
+  gap: 2px;
+}
+
+.fl-working[data-empty='true'] .fl-rf-folder-empty {
+  min-height: 22px;
+  padding: 3px 8px;
+  font-size: 10.5px;
+  border: 1px dashed color-mix(in srgb, var(--fl-border) 85%, transparent);
+  border-radius: 5px;
+}
+
 [data-folder-pane-main][data-pane-drag-over='true'],
 .fl-working[data-pane-drag-over='true'] {
   background: color-mix(in srgb, #e7a23a 10%, var(--muted, #242934) 18%);

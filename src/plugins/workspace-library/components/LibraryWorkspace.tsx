@@ -1,9 +1,10 @@
-import { ArrowLeftIcon, LockIcon, LockOpenIcon, PlusIcon, RotateCwIcon, XIcon } from '@shared/icons';
+import { ArrowLeftIcon, ArchiveIcon, LockIcon, LockOpenIcon, PlusIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
 import { CommandMenu, RailToggle } from '@core/shell/WorkspaceControls';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import {
+  FileBrowserThumb,
   FileBrowserView,
   type BreadcrumbSegment,
   type FileBrowserItem,
@@ -70,13 +71,15 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     [viewMode, setViewMode] = view.useValue(),
     [zoom, setZoom] = zoomSize.useValue();
   const [projectQuery, setProjectQuery] = useState('');
-  const [tagFilter, filterTags] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [searchScope, setSearchScope] = useState<'projects' | 'files'>('projects');
   const [multi, setMulti] = useState(false),
     [batch, setBatch] = useState<string[]>([]),
     [input, setInput] = useState(''),
     [modal, setModal] = useState(''),
     [path, setPath] = useState(''),
     [name, setName] = useState(''),
+    [inspectorTab, setInspectorTab] = useState<'file' | 'project'>('project'),
     [left, setLeft] = sidebar.useValue(),
     [right, setRight] = infoPanel.useValue();
   useEffect(() => {
@@ -125,12 +128,47 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
         .filter(
           (item) =>
             (!changed || item.checked) &&
-            (!tagFilter || allTags(item).includes(tagFilter)) &&
+            (selectedTags.length === 0 || selectedTags.every((t) => allTags(item).includes(t))) &&
             (!expression || matches(item, expression)),
         )
         .sort((a, b) => collator.compare(a.name, b.name)),
-    [current, projects, expression, changed, tagFilter],
+    [current, projects, expression, changed, selectedTags],
   );
+  const crossLibraryFileItems = useMemo<FileBrowserItem[]>(() => {
+    if (searchScope !== 'files') return [];
+    const q = query.trim().toLowerCase();
+    const out: FileBrowserItem[] = [];
+    for (const proj of current?.projects ?? projects) {
+      if (selectedTags.length > 0 && !selectedTags.every((t) => allTags(proj).includes(t))) {
+        continue;
+      }
+      for (const entry of proj.files) {
+        if (q && !entry.relPath.toLowerCase().includes(q) && !proj.name.toLowerCase().includes(q)) {
+          continue;
+        }
+        out.push({
+          id: `${proj.path}::${entry.relPath}`,
+          name: leaf(entry.relPath),
+          path: join(proj.path, entry.relPath),
+          relPath: entry.relPath,
+          isDir: false,
+          size: entry.size,
+          mtimeMs: entry.mtimeMs,
+          ext: leaf(entry.relPath).match(/\.([^.]+)$/)?.[1]?.toLowerCase() ?? '',
+          category: mediaCategoryOf(entry.relPath),
+          badge: entry.offline ? `${proj.name} · 归档` : proj.name,
+          badgeTone: entry.offline ? 'muted' : 'accent',
+          offline: entry.offline,
+          cachedThumbUrls: thumbnailPaths(proj.path, entry).map((rel) =>
+            kernel.bridge.toAssetUrl(join(proj.path, rel)),
+          ),
+          raw: { project: proj, entry },
+        });
+        if (out.length >= 400) return out;
+      }
+    }
+    return out;
+  }, [searchScope, query, current, projects, selectedTags, kernel.bridge]);
   const projectBrowserItems = useMemo<FileBrowserItem[]>(
     () =>
       visible.map((item) => {
@@ -181,6 +219,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     setSelected(project?.path ?? '');
     setDetail(open);
     setFile(undefined);
+    setInspectorTab('project');
     if (open) {
       setMulti(false);
       setBatch([]);
@@ -194,7 +233,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     setMulti(false);
     setQuery('');
     setChanged(false);
-    filterTags('');
+    setSelectedTags([]);
   }
   function save(edit: Partial<Project>) {
     if (p) patch([p], () => edit);
@@ -314,8 +353,30 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
       <small className="lib-project-path" title={p.path}><MiddleEllipsis text={p.path} /></small>
       <div className="lib-row">
         <button onClick={() => copy(p.path)}>复制路径</button>
-        {!p.path.startsWith('web://') && <button onClick={() => os(p.path)}>打开目录</button>}
+        {!p.path.startsWith('web://') && (
+          <>
+            <button onClick={() => kernel.emit('nav:open-browse', { path: p.path, newTab: true })}>
+              在浏览中打开
+            </button>
+            <button onClick={() => kernel.emit('nav:open-project', { path: p.path })}>
+              在画布打开
+            </button>
+            <button onClick={() => os(p.path)}>资源管理器</button>
+          </>
+        )}
       </div>
+      {p.archive &&
+        ((p.delta?.added.length ?? 0) > 0 ||
+          (p.delta?.modified.length ?? 0) > 0 ||
+          (p.markedRemove?.length ?? 0) > 0) && (
+          <div className="lib-tool-card">
+            <small>
+              暂存变更：+{p.delta?.added.length ?? 0} 新增 · ~{p.delta?.modified.length ?? 0} 修改 ·
+              -{p.markedRemove?.length ?? 0} 待移除
+            </small>
+            <div className="lib-row">{archive.button('append', [p])}</div>
+          </div>
+        )}
       <p>
         {p.files.length} 个文件 · {size(total(p.files))}
       </p>
@@ -324,11 +385,19 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
       {p.checked && <p className="lib-warn">{p.checked}</p>}
       <div className="lib-row">
         {(!isDesktop || !p.archive) && (
-          <button disabled={busy} onClick={() => void store.update([p], true)}>
+          <button
+            disabled={busy}
+            title="对比磁盘文件与本地索引，不改动磁盘"
+            onClick={() => void store.update([p], true)}
+          >
             检测变更
           </button>
         )}
-        <button disabled={busy} onClick={() => void store.update([p], false)}>
+        <button
+          disabled={busy}
+          title="重新扫描目录并更新项目库索引与元信息"
+          onClick={() => void store.update([p], false)}
+        >
           增量更新
         </button>
       </div>
@@ -384,23 +453,55 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
   );
   const fileInfo = p && f && (
     <>
+      <div className="lib-file-preview-box">
+        <FileBrowserThumb
+          ctx={kernel}
+          bridge={kernel.bridge}
+          item={{
+            isDir: false,
+            name: leaf(f.relPath),
+            path: join(p.path, f.relPath),
+            ext: leaf(f.relPath).match(/\.([^.]+)$/)?.[1]?.toLowerCase() ?? '',
+            category: mediaCategoryOf(f.relPath),
+            mtimeMs: f.mtimeMs,
+            offline: f.offline,
+            cachedThumbUrls: thumbnailPaths(p.path, f).map((rel) =>
+              kernel.bridge.toAssetUrl(join(p.path, rel)),
+            ),
+            blob: f.blob,
+          }}
+          className="lib-file-preview-thumb"
+        />
+      </div>
       <h3>
         <MiddleEllipsis text={leaf(f.relPath)} title={f.relPath} />
       </h3>
-      <small>
-        {f.relPath} · {size(f.size)}
+      <small className="lib-project-path" title={f.relPath}>
+        <MiddleEllipsis text={f.relPath} /> · {size(f.size)}
+        {f.offline ? ' · 归档离线' : ''}
       </small>
-      <TagField
-        key={p.path + f.relPath}
-        label="文件标签"
-        values={Object.hasOwn(p.fileTags, f.relPath) ? p.fileTags[f.relPath] : []}
-        save={(v) => save({ fileTags: { ...p.fileTags, [f.relPath]: v } })}
-      />
-      <div className="lib-row">
-        <button onClick={() => preview(f)}>Quick Look 预览</button>
-        {!f.blob && (
-          <>
+      <div className="lib-file-primary-actions">
+        <button type="button" className="primary" onClick={() => preview(f)}>
+          Quick Look 预览
+        </button>
+        {f.offline ? (
+          archive.button('extract', [p], f)
+        ) : !f.blob ? (
+          <button
+            type="button"
+            onClick={() =>
+              void resolveFile(p, f)
+                .then((resolved) => os(resolved, true))
+                .catch(fail)
+            }
+          >
+            默认程序打开
+          </button>
+        ) : null}
+        <CommandMenu label="更多操作" align="end">
+          {f.offline && !f.blob && (
             <button
+              type="button"
               onClick={() =>
                 void resolveFile(p, f)
                   .then((resolved) => os(resolved, true))
@@ -409,56 +510,71 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
             >
               默认程序打开
             </button>
+          )}
+          {!f.blob && (
             <button
+              type="button"
               onClick={() => os(join(p.path, f.offline ? (archive.volume(p) ?? '') : f.relPath))}
             >
               定位文件
             </button>
-          </>
-        )}
-        {f.offline && (
-          <>
-            {archive.button('extract', [p], f)}
-            {archive.button('save', [p], f)}
-            {archive.button('thumb', [p], f)}
-          </>
-        )}
-        {p.archive && !f.offline && p.delta?.modified.some((m) => m.relPath === f.relPath) && (
-          <button disabled={busy} onClick={() => archive.discardLocal(p, f)}>
-            放弃本地修改并恢复归档版
+          )}
+          {f.offline && archive.button('save', [p], f)}
+          {f.offline && archive.button('thumb', [p], f)}
+          <button type="button" onClick={() => copy(f.relPath)}>
+            复制相对路径
           </button>
-        )}
-        {p.archive && !p.delta?.added.some((a) => a.relPath === f.relPath) && (
+          <button type="button" onClick={() => copy(join(p.path, f.relPath))}>
+            复制完整路径
+          </button>
           <button
-            disabled={busy}
+            type="button"
             onClick={() => {
-              const currentMarked = p.markedRemove ?? [];
-              const nextMarked = currentMarked.includes(f.relPath)
-                ? currentMarked.filter((r) => r !== f.relPath)
-                : [...currentMarked, f.relPath];
-              save({ markedRemove: nextMarked });
-              setStatus(
-                nextMarked.includes(f.relPath)
-                  ? `已标记「${f.relPath}」在下次增量提交时从最新版移除（旧历史仍保留）`
-                  : `已取消「${f.relPath}」的移除标记`,
-              );
+              save({ cover: f.relPath, manualCover: true });
+              setStatus('已设置封面');
             }}
           >
-            {p.markedRemove?.includes(f.relPath) ? '取消下版移除标记' : '标记下版移除'}
+            设为项目封面
           </button>
-        )}
-        <button onClick={() => copy(f.relPath)}>复制相对路径</button>
-        <button onClick={() => copy(join(p.path, f.relPath))}>复制完整路径</button>
-        <button
-          onClick={() => {
-            save({ cover: f.relPath, manualCover: true });
-            setStatus('已设置封面');
-          }}
-        >
-          设为项目封面
-        </button>
+          {p.archive && !f.offline && p.delta?.modified.some((m) => m.relPath === f.relPath) && (
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => archive.discardLocal(p, f)}
+            >
+              放弃本地修改并恢复归档版
+            </button>
+          )}
+          {p.archive && !p.delta?.added.some((a) => a.relPath === f.relPath) && (
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() => {
+                const currentMarked = p.markedRemove ?? [];
+                const nextMarked = currentMarked.includes(f.relPath)
+                  ? currentMarked.filter((r) => r !== f.relPath)
+                  : [...currentMarked, f.relPath];
+                save({ markedRemove: nextMarked });
+                setStatus(
+                  nextMarked.includes(f.relPath)
+                    ? `已标记「${f.relPath}」在下次增量提交时从最新版移除（旧历史仍保留）`
+                    : `已取消「${f.relPath}」的移除标记`,
+                );
+              }}
+            >
+              {p.markedRemove?.includes(f.relPath) ? '取消下版移除标记' : '标记下版移除'}
+            </button>
+          )}
+        </CommandMenu>
       </div>
-      <hr />
+      <TagField
+        key={p.path + f.relPath}
+        label="文件标签"
+        values={Object.hasOwn(p.fileTags, f.relPath) ? p.fileTags[f.relPath] : []}
+        save={(v) => save({ fileTags: { ...p.fileTags, [f.relPath]: v } })}
+      />
     </>
   );
   return (
@@ -497,54 +613,71 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
 
           toolbar={
             <>
-              <RailToggle
-                side="left"
-                label="项目库导航"
-                open={left}
-                onToggle={() => setLeft(!left)}
-              />
-              {detail && p ? (
-                <>
-                  <button type="button" onClick={() => choose()}>
-                    <ArrowLeftIcon size={14} /> 返回项目卡片
-                  </button>
-                  <small className="lib-file-count">{p.files.length} 个文件</small>
-                </>
-              ) : (
-                <>
-                  <strong>{current?.name ?? '全部项目'}</strong>
-                  <small>{visible.length} 个项目</small>
-                </>
-              )}
-              {isDesktop && (
-                <CommandMenu label="库管理" align="end">
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      setActiveProjects(loadProjects());
-                      setModal('进行中项目归档');
-                    }}
-                  >
-                    进行中项目归档
-                  </button>
-                  <button onClick={() => void archive.status()}>归档策略</button>
-                  <button
-                    disabled={busy || !libs.some((l) => !l.web)}
-                    onClick={() => setModal('防删锁与整库迁移')}
-                  >
-                    防删锁与迁移
-                  </button>
-                  <button onClick={() => void tools.open()}>工具管理</button>
-                </CommandMenu>
-              )}
-              <button onClick={() => setModal('任务记录')}>任务记录</button>
-              <RailToggle
-                side="right"
-                label="项目信息"
-                open={right}
-                onToggle={() => setRight(!right)}
-              />
+              <div className="fl-lib-cmd-group">
+                <RailToggle
+                  className="fl-btn"
+                  side="left"
+                  label="项目库导航"
+                  open={left}
+                  onToggle={() => setLeft(!left)}
+                />
+                {detail && p ? (
+                  <>
+                    <button type="button" className="fl-btn" onClick={() => choose()}>
+                      <ArrowLeftIcon size={14} /> 返回项目卡片
+                    </button>
+                    <small className="lib-file-count">
+                      {p.files.length} 个文件
+                      {p.archive ? (
+                        <span className="lib-archive-pill">
+                          <ArchiveIcon size={11} /> 已归档
+                        </span>
+                      ) : null}
+                    </small>
+                  </>
+                ) : (
+                  <>
+                    <strong>{current?.name ?? '全部项目'}</strong>
+                    <small>{visible.length} 个项目</small>
+                  </>
+                )}
+              </div>
+              <div className="fl-lib-cmd-group">
+                {isDesktop && (
+                  <CommandMenu label="库管理" align="end">
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        setActiveProjects(loadProjects());
+                        setModal('进行中项目归档');
+                      }}
+                    >
+                      进行中项目归档
+                    </button>
+                    <button onClick={() => void archive.status()}>归档策略</button>
+                    <button
+                      disabled={busy || !libs.some((l) => !l.web)}
+                      onClick={() => setModal('防删锁与整库迁移')}
+                    >
+                      防删锁与迁移
+                    </button>
+                    <button onClick={() => void tools.open()}>工具管理</button>
+                  </CommandMenu>
+                )}
+                <button type="button" className="fl-btn" onClick={() => setModal('任务记录')}>
+                  任务记录
+                </button>
+              </div>
             </>
+          }
+          toolbarEnd={
+            <RailToggle
+              className="fl-btn"
+              side="right"
+              label="项目信息"
+              open={right}
+              onToggle={() => setRight(!right)}
+            />
           }
           left={
             left && {
@@ -565,16 +698,61 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                         value={projectQuery}
                         onChange={(e) => setProjectQuery(e.target.value)}
                       />
-                      {detailProjects.map((item) => (
-                        <button
-                          className="lib-link"
-                          key={item.path}
-                          aria-pressed={item === p}
-                          onClick={() => choose(item, true)}
-                        >
-                          <MiddleEllipsis text={item.name} title={item.name} /> <small>{item.files.length}</small>
-                        </button>
-                      ))}
+                      {(() => {
+                        const groups = new Map<string, Project[]>();
+                        for (const item of detailProjects) {
+                          const yearMatch = item.name.match(/^(20\d{2})\d{4}/);
+                          const bucket = yearMatch ? yearMatch[1]! : '其他';
+                          const list = groups.get(bucket) ?? [];
+                          list.push(item);
+                          groups.set(bucket, list);
+                        }
+                        const showYearHeaders = groups.size > 1 || (groups.size === 1 && !groups.has('其他'));
+                        return [...groups.entries()].map(([year, list]) => (
+                          <div key={year} className="lib-year-group">
+                            {showYearHeaders && (
+                              <div className="lib-year-group-label">
+                                <span>{year}</span>
+                                <small>{list.length}</small>
+                              </div>
+                            )}
+                            {list.map((item) => {
+                              const lockView = item.archive ? projectLockView(item.archiveInfo) : null;
+                              const datePrefix = item.name.match(/^(20\d{2})(\d{2})(\d{2})\s*(.+)$/);
+                              const displayTitle = datePrefix ? datePrefix[4]! : item.name;
+                              const shortDate = datePrefix ? `${datePrefix[2]}/${datePrefix[3]}` : null;
+                              return (
+                                <button
+                                  className="lib-link"
+                                  key={item.path}
+                                  title={item.name}
+                                  aria-pressed={item === p}
+                                  onClick={() => choose(item, true)}
+                                >
+                                  {shortDate && <span className="lib-proj-date">{shortDate}</span>}
+                                  <MiddleEllipsis text={displayTitle} title={item.name} />
+                                  <span className="lib-proj-meta-end">
+                                    {item.checked ? (
+                                      <span className="lib-proj-status-icon is-warn" title={item.checked}>
+                                        <TriangleAlertIcon size={11} />
+                                      </span>
+                                    ) : lockView === 'locked' ? (
+                                      <span className="lib-proj-status-icon is-locked" title="已归档锁定">
+                                        <LockIcon size={11} />
+                                      </span>
+                                    ) : item.archive ? (
+                                      <span className="lib-proj-status-icon" title="已归档">
+                                        <ArchiveIcon size={11} />
+                                      </span>
+                                    ) : null}
+                                    <small>{item.files.length}</small>
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ));
+                      })()}
                     </>
                   ) : (
                     <>
@@ -622,15 +800,22 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                       <hr />
                       <small>常用标签</small>
                       <div className="lib-row">
-                        {[...new Set((current?.projects ?? projects).flatMap(allTags))].map((t) => (
-                          <button
-                            key={t}
-                            aria-pressed={tagFilter === t}
-                            onClick={() => filterTags(tagFilter === t ? '' : t)}
-                          >
-                            {t}
-                          </button>
-                        ))}
+                        {[...new Set((current?.projects ?? projects).flatMap(allTags))].map((t) => {
+                          const active = selectedTags.includes(t);
+                          return (
+                            <button
+                              key={t}
+                              aria-pressed={active}
+                              onClick={() =>
+                                setSelectedTags((prev) =>
+                                  active ? prev.filter((item) => item !== t) : [...prev, t],
+                                )
+                              }
+                            >
+                              {t}
+                            </button>
+                          );
+                        })}
                       </div>
                     </>
                   )}
@@ -648,7 +833,8 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                   selected={f}
                   select={(v) => {
                     setFile(v);
-                    setRight(true);
+                    setInspectorTab(v ? 'file' : 'project');
+                    if (v) setRight(true);
                   }}
                   save={save}
                   action={preview}
@@ -658,7 +844,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                 />
               ) : (
                 <FileBrowserView
-                  items={projectBrowserItems}
+                  items={searchScope === 'files' ? crossLibraryFileItems : projectBrowserItems}
                   middleFileNames={false}
                   ctx={kernel}
                   bridge={kernel.bridge}
@@ -700,6 +886,16 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                   onZoomChange={setZoom}
                   selectedIds={projectSelectedIds}
                   onItemClick={(browserItem) => {
+                    if (searchScope === 'files') {
+                      const pair = browserItem.raw as { project: Project; entry: Entry } | undefined;
+                      if (pair) {
+                        choose(pair.project, true);
+                        setFile(pair.entry);
+                        setInspectorTab('file');
+                        setRight(true);
+                      }
+                      return;
+                    }
                     const item = browserItem.raw as Project | undefined;
                     if (!item) return;
                     if (multi) {
@@ -724,16 +920,25 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                   }}
                   toolbarTrailingSlot={
                     <>
-                      {(tagFilter || query || changed) && (
+                      <button
+                        type="button"
+                        aria-pressed={searchScope === 'files'}
+                        onClick={() =>
+                          setSearchScope((prev) => (prev === 'projects' ? 'files' : 'projects'))
+                        }
+                      >
+                        {searchScope === 'files' ? '搜全库文件' : '搜项目'}
+                      </button>
+                      {(selectedTags.length > 0 || query || changed) && (
                         <button
                           type="button"
                           onClick={() => {
-                            filterTags('');
+                            setSelectedTags([]);
                             setQuery('');
                             setChanged(false);
                           }}
                         >
-                          清空筛选 {tagFilter}
+                          清空筛选 {selectedTags.join('·')}
                         </button>
                       )}
                       <button
@@ -760,6 +965,22 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                       >
                         {multi ? '批量 AI 提取' : 'AI 提取未整理项目'}
                       </button>
+                      <CommandMenu label="整理与维护" align="end">
+                        <button
+                          type="button"
+                          disabled={visible.length === 0}
+                          onClick={() => setModal('批量表格编辑')}
+                        >
+                          批量表格编辑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={projects.length === 0}
+                          onClick={() => setModal('健康巡检')}
+                        >
+                          健康巡检
+                        </button>
+                      </CommandMenu>
                     </>
                   }
                   subHeaderSlot={
@@ -878,32 +1099,57 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
               label: '调整项目信息宽度',
               content: (
                 <aside className="lib-right" aria-label="项目信息">
-                  <strong>{fileInfo ? '文件信息' : '项目信息'}</strong>
-                  {fileInfo}
-                  {fileInfo && <strong>项目信息</strong>}
-                  {info ?? (
-                    <>
-                      <h2>{current?.name ?? '全部项目'}</h2>
-                      <p>
-                        {current ? 1 : libs.length} 个库 · {visible.length} 个项目
-                      </p>
-                      <p>
-                        {visible.reduce((a, v) => a + v.files.length, 0)} 个文件 ·{' '}
-                        {size(visible.reduce((a, v) => a + total(v.files), 0))}
-                      </p>
-                      <h4>文件有变更 · {visible.filter((v) => v.checked).length}</h4>
-                      {visible
-                        .filter((v) => v.checked)
-                        .slice(0, 6)
-                        .map((v) => (
-                          <button key={v.path} className="lib-link" onClick={() => choose(v, true)}>
-                            {v.name}
-                            <br />
-                            <small>{v.checked}</small>
-                          </button>
-                        ))}
-                      <small>点击卡片浏览项目文件，右键编辑项目信息。</small>
-                    </>
+                  {fileInfo ? (
+                    <div className="lib-right-tabs" role="tablist" aria-label="检查器分页">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={inspectorTab === 'file'}
+                        className={inspectorTab === 'file' ? 'lib-right-tab is-active' : 'lib-right-tab'}
+                        onClick={() => setInspectorTab('file')}
+                      >
+                        当前文件
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={inspectorTab === 'project'}
+                        className={inspectorTab === 'project' ? 'lib-right-tab is-active' : 'lib-right-tab'}
+                        onClick={() => setInspectorTab('project')}
+                      >
+                        项目与归档
+                      </button>
+                    </div>
+                  ) : (
+                    <strong className="lib-right-heading">项目信息</strong>
+                  )}
+                  {fileInfo && inspectorTab === 'file' ? (
+                    fileInfo
+                  ) : (
+                    info ?? (
+                      <>
+                        <h2>{current?.name ?? '全部项目'}</h2>
+                        <p>
+                          {current ? 1 : libs.length} 个库 · {visible.length} 个项目
+                        </p>
+                        <p>
+                          {visible.reduce((a, v) => a + v.files.length, 0)} 个文件 ·{' '}
+                          {size(visible.reduce((a, v) => a + total(v.files), 0))}
+                        </p>
+                        <h4>文件有变更 · {visible.filter((v) => v.checked).length}</h4>
+                        {visible
+                          .filter((v) => v.checked)
+                          .slice(0, 6)
+                          .map((v) => (
+                            <button key={v.path} className="lib-link" onClick={() => choose(v, true)}>
+                              {v.name}
+                              <br />
+                              <small>{v.checked}</small>
+                            </button>
+                          ))}
+                        <small>点击卡片浏览项目文件，右键编辑项目信息。</small>
+                      </>
+                    )
                   )}
                   <WorkspaceOutlet region="right" />
                 </aside>
@@ -1032,6 +1278,92 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                     {modal === 'AI 提取' && (
                       <ExtractDialog targets={targets} store={store} close={() => setModal('')} />
                     )}
+                    {modal === '批量表格编辑' && (
+                      <div className="lib-batch-table-wrap">
+                        <table className="lib-batch-table">
+                          <thead>
+                            <tr>
+                              <th>项目名</th>
+                              <th>项目类型</th>
+                              <th>简介</th>
+                              <th>标签（逗号分隔）</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visible.map((item) => (
+                              <tr key={item.path}>
+                                <td>{item.name}</td>
+                                <td>
+                                  <input
+                                    aria-label={`${item.name} 项目类型`}
+                                    value={item.projectType}
+                                    onChange={(e) => patch([item], () => ({ projectType: e.target.value }))}
+                                  />
+                                </td>
+                                <td>
+                                  <input
+                                    aria-label={`${item.name} 简介`}
+                                    value={item.summary}
+                                    onChange={(e) => patch([item], () => ({ summary: e.target.value }))}
+                                  />
+                                </td>
+                                <td>
+                                  <input
+                                    aria-label={`${item.name} 标签`}
+                                    value={item.tags.join(', ')}
+                                    onChange={(e) => patch([item], () => ({ tags: tags(e.target.value) }))}
+                                  />
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    {modal === '健康巡检' && (() => {
+                      const archived = projects.filter((item) => item.archive);
+                      const unarchived = projects.length - archived.length;
+                      const changedCount = projects.filter((item) => item.checked).length;
+                      const lockedCount = archived.filter((item) => projectLockView(item.archiveInfo) === 'locked').length;
+                      const warnLockCount = archived.filter((item) =>
+                        ['partial', 'unknown', 'unsupported'].includes(projectLockView(item.archiveInfo)),
+                      ).length;
+                      const staleMs = 90 * 24 * 60 * 60 * 1000;
+                      const staleCount = archived.filter(
+                        (item) => !item.archiveInfo?.verifiedAt || Date.now() - item.archiveInfo.verifiedAt > staleMs,
+                      ).length;
+                      return (
+                        <div>
+                          <dl className="fl-bw-preview-meta" style={{ marginBottom: 12 }}>
+                            <dt>总项目数</dt>
+                            <dd>{projects.length}</dd>
+                            <dt>已归档 / 未归档</dt>
+                            <dd>{archived.length} / {unarchived}</dd>
+                            <dt>本地有变更</dt>
+                            <dd>{changedCount}</dd>
+                            <dt>已上锁</dt>
+                            <dd>{lockedCount}</dd>
+                            <dt>锁异常 / 待核验</dt>
+                            <dd>{warnLockCount}</dd>
+                            <dt>超 90 天未校验</dt>
+                            <dd>{staleCount}</dd>
+                          </dl>
+                          <div className="lib-row">
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={busy || projects.length === 0}
+                              onClick={() => {
+                                setModal('');
+                                void store.update(projects, true);
+                              }}
+                            >
+                              批量检测全部变更
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                     {modal === '防删锁与整库迁移' && (
                       <>
                         <p>

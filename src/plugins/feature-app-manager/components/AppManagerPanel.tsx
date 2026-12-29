@@ -1,0 +1,1072 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Context } from 'cordis';
+import {
+  CheckIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FolderOpenIcon,
+  PlayIcon,
+  PlusIcon,
+  RotateCwIcon,
+  SearchIcon,
+  SettingsIcon,
+  SparklesIcon,
+  TrashIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from '@shared/icons';
+import {
+  IPC_EVENTS,
+  type AppCategory,
+  type AppDownloadSource,
+  type AppInstallKind,
+  type ManagedAppSpec,
+  type ManagedAppsRequest,
+  type ManagedAppsSnapshot,
+  type ManagedAppStatus,
+  type TraceDrawPingResponse,
+} from '@shared/protocol';
+import { createAppManagerClientService } from '../logic/service';
+import './AppManagerPanel.css';
+
+type FilterId = 'all' | 'installed' | AppCategory;
+
+const FILTER_OPTIONS: readonly { id: FilterId; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'installed', label: '已安装' },
+  { id: 'builtin', label: '内置工具' },
+  { id: 'system', label: '系统与清理' },
+  { id: 'dev', label: '开发与检索' },
+  { id: 'productivity', label: '浏览器与套件' },
+  { id: 'custom', label: '自定义' },
+];
+
+const CATEGORY_LABELS: Record<AppCategory, string> = {
+  builtin: '内置工具',
+  system: '系统与清理',
+  dev: '开发与检索',
+  productivity: '浏览器与套件',
+  custom: '自定义',
+};
+
+const SOURCE_LABELS: Record<ManagedAppStatus['source'], string> = {
+  custom: '自定义路径',
+  managed: '托管副本',
+  system: '系统检测',
+  localfolio: 'LocalFolio 副本',
+  none: '未安装',
+};
+
+interface CustomFormState {
+  id: string;
+  name: string;
+  category: AppCategory;
+  description: string;
+  sourceKind: 'githubRelease' | 'directUrl' | 'manualPage';
+  repo: string;
+  url: string;
+  installKind: AppInstallKind;
+  assetPatterns: string;
+  executableName: string;
+}
+
+const EMPTY_FORM: CustomFormState = {
+  id: '',
+  name: '',
+  category: 'custom',
+  description: '',
+  sourceKind: 'githubRelease',
+  repo: '',
+  url: '',
+  installKind: 'auto',
+  assetPatterns: '',
+  executableName: '',
+};
+
+function mergeReleaseFields(
+  prev: ManagedAppsSnapshot | null,
+  next: ManagedAppsSnapshot,
+  keepReleases: boolean,
+): ManagedAppsSnapshot {
+  if (!keepReleases || !prev) return next;
+  const prevById = new Map(prev.apps.map((a) => [a.spec.id, a]));
+  return {
+    ...next,
+    apps: next.apps.map((app) => {
+      const old = prevById.get(app.spec.id);
+      if (!old || app.latestVersion || app.error) return app;
+      return {
+        ...app,
+        latestVersion: old.latestVersion,
+        latestReleaseUrl: old.latestReleaseUrl,
+        hasUpdate: old.latestVersion
+          ? app.installed && app.installedVersion !== old.latestVersion && old.hasUpdate
+          : false,
+      };
+    }),
+  };
+}
+
+export function AppManagerPanel({ ctx }: { ctx: Context }) {
+  const service = useMemo(() => ctx.apps ?? createAppManagerClientService(ctx), [ctx]);
+  const [snapshot, setSnapshot] = useState<ManagedAppsSnapshot | null>(null);
+  const [filter, setFilter] = useState<FilterId>('all');
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [progressText, setProgressText] = useState('');
+  const [statusMessage, setStatusMessage] = useState('');
+  const [error, setError] = useState('');
+
+  const [showSettings, setShowSettings] = useState(false);
+  const [storageDraft, setStorageDraft] = useState('');
+  const [mirrorDraft, setMirrorDraft] = useState('');
+
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState<CustomFormState>(EMPTY_FORM);
+  const [githubUrlDraft, setGithubUrlDraft] = useState('');
+
+  const [pingResult, setPingResult] = useState<TraceDrawPingResponse | null>(null);
+  const [activeMounts, setActiveMounts] = useState<string[]>([]);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const applySnapshot = useCallback((next: ManagedAppsSnapshot, keepReleases = false) => {
+    if (!mountedRef.current) return;
+    setSnapshot((prev) => mergeReleaseFields(prev, next, keepReleases));
+    setStorageDraft(next.settings.storageDir ?? '');
+    setMirrorDraft(next.settings.mirrorPrefix ?? '');
+  }, []);
+
+  const refreshMounts = useCallback(async () => {
+    const mounts = await service.getActiveLibraryMounts();
+    if (mountedRef.current) setActiveMounts(mounts);
+  }, [service]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const next = await service.getStatus();
+      applySnapshot(next, true);
+      void refreshMounts();
+    } catch (err) {
+      if (mountedRef.current) setError(String(err));
+    } finally {
+      if (mountedRef.current) setLoading(false);
+    }
+  }, [applySnapshot, refreshMounts, service]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const runAction = useCallback(
+    async (
+      key: string,
+      title: string,
+      request: ManagedAppsRequest,
+      options?: { listenProgress?: boolean; keepReleases?: boolean },
+    ) => {
+      if (busyKey) return;
+      const listenProgress = options?.listenProgress ?? false;
+      const keepReleases = options?.keepReleases ?? true;
+      setBusyKey(key);
+      setError('');
+      setStatusMessage('');
+      setProgressText(listenProgress ? `正在准备 ${title}…` : '');
+
+      const taskId = listenProgress
+        ? ctx.tasks.startTask({ category: 'other', title, total: 1 })
+        : null;
+      const dispose = listenProgress
+        ? ctx.on(IPC_EVENTS.APPS_PROGRESS, (payload) => {
+            if (!mountedRef.current || !payload?.message) return;
+            setProgressText(payload.message);
+            if (taskId) ctx.tasks.updateTask(taskId, { detail: payload.message });
+          })
+        : null;
+
+      try {
+        const next = await service.manage(request);
+        applySnapshot(next, keepReleases);
+        if (mountedRef.current && next.message && !next.cancelled) {
+          setStatusMessage(next.message);
+        }
+        if (taskId) {
+          if (next.cancelled) ctx.tasks.cancelTask(taskId);
+          else ctx.tasks.completeTask(taskId);
+        }
+      } catch (err) {
+        const msg = String(err);
+        if (mountedRef.current) setError(msg);
+        if (taskId) ctx.tasks.failTask(taskId, msg);
+      } finally {
+        dispose?.();
+        if (mountedRef.current) {
+          setBusyKey(null);
+          setProgressText('');
+        }
+      }
+    },
+    [applySnapshot, busyKey, ctx, service],
+  );
+
+  const handlePingTraceDraw = useCallback(async () => {
+    if (busyKey) return;
+    setBusyKey('tracedraw-ping');
+    setError('');
+    setStatusMessage('');
+    setPingResult(null);
+    try {
+      const res = await service.pingTraceDraw();
+      if (!mountedRef.current) return;
+      setPingResult(res);
+      setStatusMessage(`TraceDraw MCP 连接成功，共发现 ${res.tools.length} 个工具`);
+    } catch (err) {
+      if (mountedRef.current) setError(`TraceDraw MCP 连接测试失败：${String(err)}`);
+    } finally {
+      if (mountedRef.current) setBusyKey(null);
+    }
+  }, [busyKey, service]);
+
+  const handleUnmount = useCallback(
+    async (mountPath: string) => {
+      if (busyKey) return;
+      setBusyKey('winfsp-unmount');
+      setError('');
+      try {
+        await service.unmountLibraryArchive(mountPath);
+        if (mountedRef.current) setStatusMessage(`已卸载虚拟盘：${mountPath}`);
+        await refreshMounts();
+      } catch (err) {
+        if (mountedRef.current) setError(String(err));
+      } finally {
+        if (mountedRef.current) setBusyKey(null);
+      }
+    },
+    [busyKey, refreshMounts, service],
+  );
+
+  const handleEditCustom = useCallback((spec: ManagedAppSpec) => {
+    const src = spec.source;
+    setForm({
+      id: spec.id,
+      name: spec.name,
+      category: spec.category,
+      description: spec.description,
+      sourceKind: src.kind,
+      repo: src.kind === 'githubRelease' ? `${src.owner}/${src.repo}` : '',
+      url:
+        src.kind === 'directUrl'
+          ? src.downloadUrl
+          : src.kind === 'manualPage'
+            ? src.downloadPageUrl
+            : '',
+      installKind: spec.installKind ?? 'auto',
+      assetPatterns: src.kind === 'githubRelease' ? src.assetPatterns.join(', ') : '',
+      executableName: spec.executableName ?? '',
+    });
+    setShowForm(true);
+  }, []);
+
+  const handleAddFromGithubUrl = useCallback(async () => {
+    const raw = githubUrlDraft.trim();
+    if (!raw) {
+      setError('请粘贴 GitHub 仓库或 Release 链接');
+      return;
+    }
+    if (busyKey) return;
+    setBusyKey('github-import');
+    setError('');
+    setStatusMessage('');
+    try {
+      const next = await service.manage({
+        action: 'addFromGithubUrl',
+        githubUrl: raw,
+        mirrorPrefix: mirrorDraft,
+      });
+      applySnapshot(next, true);
+      if (mountedRef.current) {
+        setGithubUrlDraft('');
+        setFilter('all');
+        if (next.message) setStatusMessage(next.message);
+      }
+    } catch (err) {
+      if (mountedRef.current) setError(String(err));
+    } finally {
+      if (mountedRef.current) setBusyKey(null);
+    }
+  }, [applySnapshot, busyKey, githubUrlDraft, mirrorDraft, service]);
+
+  const handleResolveGithubForForm = useCallback(async () => {
+    const raw = form.repo.trim();
+    if (!raw) {
+      setError('请先输入 GitHub 仓库链接或 owner/repo');
+      return;
+    }
+    if (busyKey) return;
+    setBusyKey('github-resolve');
+    setError('');
+    setStatusMessage('');
+    try {
+      const next = await service.manage({
+        action: 'resolveGithubUrl',
+        githubUrl: raw,
+        mirrorPrefix: mirrorDraft,
+      });
+      const resolved = next.resolvedApp;
+      if (resolved && mountedRef.current) {
+        const src = resolved.source;
+        setForm((prev) => ({
+          ...prev,
+          name: resolved.name,
+          category: resolved.category,
+          description: resolved.description,
+          repo: src.kind === 'githubRelease' ? `${src.owner}/${src.repo}` : prev.repo,
+          assetPatterns:
+            src.kind === 'githubRelease' ? src.assetPatterns.join(', ') : prev.assetPatterns,
+          installKind: resolved.installKind ?? 'auto',
+          executableName: resolved.executableName ?? '',
+        }));
+        if (next.message) setStatusMessage(next.message);
+      }
+    } catch (err) {
+      if (mountedRef.current) setError(String(err));
+    } finally {
+      if (mountedRef.current) setBusyKey(null);
+    }
+  }, [busyKey, form.repo, mirrorDraft, service]);
+
+  const handleSubmitCustom = useCallback(() => {
+    const name = form.name.trim();
+    if (!name) {
+      setError('请填写软件名称');
+      return;
+    }
+    let source: AppDownloadSource;
+    let homepageUrl = form.url.trim();
+    if (form.sourceKind === 'githubRelease') {
+      const cleaned = form.repo
+        .trim()
+        .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+        .replace(/^github\.com\//i, '')
+        .replace(/\.git$/i, '');
+      const [owner, repo] = cleaned.split('/').map((s) => s.trim());
+      if (!owner || !repo) {
+        setError('请按 owner/repo 或 GitHub 仓库链接格式填写');
+        return;
+      }
+      source = {
+        kind: 'githubRelease',
+        owner,
+        repo,
+        assetPatterns: form.assetPatterns
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        includePrerelease: false,
+      };
+      homepageUrl = `https://github.com/${owner}/${repo}`;
+    } else if (form.sourceKind === 'directUrl') {
+      if (!homepageUrl) {
+        setError('请填写直链下载地址');
+        return;
+      }
+      source = { kind: 'directUrl', downloadUrl: homepageUrl };
+    } else {
+      if (!homepageUrl) {
+        setError('请填写官方下载页 URL');
+        return;
+      }
+      source = { kind: 'manualPage', downloadPageUrl: homepageUrl };
+    }
+
+    const spec: ManagedAppSpec = {
+      id: form.id.trim(),
+      name,
+      category: form.category,
+      description: form.description.trim() || '用户自定义添加的外部软件',
+      homepageUrl,
+      source,
+      installKind: form.installKind,
+      executableName: form.executableName.trim() || null,
+    };
+
+    void runAction('custom-save', `保存自定义软件 ${name}`, {
+      action: 'upsertCustomApp',
+      app: spec,
+    }).then(() => {
+      if (mountedRef.current) {
+        setShowForm(false);
+        setForm(EMPTY_FORM);
+      }
+    });
+  }, [form, runAction]);
+
+  const filteredApps = useMemo(() => {
+    const list = snapshot?.apps ?? [];
+    const term = query.trim().toLowerCase();
+    return list.filter((item) => {
+      if (filter === 'installed' && !item.installed) return false;
+      if (filter !== 'all' && filter !== 'installed' && item.spec.category !== filter) {
+        return false;
+      }
+      if (!term) return true;
+      const haystack = [
+        item.spec.name,
+        item.spec.description,
+        item.spec.homepageUrl,
+        item.spec.notes ?? '',
+        item.spec.id,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(term);
+    });
+  }, [filter, query, snapshot]);
+
+  const isBusy = busyKey !== null;
+
+  return (
+    <div className="fl-am">
+      <div className="fl-am-toolbar">
+        <div className="fl-am-search">
+          <span className="fl-am-search-icon" aria-hidden="true">
+            <SearchIcon size={14} />
+          </span>
+          <input
+            type="search"
+            aria-label="搜索应用或工具"
+            placeholder="搜索软件、仓库或功能…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+
+        <button
+          type="button"
+          className="fl-am-btn"
+          disabled={isBusy || loading}
+          onClick={() =>
+            void runAction(
+              'check-all',
+              '检查全部软件更新',
+              { action: 'checkAllUpdates', mirrorPrefix: mirrorDraft },
+              { keepReleases: false },
+            )
+          }
+        >
+          <RotateCwIcon size={14} />
+          <span>{busyKey === 'check-all' ? '检查中…' : '检查全部更新'}</span>
+        </button>
+
+        <button
+          type="button"
+          className="fl-am-btn"
+          disabled={isBusy}
+          onClick={() => {
+            setForm(EMPTY_FORM);
+            setShowForm((v) => !v);
+          }}
+        >
+          <PlusIcon size={14} />
+          <span>添加软件</span>
+        </button>
+
+        <button
+          type="button"
+          className="fl-am-btn"
+          aria-expanded={showSettings}
+          onClick={() => setShowSettings((v) => !v)}
+        >
+          <SettingsIcon size={14} />
+          <span>存放与镜像</span>
+        </button>
+
+        <button
+          type="button"
+          className="fl-am-btn"
+          disabled={isBusy || loading}
+          onClick={() => void refresh()}
+          aria-label="刷新状态"
+        >
+          <RotateCwIcon size={14} />
+          <span>{loading ? '检测中…' : '刷新'}</span>
+        </button>
+      </div>
+
+      <div className="fl-am-inline fl-am-quick-import">
+        <input
+          type="url"
+          aria-label="GitHub 仓库链接"
+          placeholder="粘贴 GitHub 仓库或 Release 链接，自动识别并生成下载、安装与管理配置…"
+          value={githubUrlDraft}
+          onChange={(e) => setGithubUrlDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void handleAddFromGithubUrl();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="fl-am-btn is-primary"
+          disabled={isBusy || !githubUrlDraft.trim()}
+          onClick={() => void handleAddFromGithubUrl()}
+        >
+          <SparklesIcon size={14} />
+          <span>{busyKey === 'github-import' ? '识别中…' : '智能识别添加'}</span>
+        </button>
+      </div>
+
+      <div className="fl-am-filters" role="tablist" aria-label="应用分类筛选">
+        {FILTER_OPTIONS.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            role="tab"
+            aria-selected={filter === opt.id}
+            className={`fl-am-pill ${filter === opt.id ? 'is-active' : ''}`}
+            onClick={() => setFilter(opt.id)}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {showSettings && (
+        <div className="fl-am-drawer">
+          <div className="fl-am-drawer-title">
+            <span>存放目录与 GitHub 下载镜像设置</span>
+            <button
+              type="button"
+              className="fl-am-btn"
+              aria-label="关闭设置面板"
+              onClick={() => setShowSettings(false)}
+            >
+              <XIcon size={14} />
+            </button>
+          </div>
+
+          <label className="fl-am-field">
+            <span>外部软件默认存放目录（留空则使用 {snapshot?.settings.defaultStorageDir || '%LOCALAPPDATA%\\FileLane\\tools'}）</span>
+            <div className="fl-am-inline">
+              <input
+                type="text"
+                value={storageDraft}
+                placeholder={snapshot?.settings.defaultStorageDir ?? ''}
+                onChange={(e) => setStorageDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                className="fl-am-btn"
+                disabled={isBusy}
+                onClick={() =>
+                  void runAction('pick-dir', '选择存放目录', { action: 'pickStorageDir' })
+                }
+              >
+                <FolderOpenIcon size={14} />
+                <span>选择目录</span>
+              </button>
+              <button
+                type="button"
+                className="fl-am-btn"
+                disabled={isBusy}
+                onClick={() =>
+                  void runAction('open-dir', '打开存放目录', { action: 'openStorageDir' })
+                }
+              >
+                <span>打开目录</span>
+              </button>
+            </div>
+          </label>
+
+          <label className="fl-am-field">
+            <span>GitHub 下载镜像前缀（与归档/CDR 工具共用）</span>
+            <div className="fl-am-inline">
+              <input
+                type="text"
+                value={mirrorDraft}
+                placeholder="例如 https://ghfast.top/，留空直连 GitHub"
+                onChange={(e) => setMirrorDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                className="fl-am-btn is-primary"
+                disabled={isBusy}
+                onClick={() =>
+                  void runAction('save-settings', '保存存放与镜像设置', {
+                    action: 'saveSettings',
+                    storageDir: storageDraft,
+                    mirrorPrefix: mirrorDraft,
+                  })
+                }
+              >
+                保存设置
+              </button>
+            </div>
+          </label>
+        </div>
+      )}
+
+      {showForm && (
+        <div className="fl-am-drawer">
+          <div className="fl-am-drawer-title">
+            <span>{form.id ? '编辑自定义软件' : '添加自定义软件'}</span>
+            <button
+              type="button"
+              className="fl-am-btn"
+              aria-label="关闭添加表单"
+              onClick={() => setShowForm(false)}
+            >
+              <XIcon size={14} />
+            </button>
+          </div>
+
+          <div className="fl-am-grid-2">
+            <label className="fl-am-field">
+              <span>软件名称</span>
+              <input
+                type="text"
+                value={form.name}
+                placeholder="例如 Everything"
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              />
+            </label>
+            <label className="fl-am-field">
+              <span>分类</span>
+              <select
+                value={form.category}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, category: e.target.value as AppCategory }))
+                }
+              >
+                <option value="system">系统与清理</option>
+                <option value="dev">开发与检索</option>
+                <option value="productivity">浏览器与套件</option>
+                <option value="custom">自定义</option>
+              </select>
+            </label>
+          </div>
+
+          <label className="fl-am-field">
+            <span>简介</span>
+            <input
+              type="text"
+              value={form.description}
+              placeholder="简述用途或备注"
+              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+            />
+          </label>
+
+          <div className="fl-am-grid-2">
+            <label className="fl-am-field">
+              <span>下载来源</span>
+              <select
+                value={form.sourceKind}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    sourceKind: e.target.value as CustomFormState['sourceKind'],
+                  }))
+                }
+              >
+                <option value="githubRelease">GitHub Release</option>
+                <option value="directUrl">直链下载 URL</option>
+                <option value="manualPage">官方下载页</option>
+              </select>
+            </label>
+            <label className="fl-am-field">
+              <span>安装方式</span>
+              <select
+                value={form.installKind}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, installKind: e.target.value as AppInstallKind }))
+                }
+              >
+                <option value="auto">自动识别（按后缀）</option>
+                <option value="portableZip">便携 ZIP 解压</option>
+                <option value="portableExe">便携单文件 EXE</option>
+                <option value="installerExe">EXE 安装向导</option>
+                <option value="installerMsi">MSI 安装包</option>
+                <option value="manual">仅打开官网下载</option>
+              </select>
+            </label>
+          </div>
+
+          {form.sourceKind === 'githubRelease' ? (
+            <div className="fl-am-grid-2">
+              <label className="fl-am-field">
+                <span>GitHub 仓库（owner/repo 或完整链接）</span>
+                <div className="fl-am-inline">
+                  <input
+                    type="text"
+                    value={form.repo}
+                    placeholder="例如 owner/repo 或 https://github.com/owner/repo"
+                    onChange={(e) => setForm((f) => ({ ...f, repo: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    className="fl-am-btn"
+                    disabled={isBusy || !form.repo.trim()}
+                    onClick={() => void handleResolveGithubForForm()}
+                  >
+                    <SparklesIcon size={14} />
+                    <span>{busyKey === 'github-resolve' ? '识别中…' : '自动识别'}</span>
+                  </button>
+                </div>
+              </label>
+              <label className="fl-am-field">
+                <span>安装包匹配规则（逗号分隔，可选）</span>
+                <input
+                  type="text"
+                  value={form.assetPatterns}
+                  placeholder="例如 *win*x64*.zip, *setup*.exe"
+                  onChange={(e) => setForm((f) => ({ ...f, assetPatterns: e.target.value }))}
+                />
+              </label>
+            </div>
+          ) : (
+            <label className="fl-am-field">
+              <span>{form.sourceKind === 'directUrl' ? '直链下载地址' : '官方下载页 URL'}</span>
+              <input
+                type="url"
+                value={form.url}
+                placeholder="https://..."
+                onChange={(e) => setForm((f) => ({ ...f, url: e.target.value }))}
+              />
+            </label>
+          )}
+
+          <div className="fl-am-inline">
+            <label className="fl-am-field" style={{ flex: 1 }}>
+              <span>主程序文件名提示（可选）</span>
+              <input
+                type="text"
+                value={form.executableName}
+                placeholder="例如 app.exe"
+                onChange={(e) => setForm((f) => ({ ...f, executableName: e.target.value }))}
+              />
+            </label>
+            <button
+              type="button"
+              className="fl-am-btn is-primary"
+              disabled={isBusy}
+              onClick={handleSubmitCustom}
+            >
+              保存软件
+            </button>
+          </div>
+        </div>
+      )}
+
+      {progressText && (
+        <p className="fl-am-banner is-progress" role="status">
+          {progressText}
+        </p>
+      )}
+      {statusMessage && (
+        <p className="fl-am-banner is-ok" role="status">
+          <CheckIcon size={14} />
+          <span>{statusMessage}</span>
+        </p>
+      )}
+      {error && (
+        <p className="fl-am-banner is-error" role="alert">
+          <TriangleAlertIcon size={14} />
+          <span>{error}</span>
+        </p>
+      )}
+
+      <div className="fl-am-list">
+        {filteredApps.length === 0 ? (
+          <div className="fl-am-empty">
+            {loading ? '正在检测应用状态…' : '没有匹配的应用或工具'}
+          </div>
+        ) : (
+          filteredApps.map((item) => {
+            const { spec } = item;
+            const isGithub = spec.source.kind === 'githubRelease';
+            const isTraceDraw = spec.integrationKind === 'tracedraw';
+            const isWinFsp = spec.integrationKind === 'winfsp';
+            const badgeClass = item.installed
+              ? item.hasUpdate
+                ? 'is-update'
+                : !item.versionOk
+                  ? 'is-warn'
+                  : 'is-ok'
+              : 'is-missing';
+            const badgeLabel = item.installed
+              ? item.hasUpdate
+                ? '有更新'
+                : !item.versionOk
+                  ? '版本过低'
+                  : '已就绪'
+              : '未安装';
+
+            return (
+              <article key={spec.id} className="fl-am-card">
+                <div className="fl-am-card-header">
+                  <div>
+                    <div className="fl-am-card-title">
+                      <strong>{spec.name}</strong>
+                      <span className="fl-am-tag">{CATEGORY_LABELS[spec.category]}</span>
+                      {spec.builtin && <span className="fl-am-tag">核心集成</span>}
+                      {item.minimumVersion && (
+                        <span className="fl-am-tag">≥ {item.minimumVersion}</span>
+                      )}
+                    </div>
+                    <p className="fl-am-card-desc">{spec.description}</p>
+                    {spec.notes && <p className="fl-am-card-note">{spec.notes}</p>}
+                  </div>
+                  <span className={`fl-am-badge ${badgeClass}`}>{badgeLabel}</span>
+                </div>
+
+                <div className="fl-am-meta">
+                  <span>
+                    来源：{SOURCE_LABELS[item.source]}
+                    {item.installedVersion ? ` · 当前：v${item.installedVersion}` : ''}
+                    {item.latestVersion ? ` · 最新：v${item.latestVersion}` : ''}
+                  </span>
+                  {item.path && <code className="fl-am-path">{item.path}</code>}
+                  {item.error && (
+                    <span style={{ color: '#d97706' }}>检测提示：{item.error}</span>
+                  )}
+                </div>
+
+                <div className="fl-am-actions">
+                  {item.installed && item.launchable && (
+                    <button
+                      type="button"
+                      className="fl-am-btn is-primary"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void runAction(`launch-${spec.id}`, `启动 ${spec.name}`, {
+                          action: 'launch',
+                          appId: spec.id,
+                        })
+                      }
+                    >
+                      <PlayIcon size={14} />
+                      <span>启动</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`fl-am-btn ${!item.installed || item.hasUpdate ? 'is-primary' : ''}`}
+                    disabled={isBusy}
+                    onClick={() =>
+                      void runAction(
+                        `install-${spec.id}`,
+                        `${item.installed ? '更新/重装' : '下载安装'} ${spec.name}`,
+                        {
+                          action: 'install',
+                          appId: spec.id,
+                          mirrorPrefix: mirrorDraft,
+                        },
+                        { listenProgress: true },
+                      )
+                    }
+                  >
+                    <DownloadIcon size={14} />
+                    <span>
+                      {busyKey === `install-${spec.id}`
+                        ? '处理中…'
+                        : item.installed
+                          ? item.hasUpdate
+                            ? '更新'
+                            : '重装/下载'
+                          : '一键下载安装'}
+                    </span>
+                  </button>
+
+                  {isGithub && (
+                    <button
+                      type="button"
+                      className="fl-am-btn"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void runAction(`check-${spec.id}`, `检查 ${spec.name} 更新`, {
+                          action: 'checkUpdate',
+                          appId: spec.id,
+                          mirrorPrefix: mirrorDraft,
+                        })
+                      }
+                    >
+                      <RotateCwIcon size={14} />
+                      <span>检查更新</span>
+                    </button>
+                  )}
+
+                  {!isWinFsp && (
+                    <button
+                      type="button"
+                      className="fl-am-btn"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void runAction(`pick-${spec.id}`, `关联本地 ${spec.name}`, {
+                          action: 'pickCustomPath',
+                          appId: spec.id,
+                        })
+                      }
+                    >
+                      <FolderOpenIcon size={14} />
+                      <span>关联本地程序</span>
+                    </button>
+                  )}
+
+                  {isTraceDraw && (
+                    <button
+                      type="button"
+                      className="fl-am-btn"
+                      disabled={isBusy || !item.installed}
+                      onClick={() => void handlePingTraceDraw()}
+                    >
+                      <span>测试 MCP 连接</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="fl-am-btn"
+                    disabled={isBusy}
+                    onClick={() =>
+                      void runAction(`reveal-${spec.id}`, `打开 ${spec.name} 目录`, {
+                        action: 'reveal',
+                        appId: spec.id,
+                      })
+                    }
+                  >
+                    <span>打开目录</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="fl-am-btn"
+                    disabled={isBusy}
+                    onClick={() =>
+                      void runAction(`open-${spec.id}`, `打开 ${spec.name} 官方仓库`, {
+                        action: 'openHomepage',
+                        appId: spec.id,
+                      })
+                    }
+                  >
+                    <ExternalLinkIcon size={14} />
+                    <span>官方仓库</span>
+                  </button>
+
+                  {item.customPath && (
+                    <button
+                      type="button"
+                      className="fl-am-btn"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void runAction(`clear-${spec.id}`, `清除 ${spec.name} 自定义路径`, {
+                          action: 'clearCustomPath',
+                          appId: spec.id,
+                        })
+                      }
+                    >
+                      <span>清除自定义路径</span>
+                    </button>
+                  )}
+
+                  {item.installed && item.source === 'managed' && !isWinFsp && (
+                    <button
+                      type="button"
+                      className="fl-am-btn is-danger"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void runAction(`uninstall-${spec.id}`, `卸载 ${spec.name}`, {
+                          action: 'uninstall',
+                          appId: spec.id,
+                        })
+                      }
+                    >
+                      <TrashIcon size={14} />
+                      <span>移除托管副本</span>
+                    </button>
+                  )}
+
+                  {!spec.builtin && (
+                    <>
+                      <button
+                        type="button"
+                        className="fl-am-btn"
+                        disabled={isBusy}
+                        onClick={() => handleEditCustom(spec)}
+                      >
+                        <span>编辑</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="fl-am-btn is-danger"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void runAction(`remove-${spec.id}`, `移除 ${spec.name}`, {
+                            action: 'removeCustomApp',
+                            appId: spec.id,
+                          })
+                        }
+                      >
+                        <TrashIcon size={14} />
+                        <span>删除条目</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {isTraceDraw && pingResult && (
+                  <div className="fl-am-extra">
+                    <div>
+                      MCP 协议：{pingResult.protocolVersion ?? '未知'} · 工具数：
+                      {pingResult.tools.length}
+                    </div>
+                    {pingResult.tools.length > 0 && (
+                      <ul className="fl-am-tool-list">
+                        {pingResult.tools.map((tool) => (
+                          <li key={tool.name}>
+                            <code>{tool.name}</code>
+                            {tool.description ? ` — ${tool.description}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                {isWinFsp && activeMounts.length > 0 && (
+                  <div className="fl-am-extra">
+                    <div>当前已挂载虚拟盘（{activeMounts.length}）</div>
+                    {activeMounts.map((mountPath) => (
+                      <div key={mountPath} className="fl-am-mount-row">
+                        <code className="fl-am-path">{mountPath}</code>
+                        <button
+                          type="button"
+                          className="fl-am-btn"
+                          disabled={isBusy}
+                          onClick={() => void handleUnmount(mountPath)}
+                        >
+                          卸载
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,8 +1,10 @@
+import { CopyIcon } from '@shared/icons';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { mediaPreview, showMetadata } from '../../services/filePreferences';
 import { memo, useRef } from 'react';
 import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
+import { addToShelf } from '../../file-tools/shelf';
 import { useBrowserDrag } from '../../file-browser/components/useBrowserDrag';
 import type { Context } from 'cordis';
 import {
@@ -21,10 +23,12 @@ export interface BrowserPreviewPanelProps {
   currentPath: string;
   selectedItems: readonly FileBrowserItem[];
   folderSummary: { folders: number; files: number; totalBytes: number };
+  matchedProject?: { name: string; rootPath: string } | null;
   isDualMode: boolean;
   onQuickLook: (item: FileBrowserItem) => void;
   onOpenItem: (item: FileBrowserItem) => void;
   onRevealPath: (path: string) => void;
+  onCopyPath?: (path: string) => void;
   onRenameItem: (item: FileBrowserItem) => void;
   onDeleteItems: (items: readonly FileBrowserItem[]) => void;
   onCopyItems: (items: readonly FileBrowserItem[]) => void;
@@ -39,10 +43,12 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
   currentPath,
   selectedItems,
   folderSummary,
+  matchedProject,
   isDualMode,
   onQuickLook,
   onOpenItem,
   onRevealPath,
+  onCopyPath,
   onRenameItem,
   onDeleteItems,
   onCopyItems,
@@ -75,8 +81,18 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
         <div className="fl-bw-preview-body">
           {media && <div className="fl-bw-preview-media"
             onDragStart={event => { if (native) event.preventDefault(); }}
-            onPointerDown={event => startDrag(event, () => [single])}>
-            <FileBrowserThumb ctx={ctx} bridge={bridge} item={single} className="fl-bw-preview-thumb" />
+            onPointerDown={event => {
+              if (single.category !== 'video' && single.category !== 'audio') {
+                startDrag(event, () => [single]);
+              }
+            }}>
+            {single.category === 'video' ? (
+              <video controls preload="metadata" src={bridge.toAssetUrl(single.path)} className="fl-bw-preview-thumb" />
+            ) : single.category === 'audio' ? (
+              <audio controls preload="metadata" src={bridge.toAssetUrl(single.path)} style={{ width: '100%' }} />
+            ) : (
+              <FileBrowserThumb ctx={ctx} bridge={bridge} item={single} className="fl-bw-preview-thumb" />
+            )}
           </div>}
           <h4 className="fl-bw-preview-name" title={single.name}>
             <MiddleEllipsis text={single.name}/>
@@ -103,15 +119,26 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
               </>
             ) : null}
             <dt>路径</dt>
-            <dd className="fl-bw-preview-path" title={single.path}>
-              {single.path}
+            <dd className="fl-bw-preview-path fl-bw-preview-path-row" title={single.path}>
+              <MiddleEllipsis text={single.path} title={single.path} />
+              {onCopyPath ? (
+                <button
+                  type="button"
+                  className="fl-bw-icon-btn"
+                  aria-label="复制路径"
+                  title="复制完整路径"
+                  onClick={() => onCopyPath(single.path)}
+                >
+                  <CopyIcon size={12} />
+                </button>
+              ) : null}
             </dd>
           </dl>}
 
           <div className="fl-bw-preview-actions">
             {!single.isDir ? (
               <>
-                <button type="button" onClick={() => onQuickLook(single)}>
+                <button type="button" className="is-primary" onClick={() => onQuickLook(single)}>
                   快速预览
                 </button>
                 <button type="button" onClick={() => onOpenItem(single)}>
@@ -130,6 +157,14 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
             </button>
             <button type="button" onClick={() => onCutItems([single])}>
               剪切
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                addToShelf([{ path: single.path, name: single.name, isDir: single.isDir, source: 'browse' }])
+              }
+            >
+              加入收集篮
             </button>
             {isDualMode && onTransferToOpposite ? (
               <>
@@ -167,6 +202,21 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
             <button type="button" onClick={() => onCutItems(selectedItems)}>
               剪切
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                addToShelf(
+                  selectedItems.map((it) => ({
+                    path: it.path,
+                    name: it.name,
+                    isDir: it.isDir,
+                    source: 'browse' as const,
+                  })),
+                )
+              }
+            >
+              加入收集篮
+            </button>
             {isDualMode && onTransferToOpposite ? (
               <>
                 <button type="button" onClick={() => onTransferToOpposite(selectedItems, 'copy')}>
@@ -195,19 +245,38 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
                 <dt>文件总大小</dt>
                 <dd>{formatFileSize(folderSummary.totalBytes)}</dd>
                 <dt>路径</dt>
-                <dd className="fl-bw-preview-path" title={currentPath}>
-                  {currentPath}
+                <dd className="fl-bw-preview-path fl-bw-preview-path-row" title={currentPath}>
+                  <MiddleEllipsis text={currentPath} title={currentPath} />
+                  {onCopyPath ? (
+                    <button
+                      type="button"
+                      className="fl-bw-icon-btn"
+                      aria-label="复制目录路径"
+                      title="复制当前目录路径"
+                      onClick={() => onCopyPath(currentPath)}
+                    >
+                      <CopyIcon size={12} />
+                    </button>
+                  ) : null}
                 </dd>
               </dl>
               <div className="fl-bw-preview-actions">
-                <button type="button" onClick={() => onRevealPath(currentPath)}>
-                  在资源管理器中打开
-                </button>
-                {onPromoteToProject ? (
+                {matchedProject && onPromoteToProject ? (
+                  <button
+                    type="button"
+                    className="is-primary"
+                    onClick={() => onPromoteToProject(matchedProject.rootPath)}
+                  >
+                    在项目画布中打开
+                  </button>
+                ) : onPromoteToProject ? (
                   <button type="button" onClick={() => onPromoteToProject(currentPath)}>
                     设为项目
                   </button>
                 ) : null}
+                <button type="button" onClick={() => onRevealPath(currentPath)}>
+                  在资源管理器中打开
+                </button>
               </div>
             </>
           ) : (

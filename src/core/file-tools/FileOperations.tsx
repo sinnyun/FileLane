@@ -3,12 +3,17 @@ import { getFileStem } from '../file-browser/logic/format';
 import { useContext, type ReactNode } from 'react';
 import type { FrontendKernel } from '../kernel/kernel';
 import { Operations, useOperations } from './useFileOperations';
+import { ShelfDrawer } from './ShelfDrawer';
 import './file-menu.css';
 
 type ScopeProps = { kernel: FrontendKernel; children: ReactNode };
 function FileOperationsHost({ kernel, children }: ScopeProps) {
   const { actions, transferPanel, dialog, setDialog, submit } = useOperations(kernel);
-  const title = dialog?.item ? '重命名磁盘项目' : '新建文件夹';
+  const title = dialog?.item
+    ? '重命名磁盘项目'
+    : dialog?.kind === 'file'
+      ? '新建文件'
+      : '新建文件夹';
   const nameDialog = dialog && (
     <div className="fl-bw-modal-backdrop" onClick={() => setDialog(null)}>
       <form
@@ -35,9 +40,10 @@ function FileOperationsHost({ kernel, children }: ScopeProps) {
           placeholder={dialog.item ? '输入新名称' : '输入文件夹名称…'}
           value={dialog.name}
           onFocus={(e) => {
-            const end = dialog.item && !selectExtension.value
-              ? getFileStem(dialog.name, dialog.item.isDir).length
-              : dialog.name.length;
+            const end =
+              (dialog.item || dialog.kind === 'file') && !selectExtension.value
+                ? getFileStem(dialog.name, dialog.item ? dialog.item.isDir : false).length
+                : dialog.name.length;
             e.target.setSelectionRange(0, end);
           }}
           onChange={(e) => setDialog({ ...dialog, name: e.target.value })}
@@ -59,6 +65,7 @@ function FileOperationsHost({ kernel, children }: ScopeProps) {
       {children}
       {transferPanel}
       {nameDialog}
+      <ShelfDrawer kernel={kernel} />
     </Operations.Provider>
   );
 }

@@ -40,7 +40,7 @@ export function ProjectScaffoldToolbarButton({ ctx }: { ctx: Context }) {
   return (
     <button
       type="button"
-      className={open ? 'is-active' : undefined}
+      className={open ? 'fl-btn is-active' : 'fl-btn'}
       aria-pressed={open}
       title="打开建项脚手架与模板批量生成"
       onClick={() => service.togglePanel()}

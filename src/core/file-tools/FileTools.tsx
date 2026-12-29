@@ -31,9 +31,16 @@ type Props = {
   addNote?: (text: string) => void;
   refresh?: () => void;
   className: string;
+  openRequest?: { op: Tool; paths: string[]; nonce: number } | null;
 };
 export function FileTools(props: Props) {
-  const [selection, setSelection] = useState<{ paths: string[]; pair?: string[] } | null>(null);
+  const [selection, setSelection] = useState<{ paths: string[]; pair?: string[]; initialOp?: Tool } | null>(null);
+  const lastNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!props.openRequest || props.openRequest.nonce === lastNonceRef.current) return;
+    lastNonceRef.current = props.openRequest.nonce;
+    setSelection({ paths: props.openRequest.paths, pair: props.pair, initialOp: props.openRequest.op });
+  }, [props.openRequest, props.pair]);
   if (!props.bridge.isTauri?.() || !/Win/i.test(navigator.platform)) return null;
   return (
     <>
@@ -60,11 +67,12 @@ function ToolDialog({
   refresh,
   close,
   addNote,
-}: Props & { close: () => void }) {
+  initialOp,
+}: Props & { close: () => void; initialOp?: Tool }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [op, setOp] = useState<Tool>('details');
-  const [query, setQuery] = useState('');
-  const [mode, setMode] = useState('pattern');
+  const [op, setOp] = useState<Tool>(initialOp ?? 'details');
+  const [query, setQuery] = useState(initialOp === 'rename' ? '{name}_{n:03}' : '');
+  const [mode, setMode] = useState(initialOp === 'organize' ? 'category' : 'pattern');
   const [replace, setReplace] = useState('');
   const [result, setResult] = useState<FileToolResult>({});
   const [progress, setProgress] = useState<FileToolResult>({});
@@ -73,8 +81,15 @@ function ToolDialog({
   const [plan, setPlan] = useState<FileToolRequest>();
   const [tab, setTab] = useState(0);
   const [livePaths, setLivePaths] = useState(paths);
+  const [usageStack, setUsageStack] = useState<string[]>([]);
+  const [dupSelected, setDupSelected] = useState<Set<string>>(() => new Set());
+  const [curtainSplit, setCurtainSplit] = useState(50);
   const selected =
     op === 'compare' && livePaths.length !== 2 && pair?.length === 2 ? pair : livePaths;
+  const isImageCompare =
+    op === 'compare' &&
+    selected.length === 2 &&
+    selected.every((p) => /\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i.test(p));
   const single = ['size', 'usage', 'preview', 'duplicates', 'ocr'].includes(op);
   const global = ['everything', 'bin', 'interrupted'].includes(op);
   const planning = op === 'rename' || op === 'organize';
@@ -111,6 +126,7 @@ function ToolDialog({
     setResult({});
     setMessage('');
     setTab(0);
+    setDupSelected(new Set());
   }
   async function run(request: FileToolRequest) {
     if (job) return;
@@ -324,6 +340,119 @@ function ToolDialog({
               <pre>{result.text}</pre>
             </>
           )}
+          {isImageCompare && (
+            <div style={{ margin: '10px 0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                <span className="truncate" title={selected[0]}>左：{selected[0]}</span>
+                <span className="truncate" title={selected[1]}>右：{selected[1]}</span>
+              </div>
+              <div
+                style={{
+                  position: 'relative',
+                  width: '100%',
+                  height: 300,
+                  overflow: 'hidden',
+                  borderRadius: 6,
+                  border: '1px solid var(--border, rgba(128,128,128,0.25))',
+                  background: '#111',
+                }}
+              >
+                <img
+                  src={bridge.toAssetUrl(selected[1]!)}
+                  alt="右侧图片"
+                  style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' }}
+                />
+                <img
+                  src={bridge.toAssetUrl(selected[0]!)}
+                  alt="左侧图片"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    clipPath: `inset(0 ${100 - curtainSplit}% 0 0)`,
+                  }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    left: `${curtainSplit}%`,
+                    width: 2,
+                    background: '#fff',
+                    boxShadow: '0 0 6px rgba(0,0,0,0.6)',
+                    pointerEvents: 'none',
+                  }}
+                />
+              </div>
+              <input
+                type="range"
+                aria-label="卷帘对比位置"
+                min={0}
+                max={100}
+                value={curtainSplit}
+                onChange={(e) => setCurtainSplit(Number(e.target.value))}
+                style={{ width: '100%', marginTop: 6 }}
+              />
+            </div>
+          )}
+          {op === 'usage' && usageStack.length > 0 && (
+            <div style={{ margin: '6px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = usageStack.slice(0, -1);
+                  setUsageStack(next);
+                  const target = next[next.length - 1] ?? selected[0]!;
+                  void run({ op: 'usage', paths: [target] });
+                }}
+              >
+                返回上一级
+              </button>
+              <small className="truncate">{usageStack[usageStack.length - 1]}</small>
+            </div>
+          )}
+          {op === 'duplicates' && output.length > 0 && (
+            <div style={{ margin: '6px 0', display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const seenGroups = new Set<string>();
+                  const extras = new Set<string>();
+                  for (const row of output) {
+                    if (!row.path) continue;
+                    const groupKey = row.label.split(' · ')[0] ?? row.label;
+                    if (seenGroups.has(groupKey)) extras.add(row.path);
+                    else seenGroups.add(groupKey);
+                  }
+                  setDupSelected(extras);
+                }}
+              >
+                自动勾选多余副本（每组保留第 1 项）
+              </button>
+              <button
+                type="button"
+                disabled={dupSelected.size === 0}
+                onClick={() => {
+                  const targets = [...dupSelected];
+                  if (!window.confirm(`确定将选中的 ${targets.length} 个重复文件移入回收站吗？`)) return;
+                  void bridge
+                    .invoke(IPC_COMMANDS.FS_DELETE_ENTRY, { paths: targets, permanent: false })
+                    .then(() => {
+                      setMessage(`已将 ${targets.length} 个重复文件移入回收站`);
+                      setDupSelected(new Set());
+                      refresh?.();
+                      submit();
+                    })
+                    .catch((e) => setMessage(String(e)));
+                }}
+              >
+                移入回收站 ({dupSelected.size})
+              </button>
+            </div>
+          )}
           {output.some((row) => row.rect) && (
             <div className="fl-tools-map">
               {output.map(
@@ -331,13 +460,22 @@ function ToolDialog({
                   rect && (
                     <div
                       key={i}
-                      title={label + ' ' + value}
+                      title={label + ' ' + value + (label !== '其他条目' ? '（点击下钻）' : '')}
                       style={{
                         left: rect[0] + '%',
                         top: rect[1] + '%',
                         width: rect[2] + '%',
                         height: rect[3] + '%',
                         background: 'hsl(' + (184 + ((i * 29) % 88)) + ' 42% 38%)',
+                        cursor: label !== '其他条目' ? 'pointer' : 'default',
+                      }}
+                      onClick={() => {
+                        if (op !== 'usage' || label === '其他条目' || !selected[0]) return;
+                        const base = (usageStack[usageStack.length - 1] ?? selected[0]).replace(/[\\/]+$/, '');
+                        const sep = base.includes('\\') ? '\\' : '/';
+                        const child = `${base}${sep}${label}`;
+                        setUsageStack((prev) => [...prev, child]);
+                        void run({ op: 'usage', paths: [child] });
                       }}
                     >
                       {label}
@@ -348,6 +486,21 @@ function ToolDialog({
           )}
           {page.map(({ label, value, key, time, path }, i) => (
             <div className="fl-tools-row" key={i}>
+              {op === 'duplicates' && path && (
+                <input
+                  type="checkbox"
+                  aria-label={`选择 ${path}`}
+                  checked={dupSelected.has(path)}
+                  onChange={(e) => {
+                    setDupSelected((prev) => {
+                      const next = new Set(prev);
+                      if (e.target.checked) next.add(path);
+                      else next.delete(path);
+                      return next;
+                    });
+                  }}
+                />
+              )}
               <strong>{label}</strong>
               <span>
                 {value}

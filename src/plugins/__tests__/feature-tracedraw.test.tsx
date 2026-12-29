@@ -23,17 +23,15 @@ afterEach(async () => {
 });
 
 describe('feature-tracedraw plugin', () => {
-  it('registers tracedraw service and settings section on desktop and cleans up on dispose', async () => {
+  it('registers tracedraw service on desktop and cleans up on dispose', async () => {
     const kernel = createKernel(true);
     kernel.registerPlugin(featureTraceDrawPlugin);
     await kernel.enablePlugin(featureTraceDrawPlugin.manifest.id);
 
     expect(kernel.ctx.get('tracedraw')).toBeTruthy();
-    expect(kernel.ui.getSnapshot().settings.some((s) => s.id === 'tracedraw-tool')).toBe(true);
 
     await kernel.disablePlugin(featureTraceDrawPlugin.manifest.id);
 
-    expect(kernel.ui.getSnapshot().settings.some((s) => s.id === 'tracedraw-tool')).toBe(false);
     expect(kernel.ctx.get('tracedraw')).toBeUndefined();
   });
 

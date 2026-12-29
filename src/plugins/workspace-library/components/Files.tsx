@@ -23,6 +23,7 @@ import {
   type Project,
 } from '../logic/model';
 import { matchQuery, tryParseQueryExpression } from '../logic/query';
+import { addToShelf } from '@core/file-tools/shelf';
 import { Host } from './host';
 
 const PROJECTS_CRUMB_PATH = '__projects__';
@@ -77,6 +78,8 @@ export function Files({
   const [sortDir, setSortDir] = useState<FileBrowserSortDir>('asc');
   const [viewMode, setViewMode] = useState<FileBrowserViewMode>('grid');
   const [zoom, setZoom] = useState(150);
+  const [batchTag, setBatchTag] = useState('');
+  const [ctxMenu, setCtxMenu] = useState<{ entry: Entry; x: number; y: number } | null>(null);
 
   const nav = useNavigationHistory('');
   const directory = nav.currentPath;
@@ -149,6 +152,7 @@ export function Files({
         })
       : [];
 
+    const hasLocalFiles = files.some((entry) => !entry.offline);
     const fileItems: FileBrowserItem[] = files.map((f) => {
       const fileTags = Object.hasOwn(p.fileTags, f.relPath) ? p.fileTags[f.relPath] : [];
       const cachedRel = thumbnailPaths(p.path, f);
@@ -159,8 +163,10 @@ export function Files({
           badge = '待下版移除';
           badgeTone = 'danger';
         } else if (f.offline) {
-          badge = '仅在归档中';
-          badgeTone = 'muted';
+          if (hasLocalFiles) {
+            badge = '仅在归档中';
+            badgeTone = 'muted';
+          }
         } else if (p.delta?.added.some((x) => x.relPath === f.relPath)) {
           badge = '本地新增';
           badgeTone = 'accent';
@@ -336,11 +342,69 @@ export function Files({
   );
 
   return (
+    <>
     <FileBrowserView
       items={browserItems}
       ctx={kernel}
       bridge={kernel.bridge}
+      marqueeEnabled
+      blankDoubleClickUp
       toolbarTrailingSlot={filters}
+      subHeaderSlot={
+        selectedIds.size > 1 ? (
+          <div className="lib-row" style={{ padding: '4px 8px' }}>
+            <small>已选 {selectedIds.size} 项</small>
+            <input
+              placeholder="批量添加标签（逗号分隔）"
+              value={batchTag}
+              onChange={(e) => setBatchTag(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={!batchTag.trim()}
+              onClick={() => {
+                const newTags = batchTag
+                  .split(/[,，]/)
+                  .map((t) => t.trim())
+                  .filter(Boolean);
+                const next = { ...p.fileTags };
+                for (const id of selectedIds) {
+                  if (id.startsWith('dir:')) continue;
+                  const existing = Object.hasOwn(next, id) ? next[id]! : [];
+                  next[id] = [...new Set([...existing, ...newTags])];
+                }
+                save({ fileTags: next });
+                setBatchTag('');
+                report(`已为选中文件添加标签`);
+              }}
+            >
+              添加标签
+            </button>
+            {p.archive && (
+              <button
+                type="button"
+                onClick={() => {
+                  const filesToMark = [...selectedIds].filter((id) => !id.startsWith('dir:'));
+                  const nextMarked = [...new Set([...(p.markedRemove ?? []), ...filesToMark])];
+                  save({ markedRemove: nextMarked });
+                  report(`已标记 ${filesToMark.length} 项下版移除`);
+                }}
+              >
+                批量标记下版移除
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSelection({ scope, ids: new Set(), primary: undefined });
+                select(undefined);
+              }}
+            >
+              清除选择
+            </button>
+          </div>
+        ) : undefined
+      }
       navigation={{
         currentPath: directory,
         breadcrumbs,
@@ -428,10 +492,12 @@ export function Files({
         const entry = item.raw as Entry | undefined;
         if (entry) action(entry, false);
       }}
-      onItemContextMenu={(item) => {
+      onItemContextMenu={(item, event) => {
         if (isDirItemRaw(item.raw)) return;
         const entry = item.raw as Entry | undefined;
-        if (entry) action(entry, true);
+        if (!entry) return;
+        select(entry);
+        setCtxMenu({ entry, x: event.clientX, y: event.clientY });
       }}
       onNativeFileDrag={(items) => {
         // Archive folders can mix edited local files with offline members.
@@ -524,5 +590,124 @@ export function Files({
       emptyTitle={error ? error.message : '没有符合条件的文件'}
       showStatusBar={true}
     />
+    {ctxMenu && (
+      <div
+        className="fl-context-menu-backdrop"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) setCtxMenu(null);
+        }}
+      >
+        <div
+          className="fl-context-menu"
+          role="menu"
+          aria-label="项目库文件菜单"
+          style={{
+            position: 'fixed',
+            left: Math.max(8, Math.min(ctxMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 224)),
+            top: Math.max(8, Math.min(ctxMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 240)),
+            zIndex: 1200,
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setCtxMenu(null);
+          }}
+        >
+        <button
+          type="button"
+          role="menuitem"
+          className="fl-context-menu-item"
+          onClick={() => {
+            const target = ctxMenu.entry;
+            setCtxMenu(null);
+            action(target, false);
+          }}
+        >
+          快速预览
+        </button>
+        {!p.path.startsWith('web://') && (
+          <button
+            type="button"
+            role="menuitem"
+            className="fl-context-menu-item"
+            onClick={() => {
+              const target = ctxMenu.entry;
+              setCtxMenu(null);
+              const parent = folder(target.relPath);
+              kernel.emit('nav:open-browse', {
+                path: parent ? join(p.path, parent) : p.path,
+                newTab: true,
+              });
+            }}
+          >
+            在浏览中打开所在目录
+          </button>
+        )}
+        {mediaCategoryOf(ctxMenu.entry.relPath) === 'image' && (
+          <button
+            type="button"
+            role="menuitem"
+            className="fl-context-menu-item"
+            onClick={() => {
+              const rel = ctxMenu.entry.relPath;
+              setCtxMenu(null);
+              save({ cover: rel, manualCover: true });
+              report('已设为项目封面');
+            }}
+          >
+            设为项目封面
+          </button>
+        )}
+        <button
+          type="button"
+          role="menuitem"
+          className="fl-context-menu-item"
+          onClick={() => {
+            const target = ctxMenu.entry;
+            setCtxMenu(null);
+            addToShelf([
+              {
+                path: join(p.path, target.relPath),
+                name: leaf(target.relPath),
+                isDir: false,
+                source: 'library',
+              },
+            ]);
+            report('已加入收集篮');
+          }}
+        >
+          加入收集篮
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="fl-context-menu-item"
+          onClick={() => {
+            const rel = ctxMenu.entry.relPath;
+            setCtxMenu(null);
+            void navigator.clipboard?.writeText(rel).then(() => report('已复制相对路径'));
+          }}
+        >
+          复制相对路径
+        </button>
+        {p.archive && !p.delta?.added.some((a) => a.relPath === ctxMenu.entry.relPath) && (
+          <button
+            type="button"
+            role="menuitem"
+            className="fl-context-menu-item"
+            onClick={() => {
+              const rel = ctxMenu.entry.relPath;
+              setCtxMenu(null);
+              const cur = p.markedRemove ?? [];
+              save({
+                markedRemove: cur.includes(rel) ? cur.filter((r) => r !== rel) : [...cur, rel],
+              });
+            }}
+          >
+            {p.markedRemove?.includes(ctxMenu.entry.relPath) ? '取消下版移除标记' : '标记下版移除'}
+          </button>
+        )}
+        </div>
+      </div>
+    )}
+    </>
   );
 }

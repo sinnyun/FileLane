@@ -50,7 +50,16 @@ export function useBrowserDrag(
     let hover: HTMLElement | undefined;
     let scrollFrame: number | undefined;
     let scrollTarget: HTMLElement | null = null;
+    let springTimer: number | undefined;
+    let springEl: HTMLElement | undefined;
     let speed = 0;
+    const clearSpring = () => {
+      if (springTimer !== undefined) {
+        window.clearTimeout(springTimer);
+        springTimer = undefined;
+      }
+      springEl = undefined;
+    };
     const autoScroll = () => {
       scrollFrame = undefined;
       if (!scrollTarget || !speed || !scrollTarget.isConnected) return;
@@ -61,17 +70,27 @@ export function useBrowserDrag(
 
     const hit = (e: PointerEvent) => {
       const el = document.elementFromPoint?.(e.clientX, e.clientY);
-      const target = el?.closest<HTMLElement>('.fl-fb-scroll');
-      if (!target) return;
-      const receive = panes.get(target);
-      if (!receive) return;
-      const dir = el?.closest<HTMLElement>('[data-drop-dir]');
-      const path = dir?.dataset.dropDir ?? null;
-      if ((!dir && pane === target) || items?.some((item) => item.path === path)) return;
-      return { receive, path, element: dir ?? target };
+      if (!el) return;
+      // 1. Any explicit [data-drop-dir] anywhere in the window (breadcrumbs,
+      //    sidebar quick-access/favorites/drives/tree, tabs, Miller columns, rows).
+      const dir = el.closest<HTMLElement>('[data-drop-dir]');
+      const targetPane = el.closest<HTMLElement>('.fl-fb-scroll');
+      const paneDrop = targetPane ? panes.get(targetPane) : undefined;
+      if (dir?.dataset.dropDir) {
+        const path = dir.dataset.dropDir;
+        const receive = paneDrop ?? drop;
+        if (!receive) return;
+        if (items?.some((item) => item.path === path)) return;
+        if (dir === targetPane && pane === targetPane) return;
+        return { receive, path, element: dir };
+      }
+      // 2. Pane background fallback (for dropping into opposite pane empty space).
+      if (!targetPane || !paneDrop || pane === targetPane) return;
+      return { receive: paneDrop, path: null, element: targetPane };
     };
     const cleanup = () => {
       pending.current = null;
+      clearSpring();
       window.removeEventListener('pointermove', move, true);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', cancel, true);
@@ -130,9 +149,8 @@ export function useBrowserDrag(
         ghost.className = 'fl-fb-drag-ghost';
         document.body.append(ghost);
       }
-      scrollTarget =
-        document.elementFromPoint?.(e.clientX, e.clientY)?.closest<HTMLElement>('.fl-fb-scroll') ??
-        null;
+      const elUnder = document.elementFromPoint?.(e.clientX, e.clientY);
+      scrollTarget = elUnder?.closest<HTMLElement>('.fl-fb-scroll') ?? null;
       const bounds = scrollTarget?.getBoundingClientRect();
       speed = bounds?.height
         ? e.clientY < bounds.top + 28
@@ -142,6 +160,25 @@ export function useBrowserDrag(
             : 0
         : 0;
       if (speed && scrollFrame === undefined) scrollFrame = requestAnimationFrame(autoScroll);
+
+      // Spring-loaded hover for tabs and collapsed tree folders (600ms).
+      const springCandidate = elUnder?.closest<HTMLElement>('[data-drop-tab-id], [data-drop-expand]');
+      if (springCandidate !== springEl) {
+        clearSpring();
+        if (springCandidate) {
+          springEl = springCandidate;
+          springTimer = window.setTimeout(() => {
+            if (!springEl?.isConnected) return;
+            if (springEl.hasAttribute('data-drop-tab-id')) {
+              springEl.click();
+            } else if (springEl.hasAttribute('data-drop-expand')) {
+              const caret = springEl.querySelector<HTMLButtonElement>('.fl-bw-tree-caret');
+              caret?.click();
+            }
+          }, 600);
+        }
+      }
+
       const target = hit(e);
       if (hover !== target?.element) {
         if (hover) delete hover.dataset.dragHover;

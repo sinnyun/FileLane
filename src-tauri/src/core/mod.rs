@@ -5,6 +5,7 @@ pub mod file_drag;
 pub mod fs_walk;
 pub mod host;
 pub mod kernel;
+pub mod managed_apps;
 pub mod managed_tools;
 pub mod preview;
 pub mod public_archive;

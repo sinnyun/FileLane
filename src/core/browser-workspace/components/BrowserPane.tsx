@@ -2,7 +2,9 @@ import { PlusIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { fullPath, newTabFolders } from '../logic/tabSettings';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Operations } from '../../file-tools/useFileOperations';
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import type { ArchiveEntry } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import {
   FileBrowserView,
@@ -41,6 +43,12 @@ export interface BrowserPaneProps {
   onSwitchTab: (tabId: string) => void;
   onAddTab: (path?: string) => void;
   onCloseTab: (tabId: string) => void;
+  onDuplicateTab?: (tabId: string) => void;
+  onCloseOtherTabs?: (tabId: string) => void;
+  onCloseTabsToRight?: (tabId: string) => void;
+  onReorderTab?: (fromTabId: string, toTabId: string) => void;
+  onUndo?: () => void;
+  onBatchRename?: (items: FileBrowserItem[]) => void;
   onNavigate: (path: string) => void;
   onGoBack: () => void;
   onGoForward: () => void;
@@ -103,6 +111,12 @@ export const BrowserPane = memo(function BrowserPane({
   onSwitchTab,
   onAddTab,
   onCloseTab,
+  onDuplicateTab,
+  onCloseOtherTabs,
+  onCloseTabsToRight,
+  onReorderTab,
+  onUndo,
+  onBatchRename,
   onNavigate,
   onGoBack,
   onGoForward,
@@ -144,15 +158,88 @@ export const BrowserPane = memo(function BrowserPane({
     return (await kernel.bridge.invoke(IPC_COMMANDS.FS_TOOLS,{op:'complete',query,hidden:showHidden})).paths ?? [];
   },[kernel.bridge,showHidden]);
   const [entries, setEntries] = useState<FolderListingEntry[]>([]);
+  const [recursiveSearch, setRecursiveSearch] = useState(false);
+  const [recursiveEntries, setRecursiveEntries] = useState<FolderListingEntry[] | null>(null);
+  const [recursiveLoading, setRecursiveLoading] = useState(false);
   const listingKey=JSON.stringify([currentPath,folderGrouped,showHidden]);
   const [shownListing,setShownListing]=useState(listingKey);
   if(shownListing!==listingKey){
     setShownListing(listingKey);
     setEntries([]);
+    setRecursiveEntries(null);
+    setRecursiveSearch(false);
   }
+  const activeQuery = activeTab.query.trim();
+  const isRecursiveActive = recursiveSearch && Boolean(activeQuery) && Boolean(currentPath);
+  useEffect(() => {
+    if (!isRecursiveActive) {
+      setRecursiveEntries(null);
+      setRecursiveLoading(false);
+      return;
+    }
+    let alive = true;
+    setRecursiveLoading(true);
+    const timer = window.setTimeout(() => {
+      void kernel.bridge
+        .invoke(IPC_COMMANDS.FS_WINDOWS_SEARCH, {
+          rootPath: currentPath,
+          query: activeQuery,
+          limit: 200,
+        })
+        .then((res) => {
+          if (alive) setRecursiveEntries(res.entries);
+        })
+        .catch(() => {
+          if (alive) setRecursiveEntries([]);
+        })
+        .finally(() => {
+          if (alive) setRecursiveLoading(false);
+        });
+    }, 220);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [isRecursiveActive, activeQuery, currentPath, kernel.bridge]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<BrowserContextMenuRequest | null>(null);
+  const fileOps = useContext(Operations);
+  const createFile = fileOps?.createFile;
+  const handleZipItems = fileOps?.handleZipItems;
+  const handleUnzipItem = fileOps?.handleUnzipItem;
+  const handleOpenTerminal = fileOps?.handleOpenTerminal;
+  const handleGroupIntoFolder = fileOps?.handleGroupIntoFolder;
+  const handleUnwrapFolder = fileOps?.handleUnwrapFolder;
+  const [archivePreview, setArchivePreview] = useState<{
+    name: string;
+    path: string;
+    entries: ArchiveEntry[];
+    loading: boolean;
+    error?: string;
+  } | null>(null);
+  const openArchivePreview = useCallback(
+    (item: FileBrowserItem) => {
+      setArchivePreview({ name: item.name, path: item.path, entries: [], loading: true });
+      void kernel.bridge
+        .invoke(IPC_COMMANDS.ARCHIVE_LIST_ENTRIES, { archivePath: item.path, imagesOnly: false })
+        .then((res) => {
+          setArchivePreview({ name: item.name, path: item.path, entries: res.entries, loading: false });
+        })
+        .catch((err) => {
+          setArchivePreview({
+            name: item.name,
+            path: item.path,
+            entries: [],
+            loading: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+    },
+    [kernel.bridge],
+  );
+  const [tabMenu, setTabMenu] = useState<{ tabId: string; path: string; x: number; y: number } | null>(null);
+  const draggingTabRef = useRef<string | null>(null);
 
   const requestId = useRef(0);
   const [total,setTotal]=useState(0);
@@ -241,7 +328,8 @@ export const BrowserPane = memo(function BrowserPane({
     };
   }, [kernel.ctx, currentPath, loadDirectory, folderGrouped]);
 
-  const items = useMemo(() => entries.map(entryToBrowserItem), [entries]);
+  const effectiveEntries = isRecursiveActive ? (recursiveEntries ?? []) : entries;
+  const items = useMemo(() => effectiveEntries.map(entryToBrowserItem), [effectiveEntries]);
   useEffect(() => {
     onSummaryChange?.(summarizeListing(entries));
   }, [entries, onSummaryChange]);
@@ -318,11 +406,41 @@ export const BrowserPane = memo(function BrowserPane({
               key={tab.id}
               role="tab"
               aria-selected={isTabActive}
+              data-drop-dir={tab.path || undefined}
+              data-drop-tab-id={tab.id}
+              draggable={Boolean(onReorderTab) && paneState.tabs.length > 1}
               className={isTabActive ? 'fl-bw-tab is-active' : 'fl-bw-tab'}
               title={tab.path || '新建标签'}
+              onDragStart={(e) => {
+                draggingTabRef.current = tab.id;
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('application/x-filelane-tab-id', tab.id);
+              }}
+              onDragOver={(e) => {
+                if (draggingTabRef.current && draggingTabRef.current !== tab.id) {
+                  e.preventDefault();
+                }
+              }}
+              onDrop={(e) => {
+                const fromId = draggingTabRef.current || e.dataTransfer.getData('application/x-filelane-tab-id');
+                draggingTabRef.current = null;
+                if (fromId && fromId !== tab.id) {
+                  e.preventDefault();
+                  onReorderTab?.(fromId, tab.id);
+                }
+              }}
+              onDragEnd={() => {
+                draggingTabRef.current = null;
+              }}
               onClick={() => {
                 onActivate();
                 onSwitchTab(tab.id);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onActivate();
+                setTabMenu({ tabId: tab.id, path: tab.path, x: e.clientX, y: e.clientY });
               }}
               onAuxClick={(e) => {
                 if (e.button === 1 && paneState.tabs.length > 1) {
@@ -367,8 +485,20 @@ export const BrowserPane = memo(function BrowserPane({
           items={items}
           ctx={kernel.ctx}
           bridge={kernel.bridge}
-          loading={loading}
+          loading={loading || (isRecursiveActive && recursiveLoading)}
           error={error}
+          disableInternalQueryFilter={isRecursiveActive}
+          toolbarTrailingSlot={
+            <button
+              type="button"
+              className="fl-bw-btn"
+              aria-pressed={recursiveSearch}
+              title="切换仅过滤当前层或递归搜索子目录"
+              onClick={() => setRecursiveSearch((prev) => !prev)}
+            >
+              {recursiveSearch ? '含子目录' : '当前层'}
+            </button>
+          }
           emptyTitle={currentPath ? '此文件夹为空' : '尚未选择目录'}
           emptyDescription={currentPath ? undefined : '从左侧选择驱动器、收藏夹，或在地址栏输入路径'}
           navigation={{
@@ -418,6 +548,9 @@ export const BrowserPane = memo(function BrowserPane({
           renamingItemId={renamingItemId}
           onRenamingItemIdChange={onRenamingChange}
           onRenameItem={onRenameItem}
+          onBatchRename={onBatchRename}
+          onUndo={onUndo}
+          onOpenFolderInNewTab={(path) => onAddTab(path)}
           onOpenFolder={(item) => openFolder(item.path)}
           onOpenItem={onOpenItem}
           onQuickLook={onQuickLook}
@@ -447,6 +580,11 @@ export const BrowserPane = memo(function BrowserPane({
           }}
           onItemContextMenu={openMenu}
           onBackgroundContextMenu={(e) => openMenu(null, e)}
+          onLoadMore={() => {
+            if (!isRecursiveActive && entries.length < total && !loadingMore) {
+              void loadDirectory(entries.length);
+            }
+          }}
           resetKey={activeTab.id+'|'+currentPath}
           showStatusBar={true}
         />
@@ -468,6 +606,15 @@ export const BrowserPane = memo(function BrowserPane({
         onCutItems={onCutItems}
         onPaste={onPaste}
         onCreateFolder={onCreateFolder}
+        onCreateFile={createFile}
+        onZipItems={handleZipItems ? (list) => void handleZipItems(list) : undefined}
+        onUnzipItem={handleUnzipItem ? (item) => void handleUnzipItem(item) : undefined}
+        onOpenTerminal={handleOpenTerminal ? (dir) => void handleOpenTerminal(dir) : undefined}
+        onGroupIntoFolder={
+          handleGroupIntoFolder ? (list, dir) => void handleGroupIntoFolder(list, dir) : undefined
+        }
+        onUnwrapFolder={handleUnwrapFolder ? (item) => void handleUnwrapFolder(item) : undefined}
+        onBrowseArchive={openArchivePreview}
         onDeleteItems={onDeleteItems}
         onRevealPath={onRevealPath}
         onOpenLocation={onOpenLocation}
@@ -476,6 +623,127 @@ export const BrowserPane = memo(function BrowserPane({
         onTransferToOpposite={onTransferToOpposite}
         onPromoteToProject={onPromoteToProject}
       />
+      {archivePreview && (
+        <div
+          className="fl-bw-modal-backdrop"
+          onClick={() => setArchivePreview(null)}
+        >
+          <div
+            className="fl-bw-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`压缩包内容：${archivePreview.name}`}
+            style={{ width: 'min(560px, 90vw)', maxHeight: '72vh', display: 'flex', flexDirection: 'column' }}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setArchivePreview(null);
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <strong>{archivePreview.name}</strong>
+              <button type="button" className="fl-bw-btn" onClick={() => setArchivePreview(null)}>
+                关闭
+              </button>
+            </div>
+            <div style={{ overflow: 'auto', flex: '1 1 auto', fontSize: 12 }}>
+              {archivePreview.loading ? (
+                <p>正在读取压缩包目录…</p>
+              ) : archivePreview.error ? (
+                <p>{archivePreview.error}</p>
+              ) : archivePreview.entries.length === 0 ? (
+                <p>压缩包为空</p>
+              ) : (
+                archivePreview.entries.map((entry, idx) => (
+                  <div
+                    key={`${entry.entryPath}-${idx}`}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '4px 6px',
+                      borderBottom: '1px solid var(--border, rgba(128,128,128,0.12))',
+                    }}
+                  >
+                    <span className="truncate" title={entry.entryPath}>
+                      {entry.entryPath}
+                    </span>
+                    <small style={{ flexShrink: 0, opacity: 0.7 }}>{entry.size} B</small>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {tabMenu && (
+        <div
+          className="fl-context-menu"
+          role="menu"
+          aria-label="标签页菜单"
+          style={{ position: 'fixed', left: tabMenu.x, top: tabMenu.y, zIndex: 1200 }}
+          onMouseLeave={() => setTabMenu(null)}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="fl-context-menu-item"
+            onClick={() => {
+              onDuplicateTab?.(tabMenu.tabId);
+              setTabMenu(null);
+            }}
+          >
+            复制标签页
+          </button>
+          {isDualMode && onOpenInOpposite && tabMenu.path && (
+            <button
+              type="button"
+              role="menuitem"
+              className="fl-context-menu-item"
+              onClick={() => {
+                onOpenInOpposite(tabMenu.path);
+                setTabMenu(null);
+              }}
+            >
+              在对侧栏打开
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            className="fl-context-menu-item"
+            disabled={paneState.tabs.length <= 1}
+            onClick={() => {
+              onCloseOtherTabs?.(tabMenu.tabId);
+              setTabMenu(null);
+            }}
+          >
+            关闭其他标签页
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="fl-context-menu-item"
+            onClick={() => {
+              onCloseTabsToRight?.(tabMenu.tabId);
+              setTabMenu(null);
+            }}
+          >
+            关闭右侧标签页
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="fl-context-menu-item"
+            disabled={paneState.tabs.length <= 1}
+            onClick={() => {
+              onCloseTab(tabMenu.tabId);
+              setTabMenu(null);
+            }}
+          >
+            关闭标签页
+          </button>
+        </div>
+      )}
     </section>
   );
 });

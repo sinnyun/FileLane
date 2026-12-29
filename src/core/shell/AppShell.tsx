@@ -7,7 +7,7 @@ import { CommandMenu, RailToggle } from './WorkspaceControls';
 import { checkFileIdentity } from './fileIdentity';
 import { addBrowserFolderReference, type BrowserFolderReferenceTarget } from './folderReference';
 import { canOpenWorkspace } from '@shared/workspaceValidation';
-import { projectTree, projectSidebar } from './projectSettings';
+import { projectTree, projectSidebar, showDevMetrics } from './projectSettings';
 import { TitleBar } from './TitleBar';
 import {
   useCallback,
@@ -64,13 +64,18 @@ export interface AppShellProps {
 
 /** Isolated status-bar zoom readout so pan/zoom never re-renders the shell tree. */
 function StatusBarViewport({ kernel }: { kernel: FrontendKernel }) {
+  const [devMetrics] = showDevMetrics.useValue();
   const viewport = useSyncExternalStore(
     (listener) => kernel.state.subscribeViewport(listener),
     () => kernel.state.getState().viewport,
   );
+  const pct = Math.round(viewport.zoom * 100);
+  const modeLabel =
+    viewport.zoom < 0.65 ? '全景概览' : viewport.zoom >= 1.25 ? '精细看稿' : '标准视图';
   return (
-    <span>
-      缩放 {Math.round(viewport.zoom * 100)}% ({Math.round(viewport.x)}, {Math.round(viewport.y)})
+    <span title="滚轮缩放可在全景概览与精细看稿间平滑过渡">
+      缩放 {pct}% · {modeLabel}
+      {devMetrics ? ` (${Math.round(viewport.x)}, ${Math.round(viewport.y)})` : ''}
     </span>
   );
 }
@@ -125,6 +130,7 @@ export function AppShell({
   const [leftTreeOpen, setLeftTreeOpen] = projectTree.useValue();
   const [leftTreeTab, setLeftTreeTab] = useState<LeftTreeTab>('canvas');
   const [sidebarVisible, setSidebarVisible] = projectSidebar.useValue();
+  const [devMetrics] = showDevMetrics.useValue();
   const sidebarCollapsed = !sidebarVisible;
   const [activePanelId, setActivePanelId] = useState<string | null>(null);
 
@@ -819,20 +825,33 @@ export function AppShell({
                 return (
                   <div
                     key={proj.id}
-                    role="tab"
-                    aria-selected={isSelected}
                     className={
-                      isSelected ? 'fl-ws-tab fl-ws-tab-proj is-active' : 'fl-ws-tab fl-ws-tab-proj'
+                      isSelected ? 'fl-ws-tab-group is-active' : 'fl-ws-tab-group'
                     }
-                    onClick={() => {
-                      if (proj.id !== activeProjectId || showProjectHome) {
-                        void openProjectRecord(proj);
+                    onAuxClick={(e) => {
+                      if (e.button === 1) {
+                        e.preventDefault();
+                        handleCloseProjectTab(proj.id);
                       }
                     }}
                   >
-                    <span className="truncate" style={{ maxWidth: 150 }}>
-                      {proj.name}
-                    </span>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      className={
+                        isSelected ? 'fl-ws-tab fl-ws-tab-proj is-active' : 'fl-ws-tab fl-ws-tab-proj'
+                      }
+                      onClick={() => {
+                        if (proj.id !== activeProjectId || showProjectHome) {
+                          void openProjectRecord(proj);
+                        }
+                      }}
+                    >
+                      <span className="truncate" style={{ maxWidth: 150 }}>
+                        {proj.name}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       className="fl-ws-tab-close"
@@ -857,11 +876,24 @@ export function AppShell({
               >
                 <PlusIcon size={12} />
               </button>
-              {!showProjectHome && (breadcrumbLabel || !activeProject) && (
+              {!showProjectHome && activeProject ? (
+                <BrowseAddressBar
+                  compact
+                  activeProject={activeProject}
+                  projectSaveState={projectSaveState}
+                  onOpenProjectManager={() => setProjectManagerOpen(true)}
+                  onSaveProject={() => {
+                    void persistProjectDoc(activeProject);
+                  }}
+                  onBrowseProjectRoot={() => {
+                    onOpenBrowsePath?.(activeProject.rootPath);
+                  }}
+                />
+              ) : !showProjectHome && (breadcrumbLabel || !activeProject) ? (
                 <div className="fl-breadcrumb" title={breadcrumbLabel ?? canvasState.workspaceName}>
                   <span className="truncate">{breadcrumbLabel || canvasState.workspaceName || 'FileLane'}</span>
                 </div>
-              )}
+              ) : null}
             </div>
           </>
         }
@@ -986,19 +1018,18 @@ export function AppShell({
                 </>
               )}
             </div>
-
-            <div className="fl-topbar-group">
-              {uiSnapshot.sidebarPanels.length > 0 && (
-                <RailToggle
-                  className="fl-btn"
-                  side="right"
-                  label="侧边栏"
-                  open={!sidebarCollapsed}
-                  onToggle={() => setSidebarVisible((prev) => !prev)}
-                />
-              )}
-            </div>
           </>
+        }
+        toolbarEnd={
+          uiSnapshot.sidebarPanels.length > 0 ? (
+            <RailToggle
+              className="fl-btn"
+              side="right"
+              label="侧边栏"
+              open={!sidebarCollapsed}
+              onToggle={() => setSidebarVisible((prev) => !prev)}
+            />
+          ) : null
         }
         left={
           leftTreeOpen && {
@@ -1027,21 +1058,6 @@ export function AppShell({
         center={
           <>
             <div className="fl-workspace-host" style={{ display: 'flex', flexDirection: 'column' }}>
-              <BrowseAddressBar
-                activeProject={activeProject}
-                projectSaveState={projectSaveState}
-                onOpenProjectManager={() => setProjectManagerOpen(true)}
-                onSaveProject={() => {
-                  if (activeProject) {
-                    void persistProjectDoc(activeProject);
-                  }
-                }}
-                onBrowseProjectRoot={() => {
-                  if (activeProject) {
-                    onOpenBrowsePath?.(activeProject.rootPath);
-                  }
-                }}
-              />
               <div style={{ position: 'relative', flex: '1 1 0', minHeight: 0, width: '100%' }}>
                 {showProjectHome ? (
                   <ProjectHomeView
@@ -1134,18 +1150,20 @@ export function AppShell({
         status={
           <>
             <div className="fl-status-group">
-              <span className="fl-status-pill">{activeEngine?.label ?? '备用列表'}</span>
+              {devMetrics && <span className="fl-status-pill">{activeEngine?.label ?? '备用列表'}</span>}
               <span>
-                项目：{canvasState.items.size} / 已索引 {canvasState.indexedTotalCount}
+                画布项 {canvasState.items.size} · 已索引 {canvasState.indexedTotalCount}
               </span>
               {canvasState.isScanning && <span>正在扫描…</span>}
             </div>
             <div className="fl-status-group">
               <StatusBarViewport kernel={kernel} />
 
-              <span>
-                插件：{activePluginCount}/{plugins.length}
-              </span>
+              {devMetrics && (
+                <span>
+                  插件：{activePluginCount}/{plugins.length}
+                </span>
+              )}
               {!uiSnapshot.titleActions.some((action) => action.id === 'settings') && (
                 <button type="button" className="fl-btn" onClick={() => setPluginsOpen(true)}>
                   <PuzzleIcon size={14} />

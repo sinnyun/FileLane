@@ -30,6 +30,8 @@ export interface WorkspaceContribution {
   id: string;
   region: 'toolbar' | 'left' | 'right' | 'status' | 'dialog';
   workspaces?: readonly WorkspaceId[];
+  /** Toolbar contributions sharing a group collapse into one CommandMenu when >= 2 are active. */
+  group?: string;
   order?: number;
   component: ComponentType<{ ctx: Context; workspace: WorkspaceId }>;
 }

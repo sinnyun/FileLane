@@ -55,6 +55,7 @@ export const featureProjectScaffoldPlugin: FrontendPluginDefinition = {
         id: 'project-scaffold.toolbar',
         region: 'toolbar',
         workspaces: ['project'],
+        group: '工作室工具',
         order: 36,
         component: ({ ctx: innerCtx }) => ProjectScaffoldToolbarButton({ ctx: innerCtx }),
       }),

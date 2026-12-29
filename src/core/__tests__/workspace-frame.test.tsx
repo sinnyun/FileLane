@@ -106,3 +106,59 @@ it('keeps form controls interactive and dismisses commands by Escape or outside 
   fireEvent.pointerDown(document.body);
   expect(menu.open).toBe(false);
 });
+
+it('groups multiple studio toolbar contributions into one menu and keeps toolbarEnd pinned at the trailing edge', async () => {
+  const kernel = new FrontendKernel();
+  try {
+    kernel.ui.registerWorkspaceContribution({
+      id: 'studio.a',
+      region: 'toolbar',
+      workspaces: ['browse', 'project'],
+      group: '工作室工具',
+      order: 1,
+      component: () => <button type="button">公共档案</button>,
+    });
+    kernel.ui.registerWorkspaceContribution({
+      id: 'studio.b',
+      region: 'toolbar',
+      workspaces: ['project'],
+      group: '工作室工具',
+      order: 2,
+      component: () => <button type="button">下单整理</button>,
+    });
+
+    const ui = render(
+      <WorkspaceScope kernel={kernel} workspace="project" active>
+        <WorkspaceFrame
+          layout="canvas"
+          toolbar={null}
+          toolbarEnd={<button type="button">侧边栏开关</button>}
+          center={<div />}
+          status={null}
+        />
+      </WorkspaceScope>,
+    );
+    expect(screen.getByText('工作室工具')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '公共档案' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '下单整理' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '侧边栏开关' })).toBeTruthy();
+
+    // In Browse where only 1 contribution belongs to the group, render it directly without an empty wrapper menu.
+    ui.rerender(
+      <WorkspaceScope kernel={kernel} workspace="browse" active>
+        <WorkspaceFrame
+          layout="browser"
+          toolbar={null}
+          toolbarEnd={<button type="button">预览开关</button>}
+          center={<div />}
+          status={null}
+        />
+      </WorkspaceScope>,
+    );
+    expect(screen.queryByText('工作室工具')).toBeNull();
+    expect(screen.getByRole('button', { name: '公共档案' })).toBeTruthy();
+    ui.unmount();
+  } finally {
+    await kernel.dispose();
+  }
+});

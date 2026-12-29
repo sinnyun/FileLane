@@ -6,12 +6,14 @@ type Rail = { label: string; content: ReactNode };
 export interface WorkspaceSlots {
   tabs?: ReactNode;
   toolbar: ReactNode;
+  /** Controls pinned to the far right edge of the command bar (after plugin toolbar contributions). */
+  toolbarEnd?: ReactNode;
   left?: Rail | false;
   center: ReactNode;
   right?: Rail | false;
   status: ReactNode;
   dialogs?: ReactNode;
-  // The library keeps its commands in the center and docks workflow progress at the bottom.
+  /** All three workspaces share a full-width top command bar, three-column body, and status bar. */
   layout: 'browser' | 'canvas' | 'catalog';
 }
 
@@ -19,6 +21,7 @@ export function WorkspaceFrame({
   layout,
   tabs,
   toolbar,
+  toolbarEnd,
   left,
   center,
   right,
@@ -27,41 +30,40 @@ export function WorkspaceFrame({
 }: WorkspaceSlots) {
   const catalog = layout === 'catalog';
   const Body = layout === 'canvas' ? 'main' : 'div';
-  const commands = (
-    <>
-      {toolbar}
-      <WorkspaceOutlet region="toolbar" />
-    </>
-  );
+  const headerClass =
+    layout === 'canvas'
+      ? 'fl-topbar'
+      : catalog
+        ? 'fl-lib-commandbar'
+        : 'fl-bw-commandbar';
+  const bodyClass =
+    layout === 'canvas'
+      ? 'fl-body'
+      : catalog
+        ? 'fl-lib-body'
+        : 'fl-bw-body';
+
   const columns = (
     <>
       {left && left.content}
       {left && <Splitter side="left" label={left.label} />}
-      {catalog ? (
-        <main>
-          <div className="lib-row">{commands}</div>
-          {center}
-        </main>
-      ) : (
-        center
-      )}
+      {catalog ? <main className="fl-lib-main">{center}</main> : center}
       {right && <Splitter side="right" label={right.label} />}
       {right && right.content}
     </>
   );
+
   return (
     <>
       {tabs}
-      {!catalog && (
-        <header className={layout === 'canvas' ? 'fl-topbar' : 'fl-bw-commandbar'}>
-          {commands}
-        </header>
-      )}
-      {catalog ? (
-        columns
-      ) : (
-        <Body className={layout === 'canvas' ? 'fl-body' : 'fl-bw-body'}>{columns}</Body>
-      )}
+      <header className={headerClass}>
+        {toolbar}
+        <div className="fl-toolbar-trailing">
+          <WorkspaceOutlet region="toolbar" />
+          {toolbarEnd}
+        </div>
+      </header>
+      <Body className={bodyClass}>{columns}</Body>
       {catalog ? (
         status
       ) : (

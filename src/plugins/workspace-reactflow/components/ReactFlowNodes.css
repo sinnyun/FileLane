@@ -437,12 +437,44 @@
 .fl-rf-folder-fallback {
   display: grid;
   place-items: center;
-  max-width: 100%;
-  max-height: 100%;
+  width: 100%;
+  height: 100%;
   color: var(--fl-text-dim);
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.06em;
+}
+
+.fl-rf-folder-fallback .fl-fmt-fallback {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  --fmt-color: var(--fl-text-muted);
+  background: color-mix(in srgb, var(--fmt-color) 8%, var(--fl-surface-content, var(--card)));
+  color: var(--fmt-color);
+}
+.fl-rf-folder-fallback .fl-fmt-fallback::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 2.5px;
+  background: color-mix(in srgb, var(--fmt-color) 75%, transparent);
+}
+.fl-rf-folder-fallback .fl-fmt-fallback--psd { --fmt-color: var(--fmt-psd, #2563eb); }
+.fl-rf-folder-fallback .fl-fmt-fallback--cdr { --fmt-color: var(--fmt-cdr, #15803d); }
+.fl-rf-folder-fallback .fl-fmt-fallback--ai { --fmt-color: var(--fmt-ai, #c2410c); }
+.fl-rf-folder-fallback .fl-fmt-fallback--pdf { --fmt-color: var(--fmt-pdf, #dc2626); }
+.fl-rf-folder-fallback .fl-fmt-fallback--img { --fmt-color: var(--fmt-img, #7c3aed); }
+.fl-rf-folder-fallback .fl-fmt-fallback--zip { --fmt-color: var(--fmt-zip, #6d28d9); }
+.fl-rf-folder-fallback .fl-fmt-fallback--doc { --fmt-color: var(--fmt-doc, #0f766e); }
+.fl-rf-folder-fallback .fl-fmt-ext {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .fl-rf-folder-fallback--folder {
@@ -493,7 +525,7 @@
 .fl-rf-folder-tile-name {
   font-size: 9px;
   line-height: 1.35;
-  padding-bottom: 1px;
+  padding: 0 2px 1px;
   color: var(--muted-foreground, #98a2b3);
   white-space: nowrap;
   overflow: hidden;
@@ -1117,16 +1149,80 @@
   z-index: 3;
 }
 
+.fl-rf-folder-tile-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-top: 2px;
+  min-width: 0;
+}
+
 .fl-rf-folder-tile-fold-btn {
-  position: absolute;
-  bottom: 3px;
-  right: 3px;
-  color: #f8fafc;
-  background: color-mix(in srgb, #1e3a68 88%, transparent);
-  border: 1px solid color-mix(in srgb, #609aee 72%, transparent);
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fl-accent, #1d4ed8);
+  background: var(--fl-accent-soft, color-mix(in srgb, #1d4ed8 12%, transparent));
+  border: 1px solid color-mix(in srgb, var(--fl-accent, #1d4ed8) 32%, transparent);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 9px;
+  font-weight: 600;
   cursor: pointer;
 }
-.fl-rf-folder-tile-fold-btn:hover { background: #2556a2; }
+.fl-rf-folder-tile-fold-btn:hover {
+  background: color-mix(in srgb, var(--fl-accent, #1d4ed8) 20%, transparent);
+  border-color: var(--fl-accent, #1d4ed8);
+}
+
+/* Overflow notice footer breathing room */
+.fl-rf-folder-more {
+  padding: 5px 10px 7px;
+  line-height: 1.3;
+  flex-shrink: 0;
+}
+
+/* Zoom-adaptive dual mode: panoramic overview (<0.65) vs crisp artwork detail (>=1.25) */
+[data-zoom-tier='overview'] .fl-rf-folder-tile-name,
+[data-zoom-tier='overview'] .fl-rf-folder-tile-footer {
+  opacity: 0.45;
+}
+[data-zoom-tier='overview'] .fl-rf-folder-tile-badge {
+  opacity: 0.92;
+}
+[data-zoom-tier='overview'] .fl-rf-folder-title {
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+[data-zoom-tier='detail'] .fl-rf-folder-tile-thumb {
+  border-color: color-mix(in srgb, var(--fl-border) 55%, transparent);
+}
+[data-zoom-tier='detail'] .fl-rf-folder-tile-badge {
+  opacity: 0.72;
+  backdrop-filter: blur(4px);
+}
+[data-zoom-tier='detail'] .fl-rf-folder-tile:hover .fl-rf-folder-tile-badge {
+  opacity: 1;
+}
+
+/* Calm MiniMap palette matching light & dark studio themes */
+.react-flow__minimap {
+  background: var(--fl-surface) !important;
+  border: 1px solid var(--fl-border);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+.react-flow__minimap-node {
+  fill: color-mix(in srgb, var(--fl-text-muted) 28%, var(--fl-surface-content, var(--fl-surface))) !important;
+  stroke: var(--fl-border-strong);
+  stroke-width: 1;
+}
 .fl-file-progress {
   position: absolute;
   top: 3px;
