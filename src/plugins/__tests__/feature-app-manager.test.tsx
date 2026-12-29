@@ -217,6 +217,10 @@ describe('feature-app-manager plugin', () => {
     });
 
     render(<AppManagerPanel ctx={kernel.ctx} />);
+    for (const label of ['检查全部更新', '添加软件', '存放与镜像', '智能识别添加']) {
+      expect(screen.getByRole('button', {name: label}).querySelector('svg')).not.toBeNull();
+    }
+    expect(screen.getByRole('tab', {name: '系统与清理'}).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
 
     await waitFor(() => {
       expect(screen.getByText('zpaqfranz')).toBeTruthy();

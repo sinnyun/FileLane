@@ -1,3 +1,4 @@
+import { ArrowRightIcon, CopyIcon, FolderKanbanIcon, RotateCwIcon, XIcon } from '@shared/icons';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatFileDate, formatFileSize } from '../file-browser/logic/format';
@@ -98,13 +99,13 @@ export function TransferConflictDialog({
 
         <div className="fl-bw-modal-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
           <button type="button" onClick={() => onResolve('cancel', false)}>
-            取消剩余
+            <XIcon size={14} aria-hidden="true" /> 取消剩余
           </button>
           <button ref={skipBtnRef} type="button" onClick={() => onResolve('skip', applyAll)}>
-            跳过
+            <ArrowRightIcon size={14} aria-hidden="true" /> 跳过
           </button>
           <button type="button" onClick={() => onResolve('keepBoth', applyAll)}>
-            保留两者
+            <CopyIcon size={14} aria-hidden="true" /> 保留两者
           </button>
           {conflict.canMerge && (
             <button
@@ -112,7 +113,7 @@ export function TransferConflictDialog({
               className="is-primary"
               onClick={() => onResolve('merge', applyAll)}
             >
-              合并文件夹
+              <FolderKanbanIcon size={14} aria-hidden="true" /> 合并文件夹
             </button>
           )}
           {conflict.canReplace && (
@@ -121,7 +122,7 @@ export function TransferConflictDialog({
               className="is-primary"
               onClick={() => onResolve('replace', applyAll)}
             >
-              覆盖
+              <RotateCwIcon size={14} aria-hidden="true" /> 覆盖
             </button>
           )}
         </div>

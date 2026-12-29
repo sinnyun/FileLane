@@ -1106,3 +1106,15 @@
 .fl-fb-title-search small { font-size:10px; }
 
 @media(max-width:1100px){.fl-fb-title-search small{display:none;}}
+
+.fl-fb-root .fl-fb-crumb-btn,
+.fl-fb-root .fl-fb-arrange button,
+.fl-fb-root .fl-fb-load-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.fl-fb-root .fl-fb-view-group button { justify-content: flex-start; gap: 7px; }
+.fl-fb-view-group .fl-fb-view-check { margin-left: auto; }
+.fl-fb-root :is(.fl-fb-crumb-btn,.fl-fb-arrange button,.fl-fb-load-more,.fl-fb-view-group button) > svg { flex-shrink: 0; }

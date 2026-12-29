@@ -1,3 +1,4 @@
+import { PencilIcon, ClipboardIcon, LockIcon, PlusIcon, RedoIcon, TrashIcon, LinkIcon } from '@shared/icons';
 import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, CanvasRelationKind } from '@shared/domain';
 
@@ -49,7 +50,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
   disposers.push(
     ctx.ui.registerContextMenuItem({
       id: 'rf-node-rename',
-      label: '重命名',
+      label: '重命名', icon: PencilIcon,
       resolveLabel: ({hasFileMenu})=>hasFileMenu?'修改节点标题':'重命名',
       hint: 'F2',
       resolveHint: ({hasFileMenu})=>hasFileMenu?undefined:'F2',
@@ -66,7 +67,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
     }),
     ctx.ui.registerContextMenuItem({
       id: 'rf-node-copy-note',
-      label: '复制笔记内容',
+      label: '复制笔记内容', icon: ClipboardIcon,
       order: 22,
       group: 'utility',
       when: ({ items }) =>
@@ -91,7 +92,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
     }),
     ctx.ui.registerContextMenuItem({
       id: 'lattice-toggle-lock',
-      label: '锁定 / 解锁',
+      label: '锁定 / 解锁', icon: LockIcon,
       hint: 'Lock',
       order: 75,
       group: 'lock',
@@ -158,7 +159,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
     disposers.push(
       ctx.ui.registerContextMenuItem({
         id: `rf-edge-kind-${kind}`,
-        label,
+        label, icon: LinkIcon,
         order,
         scope: 'edge',
         group: 'edge-kind',
@@ -218,7 +219,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
   disposers.push(
     ctx.ui.registerContextMenuItem({
       id: 'rf-edge-edit-label',
-      label: '编辑连线标签',
+      label: '编辑连线标签', icon: PencilIcon,
       order: 20,
       scope: 'edge',
       group: 'edge-edit',
@@ -232,7 +233,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
     }),
     ctx.ui.registerContextMenuItem({
       id: 'rf-edge-insert-note',
-      label: '在连线上插入节点',
+      label: '在连线上插入节点', icon: PlusIcon,
       order: 21,
       scope: 'edge',
       group: 'edge-edit',
@@ -264,7 +265,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
     }),
     ctx.ui.registerContextMenuItem({
       id: 'rf-edge-reverse',
-      label: '反转连线方向',
+      label: '反转连线方向', icon: RedoIcon,
       order: 22,
       scope: 'edge',
       group: 'edge-edit',
@@ -313,7 +314,7 @@ export function registerGraphContextMenus(ctx: Context): () => void {
     }),
     ctx.ui.registerContextMenuItem({
       id: 'rf-edge-delete',
-      label: '删除连线',
+      label: '删除连线', icon: TrashIcon,
       hint: 'Del',
       order: 90,
       scope: 'edge',

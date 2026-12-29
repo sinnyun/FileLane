@@ -1,4 +1,4 @@
-import { MoreHorizontalIcon, PlusIcon, XIcon, NetworkIcon } from '@shared/icons';
+import { FolderIcon, ArrowRightIcon, Columns2Icon, CopyIcon, MoreHorizontalIcon, PlusIcon, XIcon, NetworkIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { fullPath, newTabFolders } from '../logic/tabSettings';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
@@ -403,7 +403,7 @@ export const BrowserPane = memo(function BrowserPane({
     : entries.length < total
       ? <button type="button" className="fl-bw-btn" disabled={loadingMore}
           aria-label={pageLabel} title={pageLabel} onClick={() => void loadDirectory(entries.length)}>
-          {compactHeader ? <MoreHorizontalIcon size={15} /> : pageLabel}
+          <MoreHorizontalIcon size={15} aria-hidden="true" />{!compactHeader && pageLabel}
         </button>
       : null;
 
@@ -466,6 +466,7 @@ export const BrowserPane = memo(function BrowserPane({
                 }
               }}
             >
+              <FolderIcon size={14} aria-hidden="true" />
               {tab.path ? <MiddleEllipsis className="truncate" text={label} title={tab.path}/> : <span className="truncate">{label}</span>}
               {paneState.tabs.length > 1 ? (
                 <button
@@ -517,7 +518,7 @@ export const BrowserPane = memo(function BrowserPane({
               title={recursiveSearch ? '搜索范围：含子目录，点击切换为当前层' : '搜索范围：当前层，点击包含子目录'}
               onClick={() => setRecursiveSearch((prev) => !prev)}
             >
-              {compactHeader ? <NetworkIcon size={15} /> : recursiveSearch ? '含子目录' : '当前层'}
+              <NetworkIcon size={15} aria-hidden="true" />{!compactHeader && (recursiveSearch ? '含子目录' : '当前层')}
             </button>
             {compactHeader && pagination}
           </>}
@@ -664,7 +665,7 @@ export const BrowserPane = memo(function BrowserPane({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <strong>{archivePreview.name}</strong>
               <button type="button" className="fl-bw-btn" onClick={() => setArchivePreview(null)}>
-                关闭
+                <XIcon size={14} aria-hidden="true" /> 关闭
               </button>
             </div>
             <div style={{ overflow: 'auto', flex: '1 1 auto', fontSize: 12 }}>
@@ -714,7 +715,7 @@ export const BrowserPane = memo(function BrowserPane({
               setTabMenu(null);
             }}
           >
-            复制标签页
+            <CopyIcon size={14} aria-hidden="true" /> 复制标签页
           </button>
           {isDualMode && onOpenInOpposite && tabMenu.path && (
             <button
@@ -726,7 +727,7 @@ export const BrowserPane = memo(function BrowserPane({
                 setTabMenu(null);
               }}
             >
-              在对侧栏打开
+              <Columns2Icon size={14} aria-hidden="true" /> 在对侧栏打开
             </button>
           )}
           <button
@@ -739,7 +740,7 @@ export const BrowserPane = memo(function BrowserPane({
               setTabMenu(null);
             }}
           >
-            关闭其他标签页
+            <XIcon size={14} aria-hidden="true" /> 关闭其他标签页
           </button>
           <button
             type="button"
@@ -750,7 +751,7 @@ export const BrowserPane = memo(function BrowserPane({
               setTabMenu(null);
             }}
           >
-            关闭右侧标签页
+            <ArrowRightIcon size={14} aria-hidden="true" /> 关闭右侧标签页
           </button>
           <button
             type="button"
@@ -762,7 +763,7 @@ export const BrowserPane = memo(function BrowserPane({
               setTabMenu(null);
             }}
           >
-            关闭标签页
+            <XIcon size={14} aria-hidden="true" /> 关闭标签页
           </button>
         </div>
       )}

@@ -1,4 +1,4 @@
-import { SparklesIcon } from '@shared/icons';
+import { SparklesIcon, LayoutGridIcon, ArrowRightIcon } from '@shared/icons';
 import { useCallback, useState, useSyncExternalStore, type ChangeEvent } from 'react';
 import type { Context } from 'cordis';
 import { getAutoLayoutController } from '../logic/controller';
@@ -93,7 +93,7 @@ export function AutoLayoutControls({ ctx }: AutoLayoutControlsProps) {
         gap: 6,
       }}
     >
-      <select
+      <label className="inline-flex items-center gap-1"><LayoutGridIcon size={13} aria-hidden="true" /><select
         aria-label="自动布局算法"
         className="fl-select"
         value={algorithm}
@@ -105,8 +105,8 @@ export function AutoLayoutControls({ ctx }: AutoLayoutControlsProps) {
             {AUTO_LAYOUT_LABELS[entry]}
           </option>
         ))}
-      </select>
-      <select
+      </select></label>
+      <label className="inline-flex items-center gap-1"><ArrowRightIcon size={13} aria-hidden="true" /><select
         aria-label="自动布局方向"
         className="fl-select"
         value={direction}
@@ -118,7 +118,7 @@ export function AutoLayoutControls({ ctx }: AutoLayoutControlsProps) {
             {entry}
           </option>
         ))}
-      </select>
+      </select></label>
       <button
         type="button"
         className="fl-btn"

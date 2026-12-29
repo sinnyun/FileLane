@@ -1,3 +1,4 @@
+import { CopyIcon, ClipboardIcon, CheckIcon, TrashIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import {
   DEFAULT_CLIPBOARD_OFFSET,
@@ -24,7 +25,7 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
         registerGraphContextMenus(ctx),
         ctx.ui.registerContextMenuItem({
           id: 'flow-assist-duplicate',
-          label: '创建副本',
+          label: '创建副本', icon: CopyIcon,
           hint: 'Ctrl+D',
           order: 10,
           group: 'edit',
@@ -41,7 +42,7 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerContextMenuItem({
           id: 'flow-assist-paste',
-          label: '粘贴',
+          label: '粘贴', icon: ClipboardIcon,
           hint: 'Ctrl+V',
           order: 11,
           group: 'edit',
@@ -53,7 +54,7 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerContextMenuItem({
           id: 'flow-assist-select-all',
-          label: '全选节点',
+          label: '全选节点', icon: CheckIcon,
           hint: 'Ctrl+A',
           order: 12,
           group: 'edit',
@@ -68,7 +69,7 @@ export const featureFlowAssistPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerContextMenuItem({
           id: 'flow-assist-delete',
-          label: '删除',
+          label: '删除', icon: TrashIcon,
           hint: 'Del',
           resolveHint: ({hasFileMenu})=>hasFileMenu?undefined:'Del',
           order: 90,

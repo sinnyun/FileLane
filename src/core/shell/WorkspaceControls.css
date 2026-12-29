@@ -240,3 +240,13 @@
 .fl-body:has(> .fl-left-rail) > .fl-sidebar {
   max-width: clamp(24%, (100% - 410px) / 2, 38%);
 }
+
+/* Explicit decorative menu glyphs fit the existing trigger and remain theme-aware. */
+.fl-command-menu-icon { display: inline-flex; flex: none; align-items: center; }
+.fl-shell-icon-select { display: inline-flex; align-items: center; gap: 4px; }
+.fl-shell :is(.fl-left-tab, .fl-sidebar-tab, .fl-task-filter-pill, .fl-task-clear-btn),
+.fl-modal .fl-field-label { display: inline-flex; align-items: center; gap: 4px; }
+.fl-shell :is(.fl-left-tab, .fl-sidebar-tab, .fl-task-filter-pill, .fl-task-clear-btn) > svg { flex: none; }
+
+.fl-fallback-card-title { display: flex; align-items: center; gap: 4px; }
+.fl-fallback-card-title > svg { flex: none; }

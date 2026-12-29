@@ -1,3 +1,4 @@
+import { ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, ArrowDownIcon, Columns2Icon, LayoutGridIcon } from '@shared/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { Context } from 'cordis';
@@ -13,6 +14,8 @@ import {
 import type { AlignMode, GizmoHandle, SelectionBounds } from '../types';
 
 const HANDLE_SIZE = 10;
+const ALIGN_ICONS = {left:ArrowLeftIcon,center:Columns2Icon,right:ArrowRightIcon,
+  top:ArrowUpIcon,middle:LayoutGridIcon,bottom:ArrowDownIcon};
 
 const ALIGN_BUTTONS: ReadonlyArray<{ mode: AlignMode; label: string; title: string }> = [
   { mode: 'left', label: '左', title: '左对齐' },
@@ -324,9 +327,9 @@ export function LayerGizmoOverlay({
                 onClick={() => {
                   applyAlignment(mode);
                 }}
-                className="h-5 min-w-[22px] cursor-pointer rounded border-0 bg-transparent px-1 text-[11px] font-semibold text-foreground transition-colors hover:bg-accent"
+                className="inline-flex items-center gap-0.5 h-5 min-w-[22px] cursor-pointer rounded border-0 bg-transparent px-1 text-[11px] font-semibold text-foreground transition-colors hover:bg-accent"
               >
-                {label}
+                {(() => {const AlignIcon=ALIGN_ICONS[mode];return <AlignIcon size={11} aria-hidden="true" />;})()}{label}
               </button>
             ))}
           </div>

@@ -1,3 +1,4 @@
+import { FolderIcon } from '@shared/icons';
 import { useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import {
@@ -60,7 +61,7 @@ export function FolderContainerOverlay({ ctx }: FolderContainerOverlayProps) {
           }}
           className="flex cursor-pointer items-center justify-between gap-2.5 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-left text-[11px] text-foreground transition-colors hover:bg-emerald-500/20"
         >
-          <span>{entry.title}</span>
+          <span className="inline-flex items-center gap-1"><FolderIcon size={13} aria-hidden="true" />{entry.title}</span>
           <span className="text-emerald-400">已隐藏 {entry.hiddenCount} 项 · 展开</span>
         </button>
       ))}

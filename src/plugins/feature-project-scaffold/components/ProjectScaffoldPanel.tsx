@@ -3,8 +3,13 @@ import type { Context } from 'cordis';
 import { FloatingPanel } from '@core/floating-panel';
 import {
   CheckIcon,
+  CircleIcon,
+  ClipboardIcon,
   CopyIcon,
+  FileTextIcon,
+  FolderInputIcon,
   FolderPlusIcon,
+  ImageIcon,
   LayersIcon,
   PlayIcon,
   PlusIcon,
@@ -77,6 +82,7 @@ function SlotCellInput({
   if (slot.kind === 'image') {
     return (
       <div className="fl-sc-cell-stack">
+        <ImageIcon size={14} aria-hidden="true" />
         <select
           aria-label={`${slot.label} 素材选择`}
           value={typeof value === 'string' ? value : ''}
@@ -104,7 +110,8 @@ function SlotCellInput({
           value={typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : '#1d4ed8'}
           onChange={(e) => onChange(e.target.value)}
         />
-        {paletteOptions.length > 0 && (
+        {paletteOptions.length > 0 && (<>
+          <CircleIcon size={14} aria-hidden="true" />
           <select
             aria-label={`${slot.label} 配色预设`}
             value=""
@@ -119,7 +126,7 @@ function SlotCellInput({
               </option>
             ))}
           </select>
-        )}
+        </>)}
       </div>
     );
   }
@@ -318,7 +325,7 @@ export function ProjectScaffoldPanel({ ctx }: { ctx: Context }) {
             <span>新增行</span>
           </button>
           <button type="button" onClick={() => setShowPaste((v) => !v)}>
-            <span>粘贴清单导入</span>
+            <ClipboardIcon size={14} aria-hidden="true" /> <span>粘贴清单导入</span>
           </button>
           {pubArchive && (
             <button type="button" onClick={() => pubArchive.openPanel('template')}>
@@ -338,7 +345,7 @@ export function ProjectScaffoldPanel({ ctx }: { ctx: Context }) {
               onChange={(e) => setPasteText(e.target.value)}
             />
             <button type="button" className="primary" onClick={handleImportPaste}>
-              导入为表格行
+              <FolderInputIcon size={14} aria-hidden="true" /> 导入为表格行
             </button>
           </div>
         )}
@@ -359,7 +366,7 @@ export function ProjectScaffoldPanel({ ctx }: { ctx: Context }) {
               </div>
             ))}
             <button type="button" onClick={handleApplyGlobals}>
-              填充到全部行
+              <CopyIcon size={14} aria-hidden="true" /> 填充到全部行
             </button>
           </div>
         )}
@@ -369,8 +376,8 @@ export function ProjectScaffoldPanel({ ctx }: { ctx: Context }) {
             <thead>
               <tr>
                 <th>启用</th>
-                <th>格式</th>
-                <th>CDR 模板（公共档案）</th>
+                <th><FileTextIcon size={14} aria-hidden="true" /> 格式</th>
+                <th><LayersIcon size={14} aria-hidden="true" /> CDR 模板（公共档案）</th>
                 <th>输出文件名</th>
                 <th>目标目录</th>
                 <th>尺寸 (宽×高mm)</th>

@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronRightIcon, CornerDownRightIcon, FolderIcon, FolderOpenIcon, MinimizeIcon } from '@shared/icons';
+import { LayersIcon, ChevronDownIcon, ChevronRightIcon, CornerDownRightIcon, FolderIcon, FolderOpenIcon, MinimizeIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Context } from 'cordis';
@@ -589,7 +589,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
           className={activeTab === 'canvas' ? 'fl-left-tab is-active' : 'fl-left-tab'}
           onClick={() => setActiveTab('canvas')}
         >
-          画布目录树
+          <LayersIcon size={14} />画布目录树
           {canvasRoots.length > 0 ? (
             <span className="fl-tree-count">{canvasRoots.length}</span>
           ) : null}
@@ -603,7 +603,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
             className={activeTab === tab.id ? 'fl-left-tab is-active' : 'fl-left-tab'}
             onClick={() => setActiveTab(tab.id)}
           >
-            {tab.label}
+            {tab.icon && <tab.icon size={14} />}{tab.label}
           </button>
         ))}
       </div>

@@ -353,6 +353,7 @@ function MenuContent(props: ContextMenuProps) {
               {checked ? <CheckIcon size={14} /> : ''}
             </span>
           ) : null}
+          {slot.icon && <slot.icon size={14} />}
           <span>{label}</span>
         </span>
         {hint ? (

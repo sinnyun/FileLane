@@ -54,7 +54,7 @@ export function ArchiveNode({
           onMouseDown={(event) => event.stopPropagation()}
           onClick={handleToolbarExpand}
         >
-          展开
+          <ArchiveIcon size={13} aria-hidden="true" />展开
         </button>
       }
     >
@@ -76,7 +76,7 @@ export function ArchiveNode({
           onClick={handleCardExpand}
           disabled={!archivePath}
         >
-          展开压缩包
+          <ArchiveIcon size={13} aria-hidden="true" />展开压缩包
         </button>
       </div>
     </BaseCanvasNode>

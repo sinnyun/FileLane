@@ -1,7 +1,16 @@
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CircleIcon, MinusIcon, PlayIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
+import { ArchiveIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, CircleIcon, FileTextIcon, HardDriveIcon, HistoryIcon, LayersIcon, LayoutDashboardIcon, MinusIcon, PlayIcon, RotateCwIcon, ShieldIcon, TrashIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { useMemo, useState } from 'react';
 import type { WorkflowTaskRecord } from '../types';
+
+function workflowActionGlyph(action: string) {
+  const icons = {
+    retry: RotateCwIcon, reclaim: HardDriveIcon, append: ArchiveIcon,
+    mount: HardDriveIcon, unmount: XIcon, reconcile: FileTextIcon, leftover: TrashIcon,
+  };
+  const Icon = Object.hasOwn(icons, action) ? icons[action as keyof typeof icons] : PlayIcon;
+  return <Icon size={14} aria-hidden="true" className="lib-action-glyph" />;
+}
 
 const STATUS_LABELS: Record<string, string> = {
   running: '运行中',
@@ -92,27 +101,27 @@ export function WorkflowProgressPanel({
       {open && (
         <section className="lib-progress-drawer" aria-label="项目库进度与操作中心">
           <div className="lib-row lib-progress-header">
-            <strong>项目库进度与操作中心</strong>
+            <strong><LayoutDashboardIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 项目库进度与操作中心</strong>
             <div className="lib-row">
               <button
                 aria-pressed={filter === 'all'}
                 onClick={() => setFilter('all')}
               >
-                全部 ({tasks.length})
+                <LayersIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 全部 ({tasks.length})
               </button>
               <button
                 aria-pressed={filter === 'running'}
                 onClick={() => setFilter('running')}
               >
-                进行中 ({runningCount})
+                <PlayIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 进行中 ({runningCount})
               </button>
               <button
                 aria-pressed={filter === 'attention'}
                 onClick={() => setFilter('attention')}
               >
-                需注意 ({attentionCount})
+                <TriangleAlertIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 需注意 ({attentionCount})
               </button>
-              {hasHistory && <button onClick={onClearHistory}>清空历史</button>}
+              {hasHistory && <button onClick={onClearHistory}><TrashIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 清空历史</button>}
               <button onClick={onToggle}>收起 <ChevronDownIcon size={14} /></button>
             </div>
           </div>
@@ -212,7 +221,7 @@ export function WorkflowProgressPanel({
                     {task.issues.length > 0 && (
                       <details className="lib-wf-issues" open={task.status === 'failed'}>
                         <summary>
-                          查看受保护 / 跳过 / 冲突明细（{task.issues.length} 项）
+                          <ShieldIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 查看受保护 / 跳过 / 冲突明细（{task.issues.length} 项）
                         </summary>
                         <div className="lib-wf-issue-list">
                           {task.issues.map((issue, idx) => (
@@ -241,7 +250,7 @@ export function WorkflowProgressPanel({
                               onTriggerNextAction(task, task.nextAction!.action)
                             }
                           >
-                            {task.nextAction.label}
+                            {workflowActionGlyph(task.nextAction.action)} {task.nextAction.label}
                           </button>
                         )}
                       </div>
@@ -264,7 +273,7 @@ export function WorkflowProgressPanel({
             ? <><PlayIcon size={14} /> 进行中 ({runningCount})</>
             : attentionCount > 0
               ? <><TriangleAlertIcon size={14} /> 进度中心 ({attentionCount} 项需注意)</>
-              : `进度中心 (${tasks.length})`}
+              : <><HistoryIcon size={14} aria-hidden="true" /> 进度中心 ({tasks.length})</>}
           {open ? <ChevronDownIcon size={14} /> : <ChevronUpIcon size={14} />}
         </button>
 

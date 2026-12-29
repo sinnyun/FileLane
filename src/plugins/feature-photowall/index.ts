@@ -141,6 +141,7 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
       const disposers: Array<() => void> = [
         ctx.ui.registerToolbarAction({
           id: 'photowall-import',
+          icon: FolderInputIcon,
           label: '导入文件夹',
           order: 10,
           render: () =>
@@ -155,6 +156,7 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerToolbarAction({
           id: 'photowall-search',
+          icon: SearchIcon,
           label: '搜索 (Alt+Space)',
           order: 20,
           render: () =>
@@ -169,6 +171,8 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerToolbarAction({
           id: 'photowall-layout-grid',
+          icon: GridIcon,
+          groupIcon: LayoutDashboardIcon,
           group: '布局',
           label: '网格布局',
           order: 30,
@@ -185,6 +189,8 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerToolbarAction({
           id: 'photowall-layout-masonry',
+          icon: LayoutDashboardIcon,
+          groupIcon: LayoutDashboardIcon,
           group: '布局',
           label: '瀑布流布局',
           order: 40,

@@ -1,3 +1,4 @@
+import { FileIcon, InfoIcon, LinkIcon, PlusIcon, SearchIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
 import { useState } from 'react';
 import type { Context } from 'cordis';
 import type { CanvasItem } from '@shared/domain';
@@ -61,7 +62,7 @@ export function ObjectLinks({
       <strong>{path}</strong>
       {graph.missing?.length ? (
         <details>
-          <summary>待重新定位的文件（{graph.missing.length}）</summary>
+          <summary><TriangleAlertIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />待重新定位的文件（{graph.missing.length}）</summary>
           {graph.missing.map((endpoint) => (
             <div key={endpoint}>
               {graph.paths[endpoint]} → {path}
@@ -69,7 +70,7 @@ export function ObjectLinks({
                 className="fl-rf-quick-pill"
                 disabled={!canBind(path)}
                 onClick={() => bind(endpoint, path)}
-              >
+              ><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                 确认绑定到当前文件
               </button>
             </div>
@@ -77,7 +78,7 @@ export function ObjectLinks({
         </details>
       ) : null}
       <div style={{ display: 'flex', gap: 8, marginBlock: 12 }}>
-        <select aria-label="文件关系" value={choice} onChange={(e) => choose(e.target.value)}>
+        <span className="inline-flex items-center"><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /><select aria-label="文件关系" value={choice} onChange={(e) => choose(e.target.value)}>
           {definitions.flatMap((d) => [
             <option key={d.type} value={d.type}>
               {d.forward}
@@ -86,7 +87,7 @@ export function ObjectLinks({
               {d.reverse}
             </option>,
           ])}
-        </select>
+        </select></span>
         <input
           placeholder="筛选路径"
           value={search}
@@ -95,8 +96,8 @@ export function ObjectLinks({
             select('');
           }}
         />
-        <select
-          style={{ maxWidth: '60%' }}
+        <span className="inline-flex min-w-0 max-w-[60%] flex-1 items-center"><FileIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /><select
+          style={{ minWidth: 0, width: '100%' }}
           aria-label="关联文件"
           value={target}
           onChange={(e) => select(e.target.value)}
@@ -110,7 +111,7 @@ export function ObjectLinks({
                 {v}
               </option>
             ))}
-        </select>
+        </select></span>
         <button
           className="fl-rf-quick-pill"
           disabled={!other}
@@ -125,12 +126,12 @@ export function ObjectLinks({
             if (next !== graph) ctx.canvasState.setObjectGraph(next);
             select('');
           }}
-        >
+        ><PlusIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
           添加关联
         </button>
       </div>
       <label>
-        关系筛选{' '}
+        <SearchIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />关系筛选{' '}
         <select value={filter} onChange={(event) => setFilter(event.target.value)}>
           <option value="">全部类型</option>
           {definitions.map((d) => (
@@ -159,7 +160,7 @@ export function ObjectLinks({
                   onClick={() => {
                     if (other) bind(endpoint, other);
                   }}
-                >
+                ><SearchIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                   重新定位到所选文件
                 </button>
               </>
@@ -167,7 +168,7 @@ export function ObjectLinks({
             {edge.label ? edge.label + ' · ' : ''}
             {(forward ? def?.forward : def?.reverse) ?? edge.type} ·{' '}
             {nodeId && !missing && onLocate ? (
-              <button title="定位文件" onClick={() => onLocate(nodeId)}>
+              <button title="定位文件" onClick={() => onLocate(nodeId)}><SearchIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                 {graph.paths[endpoint]}
               </button>
             ) : (
@@ -179,7 +180,7 @@ export function ObjectLinks({
                 const live=ctx.canvasState.getState().objectGraph;
                 if(live)ctx.canvasState.setObjectGraph(removeObjectLink(live,objectLinkId(edge)));
               }}
-            >
+            ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               解除
             </button>
           </div>
@@ -187,7 +188,7 @@ export function ObjectLinks({
       })}
       {report.drafts.size > 0 && (
         <details>
-          <summary>
+          <summary><InfoIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             可能受影响 · {report.drafts.size} 份稿件 · {report.outputs.size} 个已确认导出件 ·{' '}
             {report.paths.length} 条路径 · {report.deliveries.size} 次相关交付
           </summary>

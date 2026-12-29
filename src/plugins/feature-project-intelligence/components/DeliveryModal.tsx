@@ -1,3 +1,4 @@
+import { CheckIcon, ClipboardIcon, ExternalLinkIcon, FileTextIcon, XIcon } from '@shared/icons';
 import { useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { DeliveryKind } from '@shared/domain';
@@ -73,12 +74,12 @@ function DeliveryForm({api,target}:{api:ProjectIntelligenceApi;target:NonNullabl
           }}
         >
           <div>
-            <h3 style={{ margin: 0, fontSize: 15 }}>记录发出 · {target.title}</h3>
+            <h3 style={{ margin: 0, fontSize: 15 }}><ExternalLinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />记录发出 · {target.title}</h3>
             <div style={{ fontSize: 11, opacity: 0.65, marginTop: 2 }}>
               将保存当前文件的修改时间与大小快照，后续修改会自动提醒「需复核」
             </div>
           </div>
-          <button type="button" className="fl-toolbar-btn" onClick={() => api.closeDeliveryModal()}>
+          <button type="button" className="fl-toolbar-btn" onClick={() => api.closeDeliveryModal()}><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             关闭
           </button>
         </div>
@@ -91,7 +92,7 @@ function DeliveryForm({api,target}:{api:ProjectIntelligenceApi;target:NonNullabl
               className={kind === opt.value ? 'fl-toolbar-btn is-active' : 'fl-toolbar-btn'}
               style={{ flex: 1, fontSize: 12 }}
               onClick={() => setKind(opt.value)}
-            >
+            ><ClipboardIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               {opt.label}
             </button>
           ))}
@@ -125,7 +126,7 @@ function DeliveryForm({api,target}:{api:ProjectIntelligenceApi;target:NonNullabl
                 className="fl-toolbar-btn"
                 style={{ fontSize: 11, padding: '2px 7px' }}
                 onClick={() => setRecipient(name)}
-              >
+              ><FileTextIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                 {name}
               </button>
             ))}
@@ -172,14 +173,14 @@ function DeliveryForm({api,target}:{api:ProjectIntelligenceApi;target:NonNullabl
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <button type="button" className="fl-toolbar-btn" onClick={() => api.closeDeliveryModal()}>
+          <button type="button" className="fl-toolbar-btn" onClick={() => api.closeDeliveryModal()}><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             取消
           </button>
           <button
             type="button"
             className="fl-toolbar-btn is-active"
             onClick={() => void handleSubmit()}
-          >
+          ><CheckIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             确认记录
           </button>
         </div>

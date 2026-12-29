@@ -1,3 +1,4 @@
+import { LayersIcon } from '@shared/icons';
 import type { MouseEvent } from 'react';
 import { NodeResizer } from '@xyflow/react';
 import { FileCoverFlow } from '@shared/FileCoverFlow';
@@ -85,7 +86,7 @@ export function VersionStackCard({ item, selected, lineageRole }: VersionStackCa
           onMouseDown={(event) => event.stopPropagation()}
           onClick={handleOpenPicker}
         >
-          版本
+          <LayersIcon size={11} aria-hidden="true" />版本
         </button>
       }
     >

@@ -51,7 +51,12 @@ it('requires a fresh preview after changing a rename rule', async () => {
       className="test"
     />,
   );
-  fireEvent.click(screen.getByText('文件工具'));
+  const trigger = screen.getByRole('button', {name:'文件工具'});
+  expect(trigger.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  fireEvent.click(trigger);
+  const toolButtons = document.querySelectorAll('.fl-tools nav button');
+  expect(toolButtons).toHaveLength(14);
+  for (const button of toolButtons) expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   fireEvent.click(screen.getByText('批量改名'));
   fireEvent.click(screen.getByText('预览变更'));
   expect(await screen.findByText('确认执行 1 项')).toBeTruthy();

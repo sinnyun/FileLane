@@ -1,3 +1,4 @@
+import { FileTextIcon, PuzzleIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import {
   ReviewDeckPanel,
@@ -47,6 +48,7 @@ export const featureReviewDeckPlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerWorkspaceContribution({
         id: 'review-deck.toolbar',
+        icon: FileTextIcon, groupIcon: PuzzleIcon,
         region: 'toolbar',
         workspaces: ['project'],
         group: '工作室工具',

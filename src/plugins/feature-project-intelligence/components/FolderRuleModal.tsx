@@ -1,3 +1,4 @@
+import { CheckIcon, FolderIcon, SettingsIcon, TrashIcon, XIcon } from '@shared/icons';
 import { useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { FolderInferencePolicy, FolderRule, WorkStage } from '@shared/domain';
@@ -111,17 +112,17 @@ function RuleForm({api,target}:{api:ProjectIntelligenceApi;target:NonNullable<Re
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: 15 }}>文件夹规则 · {target.title}</h3>
+            <h3 style={{ margin: 0, fontSize: 15 }}><SettingsIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />文件夹规则 · {target.title}</h3>
             <div style={{ fontSize: 11, opacity: 0.65, marginTop: 2 }}>
               {pattern}
             </div>
           </div>
-          <button type="button" className="fl-toolbar-btn" onClick={() => api.closeRuleModal()}>
+          <button type="button" className="fl-toolbar-btn" onClick={() => api.closeRuleModal()}><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             关闭
           </button>
         </div>
 
-        <label style={{ display: 'block', fontSize: 12, marginBottom: 10 }}>
+        <label style={{ display: 'block', fontSize: 12, marginBottom: 10 }}><FolderIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
           <span style={{ display: 'block', marginBottom: 4, opacity: 0.85 }}>自带角色（阶段属性）</span>
           <select
             value={stage}
@@ -194,16 +195,16 @@ function RuleForm({api,target}:{api:ProjectIntelligenceApi;target:NonNullable<Re
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
           <div>
             {existingOverride ? (
-              <button type="button" className="fl-toolbar-btn" onClick={() => void handleClearOverride()}>
+              <button type="button" className="fl-toolbar-btn" onClick={() => void handleClearOverride()}><TrashIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                 清除覆盖
               </button>
             ) : null}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="fl-toolbar-btn" onClick={() => void handleApplyGlobal()}>
+            <button type="button" className="fl-toolbar-btn" onClick={() => void handleApplyGlobal()}><SettingsIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               设为全局默认
             </button>
-            <button type="button" className="fl-toolbar-btn is-active" onClick={() => void handleApplyProject()}>
+            <button type="button" className="fl-toolbar-btn is-active" onClick={() => void handleApplyProject()}><CheckIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               应用到此项目
             </button>
           </div>

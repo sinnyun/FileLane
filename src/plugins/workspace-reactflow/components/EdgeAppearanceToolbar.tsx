@@ -1,3 +1,4 @@
+import { LinkIcon } from '@shared/icons';
 import type { Context } from 'cordis';
 import { setCanvasEdgeAppearance, useCanvasEdgeAppearance } from '@core/services/canvasEdgeAppearance';
 import { EDGE_ROUTE_OPTIONS, isCanvasEdgeRoute } from '@shared/edgeAppearance';
@@ -7,7 +8,7 @@ export function EdgeAppearanceToolbar({ ctx }: { ctx: Context }) {
   const appearance = useCanvasEdgeAppearance(ctx.canvasState);
   return <div className="fl-edge-appearance-toolbar" role="group" aria-label="画布连线显示">
     <label>
-      <span>连线</span>
+      <span><LinkIcon size={13} aria-hidden="true" />连线</span>
       <select className="fl-select" aria-label="连线样式" data-testid="canvas-edge-route"
         title="选择当前项目的连线形状；原有默认保留智能避障和预设"
         value={appearance.route} onChange={event => {

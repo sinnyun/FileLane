@@ -1,3 +1,4 @@
+import { ClockIcon, FilterIcon, HistoryIcon, LayoutGridIcon, ListChecksIcon, SettingsIcon, TagIcon } from '@shared/icons';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { FrontendKernel } from '../kernel';
@@ -88,11 +89,13 @@ it.each(['browser', 'canvas', 'catalog'] as const)(
 
 it('keeps form controls interactive and dismisses commands by Escape or outside pointer', () => {
   render(
-    <CommandMenu label="显示选项" popover>
+    <CommandMenu label="显示选项" icon={<LayoutGridIcon size={14} />} popover>
       <input aria-label="比例" type="range" />
     </CommandMenu>,
   );
   const trigger = screen.getByText('显示选项');
+  expect(trigger).toHaveAccessibleName('显示选项');
+  expect(trigger.querySelector('.fl-command-menu-icon svg')?.getAttribute('data-icon-theme')).toBeTruthy();
   const menu = trigger.closest('details')!;
   fireEvent.click(trigger);
   const slider = screen.getByLabelText('比例');
@@ -115,6 +118,7 @@ it('groups multiple studio toolbar contributions into one menu and keeps toolbar
       region: 'toolbar',
       workspaces: ['browse', 'project'],
       group: '工作室工具',
+      groupIcon: SettingsIcon,
       order: 1,
       component: () => <button type="button">公共档案</button>,
     });
@@ -138,7 +142,9 @@ it('groups multiple studio toolbar contributions into one menu and keeps toolbar
         />
       </WorkspaceScope>,
     );
-    expect(screen.getByText('工作室工具')).toBeTruthy();
+    const trigger = screen.getByText('工作室工具');
+    expect(trigger).toHaveAccessibleName('工作室工具');
+    expect(trigger.querySelector('.fl-command-menu-icon svg')).toBeTruthy();
     expect(screen.getByRole('button', { name: '公共档案' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '下单整理' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '侧边栏开关' })).toBeTruthy();
@@ -161,4 +167,26 @@ it('groups multiple studio toolbar contributions into one menu and keeps toolbar
   } finally {
     await kernel.dispose();
   }
+});
+
+it.each([TagIcon, HistoryIcon, ListChecksIcon, FilterIcon, ClockIcon])('renders four theme variants for newly shared semantic icons', (Icon) => {
+  const ui = render(<Icon previewTheme="line" size={14} data-testid="semantic-icon" />);
+  const svg = () => screen.getByTestId('semantic-icon');
+  const outline = svg().innerHTML;
+  expect(svg()).toHaveAttribute('data-icon-theme', 'line');
+  expect(svg()).toHaveClass('kubai-line');
+  ui.rerender(<Icon previewTheme="fill" size={14} data-testid="semantic-icon" />);
+  expect(svg()).toHaveAttribute('data-icon-theme', 'fill');
+  // Open-stroke history/check-list/filter have no fillable region in the upstream icon;
+  // keep their authentic fill-mode artwork rather than drawing an invented shape.
+  expect(svg()).toHaveClass('kubai-line');
+  expect(svg().querySelector('path')).not.toBeNull();
+  if (Icon === TagIcon || Icon === ClockIcon) expect(svg().innerHTML).not.toBe(outline);
+  ui.rerender(<Icon previewTheme="duotone" size={14} data-testid="semantic-icon" />);
+  expect(svg()).toHaveAttribute('data-icon-theme', 'duotone');
+  expect(svg()).toHaveClass('kubai-duotone');
+  ui.rerender(<Icon previewTheme="color" size={14} data-testid="semantic-icon" />);
+  expect(svg()).toHaveAttribute('data-icon-theme', 'color');
+  expect(svg()).not.toHaveClass('kubai-line');
+  expect(svg()).not.toHaveClass('kubai-duotone');
 });

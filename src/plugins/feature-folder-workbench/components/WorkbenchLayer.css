@@ -125,3 +125,6 @@
   .fl-rf-node.fl-rf-node--folder.fl-rf-workbench-pane:is(:focus-within,.fl-rf-node--selected,.fl-rf-node--focused) {border-color:Highlight;}
   .fl-wb-pane-menu button:focus-visible,.fl-wb-divider:focus-visible {outline-color:Highlight;}
 }
+
+.fl-wb-pane-menu button:has(>svg) {display:flex;align-items:center;gap:7px;}
+.fl-wb-pane-menu button > svg {flex:none;}

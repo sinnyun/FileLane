@@ -1,4 +1,4 @@
-import { MoreHorizontalIcon } from '@shared/icons';
+import { MoreHorizontalIcon, XIcon, EyeIcon, SettingsIcon, LinkIcon, ChevronUpIcon, ExternalLinkIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -78,11 +78,11 @@ export function WorkbenchPaneMenu({ id, title, nested, focused, onFocus, onRemov
       }}>
       <MiddleEllipsis className="fl-wb-menu-label" text={title}/>
       <button type="button" aria-label={focused ? '退出聚焦' : '聚焦'}
-        onClick={event => { closeAndReturn(); onFocus(event); }}>{focused ? '退出聚焦' : '聚焦此分区'}</button>
-      {[roleAction,relationAction].map(action=>action?<button type="button" key={action.label} onClick={()=>{closeAndReturn();action.run();}}>{action.label}</button>:null)}
+        onClick={event => { closeAndReturn(); onFocus(event); }}>{focused ? <XIcon size={14} aria-hidden="true" />: <EyeIcon size={14} aria-hidden="true" />}{focused ? '退出聚焦' : '聚焦此分区'}</button>
+      {[roleAction,relationAction].map(action=>action?<button type="button" key={action.label} onClick={()=>{closeAndReturn();action.run();}}>{action === roleAction ? <SettingsIcon size={14} aria-hidden="true" />: <LinkIcon size={14} aria-hidden="true" />}{action.label}</button>:null)}
       <button type="button" aria-label={'移出主容器 ' + title}
         title={nested ? '收起后可重新展开' : '保留原文件和文件关系'}
-        onClick={() => { closeAndReturn(); onRemove(); }}>{nested ? '收起子目录' : '移出主容器'}</button>
+        onClick={() => { closeAndReturn(); onRemove(); }}>{nested ? <ChevronUpIcon size={14} aria-hidden="true" />: <ExternalLinkIcon size={14} aria-hidden="true" />}{nested ? '收起子目录' : '移出主容器'}</button>
     </div>, document.body)}
   </>;
 }

@@ -1,6 +1,10 @@
+import { FileIcon, FileTextIcon, ImageIcon, ArchiveIcon, FolderIcon, LayersIcon } from '@shared/icons';
+import type { CanvasItemKind } from '@shared/domain';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useSyncExternalStore } from 'react';
 import { FALLBACK_WORKSPACE_ID, type WorkspaceComponentProps } from '../services/workspace.service';
+
+const ICONS: Record<CanvasItemKind, typeof FileIcon> = {file: FileIcon, image: ImageIcon, archive: ArchiveIcon, folder: FolderIcon, group: LayersIcon, note: FileTextIcon};
 
 export function FallbackWorkspace({ ctx }: WorkspaceComponentProps) {
   const state = useSyncExternalStore(
@@ -45,6 +49,7 @@ export function FallbackWorkspace({ ctx }: WorkspaceComponentProps) {
       ) : (
         <div className="fl-fallback-grid">
           {items.map((item) => {
+            const Icon = ICONS[item.kind];
             const selected = state.selection.has(item.id);
             return (
               <div
@@ -68,6 +73,7 @@ export function FallbackWorkspace({ ctx }: WorkspaceComponentProps) {
                 }}
               >
                 <div className="fl-fallback-card-title" title={item.title}>
+                  <Icon size={14} />
                   {item.sourcePath || item.archiveSource ? <MiddleEllipsis text={item.title}/> : item.title}
                 </div>
                 <div className="fl-fallback-card-sub">

@@ -182,7 +182,9 @@ describe('BrowserContextMenu (app panel + seamless native shell menu)', () => {
 
     // Hover nested 7-Zip submenu -> cascading submenu opens
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /7-Zip/ }).parentElement!);
-    expect(await screen.findByRole('menuitem', { name: /添加到压缩文件/ })).toBeInTheDocument();
+    const nativeExtension = await screen.findByRole('menuitem', { name: /添加到压缩文件/ });
+    expect(nativeExtension).toBeInTheDocument();
+    expect(nativeExtension.querySelector('.fl-cm-icon-slot svg, .fl-cm-icon-slot img, .fl-cm-icon-mask')).not.toBeNull();
 
     // Hover deferred "发送到" submenu -> already patched from background fill
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /发送到/ }).parentElement!);

@@ -1,3 +1,4 @@
+import { ArchiveIcon, ExternalLinkIcon, FileIcon, FolderIcon, FolderOpenIcon, ImageIcon, SearchIcon, XIcon } from '@shared/icons';
 import { searchLimit } from '@core/services/filePreferences';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
@@ -184,6 +185,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
         className="flex max-h-[70vh] w-[min(640px,92vw)] flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-2xl"
       >
         <div className="flex items-center gap-2 border-b border-border px-3.5 py-3">
+          <SearchIcon size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
           <input
             ref={inputRef}
             type="text"
@@ -225,7 +227,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
             type="button"
             onClick={closeModal}
             className="cursor-pointer rounded border border-border bg-transparent px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
+          ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             Esc
           </button>
         </div>
@@ -237,7 +239,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
               aria-pressed={!scope}
               onClick={() => setScope(null)}
               className="cursor-pointer rounded px-2 py-1 hover:bg-accent aria-pressed:bg-accent"
-            >
+            ><SearchIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               FileLane 索引
             </button>
             <button
@@ -245,7 +247,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
               aria-pressed={!!scope}
               onClick={() => void pickScope()}
               className="cursor-pointer rounded px-2 py-1 hover:bg-accent aria-pressed:bg-accent"
-            >
+            ><FolderOpenIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               Windows Search · 选择目录
             </button>
             {scope && (
@@ -297,7 +299,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
                   onClick={() => focusEntry(entry)}
                   className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 border-0 bg-transparent p-0 text-left text-foreground"
                 >
-                  <span className="text-[13px] font-medium">{entry.name}</span>
+                  <span className="text-[13px] font-medium">{entry.kind === 'folder' ? <FolderIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : entry.kind === 'image' ? <ImageIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : entry.kind === 'archive' ? <ArchiveIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <FileIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}{entry.name}</span>
                   <span className="max-w-full truncate text-[11px] text-muted-foreground">
                     {entry.path}
                   </span>
@@ -307,7 +309,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
                   onClick={() => browseParent(entry)}
                   title="在浏览中定位所在目录 (Alt+Enter)"
                   className="cursor-pointer rounded border border-border bg-transparent px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
-                >
+                ><SearchIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                   浏览定位
                 </button>
                 <button
@@ -315,7 +317,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
                   onClick={() => openEntryDefault(entry)}
                   title="默认程序打开 (Ctrl+Enter)"
                   className="cursor-pointer rounded border border-border bg-transparent px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
-                >
+                ><ExternalLinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                   打开
                 </button>
               </div>

@@ -1,4 +1,4 @@
-import { PlusIcon, XIcon } from '@shared/icons';
+import { PlusIcon, XIcon, LinkIcon } from '@shared/icons';
 import { memo, useMemo, type CSSProperties, type ReactNode } from 'react';
 import {
   BaseEdge,
@@ -127,7 +127,7 @@ const RoutedEdge = memo(function RoutedEdge({
               actions.setRelationKind(meta.relationId, cycleRelationKind(meta.kind));
             }}
           >
-            {meta.kind}
+            <LinkIcon size={11} aria-hidden="true" />{meta.kind}
           </button>
           <button
             type="button"

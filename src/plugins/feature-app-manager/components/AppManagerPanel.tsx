@@ -2,12 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Context } from 'cordis';
 import {
   CheckIcon,
+  DesktopIcon,
   DownloadIcon,
   ExternalLinkIcon,
   FolderOpenIcon,
+  HardDriveIcon,
+  LayersIcon,
+  LayoutGridIcon,
+  LinkIcon,
+  MinusIcon,
+  PencilIcon,
   PlayIcon,
   PlusIcon,
+  PuzzleIcon,
   RotateCwIcon,
+  SaveIcon,
   SearchIcon,
   SettingsIcon,
   SparklesIcon,
@@ -30,6 +39,11 @@ import { createAppManagerClientService } from '../logic/service';
 import './AppManagerPanel.css';
 
 type FilterId = 'all' | 'installed' | AppCategory;
+
+const FILTER_ICONS = {
+  all: LayoutGridIcon, installed: CheckIcon, builtin: PuzzleIcon, system: SettingsIcon,
+  dev: SearchIcon, productivity: DesktopIcon, custom: PencilIcon,
+} satisfies Record<FilterId, typeof SettingsIcon>;
 
 const FILTER_OPTIONS: readonly { id: FilterId; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -537,7 +551,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
             className={`fl-am-pill ${filter === opt.id ? 'is-active' : ''}`}
             onClick={() => setFilter(opt.id)}
           >
-            {opt.label}
+            {(() => { const Icon = FILTER_ICONS[opt.id]; return <Icon size={14} aria-hidden="true" />; })()} {opt.label}
           </button>
         ))}
       </div>
@@ -545,7 +559,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
       {showSettings && (
         <div className="fl-am-drawer">
           <div className="fl-am-drawer-title">
-            <span>存放目录与 GitHub 下载镜像设置</span>
+            <span><HardDriveIcon size={14} aria-hidden="true" /> 存放目录与 GitHub 下载镜像设置</span>
             <button
               type="button"
               className="fl-am-btn"
@@ -584,7 +598,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                   void runAction('open-dir', '打开存放目录', { action: 'openStorageDir' })
                 }
               >
-                <span>打开目录</span>
+                <FolderOpenIcon size={14} aria-hidden="true" /> <span>打开目录</span>
               </button>
             </div>
           </label>
@@ -610,7 +624,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                   })
                 }
               >
-                保存设置
+                <SaveIcon size={14} aria-hidden="true" /> 保存设置
               </button>
             </div>
           </label>
@@ -620,7 +634,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
       {showForm && (
         <div className="fl-am-drawer">
           <div className="fl-am-drawer-title">
-            <span>{form.id ? '编辑自定义软件' : '添加自定义软件'}</span>
+            <span>{form.id ? <PencilIcon size={14} aria-hidden="true" /> : <PlusIcon size={14} aria-hidden="true" />} {form.id ? '编辑自定义软件' : '添加自定义软件'}</span>
             <button
               type="button"
               className="fl-am-btn"
@@ -642,7 +656,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
               />
             </label>
             <label className="fl-am-field">
-              <span>分类</span>
+              <span><LayersIcon size={14} aria-hidden="true" /> 分类</span>
               <select
                 value={form.category}
                 onChange={(e) =>
@@ -669,7 +683,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
 
           <div className="fl-am-grid-2">
             <label className="fl-am-field">
-              <span>下载来源</span>
+              <span><LinkIcon size={14} aria-hidden="true" /> 下载来源</span>
               <select
                 value={form.sourceKind}
                 onChange={(e) =>
@@ -685,7 +699,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
               </select>
             </label>
             <label className="fl-am-field">
-              <span>安装方式</span>
+              <span><DownloadIcon size={14} aria-hidden="true" /> 安装方式</span>
               <select
                 value={form.installKind}
                 onChange={(e) =>
@@ -762,7 +776,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
               disabled={isBusy}
               onClick={handleSubmitCustom}
             >
-              保存软件
+              <SaveIcon size={14} aria-hidden="true" /> 保存软件
             </button>
           </div>
         </div>
@@ -931,7 +945,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                       disabled={isBusy || !item.installed}
                       onClick={() => void handlePingTraceDraw()}
                     >
-                      <span>测试 MCP 连接</span>
+                      <LinkIcon size={14} aria-hidden="true" /> <span>测试 MCP 连接</span>
                     </button>
                   )}
 
@@ -946,7 +960,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                       })
                     }
                   >
-                    <span>打开目录</span>
+                    <FolderOpenIcon size={14} aria-hidden="true" /> <span>打开目录</span>
                   </button>
 
                   <button
@@ -976,7 +990,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                         })
                       }
                     >
-                      <span>清除自定义路径</span>
+                      <XIcon size={14} aria-hidden="true" /> <span>清除自定义路径</span>
                     </button>
                   )}
 
@@ -1005,7 +1019,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                         disabled={isBusy}
                         onClick={() => handleEditCustom(spec)}
                       >
-                        <span>编辑</span>
+                        <PencilIcon size={14} aria-hidden="true" /> <span>编辑</span>
                       </button>
                       <button
                         type="button"
@@ -1056,7 +1070,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                           disabled={isBusy}
                           onClick={() => void handleUnmount(mountPath)}
                         >
-                          卸载
+                          <MinusIcon size={14} aria-hidden="true" /> 卸载
                         </button>
                       </div>
                     ))}

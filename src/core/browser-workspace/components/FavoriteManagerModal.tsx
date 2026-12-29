@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronUpIcon, PencilIcon, PlusIcon, TrashIcon, XIcon } from '@shared/icons';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, PencilIcon, PlusIcon, TrashIcon, XIcon } from '@shared/icons';
 import { useMemo, useState } from 'react';
 import { defaultNormalizePath, getPathLeaf } from '../../file-browser';
 import type { FavoriteFolder, FavoriteGroup } from '../types';
@@ -385,7 +385,7 @@ export function FavoriteManagerModal({
 
         <div className="fl-bw-modal-actions">
           <button type="button" className="is-primary" onClick={onClose}>
-            完成
+            <CheckIcon size={14} aria-hidden="true" /> 完成
           </button>
         </div>
       </div>

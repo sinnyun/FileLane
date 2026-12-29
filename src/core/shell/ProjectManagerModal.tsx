@@ -1,4 +1,4 @@
-import { CheckIcon, FolderKanbanIcon, FolderPlusIcon, PencilIcon, PinIcon, PinOffIcon, XIcon } from '@shared/icons';
+import { CheckIcon, FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, PencilIcon, PinIcon, PinOffIcon, XIcon } from '@shared/icons';
 import { memo, useState } from 'react';
 import type { ProjectRecord } from './projectStore';
 
@@ -154,7 +154,7 @@ export const ProjectManagerModal = memo(function ProjectManagerModal({
                         onClose();
                       }}
                     >
-                      {isActive ? '进入' : '打开'}
+                      <FolderOpenIcon size={14} />{isActive ? '进入' : '打开'}
                     </button>
                     <button
                       type="button"

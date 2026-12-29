@@ -1,4 +1,4 @@
-import { LayersIcon } from '@shared/icons';
+import { ArchiveIcon, CopyIcon, EyeIcon, FileIcon, FolderInputIcon, FolderOpenIcon, ImageIcon, LayersIcon, MinusIcon, PlusIcon, SaveIcon, TagIcon, TrashIcon, UndoIcon, XIcon } from '@shared/icons';
 import { CommandMenu } from '@core/shell/WorkspaceControls';
 import { useCallback, useContext, useMemo, useState } from 'react';
 import {
@@ -261,7 +261,7 @@ export function Files({
       name={['筛选与集合', active?.name, categoryLabel, tag].filter(Boolean).join('，')}
     >
       <div className="lib-file-filters">
-        <select
+        <span className="lib-select-control"><FileIcon size={14} aria-hidden="true" className="lib-action-glyph" /><select
           aria-label="文件类型"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
@@ -272,14 +272,14 @@ export function Files({
               {v}
             </option>
           ))}
-        </select>
-        <select aria-label="文件标签" value={tag} onChange={(e) => setTag(e.target.value)}>
+        </select></span>
+        <span className="lib-select-control"><TagIcon size={14} aria-hidden="true" className="lib-action-glyph" /><select aria-label="文件标签" value={tag} onChange={(e) => setTag(e.target.value)}>
           <option value="">全部标签</option>
           {[...new Set(Object.values(p.fileTags).flat())].map((t) => (
             <option key={t}>{t}</option>
           ))}
-        </select>
-        <select
+        </select></span>
+        <span className="lib-select-control"><LayersIcon size={14} aria-hidden="true" className="lib-action-glyph" /><select
           aria-label="智能集合"
           value={active?.name ?? ''}
           onChange={(e) => {
@@ -293,10 +293,10 @@ export function Files({
           {p.searches.map((s) => (
             <option key={s.name}>{s.name}</option>
           ))}
-        </select>
+        </select></span>
         {collection === null ? (
           <button type="button" disabled={!!error} onClick={() => setCollection('')}>
-            保存集合
+            <SaveIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 保存集合
           </button>
         ) : (
           <form
@@ -323,10 +323,10 @@ export function Files({
               onChange={(e) => setCollection(e.target.value)}
             />
             <button type="submit" disabled={!collection.trim() || !!error}>
-              保存
+              <SaveIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 保存
             </button>
             <button type="button" onClick={() => setCollection(null)}>
-              取消
+              <XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 取消
             </button>
           </form>
         )}
@@ -335,12 +335,12 @@ export function Files({
             type="button"
             onClick={() => save({ searches: p.searches.filter((s) => s !== active) })}
           >
-            删除集合
+            <TrashIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 删除集合
           </button>
         )}
         {filterCount > 0 && (
           <button type="button" onClick={() => { setCategory(''); setTag(''); }}>
-            清空类型和标签
+            <XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 清空类型和标签
           </button>
         )}
       </div>
@@ -388,7 +388,7 @@ export function Files({
                 report(`已为选中文件添加标签`);
               }}
             >
-              添加标签
+              <PlusIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 添加标签
             </button>
             {p.archive && (
               <button
@@ -400,7 +400,7 @@ export function Files({
                   report(`已标记 ${filesToMark.length} 项下版移除`);
                 }}
               >
-                批量标记下版移除
+                <MinusIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 批量标记下版移除
               </button>
             )}
             <button
@@ -410,7 +410,7 @@ export function Files({
                 select(undefined);
               }}
             >
-              清除选择
+              <XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 清除选择
             </button>
           </div>
         ) : undefined
@@ -575,7 +575,7 @@ export function Files({
                       onCheckoutFolder(targetRel);
                     }}
                   >
-                    检出
+                    <FolderInputIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 检出
                   </button>
                 </span>
               ) : null}
@@ -631,7 +631,7 @@ export function Files({
             action(target, false);
           }}
         >
-          快速预览
+          <EyeIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 快速预览
         </button>
         {!p.path.startsWith('web://') && (
           <button
@@ -648,7 +648,7 @@ export function Files({
               });
             }}
           >
-            在浏览中打开所在目录
+            <FolderOpenIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 在浏览中打开所在目录
           </button>
         )}
         {mediaCategoryOf(ctxMenu.entry.relPath) === 'image' && (
@@ -663,7 +663,7 @@ export function Files({
               report('已设为项目封面');
             }}
           >
-            设为项目封面
+            <ImageIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 设为项目封面
           </button>
         )}
         <button
@@ -684,7 +684,7 @@ export function Files({
             report('已加入收集篮');
           }}
         >
-          加入收集篮
+          <ArchiveIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 加入收集篮
         </button>
         <button
           type="button"
@@ -696,7 +696,7 @@ export function Files({
             void navigator.clipboard?.writeText(rel).then(() => report('已复制相对路径'));
           }}
         >
-          复制相对路径
+          <CopyIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 复制相对路径
         </button>
         {p.archive && !p.delta?.added.some((a) => a.relPath === ctxMenu.entry.relPath) && (
           <button
@@ -712,7 +712,7 @@ export function Files({
               });
             }}
           >
-            {p.markedRemove?.includes(ctxMenu.entry.relPath) ? '取消下版移除标记' : '标记下版移除'}
+            {p.markedRemove?.includes(ctxMenu.entry.relPath) ? <UndoIcon size={14} aria-hidden="true" className="lib-action-glyph" /> : <MinusIcon size={14} aria-hidden="true" className="lib-action-glyph" />} {p.markedRemove?.includes(ctxMenu.entry.relPath) ? '取消下版移除标记' : '标记下版移除'}
           </button>
         )}
         </div>

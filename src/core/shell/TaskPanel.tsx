@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronRightIcon, TrashIcon } from '@shared/icons';
+import { ClockIcon, CopyIcon, FolderIcon, FolderInputIcon, ImageIcon, ListChecksIcon, XIcon, ChevronDownIcon, ChevronRightIcon, TrashIcon } from '@shared/icons';
 import { Splitter } from './WorkspaceControls';
 import { useEffect, memo, useMemo, useState, useSyncExternalStore } from 'react';
 import type { TaskCategory, TaskRecord, TaskService, TaskStatus } from '../services/task.service';
@@ -11,13 +11,13 @@ export interface TaskPanelProps {
 
 type TaskFilter = 'all' | 'running' | 'folder' | 'thumbnail' | 'copy' | 'move';
 
-const FILTER_OPTIONS: ReadonlyArray<{ id: TaskFilter; label: string }> = [
-  { id: 'all', label: '全部' },
-  { id: 'running', label: '进行中' },
-  { id: 'folder', label: '文件夹' },
-  { id: 'thumbnail', label: '缩略图' },
-  { id: 'copy', label: '复制' },
-  { id: 'move', label: '移动' },
+const FILTER_OPTIONS: ReadonlyArray<{ id: TaskFilter; label: string; icon: typeof ClockIcon }> = [
+  { id: 'all', label: '全部', icon: ListChecksIcon },
+  { id: 'running', label: '进行中', icon: ClockIcon },
+  { id: 'folder', label: '文件夹', icon: FolderIcon },
+  { id: 'thumbnail', label: '缩略图', icon: ImageIcon },
+  { id: 'copy', label: '复制', icon: CopyIcon },
+  { id: 'move', label: '移动', icon: FolderInputIcon },
 ];
 
 const CATEGORY_LABELS: Record<TaskCategory, string> = {
@@ -133,7 +133,7 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCo
             onClick={() => setExpanded((prev) => !prev)}
           >
             {expanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
-            <span>任务</span>
+            <ListChecksIcon size={14} /><span>任务</span>
             {runningCount > 0 ? (
               <span className="fl-task-running-pill" data-testid="task-running-count">
                 <i className="fl-task-running-dot" />
@@ -152,7 +152,7 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCo
               title="复制当前筛选的全部任务详情（JSON）"
               onClick={() => void copyDetails(filteredRecords)}
             >
-              复制列表
+              <CopyIcon size={14} />复制列表
             </button>
           )}
           {expanded && hasHistory ? (
@@ -182,7 +182,7 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCo
                   }
                   onClick={() => setFilter(opt.id)}
                 >
-                  {opt.label}
+                  <opt.icon size={14} />{opt.label}
                 </button>
               ))}
             </div>
@@ -236,11 +236,11 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCo
                           aria-label={'复制任务详情 ' + record.title}
                           onClick={() => void copyDetails([record])}
                         >
-                          复制
+                          <CopyIcon size={14} />复制
                         </button>
                         {record.status === 'running' && tasks.getCancelHandler(record.id) && (
                           <button type="button" onClick={tasks.getCancelHandler(record.id)}>
-                            取消
+                            <XIcon size={14} />取消
                           </button>
                         )}
                         <span className={`fl-task-status fl-task-status--${record.status}`}>

@@ -4,8 +4,13 @@ import { FloatingPanel } from '@core/floating-panel';
 import {
   CheckIcon,
   CopyIcon,
+  EyeIcon,
+  FileIcon,
+  FileTextIcon,
   FolderOpenIcon,
+  ImageIcon,
   LayersIcon,
+  LinkIcon,
   PlayIcon,
   PlusIcon,
   SparklesIcon,
@@ -245,9 +250,9 @@ export function OrderPackPanel({ ctx }: { ctx: Context }) {
         {mcpConfig && (
           <div className="fl-op-mcp-box">
             <div className="fl-op-mcp-head">
-              <strong>TraceDraw MCP 客户端配置（可粘贴至 AI 客户端自动标注）</strong>
+              <strong><LinkIcon size={14} aria-hidden="true" /> TraceDraw MCP 客户端配置（可粘贴至 AI 客户端自动标注）</strong>
               <button type="button" onClick={() => setMcpConfig(null)}>
-                隐藏
+                <EyeIcon size={14} aria-hidden="true" /> 隐藏
               </button>
             </div>
             <pre>{mcpConfig.headlessConfigJson}</pre>
@@ -308,7 +313,7 @@ export function OrderPackPanel({ ctx }: { ctx: Context }) {
                         onChange={(e) => updateRow(row.id, { heightMm: Number(e.target.value) })}
                       />
                       <button type="button" onClick={() => void handleInspectSize(row)}>
-                        读尺寸
+                        <FileTextIcon size={14} aria-hidden="true" /> 读尺寸
                       </button>
                     </div>
                   </td>
@@ -347,7 +352,7 @@ export function OrderPackPanel({ ctx }: { ctx: Context }) {
                         type="button"
                         onClick={() => handleAddFilesToRow(row.id, 'productionFiles')}
                       >
-                        + 制作文件(画布选中)
+                        <FileIcon size={14} aria-hidden="true" /> + 制作文件(画布选中)
                       </button>
                     </div>
                   </td>
@@ -360,7 +365,7 @@ export function OrderPackPanel({ ctx }: { ctx: Context }) {
                         type="button"
                         onClick={() => handleAddFilesToRow(row.id, 'previewScreenshots')}
                       >
-                        + 核对图(画布选中)
+                        <ImageIcon size={14} aria-hidden="true" /> + 核对图(画布选中)
                       </button>
                     </div>
                   </td>

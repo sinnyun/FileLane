@@ -1,6 +1,6 @@
 import { ProjectCanvasCommands } from '@core/shell/ProjectCanvasCommands';
 import { CanvasControls } from './CanvasControls';
-import { FolderPlusIcon, PlusIcon, SearchIcon, SparklesIcon } from '@shared/icons';
+import { FolderPlusIcon, PlusIcon, SearchIcon, SparklesIcon, StarIcon, SaveIcon, CornerDownRightIcon, LinkIcon, ExternalLinkIcon, EyeIcon, NetworkIcon, XIcon, InfoIcon, SettingsIcon, CheckIcon, ImageIcon, FolderOpenIcon, MinimizeIcon } from '@shared/icons';
 import { CommandMenu } from '@core/shell/WorkspaceControls';
 import { flushSync } from 'react-dom';
 import { invalidateFolderPreviewForChanges } from '@core/file-browser';
@@ -1124,7 +1124,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     const disposers: Array<() => void> = [
       ctx.ui.registerContextMenuItem({
         id: 'rf-node-lightbox',
-        label: '查看大图',
+        label: '查看大图', icon: ImageIcon,
         order: 2,
         group: 'inspect',
         when: ({ items }) => items.length === 1 && items[0]!.kind === 'image',
@@ -1138,7 +1138,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       }),
       ctx.ui.registerContextMenuItem({
         id: 'rf-folder-focus',
-        label: '聚焦此文件夹',
+        label: '聚焦此文件夹', icon: EyeIcon,
         order: 5,
         group: 'inspect',
         when: ({ items }) =>
@@ -1159,7 +1159,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       }),
       ctx.ui.registerContextMenuItem({
         id: 'rf-folder-quick-peek',
-        label: '浏览文件夹',
+        label: '浏览文件夹', icon: FolderOpenIcon,
         order: 6,
         group: 'inspect',
         when: ({ items }) => items.length === 1 && items[0]!.kind === 'folder',
@@ -1179,7 +1179,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       }),
       ctx.ui.registerContextMenuItem({
         id: 'rf-node-locate',
-        label: '定位到视图',
+        label: '定位到视图', icon: SearchIcon,
         order: 8,
         group: 'inspect',
         when: ({ items }) => items.length === 1,
@@ -1192,7 +1192,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       }),
       ctx.ui.registerContextMenuItem({
         id: 'rf-canvas-fit-view',
-        label: '适应画布视图',
+        label: '适应画布视图', icon: MinimizeIcon,
         order: 8,
         group: 'inspect',
         when: ({ targetIds, allItemCount }) => targetIds.length === 0 && allItemCount > 0,
@@ -1224,7 +1224,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             <SearchIcon size={13} />
             搜节点
           </button>
-          <CommandMenu label="镜头书签" popover>
+          <CommandMenu label="镜头书签" icon={<StarIcon size={14} />} popover>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 168, padding: 4 }}>
               {['1', '2', '3', '4', '5'].map((slot) => {
                 const bookmarkKey = `filelane.cameraBookmarks.${state.rootPath ?? 'default'}`;
@@ -1250,7 +1250,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                           }
                         }}
                       >
-                        保存
+                        <SaveIcon size={13} aria-hidden="true" />保存
                       </button>
                       <button
                         type="button"
@@ -1274,7 +1274,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                           }
                         }}
                       >
-                        跳转
+                        <CornerDownRightIcon size={13} aria-hidden="true" />跳转
                       </button>
                     </div>
                   </div>
@@ -1288,7 +1288,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             title="批量替换画布节点旧盘符/路径前缀"
             onClick={() => setRelinkOpen(true)}
           >
-            路径修复
+            <LinkIcon size={13} aria-hidden="true" />路径修复
           </button>
           {canDragToWindows(ctx.bridge) && state.selection.size > 0 &&
             Array.from(state.selection).every(id => {
@@ -1306,7 +1306,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                   dragCanvasFiles(ctx, Array.from(state.selection, id => state.items.get(id)!));
                 }}
               >
-                拖出原文件{state.selection.size > 1 ? ' × ' + state.selection.size : ''}
+                <ExternalLinkIcon size={13} aria-hidden="true" />拖出原文件{state.selection.size > 1 ? ' × ' + state.selection.size : ''}
               </button>
             )}
           <FileTools
@@ -1337,7 +1337,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             title="切换关联线显隐"
             onClick={() => setShowEdges((v) => !v)}
           >
-            关联线
+            <LinkIcon size={13} aria-hidden="true" />关联线
           </button>
           <button
             type="button"
@@ -1348,7 +1348,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             title={selectionHighlight ? '关闭选中血缘高亮和无关节点淡化' : '开启选中血缘高亮和无关节点淡化'}
             onClick={() => setSelectionHighlight((value) => !value)}
           >
-            选中高亮
+            <EyeIcon size={13} aria-hidden="true" />选中高亮
           </button>
           {lineagePanelApi && (
             <button
@@ -1361,7 +1361,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
               title="打开/关闭底部关联面板（上下游、目录配对与临时对照）"
               onClick={() => lineagePanelApi?.toggle()}
             >
-              关联
+              <NetworkIcon size={13} aria-hidden="true" />关联
               {lineagePanelSnap.compareIds.length > 0
                 ? ` · ${lineagePanelSnap.compareIds.length}`
                 : ''}
@@ -1381,11 +1381,11 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 if (overlays.lineage.active) ctx.canvasState.setSelection([]);
               }}
             >
-              清除全部高亮与聚焦
+              <XIcon size={13} aria-hidden="true" />清除全部高亮与聚焦
             </button>
           )}
           <div className="fl-project-legend fl-rf-legend">
-            <CommandMenu label={`图例 · ${activeProfile.label}`} name="连线图例、智能路由与交互预设" popover>
+            <CommandMenu label={`图例 · ${activeProfile.label}`} icon={<InfoIcon size={14} />} name="连线图例、智能路由与交互预设" popover>
             <div className="fl-rf-legend-content">
               <div className="fl-rf-legend-title">连线</div>
               {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
@@ -1408,7 +1408,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                 disabled={hasExplicitEdgeAppearance}
                 onClick={() => setSmartRouting((value) => !value)}
               >
-                {hasExplicitEdgeAppearance ? '使用顶部指定样式' : smartRouting ? '智能路由：开启' : '智能路由：关闭'}
+                <NetworkIcon size={13} aria-hidden="true" />{hasExplicitEdgeAppearance ? '使用顶部指定样式' : smartRouting ? '智能路由：开启' : '智能路由：关闭'}
               </button>
               <div className="fl-rf-profile-bar" data-testid="profile-switcher">
                 <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
@@ -1426,7 +1426,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                       title={profile.description}
                       onClick={() => handleSelectProfile(profile.id)}
                     >
-                      {profile.shortLabel}
+                      <SettingsIcon size={11} aria-hidden="true" />{profile.shortLabel}
                     </button>
                   ))}
                 </div>
@@ -1556,7 +1556,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                     actions.exitFocus();
                   }}
                 >
-                  退出聚焦 (Esc)
+                  <XIcon size={13} aria-hidden="true" />退出聚焦 (Esc)
                 </button>
               </Panel>
             ) : null}
@@ -1739,7 +1739,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
               <small>将更新 {relinkPreview.length} 个匹配节点</small>
               <div className="fl-bw-modal-actions">
                 <button type="button" onClick={() => setRelinkOpen(false)}>
-                  取消
+                  <XIcon size={13} aria-hidden="true" />取消
                 </button>
                 <button
                   type="button"
@@ -1751,7 +1751,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                     setRelinkOpen(false);
                   }}
                 >
-                  应用替换
+                  <CheckIcon size={13} aria-hidden="true" />应用替换
                 </button>
               </div>
             </div>
@@ -1834,7 +1834,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                           : 'transparent',
                     }}
                   >
-                    <div className="truncate">{item.title}</div>
+                    <div className="truncate fl-rf-icon-field"><NodeKindIcon kind={item.kind} size={13} />{item.title}</div>
                     {item.sourcePath && (
                       <small className="truncate" style={{ display: 'block', opacity: 0.65 }}>
                         {item.sourcePath}

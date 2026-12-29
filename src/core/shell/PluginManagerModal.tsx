@@ -1,3 +1,4 @@
+import { XIcon } from '@shared/icons';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { FrontendKernel } from '../kernel/kernel';
@@ -202,7 +203,7 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
         <div className="fl-modal-header">
           <h2 className="fl-modal-title">插件管理</h2>
           <button type="button" className="fl-btn" onClick={onClose}>
-            关闭
+            <XIcon size={14} />关闭
           </button>
         </div>
 

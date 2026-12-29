@@ -60,7 +60,7 @@ export function RelationCardPanel({ ctx }: RelationCardPanelProps) {
         }
         aria-pressed={schemaMode}
         onClick={toggleSchemaMode}
-      >
+      ><LayersIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
         {schemaMode ? '已开启' : '开启'}
       </button>
     </div>

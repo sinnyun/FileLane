@@ -1,3 +1,9 @@
+import {
+  ArchiveIcon,
+  HardDriveIcon,
+  InfoIcon,
+  ShieldIcon,
+} from '@shared/icons';
 import { fileSections, prewarmThumbs } from '@core/services/filePreferences';
 import { BackupPanel, CachePanel, DiagnosticsPanel } from './components/Maintenance';
 import { createElement } from 'react';
@@ -12,7 +18,7 @@ export const settingsPlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerSettings({
         id: 'program-privilege',
-        title: '程序',
+        title: '程序', icon: ShieldIcon,
         order: 15,
         keywords: ['管理员', '管理员身份', '管理员权限', '启动权限', 'UAC', '以管理员身份运行程序'],
         component: AdminModeSettings,
@@ -22,7 +28,7 @@ export const settingsPlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerSettings({
         id: 'file-performance',
-        title: '性能与缓存',
+        title: '性能与缓存', icon: HardDriveIcon,
         order: 60,
         description: '关闭预热后，项目仍会建立搜索索引。已排队的任务将继续执行。',
         fields: [prewarmThumbs],
@@ -34,7 +40,7 @@ export const settingsPlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerSettings({
         id: 'diagnostics',
-        title: '诊断',
+        title: '诊断', icon: InfoIcon,
         order: 70,
         keywords: ['检测索引', '导出诊断报告', '任务', '逻辑处理器', '查询耗时', '运行环境'],
         component: DiagnosticsPanel,
@@ -43,7 +49,7 @@ export const settingsPlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerSettings({
         id: 'backup',
-        title: '设置备份',
+        title: '设置备份', icon: ArchiveIcon,
         order: 80,
         keywords: ['导入设置', '导出设置', '备份'],
         component: BackupPanel,

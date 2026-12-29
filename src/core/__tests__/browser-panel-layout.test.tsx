@@ -32,10 +32,13 @@ describe('browse preview action footer', () => {
     expect(footer.previousElementSibling?.classList.contains('fl-bw-preview-body')).toBe(true);
     expect(footer.contains(ui.getByRole('button', { name: '复制路径' }))).toBe(false);
     const btn = (name: string) => within(footer).getByRole('button', { name });
-    expect(within(footer).getAllByRole('button').map(b => b.textContent)).toEqual(
+    expect(within(footer).getAllByRole('button').map(b => b.textContent?.trim())).toEqual(
       ['快速预览', '默认打开', '系统定位', '重命名', '复制', '剪切', '加入收集篮', '复制到对侧', '移动到对侧', '删除'],
     );
-    for (const name of ['快速预览','默认打开','系统定位','重命名','复制','剪切','加入收集篮','复制到对侧','移动到对侧','删除']) fireEvent.click(btn(name));
+    for (const name of ['快速预览','默认打开','系统定位','重命名','复制','剪切','加入收集篮','复制到对侧','移动到对侧','删除']) {
+      expect(btn(name).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      fireEvent.click(btn(name));
+    }
     expect(p.onQuickLook).toHaveBeenCalledWith(file);
     expect(p.onOpenItem).toHaveBeenCalledWith(file);
     expect(p.onRevealPath).toHaveBeenCalledWith(file.path);

@@ -1,3 +1,4 @@
+import { ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckIcon, Columns2Icon, CopyIcon, EyeIcon, FolderKanbanIcon, FolderOpenIcon, HardDriveIcon, ImageIcon, InfoIcon, LayoutDashboardIcon, LockIcon, PencilIcon, PlayIcon, PlusIcon, RotateCwIcon, SearchIcon, SettingsIcon, TrashIcon, XIcon } from '@shared/icons';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { IPC_COMMANDS, type FileToolRequest, type FileToolResult } from '@shared/protocol';
@@ -23,6 +24,16 @@ const tools = [
   ['everything', 'Everything'],
 ] as const;
 type Tool = (typeof tools)[number][0];
+const toolIcons = {
+  details: InfoIcon, size: HardDriveIcon, locks: LockIcon, hash: CheckIcon,
+  preview: EyeIcon, ocr: ImageIcon, compare: Columns2Icon, duplicates: CopyIcon,
+  usage: LayoutDashboardIcon, rename: PencilIcon, organize: FolderKanbanIcon,
+  bin: TrashIcon, interrupted: RotateCwIcon, everything: SearchIcon,
+};
+function ToolGlyph({ tool }: { tool: Tool }) {
+  const Icon = toolIcons[tool];
+  return <Icon size={15} aria-hidden="true" />;
+}
 type Props = {
   bridge: BridgeService;
   state: StateService;
@@ -49,7 +60,7 @@ export function FileTools(props: Props) {
         className={props.className}
         onClick={() => setSelection({ paths: props.paths, pair: props.pair })}
       >
-        文件工具
+        <SettingsIcon size={14} aria-hidden="true" /> 文件工具
       </button>
       {selection &&
         createPortal(
@@ -185,7 +196,7 @@ function ToolDialog({
         <strong>文件工具</strong>
         <span>{global ? 'Windows' : selected.length + ' 项'}</span>
         <button disabled={!!job} onClick={close}>
-          关闭
+          <XIcon size={14} aria-hidden="true" /> 关闭
         </button>
       </header>
       <div className="fl-tools-body">
@@ -203,7 +214,7 @@ function ToolDialog({
                 setReplace('');
               }}
             >
-              {title}
+              <ToolGlyph tool={key} /> {title}
             </button>
           ))}
         </nav>
@@ -291,11 +302,11 @@ function ToolDialog({
                 className="primary"
                 disabled={!valid || (op === 'everything' && !query.trim())}
               >
-                {planning ? '预览变更' : tools.find((t) => t[0] === op)?.[1] + ' · 运行'}
+                <PlayIcon size={14} aria-hidden="true" /> {planning ? '预览变更' : tools.find((t) => t[0] === op)?.[1] + ' · 运行'}
               </button>
               {plan && (
                 <button type="button" onClick={() => void run(plan)}>
-                  确认执行 {plan.paths?.length} 项
+                  <CheckIcon size={14} aria-hidden="true" /> 确认执行 {plan.paths?.length} 项
                 </button>
               )}
             </fieldset>
@@ -310,7 +321,7 @@ function ToolDialog({
               <button
                 onClick={() => void bridge.invoke(IPC_COMMANDS.FS_TOOLS, { op: 'cancel', job })}
               >
-                取消任务
+                <XIcon size={14} aria-hidden="true" /> 取消任务
               </button>
             </div>
           )}
@@ -325,7 +336,7 @@ function ToolDialog({
                   )
                 }
               >
-                复制结果
+                <CopyIcon size={14} aria-hidden="true" /> 复制结果
               </button>
               {op === 'ocr' && addNote && (
                 <button
@@ -334,7 +345,7 @@ function ToolDialog({
                     close();
                   }}
                 >
-                  生成便签
+                  <PlusIcon size={14} aria-hidden="true" /> 生成便签
                 </button>
               )}
               <pre>{result.text}</pre>
@@ -409,7 +420,7 @@ function ToolDialog({
                   void run({ op: 'usage', paths: [target] });
                 }}
               >
-                返回上一级
+                <ArrowUpIcon size={14} aria-hidden="true" /> 返回上一级
               </button>
               <small className="truncate">{usageStack[usageStack.length - 1]}</small>
             </div>
@@ -430,7 +441,7 @@ function ToolDialog({
                   setDupSelected(extras);
                 }}
               >
-                自动勾选多余副本（每组保留第 1 项）
+                <CheckIcon size={14} aria-hidden="true" /> 自动勾选多余副本（每组保留第 1 项）
               </button>
               <button
                 type="button"
@@ -449,7 +460,7 @@ function ToolDialog({
                     .catch((e) => setMessage(String(e)));
                 }}
               >
-                移入回收站 ({dupSelected.size})
+                <TrashIcon size={14} aria-hidden="true" /> 移入回收站 ({dupSelected.size})
               </button>
             </div>
           )}
@@ -514,7 +525,7 @@ function ToolDialog({
                       .catch((e) => setMessage(String(e)))
                   }
                 >
-                  定位
+                  <FolderOpenIcon size={14} aria-hidden="true" /> 定位
                 </button>
               )}
               {key && op === 'bin' && (
@@ -524,7 +535,7 @@ function ToolDialog({
                       void run({ op: 'restore', key });
                   }}
                 >
-                  恢复
+                  <RotateCwIcon size={14} aria-hidden="true" /> 恢复
                 </button>
               )}
               {key && op === 'interrupted' && (
@@ -534,14 +545,14 @@ function ToolDialog({
                       if (confirm('按原计划恢复传输？\n' + value)) void run({ op: 'resume', key });
                     }}
                   >
-                    恢复
+                    <RotateCwIcon size={14} aria-hidden="true" /> 恢复
                   </button>
                   <button
                     onClick={() => {
                       if (confirm('仅丢弃此恢复记录？')) void run({ op: 'discard', key });
                     }}
                   >
-                    丢弃
+                    <TrashIcon size={14} aria-hidden="true" /> 丢弃
                   </button>
                 </>
               )}
@@ -550,11 +561,11 @@ function ToolDialog({
           {output.length > 100 && (
             <footer>
               <button disabled={!tab} onClick={() => setTab(tab - 1)}>
-                上一页
+                <ArrowLeftIcon size={14} aria-hidden="true" /> 上一页
               </button>{' '}
               {tab + 1} / {Math.ceil(output.length / 100)}{' '}
               <button disabled={(tab + 1) * 100 >= output.length} onClick={() => setTab(tab + 1)}>
-                下一页
+                <ArrowRightIcon size={14} aria-hidden="true" /> 下一页
               </button>
             </footer>
           )}

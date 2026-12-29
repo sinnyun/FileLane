@@ -1,3 +1,4 @@
+import { LinkIcon, NetworkIcon, EyeIcon, ArchiveIcon } from '@shared/icons';
 import { ProjectCanvasCommandHost } from '@core/shell/ProjectCanvasCommands';
 import {isSystemQuickLookItem,openQuickLook,openSystemQuickLook} from '@core/services/quickLook';
 import { createElement } from 'react';
@@ -46,7 +47,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
       const disposeEdgeAppearance = ctx.ui.registerToolbarAction({
         id: 'canvas-edge-appearance',
         group: '连线与关联',
-        label: '连线样式',
+        label: '连线样式', icon: LinkIcon, groupIcon: NetworkIcon,
         order: 29,
         render: () => createElement(EdgeAppearanceToolbar, { ctx }),
       });
@@ -60,7 +61,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
 
       const disposeQuickLook = ctx.ui.registerContextMenuItem({
         id: 'rf-node-quicklook',
-        label: '快速预览',
+        label: '快速预览', icon: EyeIcon,
         hint: 'Space',
         order: 3,
         group: 'inspect',
@@ -75,7 +76,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
       // Explicit internal viewing remains available for virtual/note nodes;
       // it is not a fallback for a missing system previewer or a Space shortcut.
       const disposeInternalLook=ctx.ui.registerContextMenuItem({
-        id:'rf-node-internal-preview',label:'内置预览',order:4,group:'inspect',
+        id:'rf-node-internal-preview',label:'内置预览', icon: EyeIcon,order:4,group:'inspect',
         when:({items,hasFileMenu})=>!hasFileMenu&&items.length===1&&!isSystemQuickLookItem(items[0])&&
           (items[0]?.kind==='note'||Boolean(items[0]?.archiveSource)),
         onSelect:(ids)=>{const item=ids[0]?ctx.canvasState.getState().items.get(ids[0]):undefined;
@@ -84,7 +85,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
 
       const disposeExpandArchive = ctx.ui.registerContextMenuItem({
         id: 'rf-archive-expand',
-        label: '展开压缩包',
+        label: '展开压缩包', icon: ArchiveIcon,
         order: 4,
         group: 'inspect',
         when: ({ items }) =>

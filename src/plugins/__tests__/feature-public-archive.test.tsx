@@ -178,6 +178,9 @@ describe('feature-public-archive plugin', () => {
     service.openPanel('all');
 
     render(<PublicArchivePanel ctx={kernel.ctx} />);
+    for (const label of ['全部', '素材 Logo', 'CDR 模板', '配色方案']) {
+      expect(screen.getByRole('tab', {name: label}).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
 
     expect(await screen.findByText('展板母版')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '扫描槽位' }));

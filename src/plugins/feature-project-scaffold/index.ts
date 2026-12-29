@@ -1,3 +1,4 @@
+import { FolderPlusIcon, PuzzleIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import {
   ProjectScaffoldPanel,
@@ -53,6 +54,7 @@ export const featureProjectScaffoldPlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerWorkspaceContribution({
         id: 'project-scaffold.toolbar',
+        icon: FolderPlusIcon, groupIcon: PuzzleIcon,
         region: 'toolbar',
         workspaces: ['project'],
         group: '工作室工具',

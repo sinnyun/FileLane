@@ -173,3 +173,5 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.fl-pa-tabs button { display: inline-flex; align-items: center; gap: 5px; }
+.fl-pa-tabs button > svg { flex-shrink: 0; }

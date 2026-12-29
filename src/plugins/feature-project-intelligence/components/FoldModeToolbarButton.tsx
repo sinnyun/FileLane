@@ -1,3 +1,4 @@
+import { LayersIcon, LayoutGridIcon, RotateCwIcon, SparklesIcon } from '@shared/icons';
 import { useSyncExternalStore } from 'react';
 import type { ProjectIntelligenceApi } from '../types';
 import './ProjectIntelligence.css';
@@ -44,7 +45,7 @@ export function FoldModeToolbarButton({ api }: FoldModeToolbarButtonProps) {
         onClick={() => {
           void api.toggleEnabled();
         }}
-      >
+      ><SparklesIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
         {analyzing ? '分析中…' : enabled ? '智能分析 · 开' : '智能分析'}
       </button>
 
@@ -59,7 +60,7 @@ export function FoldModeToolbarButton({ api }: FoldModeToolbarButtonProps) {
             onClick={() => {
               void api.analyzeNow();
             }}
-          >
+          ><RotateCwIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             重新分析
           </button>
 
@@ -73,7 +74,7 @@ export function FoldModeToolbarButton({ api }: FoldModeToolbarButtonProps) {
                 : '当前显示全部文件（点击切回精简模式）'
             }
             onClick={() => api.toggleFoldMode()}
-          >
+          >{foldMode ? <LayersIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <LayoutGridIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
             {foldMode ? (foldedCount > 0 ? `精简 · 已折 ${foldedCount}` : '精简') : '全部文件'}
           </button>
         </>

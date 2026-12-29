@@ -1,3 +1,4 @@
+import { ImageIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { ThemeSettingsPanel } from './components/ThemeSettingsPanel';
 import { createThemeController, disposeThemeController, themeBackup } from './logic/controller';
@@ -8,7 +9,7 @@ export const uiThemePlugin: FrontendPluginDefinition = {
   manifest: uiThemeManifest,
   settings: (ctx) => ({
     backup: themeBackup(ctx),
-    title: '外观',
+    title: '外观', icon: ImageIcon,
     keywords: ['图标主题', '线性', '填充', '双色', '分层彩色', '预设主题', '强调色', '通用圆角', '分类圆角', '重置主题'],
     order: 10,
     component: ThemeSettingsPanel,

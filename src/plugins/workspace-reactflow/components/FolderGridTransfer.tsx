@@ -1,3 +1,4 @@
+import { CopyIcon, FolderInputIcon, XIcon } from '@shared/icons';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { GridTransferRequest } from './gridTransfer';
@@ -23,8 +24,8 @@ export function FolderGridTransfer({request,finish}:{request:GridTransferRequest
       <strong>将 {request.paths.length} 个文件传到此目录？</strong>
       <div title={request.targetDir}>{request.targetDir}</div>
       <p>复制保留原文件；移动会改变原文件所在位置。</p>
-      <footer><button onClick={()=>finish('copy')}>复制到此处</button><button onClick={()=>finish('move')}>移动到此处</button>
-      <button ref={cancel} onClick={()=>finish(null)}>取消</button></footer>
+      <footer><button onClick={()=>finish('copy')}><CopyIcon size={13} aria-hidden="true" />复制到此处</button><button onClick={()=>finish('move')}><FolderInputIcon size={13} aria-hidden="true" />移动到此处</button>
+      <button ref={cancel} onClick={()=>finish(null)}><XIcon size={13} aria-hidden="true" />取消</button></footer>
     </div></div>,document.body);
 }
 

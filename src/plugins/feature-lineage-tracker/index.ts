@@ -1,3 +1,4 @@
+import { NetworkIcon } from '@shared/icons';
 import { createElement } from 'react';
 import { selectionHighlight } from '@core/services/selectionHighlightPreference';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
@@ -65,7 +66,7 @@ export const featureLineageTrackerPlugin: FrontendPluginDefinition = {
       const disposers: Array<() => void> = [
         disposeOverlay,
         disposeBottomPanel,
-        ctx.ui.registerToolbarAction({id:'workbench-relations',label:'跨区关联',order:31,group:'连线与关联',
+        ctx.ui.registerToolbarAction({id:'workbench-relations',icon:NetworkIcon,groupIcon:NetworkIcon,label:'跨区关联',order:31,group:'连线与关联',
           render:()=>createElement(WorkbenchRelationToolbar,{controller:workbenchRelations})}),
         ctx.ui.registerCanvasOverlay({id:'workbench-relations-world',space:'world',order:45,
           component:props=>createElement(WorkbenchRelationWorld,{...props,controller:workbenchRelations})}),

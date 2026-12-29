@@ -1,3 +1,12 @@
+import {
+  CheckIcon,
+  DownloadIcon,
+  FolderInputIcon,
+  HardDriveIcon,
+  SearchIcon,
+  TrashIcon,
+  XIcon,
+} from '@shared/icons';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { IpcCommandMap } from '@shared/protocol';
@@ -47,10 +56,10 @@ export function BackupPanel({ ctx }: Props) {
           className="fl-setting-action"
           onClick={() => downloadJson('FileLane-settings', exportSettings(sections()))}
         >
-          导出设置
+          <DownloadIcon size={14} aria-hidden="true" /> 导出设置
         </button>
         <button className="fl-setting-action" onClick={() => input.current?.click()}>
-          导入设置
+          <FolderInputIcon size={14} aria-hidden="true" /> 导入设置
         </button>
         <input
           hidden
@@ -75,10 +84,10 @@ export function BackupPanel({ ctx }: Props) {
               status('已取消');
             }}
           >
-            取消
+            <XIcon size={14} aria-hidden="true" /> 取消
           </button>
           <button className="fl-setting-action" onClick={apply}>
-            确认导入
+            <CheckIcon size={14} aria-hidden="true" /> 确认导入
           </button>
         </div>
       )}
@@ -111,7 +120,7 @@ export function CachePanel({ ctx }: Props) {
   }
   return (
     <div className="fl-settings-tools-panel">
-      <h3>全局缩略图缓存</h3>
+      <h3><HardDriveIcon size={14} aria-hidden="true" /> 全局缩略图缓存</h3>
       <p className="fl-settings-note">
         仅清理应用缓存目录内生成的缩略图。项目内缓存和原文件会保留。再次浏览时会按需生成。
       </p>
@@ -137,10 +146,10 @@ export function CachePanel({ ctx }: Props) {
             {confirm ? (
               <>
                 <button className="fl-setting-action" onClick={() => ask(false)}>
-                  取消
+                  <XIcon size={14} aria-hidden="true" /> 取消
                 </button>
                 <button className="fl-setting-action" onClick={() => void run('clear')}>
-                  确认清理全局缓存
+                  <TrashIcon size={14} aria-hidden="true" /> 确认清理全局缓存
                 </button>
               </>
             ) : (
@@ -150,10 +159,10 @@ export function CachePanel({ ctx }: Props) {
                   disabled={busy}
                   onClick={() => void run('stats')}
                 >
-                  统计缓存
+                  <HardDriveIcon size={14} aria-hidden="true" /> 统计缓存
                 </button>
                 <button className="fl-setting-action" disabled={busy} onClick={() => ask(true)}>
-                  清理缓存
+                  <TrashIcon size={14} aria-hidden="true" /> 清理缓存
                 </button>
               </>
             )}
@@ -204,13 +213,13 @@ export function DiagnosticsPanel({ ctx }: Props) {
       ))}
       <div className="fl-settings-actions">
         <button className="fl-setting-action" onClick={() => void measure()}>
-          检测索引
+          <SearchIcon size={14} aria-hidden="true" /> 检测索引
         </button>
         <button
           className="fl-setting-action"
           onClick={() => downloadJson('FileLane-diagnostics', info)}
         >
-          导出诊断报告
+          <DownloadIcon size={14} aria-hidden="true" /> 导出诊断报告
         </button>
       </div>
       {error && <p role="alert">{error}</p>}

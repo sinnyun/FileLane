@@ -1,3 +1,4 @@
+import { UndoIcon } from '@shared/icons';
 import {
   useEffect,
   useRef,
@@ -208,7 +209,7 @@ function Layer({ ctx, canvas, api }: Required<Props> & { api: ProjectIntelligenc
                   e.stopPropagation();
                   files.remove(card.relPath);
                 }}
-              >
+              ><UndoIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                 收回
               </button>
             </header>

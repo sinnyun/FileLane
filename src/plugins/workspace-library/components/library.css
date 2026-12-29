@@ -1026,3 +1026,38 @@
 @media (max-width: 800px) {
   .fl-library > .fl-split-handle:has(+ .lib-right) { display: none; }
 }
+
+/* Decorative themed glyphs for library commands; native selects stay native. */
+.fl-library .lib-action-glyph {
+  display: inline-block;
+  flex: 0 0 auto;
+  vertical-align: middle;
+  margin-inline-end: 3px;
+}
+/* Inspector actions can wrap long labels without putting the icon on a line of its own. */
+.fl-library :is(.lib-inspector-actions, .lib-lock-banner, .lib-file-primary-actions) button:has(> .lib-action-glyph) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+.fl-library :is(.lib-inspector-actions, .lib-lock-banner, .lib-file-primary-actions) button > .lib-action-glyph {
+  margin-inline-end: 0;
+}
+.fl-library :is(.lib-inspector-heading, .lib-inspector-subsection, .lib-left > .lib-row) > :is(strong, span, h4):has(> .lib-action-glyph) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fl-library .lib-select-control {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+}
+.fl-library .lib-select-control > select {
+  flex: 1 1 0;
+  min-width: 0;
+}

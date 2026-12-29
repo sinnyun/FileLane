@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronRightIcon, DesktopIcon, DownloadIcon, FolderIcon, FolderKanbanIcon, HardDriveIcon, ImageIcon, LayersIcon, NetworkIcon, PlusIcon, SettingsIcon, StarIcon, UsbIcon, XIcon } from '@shared/icons';
+import { FolderOpenIcon, ChevronDownIcon, ChevronRightIcon, DesktopIcon, DownloadIcon, FolderIcon, FolderKanbanIcon, HardDriveIcon, ImageIcon, LayersIcon, NetworkIcon, PlusIcon, SettingsIcon, StarIcon, UsbIcon, XIcon } from '@shared/icons';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { memo, useCallback, useEffect, useState, type MouseEvent } from 'react';
@@ -587,7 +587,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
           {sectionToggle('drives', '驱动器')}
           {onPickDirectory ? (
             <button type="button" className="fl-bw-sidebar-action" onClick={onPickDirectory}>
-              打开…
+              <FolderOpenIcon size={14} aria-hidden="true" /> 打开…
             </button>
           ) : null}
         </div>

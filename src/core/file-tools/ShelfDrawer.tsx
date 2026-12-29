@@ -1,4 +1,4 @@
-import { XIcon } from '@shared/icons';
+import { ArchiveIcon, CopyIcon, ExternalLinkIcon, TrashIcon, XIcon } from '@shared/icons';
 import { useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -83,7 +83,7 @@ export function ShelfDrawer({ kernel, showFloatingTrigger = true }: { kernel: Fr
             <div style={{ display: 'flex', gap: 4 }}>
               {items.length > 0 && (
                 <button type="button" className="fl-bw-btn" onClick={clearShelf}>
-                  清空
+                  <TrashIcon size={14} aria-hidden="true" /> 清空
                 </button>
               )}
               <button
@@ -130,11 +130,11 @@ export function ShelfDrawer({ kernel, showFloatingTrigger = true }: { kernel: Fr
               </div>
               <footer style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                 <button type="button" className="fl-bw-btn" onClick={handleCopyAll}>
-                  复制全部
+                  <CopyIcon size={14} aria-hidden="true" /> 复制全部
                 </button>
                 {kernel.bridge.isTauri?.() && (
                   <button type="button" className="fl-bw-btn" onClick={handleZipAll}>
-                    压缩为 ZIP
+                    <ArchiveIcon size={14} aria-hidden="true" /> 压缩为 ZIP
                   </button>
                 )}
                 {canNative && (
@@ -143,7 +143,7 @@ export function ShelfDrawer({ kernel, showFloatingTrigger = true }: { kernel: Fr
                     className="fl-bw-btn"
                     onPointerDown={() => dragPaths(kernel.ctx, items.map((it) => it.path))}
                   >
-                    拖出原文件
+                    <ExternalLinkIcon size={14} aria-hidden="true" /> 拖出原文件
                   </button>
                 )}
               </footer>
@@ -165,7 +165,7 @@ export function ShelfDrawer({ kernel, showFloatingTrigger = true }: { kernel: Fr
             background: 'var(--card, #1e1e24)',
           }}
         >
-          收集篮 · {items.length}
+          <ArchiveIcon size={14} aria-hidden="true" /> 收集篮 · {items.length}
         </button>
       )}
     </div>,

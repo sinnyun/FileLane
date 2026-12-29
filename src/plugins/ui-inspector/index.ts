@@ -1,3 +1,4 @@
+import { InfoIcon } from '@shared/icons';
 import type { Context } from 'cordis';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { InspectorPanel } from './components/InspectorPanel';
@@ -13,7 +14,7 @@ export const uiInspectorPlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerSidebarPanel({
         id: 'ui-inspector-panel',
-        title: '检查器',
+        title: '检查器', icon: InfoIcon,
         order: 10,
         component: InspectorPanel,
       }),

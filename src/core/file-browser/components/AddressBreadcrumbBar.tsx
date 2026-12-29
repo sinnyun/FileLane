@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, DotIcon, RotateCwIcon } from '@shared/icons';
+import { FolderIcon, ArrowLeftIcon, ArrowRightIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, DotIcon, RotateCwIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { forwardRef, memo, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import type { BreadcrumbSegment, FileBrowserNavigationProps } from '../types';
@@ -201,7 +201,7 @@ export const AddressBreadcrumbBar = memo(
                             onSelectHistoryIndex!(idx);
                           }}
                         >
-                          <span className="fl-fb-popover-dot">{active ? <DotIcon size={14} /> : ''}</span>
+                          <span className="fl-fb-popover-dot">{active ? <DotIcon size={14} aria-hidden="true" /> : <FolderIcon size={14} aria-hidden="true" />}</span>
                           <span className="fl-fb-popover-text">{label}</span>
                         </button>
                       );
@@ -283,7 +283,7 @@ export const AddressBreadcrumbBar = memo(
                           onNavigate(seg.path);
                         }}
                       >
-                        {seg.label}
+                        <FolderIcon size={13} aria-hidden="true" /> {seg.label}
                       </button>
                       {!isLast ? (
                         canExpand ? (
@@ -322,6 +322,7 @@ export const AddressBreadcrumbBar = memo(
                                         onNavigate(sub.path);
                                       }}
                                     >
+                                      <FolderIcon size={14} aria-hidden="true" />
                                       <MiddleEllipsis className="fl-fb-popover-text" text={sub.label} title={sub.path} style={{flex:"1 1 0"}}/>
                                     </button>
                                   ))

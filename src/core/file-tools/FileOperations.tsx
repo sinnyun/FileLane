@@ -1,3 +1,4 @@
+import { CheckIcon, XIcon } from '@shared/icons';
 import { selectExtension } from '../services/filePreferences';
 import { getFileStem } from '../file-browser/logic/format';
 import { useContext, type ReactNode } from 'react';
@@ -50,10 +51,10 @@ function FileOperationsHost({ kernel, children, showFloatingShelfTrigger = true 
         />
         <div className="fl-bw-modal-actions">
           <button type="button" onClick={() => setDialog(null)}>
-            取消
+            <XIcon size={14} aria-hidden="true" /> 取消
           </button>
           <button type="submit" className="is-primary" disabled={!dialog.name.trim()}>
-            {dialog.item ? '重命名' : '创建'}
+            <CheckIcon size={14} aria-hidden="true" /> {dialog.item ? '重命名' : '创建'}
           </button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { FolderInputIcon, FolderOpenIcon, PlayIcon, XIcon } from '@shared/icons';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import { getPhotoWallController } from '../logic/controller';
@@ -129,12 +130,12 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
         className="flex w-[min(520px,92vw)] flex-col gap-3 rounded-lg border border-border bg-card p-4.5 text-card-foreground shadow-2xl"
       >
         <div className="flex items-center justify-between">
-          <h2 className="m-0 text-base font-semibold">导入文件夹</h2>
+          <h2 className="m-0 text-base font-semibold"><FolderInputIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />导入文件夹</h2>
           <button
             type="button"
             onClick={closeModal}
             className="cursor-pointer rounded border border-border bg-transparent px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
+          ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             关闭
           </button>
         </div>
@@ -174,7 +175,7 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
                 void pickDirectory();
               }}
               className="fl-btn !h-[34px] shrink-0"
-            >
+            ><FolderOpenIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               选择文件夹…
             </button>
           </div>
@@ -196,7 +197,7 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
                 void cancelScan();
               }}
               className="cursor-pointer rounded-md border border-destructive/45 bg-destructive/15 px-3.5 py-1.5 text-[13px] text-destructive"
-            >
+            ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               取消扫描
             </button>
           )}
@@ -206,7 +207,7 @@ export function FolderImportModal({ ctx }: { ctx: Context }) {
               void startScan();
             }}
             className="cursor-pointer rounded-md border-0 bg-primary px-3.5 py-1.5 text-[13px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
-          >
+          ><PlayIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             开始扫描
           </button>
         </div>

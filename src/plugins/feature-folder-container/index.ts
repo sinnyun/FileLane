@@ -1,3 +1,4 @@
+import { LayersIcon, MinimizeIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import type { CanvasItem } from '@shared/domain';
 import { FolderContainerOverlay } from './components/FolderContainerOverlay';
@@ -43,7 +44,7 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerContextMenuItem({
           id: 'folder-container-toggle-collapse',
-          label: '折叠 / 展开分组',
+          label: '折叠 / 展开分组', icon: LayersIcon,
           order: 25,
           hint: '子流程',
           group: 'container',
@@ -67,7 +68,7 @@ export const featureFolderContainerPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerContextMenuItem({
           id: 'folder-fit-content',
-          label: '适应内容大小',
+          label: '适应内容大小', icon: MinimizeIcon,
           hint: 'Auto',
           order: 26,
           group: 'container',

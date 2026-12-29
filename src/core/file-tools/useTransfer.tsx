@@ -1,3 +1,4 @@
+import { RotateCwIcon, XIcon } from '@shared/icons';
 import { transferFile, type ConflictChoice, type ConflictInfo } from './transfer';
 import { TransferConflictDialog } from './TransferConflictDialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -237,10 +238,10 @@ export function useTransfer(
                     }
                   }}
                 >
-                  取消
+                  <XIcon size={14} aria-hidden="true" /> 取消
                 </button>
               ) : (
-                <button onClick={() => setStatus(undefined)}>关闭</button>
+                <button onClick={() => setStatus(undefined)}><XIcon size={14} aria-hidden="true" /> 关闭</button>
               )}
             </header>
             <progress
@@ -264,7 +265,7 @@ export function useTransfer(
                   )
                 }
               >
-                重试未完成的 {status.failed.length} 项
+                <RotateCwIcon size={14} aria-hidden="true" /> 重试未完成的 {status.failed.length} 项
               </button>
             )}
           </section>,

@@ -4,7 +4,11 @@ import { Service, type Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, Point2D, Size2D } from '@shared/domain';
 import type { RouteCanvasEdge } from '@shared/edgeAppearance';
 
+/** Shared icon component for registered UI actions; names remain text for accessibility. */
+export type UiIcon = ComponentType<{ size?: number }>;
+
 export interface SettingsSection {
+  icon?: UiIcon;
   id: string;
   title: string;
   order?: number;
@@ -27,6 +31,8 @@ export type SettingField = { label: string; subscribe?: (cb: () => void) => () =
 );
 
 export interface WorkspaceContribution {
+  icon?: UiIcon;
+  groupIcon?: UiIcon;
   id: string;
   region: 'toolbar' | 'left' | 'right' | 'status' | 'dialog';
   workspaces?: readonly WorkspaceId[];
@@ -37,6 +43,8 @@ export interface WorkspaceContribution {
 }
 
 export interface ToolbarActionSlot {
+  icon?: UiIcon;
+  groupIcon?: UiIcon;
   placement?: 'popover';
   /** Actions sharing a group appear in one menu at the first action's position. */
   group?: string;
@@ -47,6 +55,7 @@ export interface ToolbarActionSlot {
 }
 
 export interface SidebarPanelSlot {
+  icon?: UiIcon;
   id: string;
   title: string;
   order?: number;
@@ -54,6 +63,7 @@ export interface SidebarPanelSlot {
 }
 
 export interface LeftTreeTabSlot {
+  icon?: UiIcon;
   id: string;
   label: string;
   order?: number;
@@ -82,6 +92,7 @@ export interface ContextMenuContext {
 }
 
 export interface ContextMenuItemSlot {
+  icon?: UiIcon;
   id: string;
   label: string;
   order?: number;

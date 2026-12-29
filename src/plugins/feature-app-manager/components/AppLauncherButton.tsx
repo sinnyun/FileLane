@@ -28,7 +28,7 @@ export function AppLauncherButton({ ctx }: { ctx: Context }) {
           minSize={{ width: 520, height: 420 }}
           onClose={() => setOpen(false)}
           closeAriaLabel="关闭应用与工具管理"
-          header={<span>应用与工具管理</span>}
+          header={<span className="inline-flex items-center gap-2"><LayoutGridIcon size={14} aria-hidden="true" /> 应用与工具管理</span>}
         >
           <div style={{ padding: '12px 16px', overflow: 'auto', height: '100%' }}>
             <AppManagerPanel ctx={ctx} />

@@ -1,3 +1,4 @@
+import { FolderPlusIcon, PlusIcon, LayersIcon, XIcon } from '@shared/icons';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CanvasItem, CanvasItemKind } from '@shared/domain';
 import type { FrontendKernel } from '../kernel/kernel';
@@ -119,7 +120,7 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
         <div className="fl-modal-header">
           <h2 className="fl-modal-title">{heading}</h2>
           <button type="button" className="fl-btn" onClick={onClose}>
-            关闭
+            <XIcon size={14} />关闭
           </button>
         </div>
 
@@ -143,7 +144,7 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
 
           {!isFolder && (
             <label className="fl-field">
-              <span className="fl-field-label">节点类型</span>
+              <span className="fl-field-label"><LayersIcon size={14} />节点类型</span>
               <select
                 className="fl-select fl-input"
                 value={kind}
@@ -173,10 +174,10 @@ export function AddItemModal({ kernel, mode, onClose }: AddItemModalProps) {
 
           <div className="fl-modal-actions">
             <button type="button" className="fl-btn" onClick={onClose}>
-              取消
+              <XIcon size={14} />取消
             </button>
             <button type="submit" className="fl-btn fl-btn-primary">
-              {isFolder ? '创建文件夹' : '创建节点'}
+              {isFolder ? <FolderPlusIcon size={14} /> : <PlusIcon size={14} />}{isFolder ? '创建文件夹' : '创建节点'}
             </button>
           </div>
         </form>

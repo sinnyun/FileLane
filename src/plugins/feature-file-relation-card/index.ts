@@ -1,3 +1,4 @@
+import { LayersIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { RelationCardPanel } from './components/RelationCardPanel';
 import {
@@ -42,12 +43,14 @@ export const featureFileRelationCardPlugin: FrontendPluginDefinition = {
         ctx.ui.registerSidebarPanel({
           id: `${featureFileRelationCardManifest.id}-panel`,
           title: 'Schema',
+          icon: LayersIcon,
           order: 20,
           component: RelationCardPanel,
         }),
         ctx.ui.registerContextMenuItem({
           id: 'file-relation-card-toggle-schema',
           label: '切换 Schema 卡片',
+          icon: LayersIcon,
           order: 30,
           hint: '端口',
           group: 'container',

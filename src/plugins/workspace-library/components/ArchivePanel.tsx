@@ -1,4 +1,4 @@
-import { LockIcon, LockOpenIcon, PlusIcon, ShieldIcon, TriangleAlertIcon } from '@shared/icons';
+import { ArchiveIcon, CheckIcon, DownloadIcon, FileTextIcon, FolderInputIcon, FolderOpenIcon, HardDriveIcon, HistoryIcon, ImageIcon, LayoutDashboardIcon, LockIcon, LockOpenIcon, PauseIcon, PlayIcon, PlusIcon, RotateCwIcon, SaveIcon, SettingsIcon, ShieldIcon, SquareIcon, TrashIcon, TriangleAlertIcon, UndoIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useState, useRef } from 'react';
 import type { Context } from 'cordis';
@@ -62,6 +62,22 @@ const labels = {
   exportUnlockScript: '导出独立解锁脚本',
 };
 export type ArchiveAction = keyof typeof labels;
+
+const archiveActionIcons = {
+  pack: ArchiveIcon, append: SaveIcon, reclaim: HardDriveIcon, verify: ShieldIcon,
+  reconcile: FileTextIcon, migrateFolio: FolderInputIcon, pruneOrphanThumbs: TrashIcon,
+  restore: FolderOpenIcon, recover: TriangleAlertIcon, unpack: ArchiveIcon,
+  export: DownloadIcon, mount: HardDriveIcon, history: HistoryIcon, unmount: XIcon,
+  extract: FolderInputIcon, extractFolder: FolderInputIcon, discardLocal: UndoIcon,
+  save: SaveIcon, thumb: ImageIcon, clear: TrashIcon, leftover: TrashIcon,
+  lock: LockIcon, unlock: LockOpenIcon, lockLibrary: LockIcon, unlockLibrary: LockOpenIcon,
+  exportUnlockScript: DownloadIcon,
+} satisfies Record<ArchiveAction, typeof ArchiveIcon>;
+
+function archiveActionGlyph(action: ArchiveAction) {
+  const Icon = archiveActionIcons[action];
+  return <Icon size={14} aria-hidden="true" className="lib-action-glyph" />;
+}
 
 interface ArchiveResult {
   message?: string;
@@ -802,7 +818,7 @@ export function useArchive(
       }
       onClick={() => openConfirm({ items, action, file })}
     >
-      {labels[action]}
+      {archiveActionGlyph(action)} {labels[action]}
     </button>
   );
 
@@ -821,7 +837,7 @@ export function useArchive(
     return (
       <section className="archive-panel lib-inspector-card" aria-label="归档仓">
         <div className="lib-inspector-heading lib-inspector-archive-heading">
-          <strong>归档仓 · ZPAQ</strong>
+          <strong><ArchiveIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 归档仓 · ZPAQ</strong>
           {p.archive && (
             <small>
               v{archive?.versions ?? 1} · {archive?.volumeCount ?? 1} 卷
@@ -903,7 +919,7 @@ export function useArchive(
                   title="只读检测磁盘分卷与目录的 NTFS 权限状态，不修改任何文件"
                   onClick={() => void store.update([p], true)}
                 >
-                  立即核验权限
+                  <ShieldIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 立即核验权限
                 </button>
               )}
               {lockState !== 'unsupported' && <>
@@ -913,7 +929,7 @@ export function useArchive(
             </div>
 
             <div className="lib-inspector-subsection" aria-label="同步与归档状态">
-              <h4>同步与归档状态</h4>
+              <h4><RotateCwIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 同步与归档状态</h4>
             {delta && (pendingCommitCount || syncedCount || delta.missing || delta.removed?.length ? (
               <div className="lib-state-box">
                 {delta.missing && (
@@ -923,15 +939,15 @@ export function useArchive(
                 )}
                 {(
                   [
-                    ['本地新增（待提交）', delta.added],
-                    ['本地已修改（受保护 · 待提交）', delta.modified],
-                    ['已同步副本（与归档一致 · 可释放空间）', delta.clean],
-                    ['本地缺失 / 候选移除', delta.removed ?? []],
+                    ['本地新增（待提交）', delta.added, PlusIcon],
+                    ['本地已修改（受保护 · 待提交）', delta.modified, ShieldIcon],
+                    ['已同步副本（与归档一致 · 可释放空间）', delta.clean, CheckIcon],
+                    ['本地缺失 / 候选移除', delta.removed ?? [], TriangleAlertIcon],
                   ] as const
-                ).map(([label, list]) => (
+                ).map(([label, list, StatusIcon]) => (
                   <details key={label}>
                     <summary>
-                      {label} {list.length} · {size(total(list))}
+                      <StatusIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {label} {list.length} · {size(total(list))}
                     </summary>
                     {list.slice(0, 80).map((v) => (
                       <div key={v.relPath} className="lib-file-line">
@@ -956,7 +972,7 @@ export function useArchive(
                 disabled={store.busy || running}
                 onClick={() => void store.update([p], true)}
               >
-                刷新状态
+                <RotateCwIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 刷新状态
               </button>
               {pendingCommitCount > 0 && button('append', [p], undefined, 'primary')}
               {syncedCount > 0 &&
@@ -975,7 +991,7 @@ export function useArchive(
             </div>
             {!activeMount && (
               <div className="lib-inspector-subsection" aria-label="挂载与历史版本">
-                <h4>挂载与历史版本</h4>
+                <h4><HistoryIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 挂载与历史版本</h4>
                 <div className="lib-inspector-actions">
                 {button('mount', [p])}
                 {button('history', [p])}
@@ -985,7 +1001,7 @@ export function useArchive(
 
             {/* 3. 检出与退出归档区 */}
             <details className="lib-maint-details lib-inspector-subsection">
-              <summary>检出与退出归档</summary>
+              <summary><FolderOpenIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 检出与退出归档</summary>
               <div className="lib-inspector-actions">
                 {button('restore', [p])}
                 {button('unpack', [p], undefined, 'danger')}
@@ -994,7 +1010,7 @@ export function useArchive(
 
             {/* 4. 维护与迁移折叠区 */}
             <details className="lib-maint-details lib-inspector-subsection">
-              <summary>维护、校验与旧数据迁移</summary>
+              <summary><SettingsIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 维护、校验与旧数据迁移</summary>
               <div className="lib-inspector-actions">
                 {button('verify', [p])}
                 {button('reconcile', [p])}
@@ -1057,8 +1073,8 @@ export function useArchive(
         <div className="lib-overlay">
           <div role="dialog" className="lib-dialog-wide">
             <div className="lib-row">
-              <strong>ZPAQ 归档策略与缓存</strong>
-              <button onClick={() => show(false)}>关闭</button>
+              <strong><SettingsIcon size={14} aria-hidden="true" className="lib-action-glyph" /> ZPAQ 归档策略与缓存</strong>
+              <button onClick={() => show(false)}><XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 关闭</button>
             </div>
             <small>
               {stats?.engine ??
@@ -1080,7 +1096,7 @@ export function useArchive(
                   onOpenTools();
                 }}
               >
-                打开工具管理（安装 / 配置）
+                <SettingsIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 打开工具管理（安装 / 配置）
               </button>
             )}
             {stats?.mounts?.map((path) => (
@@ -1099,22 +1115,22 @@ export function useArchive(
             </label>
             <label>
               压缩等级
-              <select value={options.method} onChange={(e) => change({ method: e.target.value })}>
+              <span className="lib-select-control"><SettingsIcon size={14} aria-hidden="true" className="lib-action-glyph" /><select value={options.method} onChange={(e) => change({ method: e.target.value })}>
                 <option value="default">默认平衡</option>
                 <option value="m9">较高压缩 -m9</option>
                 <option value="m7">冷归档 -m7</option>
-              </select>
+              </select></span>
             </label>
             <label>
               归档通过校验后默认处理方式（每次执行前仍可在弹窗单独调整）
-              <select
+              <span className="lib-select-control"><ArchiveIcon size={14} aria-hidden="true" className="lib-action-glyph" /><select
                 value={options.disposal}
                 onChange={(e) => change({ disposal: e.target.value })}
               >
                 <option value="keep">保留原文件（最安全，推荐）</option>
                 <option value="recycle">释放已同步副本到系统回收站</option>
                 <option value="delete">永久删除已同步副本（每次须逐条核对清单）</option>
-              </select>
+              </select></span>
             </label>
             <label>
               <span>
@@ -1159,7 +1175,7 @@ export function useArchive(
               {stats?.cache} · {stats?.count ?? 0} 个文件 · {size(stats?.bytes ?? 0)}
             </small>
             <button disabled={running} onClick={() => openConfirm({ items: [], action: 'clear' })}>
-              清空提取缓存
+              <TrashIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 清空提取缓存
             </button>
           </div>
         </div>
@@ -1168,7 +1184,7 @@ export function useArchive(
       {job && (
         <div className="lib-overlay">
           <div role="dialog" className="lib-dialog-wide">
-            <strong>{labels[job.action]}</strong>
+            <strong>{archiveActionGlyph(job.action)} {labels[job.action]}</strong>
             {job.items.map((p) => (
               <small key={p.path}>{p.path}</small>
             ))}
@@ -1214,7 +1230,7 @@ export function useArchive(
                     {plan.added.length + plan.modified.length > 0 && (
                       <details>
                         <summary>
-                          查看将写入归档的文件（{plan.added.length + plan.modified.length} 个）
+                          <FileTextIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 查看将写入归档的文件（{plan.added.length + plan.modified.length} 个）
                         </summary>
                         <div className="lib-item-list">
                           {plan.added.map((f) => (
@@ -1283,7 +1299,7 @@ export function useArchive(
                 {!job.keep && (
                   <label>
                     校验通过后处理已同步副本
-                    <select
+                    <span className="lib-select-control"><HardDriveIcon size={14} aria-hidden="true" className="lib-action-glyph" /><select
                       value={
                         !reclaimAfterCommit
                           ? 'keep'
@@ -1305,7 +1321,7 @@ export function useArchive(
                       <option value="keep">保留原文件（推荐）</option>
                       <option value="recycle">移入系统回收站释放空间</option>
                       <option value="permanent">永久删除（不进回收站，须逐条核对清单）</option>
-                    </select>
+                    </select></span>
                   </label>
                 )}
               </>
@@ -1323,7 +1339,7 @@ export function useArchive(
                     {protectedItems.length > 0 && (
                       <details>
                         <summary>
-                          查看受保护、绝对不会删除的文件（{protectedItems.length} 个）
+                          <ShieldIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 查看受保护、绝对不会删除的文件（{protectedItems.length} 个）
                         </summary>
                         <div className="lib-item-list">
                           {protectedItems.map((item) => (
@@ -1343,7 +1359,7 @@ export function useArchive(
 
                 <label>
                   删除方式
-                  <select
+                  <span className="lib-select-control"><TrashIcon size={14} aria-hidden="true" className="lib-action-glyph" /><select
                     value={deleteMode}
                     onChange={(e) => {
                       setDeleteMode(e.target.value === 'permanent' ? 'permanent' : 'recycle');
@@ -1356,7 +1372,7 @@ export function useArchive(
                     <option value="permanent">
                       永久删除（彻底删除，不经过回收站，须逐条核对清单）
                     </option>
-                  </select>
+                  </select></span>
                 </label>
               </>
             )}
@@ -1371,7 +1387,7 @@ export function useArchive(
                 </div>
                 <label>
                   全量还原并逐文件 SHA-256 核对通过后，如何处理旧 .zpaq 分卷？
-                  <select
+                  <span className="lib-select-control"><ArchiveIcon size={14} aria-hidden="true" className="lib-action-glyph" /><select
                     value={unpackMode}
                     onChange={(e) => {
                       setUnpackMode(e.target.value as typeof unpackMode);
@@ -1384,7 +1400,7 @@ export function useArchive(
                     <option value="permanent">
                       永久删除 .zpaq 分卷（不进回收站，须逐条核对清单）
                     </option>
-                  </select>
+                  </select></span>
                 </label>
               </>
             )}
@@ -1509,13 +1525,13 @@ export function useArchive(
             )}
 
             <div className="lib-row">
-              <button onClick={() => setJob(undefined)}>取消</button>
+              <button onClick={() => setJob(undefined)}><XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 取消</button>
               <button
                 className={isPermanentSelected ? 'danger' : 'primary'}
                 disabled={confirmDisabled}
                 onClick={() => void execute()}
               >
-                {isPermanentSelected
+                {isPermanentSelected ? <TrashIcon size={14} aria-hidden="true" className="lib-action-glyph" /> : archiveActionGlyph(job.action)} {isPermanentSelected
                   ? `确认永久删除 (${deletableItems.length || job.items.length})`
                   : `确认${labels[job.action]}`}
               </button>
@@ -1527,7 +1543,7 @@ export function useArchive(
       {report && (
         <div className="lib-overlay">
           <div role="dialog" className="lib-dialog-wide">
-            <strong>归档任务未完成</strong>
+            <strong><TriangleAlertIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 归档任务未完成</strong>
             <div className="lib-row">
               {retry && (
                 <button
@@ -1536,7 +1552,7 @@ export function useArchive(
                     openConfirm(retry);
                   }}
                 >
-                  重试未完成项
+                  <RotateCwIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 重试未完成项
                 </button>
               )}
               <button
@@ -1545,7 +1561,7 @@ export function useArchive(
                   setProgressOpen(true);
                 }}
               >
-                在进度中心查看明细
+                <LayoutDashboardIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 在进度中心查看明细
               </button>
             </div>
             <pre>{report}</pre>
@@ -1557,10 +1573,10 @@ export function useArchive(
                   onOpenTools();
                 }}
               >
-                打开工具管理
+                <SettingsIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 打开工具管理
               </button>
             )}
-            <button onClick={() => reportResult('')}>关闭</button>
+            <button onClick={() => reportResult('')}><XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 关闭</button>
           </div>
         </div>
       )}
@@ -1598,7 +1614,7 @@ export function useArchive(
             setPaused(!paused);
           }}
         >
-          {paused ? '继续队列' : '暂停队列'}
+          {paused ? <PlayIcon size={14} aria-hidden="true" className="lib-action-glyph" /> : <PauseIcon size={14} aria-hidden="true" className="lib-action-glyph" />} {paused ? '继续队列' : '暂停队列'}
         </button>
         <button
           disabled={cancelled}
@@ -1607,7 +1623,7 @@ export function useArchive(
             setCancelled(true);
           }}
         >
-          {cancelled ? '等待当前操作结束' : '停止后续操作'}
+          <SquareIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {cancelled ? '等待当前操作结束' : '停止后续操作'}
         </button>
       </>
     ),

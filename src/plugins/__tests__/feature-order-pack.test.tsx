@@ -136,6 +136,9 @@ describe('feature-order-pack UI', () => {
 
     kernel.ctx.get('orderPack')!.openPanel();
     render(<OrderPackPanel ctx={kernel.ctx} />);
+    for (const label of ['读尺寸', '+ 制作文件(画布选中)', '+ 核对图(画布选中)']) {
+      expect(screen.getByRole('button', {name: label}).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
 
     fireEvent.click(screen.getByRole('button', { name: '+ 制作文件(画布选中)' }));
     await waitFor(() => {

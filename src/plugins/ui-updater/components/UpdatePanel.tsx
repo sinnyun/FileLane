@@ -1,3 +1,4 @@
+import { RotateCwIcon } from '@shared/icons';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import type { Context } from 'cordis';
@@ -26,9 +27,9 @@ export function UpdatePanel({ ctx }: { ctx: Context }) {
         type="button"
         disabled={busy}
         onClick={runUpdate}
-        style={{ padding: '8px 14px', borderRadius: 7, background: 'var(--fl-surface-elevated)' }}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 7, background: 'var(--fl-surface-elevated)' }}
       >
-        检查更新
+        <RotateCwIcon size={14} aria-hidden="true" /> 检查更新
       </button>
       <p role="status">{message}</p>
     </>

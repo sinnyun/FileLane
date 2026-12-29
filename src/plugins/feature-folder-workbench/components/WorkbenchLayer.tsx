@@ -1,3 +1,4 @@
+import { LayoutDashboardIcon, SearchIcon, FolderPlusIcon, FolderOpenIcon } from '@shared/icons';
 import { useEffect, useRef, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Context } from 'cordis';
 import type { CanvasCoordinates } from '@core/services/ui.service';
@@ -10,8 +11,8 @@ export function WorkbenchToolbar({controller}:{controller:WorkbenchController}) 
   const layout=useSyncExternalStore(controller.subscribe,controller.getDocument,controller.getDocument);
   return <span className="fl-wb-toolbar-actions">
     <button type="button" className="fl-btn nodrag nopan" title={layout?'选择文件夹加入主工作台':'创建固定原点的主容器'}
-      onClick={()=>layout?void controller.pickFolder():controller.create()}>主容器{layout?' · 添加文件夹':''}</button>
-    {layout?<button type="button" className="fl-btn nodrag nopan" title="把主工作台定位到当前视野" onClick={controller.locate}>定位主工作台</button>:null}
+      onClick={()=>layout?void controller.pickFolder():controller.create()}><LayoutDashboardIcon size={13} aria-hidden="true" />主容器{layout?' · 添加文件夹':''}</button>
+    {layout?<button type="button" className="fl-btn nodrag nopan" title="把主工作台定位到当前视野" onClick={controller.locate}><SearchIcon size={13} aria-hidden="true" />定位主工作台</button>:null}
   </span>;
 }
 const rectStyle=(r:Rect):CSSProperties=>({left:r.x,top:r.y,width:r.width,height:r.height});
@@ -83,11 +84,11 @@ function DocumentLayer({ctx,canvas,controller,layout}:{ctx:Context;canvas?:Canva
       style={{width:layout.width,height:layout.height}}>
       <div className="fl-wb-titlebar nodrag nopan">
         <span className="fl-wb-heading" title={Math.round(layout.width)+'×'+Math.round(layout.height)}><strong>主工作台</strong><small>{panes.length} 个分区</small></span>
-        <button className="fl-btn" type="button" onClick={()=>void controller.pickFolder()}>添加文件夹</button>
+        <button className="fl-btn" type="button" onClick={()=>void controller.pickFolder()}><FolderPlusIcon size={13} aria-hidden="true" />添加文件夹</button>
       </div>
       {!panes.length?<div className="fl-wb-empty">
         <span>拖入第一个文件夹</span>
-        <button className="fl-btn nodrag nopan" type="button" onClick={()=>void controller.pickFolder()}>选择文件夹</button></div>:null}
+        <button className="fl-btn nodrag nopan" type="button" onClick={()=>void controller.pickFolder()}><FolderOpenIcon size={13} aria-hidden="true" />选择文件夹</button></div>:null}
       {panes.filter(f=>expandedParents.has(f.pane.id)).map(f=>{
         const appearance=controller.service.getPane(f.pane.id)?.appearance;
         return <div key={f.pane.id} className="fl-wb-parent-frame" data-workbench-group={f.pane.id}

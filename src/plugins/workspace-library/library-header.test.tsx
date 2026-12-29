@@ -36,7 +36,7 @@ it('moves overview and file searches into a single title host while retaining bo
   expect(await within(main).findByText('Alpha')).toBeVisible();
   expect(within(host).getAllByRole('searchbox')).toHaveLength(1);
   expect(main.querySelector('input[type="search"]')).toBeNull();
-  const header = ui.container.querySelector('.fl-lib-commandbar')!;
+  const header = ui.container.querySelector<HTMLElement>('.fl-lib-commandbar')!;
   const commands = header.querySelector<HTMLElement>('.fl-lib-cmd-group')!;
   expect(within(commands).getByText('库管理')).toBeVisible();
   expect(within(commands).getByRole('button', { name: '任务记录' })).toBeVisible();
@@ -76,4 +76,41 @@ it('moves overview and file searches into a single title host while retaining bo
   fireEvent.click(screen.getByRole('button', { name: '返回项目卡片' }));
   expect(search()).toHaveValue('Alpha');
   expect(within(main).getByText('Alpha')).toBeVisible();
+});
+
+it('preserves action names and shows decorative themed icons in library commands, detail actions and native filter controls', async () => {
+  kernel = new FrontendKernel();
+  vi.spyOn(kernel.bridge, 'isTauri').mockReturnValue(true);
+  const p = merge('D:/Icons/Alpha', { files: [{ relPath: 'sample.png', size: 100, mtimeMs: 1 }] });
+  vi.mocked(get).mockResolvedValue({ libs: [{ name: 'Icons', path: 'D:/Icons', projects: [p] }] });
+  const ui = render(<LibraryWorkspace ctx={kernel.ctx} />);
+  const main = ui.container.querySelector('main')!;
+  const header = ui.container.querySelector<HTMLElement>('.fl-lib-commandbar')!;
+  await within(main).findByText('Alpha');
+  const icon = (element: HTMLElement | Element | null) => {
+    expect(element).not.toBeNull();
+    expect(element!.querySelector('svg[data-icon-theme][aria-hidden="true"]')).not.toBeNull();
+  };
+  const manager = within(header).getByText('库管理').closest('summary')!;
+  icon(manager);
+  fireEvent.click(manager);
+  for (const label of ['进行中项目归档', '归档策略', '防删锁与迁移', '工具管理']) {
+    icon(within(header).getByRole('button', { name: label }));
+  }
+  icon(within(header).getByRole('button', { name: '任务记录' }));
+  fireEvent.doubleClick(within(main).getByText('Alpha'));
+  await within(main).findByText('sample.png');
+  const inspector = ui.container.querySelector('.lib-right') as HTMLElement;
+  for (const label of ['复制路径', '在浏览中打开', '在画布打开', '资源管理器', '检测变更', '增量更新', '查看缩略图并补图']) {
+    icon(within(inspector).getByRole('button', { name: label }));
+  }
+  const filterMenu = main.querySelector('summary[aria-label^="筛选与集合"]')!;
+  fireEvent.click(filterMenu);
+  for (const label of ['文件类型', '文件标签', '智能集合']) {
+    const select = within(main).getByRole('combobox', { name: label });
+    expect(select.tagName).toBe('SELECT');
+    icon(select.parentElement);
+  }
+  fireEvent.change(within(main).getByRole('combobox', { name: '文件类型' }), { target: { value: 'image' } });
+  expect(within(main).getByText('sample.png')).toBeInTheDocument();
 });

@@ -1,4 +1,4 @@
-import { ArrowRightIcon, CheckIcon, ChevronRightIcon, ClipboardIcon, Columns2Icon, CopyIcon, ExternalLinkIcon, EyeIcon, FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, InfoIcon, LayoutGridIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, QuoteIcon, RotateCwIcon, ScissorsIcon, StarIcon, TrashIcon } from '@shared/icons';
+import { ArchiveIcon, FileTextIcon, FolderInputIcon, SettingsIcon, ArrowRightIcon, CheckIcon, ChevronRightIcon, ClipboardIcon, Columns2Icon, CopyIcon, ExternalLinkIcon, EyeIcon, FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, InfoIcon, LayoutGridIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, QuoteIcon, RotateCwIcon, ScissorsIcon, StarIcon, TrashIcon } from '@shared/icons';
 import { menu, shortcuts } from '../services/filePreferences';
 import { syncDisk } from './sync';
 import { copyFilePaths } from './copyFilePaths';
@@ -106,7 +106,7 @@ function MoreDotsIcon() {
 
 function ShellIconView({ src, monochrome }: { src: string | null; monochrome: boolean }) {
   if (!src) {
-    return <span className="fl-cm-icon-slot" aria-hidden="true" />;
+    return <span className="fl-cm-icon-slot" aria-hidden="true"><MoreHorizontalIcon size={14} aria-hidden="true" /></span>;
   }
   if (monochrome) {
     return (
@@ -1366,7 +1366,7 @@ function MenuSession(props: FileContextMenuProps) {
                           onClick={() => invokeVerb('openas')}
                         >
                           <span className="fl-cm-item-main">
-                            <span className="fl-cm-icon-slot" />
+                            <span className="fl-cm-icon-slot" aria-hidden="true"><ExternalLinkIcon size={14} aria-hidden="true" /></span>
                             <span className="fl-cm-label">选择其他应用…</span>
                           </span>
                         </button>
@@ -1420,7 +1420,7 @@ function MenuSession(props: FileContextMenuProps) {
               onClick={() => copyNames(false)}
             >
               <span className="fl-cm-item-main">
-                <span className="fl-cm-icon-slot" />
+                <span className="fl-cm-icon-slot" aria-hidden="true"><FileTextIcon size={14} aria-hidden="true" /></span>
                 <span className="fl-cm-label">
                   {request.items.length > 1 ? `复制名称 (${request.items.length})` : '复制名称'}
                 </span>
@@ -1473,7 +1473,7 @@ function MenuSession(props: FileContextMenuProps) {
                   onTransferToOpposite(list, 'move');
                 }}
               >
-                移
+                <ArrowRightIcon size={14} aria-hidden="true" /> 移
               </button>
             </div>
           ) : null}
@@ -1596,7 +1596,7 @@ function MenuSession(props: FileContextMenuProps) {
               }}
             >
               <span className="fl-cm-item-main">
-                <span className="fl-cm-icon-slot" />
+                <span className="fl-cm-icon-slot" aria-hidden="true"><ArchiveIcon size={14} aria-hidden="true" /></span>
                 <span className="fl-cm-label">压缩为 ZIP</span>
               </span>
             </button>
@@ -1632,7 +1632,7 @@ function MenuSession(props: FileContextMenuProps) {
                   }}
                 >
                   <span className="fl-cm-item-main">
-                    <span className="fl-cm-icon-slot" />
+                    <span className="fl-cm-icon-slot" aria-hidden="true"><FolderInputIcon size={14} aria-hidden="true" /></span>
                     <span className="fl-cm-label">解压到同名文件夹</span>
                   </span>
                 </button>
@@ -1908,7 +1908,7 @@ function MenuSession(props: FileContextMenuProps) {
                         onClick={invokeClassicMenu}
                       >
                         <span className="fl-cm-item-main">
-                          <span className="fl-cm-icon-slot" />
+                          <span className="fl-cm-icon-slot" aria-hidden="true"><SettingsIcon size={14} aria-hidden="true" /></span>
                           <span className="fl-cm-label">打开系统经典菜单</span>
                         </span>
                         <span className="fl-cm-hint">Shift+右键</span>

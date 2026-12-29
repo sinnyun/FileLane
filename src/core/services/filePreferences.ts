@@ -1,3 +1,4 @@
+import { EyeIcon, FolderOpenIcon, LayoutDashboardIcon, ListChecksIcon, MoreHorizontalIcon, SearchIcon } from '@shared/icons';
 import { choice, toggle } from './preference';
 import type { SettingsSection, SettingField } from './ui.service';
 
@@ -77,13 +78,14 @@ function section(
   id: string,
   title: string,
   order: number,
+  icon: NonNullable<SettingsSection['icon']>,
   description: string,
   fields: (SettingField & { reset: () => void })[],
 ): SettingsSection {
-  return { id, title, order, description, fields, reset: () => fields.forEach((f) => f.reset()) };
+  return { id, title, order, icon, description, fields, reset: () => fields.forEach((f) => f.reset()) };
 }
 export const fileSections = [
-  section('file-actions', '文件操作', 22, '扩展名显示只影响文件列表。永久删除始终需要确认。', [
+  section('file-actions', '文件操作', 22, FolderOpenIcon, '扩展名显示只影响文件列表。永久删除始终需要确认。', [
     extensions,
     selectExtension,
     warnExtension,
@@ -94,6 +96,7 @@ export const fileSections = [
     'file-keys',
     '快捷键',
     23,
+    ListChecksIcon,
     '用于文件列表、分栏列及文件菜单。快速预览快捷键也用于画布。',
     Object.values(shortcuts),
   ),
@@ -101,6 +104,7 @@ export const fileSections = [
     'file-bar',
     '工具栏',
     24,
+    LayoutDashboardIcon,
     '选择文件浏览顶部显示的命令组。隐藏按钮不会关闭快捷键。',
     Object.values(toolbar),
   ),
@@ -108,10 +112,11 @@ export const fileSections = [
     'file-menu',
     '右键菜单',
     26,
+    MoreHorizontalIcon,
     '控制 FileLane 文件菜单中的命令。Windows 原生菜单保持不变。',
     Object.values(menu),
   ),
-  section('file-preview', '预览', 27, '快速预览播放偏好用于桌面独立预览窗口。', [
+  section('file-preview', '预览', 27, EyeIcon, '快速预览播放偏好用于桌面独立预览窗口。', [
     mediaPreview,
     showMetadata,
     autoplay,
@@ -120,6 +125,7 @@ export const fileSections = [
     'file-search',
     '搜索与索引',
     28,
+    SearchIcon,
     '结果上限用于项目搜索和 Windows Search。目录排除用于桌面端下次项目全量扫描，不修改系统索引。',
     [searchLimit, indexBuild, indexTemp],
   ),

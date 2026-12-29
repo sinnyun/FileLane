@@ -1,4 +1,4 @@
-import { FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, PlusIcon, PuzzleIcon, RedoIcon, SaveIcon, UndoIcon, XIcon } from '@shared/icons';
+import { FileIcon, LayoutGridIcon, FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, PlusIcon, PuzzleIcon, RedoIcon, SaveIcon, UndoIcon, XIcon } from '@shared/icons';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import type { ToolbarActionSlot } from '../services/ui.service';
@@ -93,7 +93,7 @@ function ProjectToolbarActions({ actions }: { actions: ToolbarActionSlot[] }) {
   return actions.map((action) => {
     if (!action.group) {
       return action.placement === 'popover' ? (
-        <CommandMenu key={action.id} label={action.label} popover>
+        <CommandMenu key={action.id} label={action.label} icon={action.icon && <action.icon size={14} />} popover>
           {action.render()}
         </CommandMenu>
       ) : (
@@ -103,7 +103,7 @@ function ProjectToolbarActions({ actions }: { actions: ToolbarActionSlot[] }) {
     const entries = groups.get(action.group)!;
     if (action !== entries[0]) return null;
     return (
-      <CommandMenu key={'group:' + action.group} label={action.group} popover>
+      <CommandMenu key={'group:' + action.group} label={action.group} icon={action.groupIcon ? <action.groupIcon size={14} /> : action.icon ? <action.icon size={14} /> : undefined} popover>
         {entries.map((entry) => (
           <div key={entry.id} className="fl-project-command">
             {entry.placement === 'popover' && <span>{entry.label}</span>}
@@ -843,6 +843,7 @@ export function AppShell({
                   }
                 }}
               >
+                <FolderKanbanIcon size={14} />
                 <span className="truncate" style={{ maxWidth: 150 }}>
                   {proj.name}
                 </span>
@@ -918,6 +919,7 @@ export function AppShell({
                 onClick={() => setProjectManagerOpen(true)}
                 title="打开项目管理"
               >
+                <FolderKanbanIcon size={14} />
                 项目 ({projects.length})
               </button>
               <span className="fl-divider" />
@@ -930,7 +932,7 @@ export function AppShell({
                   void handleFileChange(event);
                 }}
               />
-              <CommandMenu label="文件">
+              <CommandMenu label="文件" icon={<FileIcon size={14} />}>
                 <button
                   type="button"
                   className="fl-btn"
@@ -979,7 +981,7 @@ export function AppShell({
                 <RedoIcon size={14} />
               </button>
               <span className="fl-divider" />
-              <CommandMenu label="新建">
+              <CommandMenu label="新建" icon={<PlusIcon size={14} />}>
                 <button
                   type="button"
                   className="fl-btn"
@@ -1000,6 +1002,7 @@ export function AppShell({
                 </button>
               </CommandMenu>
               {uiSnapshot.canvasViews.length > 0 && (
+                <label className="fl-shell-icon-select"><LayoutGridIcon size={14} />
                 <select
                   className="fl-select"
                   aria-label="画布视图"
@@ -1012,7 +1015,7 @@ export function AppShell({
                       {view.label}
                     </option>
                   ))}
-                </select>
+                </select></label>
               )}
               {uiSnapshot.toolbarActions.length > 0 && (
                 <>
@@ -1133,7 +1136,7 @@ export function AppShell({
                         }
                         onClick={() => setActivePanelId(panel.id)}
                       >
-                        {panel.title}
+                        {panel.icon && <panel.icon size={14} />}{panel.title}
                       </button>
                     );
                   })}

@@ -1,3 +1,4 @@
+import { ImageIcon } from '@shared/icons';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import { getThemeController } from '../logic/controller';
@@ -32,6 +33,7 @@ export function ThemeQuickToggle({ ctx }: ThemeQuickToggleProps) {
       data-testid="theme-quick-toggle"
       onClick={() => getThemeController(ctx)?.cyclePreset()}
     >
+      <ImageIcon size={14} aria-hidden="true" />
       <span
         className="inline-block h-2.5 w-2.5 rounded-full border border-border"
         style={{ background: config.accentOverride ?? preset.tokens.primary }}

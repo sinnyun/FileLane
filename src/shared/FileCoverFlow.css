@@ -311,3 +311,5 @@
     transition: none;
   }
 }
+
+.fl-cover-nav button:has(> svg) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }

@@ -161,3 +161,8 @@
 .fl-transfer pre {
   white-space: pre-wrap;
 }
+
+.fl-tools button,
+.fl-transfer button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.fl-tools nav button { justify-content: flex-start; }
+:is(.fl-tools,.fl-transfer) button > svg { flex-shrink: 0; }

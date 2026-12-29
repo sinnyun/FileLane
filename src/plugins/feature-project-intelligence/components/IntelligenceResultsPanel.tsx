@@ -1,4 +1,4 @@
-import { CornerDownRightIcon } from '@shared/icons';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CornerDownRightIcon, DownloadIcon, ExternalLinkIcon, EyeIcon, FileTextIcon, FolderIcon, GridIcon, LayersIcon, LayoutGridIcon, LinkIcon, NetworkIcon, PlayIcon, RotateCwIcon, SettingsIcon, SparklesIcon, XIcon } from '@shared/icons';
 import { MaterialDetails } from './MaterialDetails';
 import {fileGroups} from '../logic/store';
 import { useMemo, useState, useSyncExternalStore } from 'react';
@@ -142,7 +142,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
       {/* Header controls */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-border bg-card/60 p-2">
         <div className="flex flex-col gap-0.5">
-          <span className="font-semibold text-foreground">
+          <span className="font-semibold text-foreground"><SparklesIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             {analyzing ? '正在分析项目…' : enabled ? '智能分析 · 已开启' : '智能分析 · 未开启'}
           </span>
           {snapshot ? (
@@ -162,7 +162,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
             className={enabled ? 'fl-toolbar-btn is-active' : 'fl-toolbar-btn'}
             disabled={analyzing}
             onClick={() => void api.toggleEnabled()}
-          >
+          >{enabled ? <XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <PlayIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
             {enabled ? '关闭' : '开启分析'}
           </button>
           {enabled ? (
@@ -171,7 +171,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
               className="fl-toolbar-btn"
               disabled={analyzing}
               onClick={() => void api.analyzeNow()}
-            >
+            ><RotateCwIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               重新分析
             </button>
           ) : null}
@@ -203,7 +203,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
               className={foldMode ? 'fl-toolbar-btn is-active shrink-0' : 'fl-toolbar-btn shrink-0'}
               onClick={() => api.toggleFoldMode()}
               title="切换文件夹精简折叠 / 展开全部"
-            >
+            >{foldMode ? <LayersIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <LayoutGridIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
               {foldMode ? '精简' : '全部'}
             </button>
           </div>
@@ -228,7 +228,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                     : 'rounded px-1 py-1 text-muted-foreground hover:text-foreground'
                 }
                 onClick={() => setTab(id)}
-              >
+              >{id === 'folded' ? <LayersIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : id === 'edges' ? <LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : id === 'materials' ? <FileTextIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <FolderIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
                 {label}
               </button>
             ))}
@@ -261,7 +261,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                           type="button"
                           className="fl-toolbar-btn shrink-0 text-[10px]"
                           disabled={!foldMode} onClick={() => api.toggleFoldGroup(group.primary)}
-                        >
+                        >{expanded ? <ChevronUpIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <ChevronDownIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
                           {expanded ? '收起' : '展开'}
                         </button>
                       </div>
@@ -277,7 +277,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                               type="button"
                               className="shrink-0 text-[10px] text-primary hover:underline"
                               onClick={() => void api.openFileInSystemApp(rel)}
-                            >
+                            ><ExternalLinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                               打开
                             </button>
                           </div>
@@ -309,7 +309,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                           : 'rounded-full bg-muted/40 px-2 py-0.5 text-muted-foreground hover:text-foreground'
                       }
                       onClick={() => setEdgeFilter(id)}
-                    >
+                    >{id === 'all' ? <GridIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : id === 'visual' ? <EyeIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : id === 'version' ? <LayersIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : id === 'derive' ? <NetworkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <DownloadIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
                       {label}
                     </button>
                   ))}
@@ -334,7 +334,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                               onClick={() =>
                                 void api.confirmEdge(edge.sourceRelPath, edge.targetRelPath, edge.kind)
                               }
-                            >
+                            ><CheckIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                               确认
                             </button>
                           ) : null}
@@ -344,7 +344,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                             onClick={() =>
                               void api.rejectEdge(edge.sourceRelPath, edge.targetRelPath, edge.kind)
                             }
-                          >
+                          ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                             拒绝
                           </button>
                         </div>
@@ -380,7 +380,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                           : 'flex w-full items-center justify-between rounded-md border border-border bg-card/50 p-2 text-left hover:bg-card'
                       }
                       onClick={() => api.toggleMaterialLens(mat.name)}
-                    >
+                    ><FileTextIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">
                           {mat.name}
@@ -436,7 +436,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                         type="button"
                         className="fl-toolbar-btn shrink-0 text-[10px]"
                         onClick={() => api.openRuleModal(absPath, baseName(label))}
-                      >
+                      ><SettingsIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                         规则
                       </button>
                     </div>

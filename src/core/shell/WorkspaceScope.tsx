@@ -76,7 +76,7 @@ function Contributions({
     }
     if (slot !== entries[0]) return null;
     return (
-      <CommandMenu key={`group:${slot.group}`} label={slot.group} align="end">
+      <CommandMenu key={`group:${slot.group}`} label={slot.group} icon={slot.groupIcon ? <slot.groupIcon size={14} /> : slot.icon ? <slot.icon size={14} /> : undefined} align="end">
         {entries.map(({ id, component: Entry }) => (
           <Entry key={id} ctx={kernel.ctx} workspace={workspace} />
         ))}

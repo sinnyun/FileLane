@@ -1,3 +1,4 @@
+import { ExternalLinkIcon, SettingsIcon, SparklesIcon } from '@shared/icons';
 import { createElement } from 'react';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import type {
@@ -671,6 +672,7 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         ctx.ui.registerToolbarAction({
           id: `${featureProjectIntelligenceManifest.id}-fold-mode`,
           label: '智能分析',
+          icon: SparklesIcon,
           placement: 'popover',
           order: 35,
           render: () => createElement(FoldModeToolbarButton, { api }),
@@ -678,6 +680,7 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         ctx.ui.registerSidebarPanel({
           id: `${featureProjectIntelligenceManifest.id}-results`,
           title: '分析结果',
+          icon: SparklesIcon,
           order: 20,
           component: IntelligenceResultsPanel,
         }),
@@ -737,6 +740,7 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         ctx.ui.registerContextMenuItem({
           id: 'intel-record-delivery',
           label: '记录发出 / 客户确认…',
+          icon: ExternalLinkIcon,
           order: 28,
           group: 'utility',
           when: ({ items }) =>
@@ -772,6 +776,7 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         ctx.ui.registerContextMenuItem({
           id: 'intel-folder-rule',
           label: '文件夹规则（角色/不推断）',
+          icon: SettingsIcon,
           order: 27,
           group: 'container',
           when: ({ items }) =>

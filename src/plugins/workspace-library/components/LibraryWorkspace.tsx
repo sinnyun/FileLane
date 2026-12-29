@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArchiveIcon, CheckIcon, FileTextIcon, FolderKanbanIcon, LayersIcon, SettingsIcon, LockIcon, LockOpenIcon, PlusIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
+import { ArchiveIcon, ArrowLeftIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, EyeIcon, FileIcon, FileTextIcon, FolderIcon, FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, HistoryIcon, ImageIcon, LayersIcon, LayoutDashboardIcon, ListChecksIcon, LockIcon, LockOpenIcon, MinusIcon, MoreHorizontalIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, RotateCwIcon, SaveIcon, SearchIcon, SettingsIcon, ShieldIcon, SparklesIcon, SquareIcon, TagIcon, TrashIcon, TriangleAlertIcon, UndoIcon, XIcon } from '@shared/icons';
 import { CommandMenu, RailToggle } from '@core/shell/WorkspaceControls';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
@@ -48,6 +48,17 @@ import { ProjectListCover, projectCoverUrls } from './ProjectListCover';
 import './library.css';
 import './library-header.css';
 import './project-inspector.css';
+
+function libraryModalGlyph(modal: string) {
+  const icons = {
+    '添加项目库': FolderPlusIcon, '移除项目库': TrashIcon, '任务记录': HistoryIcon,
+    '进行中项目归档': ArchiveIcon, '查看缩略图并补图': ImageIcon, '文件操作': FileIcon,
+    '项目操作': FolderKanbanIcon, '提取记录': HistoryIcon, 'AI 提取': SparklesIcon,
+    '批量表格编辑': PencilIcon, '健康巡检': ShieldIcon, '防删锁与整库迁移': LockIcon,
+  };
+  const Icon = Object.hasOwn(icons, modal) ? icons[modal as keyof typeof icons] : SettingsIcon;
+  return <Icon size={14} aria-hidden="true" className="lib-action-glyph" />;
+}
 
 export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; searchHost?: HTMLElement | null }) {
   const isDesktop = kernel.bridge.isTauri();
@@ -348,7 +359,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
     <div className="lib-project-inspector">
       <section className="lib-inspector-card lib-inspector-overview" aria-label="项目概览">
         <div className="lib-inspector-heading">
-          <span>项目概览</span>
+          <span><FolderKanbanIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 项目概览</span>
         </div>
         <h3>{p.name}</h3>
         <div className="lib-inspector-metrics">
@@ -361,16 +372,16 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
           <small className="lib-project-path" title={p.path}><MiddleEllipsis text={p.path} /></small>
         </div>
         <div className="lib-inspector-actions">
-        <button onClick={() => copy(p.path)}>复制路径</button>
+        <button onClick={() => copy(p.path)}><CopyIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 复制路径</button>
         {!p.path.startsWith('web://') && (
           <>
             <button onClick={() => kernel.emit('nav:open-browse', { path: p.path, newTab: true })}>
-              在浏览中打开
+              <FolderOpenIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 在浏览中打开
             </button>
             <button onClick={() => kernel.emit('nav:open-project', { path: p.path })}>
-              在画布打开
+              <LayoutDashboardIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 在画布打开
             </button>
-            <button onClick={() => os(p.path)}>资源管理器</button>
+            <button onClick={() => os(p.path)}><ExternalLinkIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 资源管理器</button>
           </>
         )}
         </div>
@@ -380,7 +391,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
           (p.delta?.modified.length ?? 0) > 0 ||
           (p.markedRemove?.length ?? 0) > 0) && (
           <section className="lib-inspector-card" aria-label="待提交变更">
-            <div className="lib-inspector-heading"><span>待提交变更</span></div>
+            <div className="lib-inspector-heading"><span><SaveIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 待提交变更</span></div>
             <small>
               暂存变更：+{p.delta?.added.length ?? 0} 新增 · ~{p.delta?.modified.length ?? 0} 修改 ·
               -{p.markedRemove?.length ?? 0} 待移除
@@ -390,7 +401,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
         )}
       {isDesktop && archive.panel(p)}
       <section className="lib-inspector-card" aria-label="索引与缩略图">
-        <div className="lib-inspector-heading"><span>索引与缩略图</span></div>
+        <div className="lib-inspector-heading"><span><ImageIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 索引与缩略图</span></div>
         {p.checked && <p className="lib-warn">{p.checked}</p>}
         <div className="lib-inspector-actions">
         {(!isDesktop || !p.archive) && (
@@ -399,7 +410,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
             title="对比磁盘文件与本地索引，不改动磁盘"
             onClick={() => void store.update([p], true)}
           >
-            检测变更
+            <SearchIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 检测变更
           </button>
         )}
         <button
@@ -407,17 +418,17 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
           title="重新扫描目录并更新项目库索引与元信息"
           onClick={() => void store.update([p], false)}
         >
-          增量更新
+          <RotateCwIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 增量更新
         </button>
         {isDesktop && (
           <button disabled={busy} onClick={() => setModal('查看缩略图并补图')}>
-            查看缩略图并补图
+            <ImageIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 查看缩略图并补图
           </button>
         )}
         </div>
       </section>
       <details className="lib-info-section lib-inspector-card">
-        <summary>项目资料与标签</summary>
+        <summary><FileTextIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 项目资料与标签</summary>
         <div className="lib-info-content">
           <label>
             项目类型
@@ -439,7 +450,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
         </div>
       </details>
       <details className="lib-info-section lib-inspector-card">
-        <summary>AI 提取与记录</summary>
+        <summary><SparklesIcon size={14} aria-hidden="true" className="lib-action-glyph" /> AI 提取与记录</summary>
         <div className="lib-info-content">
           {p.ai && (
             <section>
@@ -450,11 +461,11 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
           )}
           <div className="lib-inspector-actions">
             <button disabled={busy} onClick={() => ai([p])}>
-              AI 提取
+              <SparklesIcon size={14} aria-hidden="true" className="lib-action-glyph" /> AI 提取
             </button>
-            {p.trace && <button onClick={() => setModal('提取记录')}>提取记录</button>}
+            {p.trace && <button onClick={() => setModal('提取记录')}><HistoryIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 提取记录</button>}
             {(p.ai || p.trace) && (
-              <button onClick={() => save({ ai: undefined, trace: undefined })}>清空 AI</button>
+              <button onClick={() => save({ ai: undefined, trace: undefined })}><TrashIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 清空 AI</button>
             )}
           </div>
         </div>
@@ -492,7 +503,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
       </small>
       <div className="lib-file-primary-actions">
         <button type="button" className="primary" onClick={() => preview(f)}>
-          Quick Look 预览
+          <EyeIcon size={14} aria-hidden="true" className="lib-action-glyph" /> Quick Look 预览
         </button>
         {f.offline ? (
           archive.button('extract', [p], f)
@@ -505,10 +516,10 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                 .catch(fail)
             }
           >
-            默认程序打开
+            <ExternalLinkIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 默认程序打开
           </button>
         ) : null}
-        <CommandMenu label="更多操作" align="end">
+        <CommandMenu label="更多操作" icon={<MoreHorizontalIcon size={14} aria-hidden="true" />} align="end">
           {f.offline && !f.blob && (
             <button
               type="button"
@@ -518,7 +529,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                   .catch(fail)
               }
             >
-              默认程序打开
+              <ExternalLinkIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 默认程序打开
             </button>
           )}
           {!f.blob && (
@@ -526,16 +537,16 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
               type="button"
               onClick={() => os(join(p.path, f.offline ? (archive.volume(p) ?? '') : f.relPath))}
             >
-              定位文件
+              <FolderOpenIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 定位文件
             </button>
           )}
           {f.offline && archive.button('save', [p], f)}
           {f.offline && archive.button('thumb', [p], f)}
           <button type="button" onClick={() => copy(f.relPath)}>
-            复制相对路径
+            <CopyIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 复制相对路径
           </button>
           <button type="button" onClick={() => copy(join(p.path, f.relPath))}>
-            复制完整路径
+            <CopyIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 复制完整路径
           </button>
           <button
             type="button"
@@ -544,7 +555,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
               setStatus('已设置封面');
             }}
           >
-            设为项目封面
+            <ImageIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 设为项目封面
           </button>
           {p.archive && !f.offline && p.delta?.modified.some((m) => m.relPath === f.relPath) && (
             <button
@@ -553,7 +564,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
               disabled={busy}
               onClick={() => archive.discardLocal(p, f)}
             >
-              放弃本地修改并恢复归档版
+              <UndoIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 放弃本地修改并恢复归档版
             </button>
           )}
           {p.archive && !p.delta?.added.some((a) => a.relPath === f.relPath) && (
@@ -574,7 +585,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                 );
               }}
             >
-              {p.markedRemove?.includes(f.relPath) ? '取消下版移除标记' : '标记下版移除'}
+              {p.markedRemove?.includes(f.relPath) ? <UndoIcon size={14} aria-hidden="true" className="lib-action-glyph" /> : <MinusIcon size={14} aria-hidden="true" className="lib-action-glyph" />} {p.markedRemove?.includes(f.relPath) ? '取消下版移除标记' : '标记下版移除'}
             </button>
           )}
         </CommandMenu>
@@ -661,7 +672,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                 )}
                 <span className="fl-lib-toolbar-separator" aria-hidden="true" />
                 {isDesktop && (
-                  <CommandMenu label="库管理" align="start">
+                  <CommandMenu label="库管理" icon={<ArchiveIcon size={14} aria-hidden="true" />} align="start">
                     <button
                       disabled={busy}
                       onClick={() => {
@@ -669,20 +680,20 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                         setModal('进行中项目归档');
                       }}
                     >
-                      进行中项目归档
+                      <ArchiveIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 进行中项目归档
                     </button>
-                    <button onClick={() => void archive.status()}>归档策略</button>
+                    <button onClick={() => void archive.status()}><SettingsIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 归档策略</button>
                     <button
                       disabled={busy || !libs.some((l) => !l.web)}
                       onClick={() => setModal('防删锁与整库迁移')}
                     >
-                      防删锁与迁移
+                      <ShieldIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 防删锁与迁移
                     </button>
-                    <button onClick={() => void tools.open()}>工具管理</button>
+                    <button onClick={() => void tools.open()}><SettingsIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 工具管理</button>
                   </CommandMenu>
                 )}
                 <button type="button" className="fl-btn" onClick={() => setModal('任务记录')}>
-                  任务记录
+                  <HistoryIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 任务记录
                 </button>
               </div>
             </>
@@ -702,7 +713,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
               content: (
                 <aside className="lib-left" aria-label="项目库导航">
                   <div className="lib-row">
-                    <strong>{detail ? '项目列表' : '项目库'}</strong>
+                    <strong><FolderKanbanIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {detail ? '项目列表' : '项目库'}</strong>
                     <button aria-label="添加项目库" disabled={busy || !store.ready} onClick={add}>
                       <PlusIcon size={14} />
                     </button>
@@ -781,7 +792,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                         aria-pressed={!library}
                         onClick={() => switchLibrary('')}
                       >
-                        全部项目 <small>{projects.length}</small>
+                        <FolderKanbanIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 全部项目 <small>{projects.length}</small>
                       </button>
                       {libs.map((l) => (
                         <div key={l.path} className="lib-row lib-root">
@@ -791,7 +802,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                             aria-pressed={library === l.path}
                             onClick={() => switchLibrary(l.path)}
                           >
-                            {l.name} · {l.projects.length}
+                            <FolderIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {l.name} · {l.projects.length}
                           </button>
                           <button
                             title="扫描变更"
@@ -832,7 +843,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                                 )
                               }
                             >
-                              {t}
+                              <TagIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {t}
                             </button>
                           );
                         })}
@@ -964,10 +975,10 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                       </button>
                       <CommandMenu popover name={['筛选项目', changed ? '仅变更' : '', ...selectedTags].filter(Boolean).join('，')}
                         label={<span className="fl-lib-toolbar-icon"><LayersIcon size={15} />{(changed || selectedTags.length > 0) && <i aria-hidden="true" />}</span>}>
-                        <button type="button" aria-pressed={changed} onClick={() => setChanged(!changed)}>仅变更</button>
+                        <button type="button" aria-pressed={changed} onClick={() => setChanged(!changed)}><SearchIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 仅变更</button>
                         {(selectedTags.length > 0 || query || changed) && (
                           <button type="button" onClick={() => { setSelectedTags([]); setQuery(''); setChanged(false); }}>
-                            清空筛选 {selectedTags.join('·')}
+                            <XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 清空筛选 {selectedTags.join('·')}
                           </button>
                         )}
                       </CommandMenu>
@@ -977,13 +988,13 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                       </button>
                       <CommandMenu popover name="整理与维护" label={<SettingsIcon size={15} />} align="end">
                         <button type="button" disabled={busy || !aiTargets.length} onClick={() => ai(aiTargets)}>
-                          {multi ? '批量 AI 提取' : 'AI 提取未整理项目'}
+                          <SparklesIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {multi ? '批量 AI 提取' : 'AI 提取未整理项目'}
                         </button>
                         <button type="button" disabled={visible.length === 0} onClick={() => setModal('批量表格编辑')}>
-                          批量表格编辑
+                          <PencilIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 批量表格编辑
                         </button>
                         <button type="button" disabled={projects.length === 0} onClick={() => setModal('健康巡检')}>
-                          健康巡检
+                          <ShieldIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 健康巡检
                         </button>
                       </CommandMenu>
                     </>
@@ -992,10 +1003,10 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                     multi ? (
                       <div className="lib-row">
                         <button type="button" onClick={() => setBatch(visible.map((v) => v.path))}>
-                          全选结果
+                          <ListChecksIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 全选结果
                         </button>
                         <button type="button" onClick={() => setBatch([])}>
-                          清空 {batch.length}
+                          <XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 清空 {batch.length}
                         </button>
                         <input
                           placeholder="标签，用逗号分隔"
@@ -1024,20 +1035,20 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                           disabled={busy || !targets.length}
                           onClick={() => void store.update(targets, true)}
                         >
-                          批量检测变更
+                          <SearchIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 批量检测变更
                         </button>
                         <button type="button" onClick={() => editTags(false)}>
-                          添加标签
+                          <PlusIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 添加标签
                         </button>
                         <button type="button" onClick={() => editTags(true)}>
-                          移除标签
+                          <MinusIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 移除标签
                         </button>
                         <button
                           type="button"
                           disabled={busy || !batch.length}
                           onClick={() => void store.update(targets, false)}
                         >
-                          批量更新
+                          <RotateCwIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 批量更新
                         </button>
                       </div>
                     ) : error ? (
@@ -1117,7 +1128,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                         className={inspectorTab === 'file' ? 'lib-right-tab is-active' : 'lib-right-tab'}
                         onClick={() => setInspectorTab('file')}
                       >
-                        当前文件
+                        <FileIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 当前文件
                       </button>
                       <button
                         type="button"
@@ -1126,7 +1137,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                         className={inspectorTab === 'project' ? 'lib-right-tab is-active' : 'lib-right-tab'}
                         onClick={() => setInspectorTab('project')}
                       >
-                        项目与归档
+                        <ArchiveIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 项目与归档
                       </button>
                     </div>
                   ) : (
@@ -1151,7 +1162,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                           .slice(0, 6)
                           .map((v) => (
                             <button key={v.path} className="lib-link" onClick={() => choose(v, true)}>
-                              {v.name}
+                              <TriangleAlertIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {v.name}
                               <br />
                               <small>{v.checked}</small>
                             </button>
@@ -1179,8 +1190,8 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                     {archive.queue}
                     {store.busy && (
                       <>
-                        <button onClick={store.pause}>{store.paused ? '继续' : '暂停'}</button>
-                        <button onClick={store.stop}>停止</button>
+                        <button onClick={store.pause}>{store.paused ? <PlayIcon size={14} aria-hidden="true" className="lib-action-glyph" /> : <PauseIcon size={14} aria-hidden="true" className="lib-action-glyph" />} {store.paused ? '继续' : '暂停'}</button>
+                        <button onClick={store.stop}><SquareIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 停止</button>
                       </>
                     )}
                   </>
@@ -1199,8 +1210,8 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                 >
                   <div role="dialog" aria-label={modal}>
                     <div className="lib-row">
-                      <strong>{modal}</strong>
-                      <button onClick={() => setModal('')}>关闭</button>
+                      <strong>{libraryModalGlyph(modal)} {modal}</strong>
+                      <button onClick={() => setModal('')}><XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 关闭</button>
                     </div>
                     {modal === '添加项目库' && (
                       <>
@@ -1231,21 +1242,21 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                                     .catch(fail)
                                 }
                               >
-                                选择文件夹
+                                <FolderOpenIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 选择文件夹
                               </button>
                               <button
                                 className="primary"
                                 disabled={!path.trim()}
                                 onClick={() => void scan(path.trim(), name.trim())}
                               >
-                                添加并扫描
+                                <FolderPlusIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 添加并扫描
                               </button>
                             </div>
                           </>
                         ) : (
                           <>
                             <p>浏览器将保存文件副本。重新选择同名目录会更新索引。</p>
-                            <button onClick={() => browser.current?.click()}>选择文件夹</button>
+                            <button onClick={() => browser.current?.click()}><FolderOpenIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 选择文件夹</button>
                           </>
                         )}
                       </>
@@ -1260,7 +1271,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                             setModal('');
                           }}
                         >
-                          确认移除
+                          <TrashIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 确认移除
                         </button>
                       </>
                     )}
@@ -1273,7 +1284,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                             key={item.id}
                             onClick={() => void queueProject(item.rootPath).catch(fail)}
                           >
-                            {item.name}
+                            <FolderKanbanIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {item.name}
                             <br />
                             <small>{item.rootPath}</small>
                           </button>
@@ -1367,7 +1378,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                                 void store.update(projects, true);
                               }}
                             >
-                              批量检测全部变更
+                              <SearchIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 批量检测全部变更
                             </button>
                           </div>
                         </div>
@@ -1431,7 +1442,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                                       archive.exportUnlockScript(l.path, l.name);
                                     }}
                                   >
-                                    导出独立解锁脚本 (.cmd)
+                                    <DownloadIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 导出独立解锁脚本 (.cmd)
                                   </button>
                                 </div>
                               </div>

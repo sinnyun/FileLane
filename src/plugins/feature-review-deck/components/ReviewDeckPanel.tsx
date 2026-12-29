@@ -7,8 +7,10 @@ import {
   CheckIcon,
   FileTextIcon,
   FolderOpenIcon,
+  ImageIcon,
   LayersIcon,
   PlayIcon,
+  PlusIcon,
   TrashIcon,
 } from '@shared/icons';
 import {
@@ -209,10 +211,11 @@ export function ReviewDeckPanel({ ctx }: { ctx: Context }) {
             <span>从导图目录载入</span>
           </button>
           <button type="button" onClick={handleLoadFromSelection}>
-            <span>从画布选中项加入</span>
+            <PlusIcon size={14} aria-hidden="true" /> <span>从画布选中项加入</span>
           </button>
 
           <div className="fl-rv-options">
+            <FileTextIcon size={14} aria-hidden="true" />
             <select
               aria-label="PDF 纸张方向"
               value={orientation}
@@ -282,7 +285,8 @@ export function ReviewDeckPanel({ ctx }: { ctx: Context }) {
                   <code>{fileBaseName(slot.activePath)}</code>
                 </div>
 
-                {slot.versions.length > 1 && (
+                {slot.versions.length > 1 && (<div className="inline-flex items-center gap-1 min-w-0">
+                  <LayersIcon size={14} aria-hidden="true" />
                   <select
                     aria-label={`${slot.title} 版本切换`}
                     value={slot.activePath}
@@ -296,7 +300,7 @@ export function ReviewDeckPanel({ ctx }: { ctx: Context }) {
                       </option>
                     ))}
                   </select>
-                )}
+                </div>)}
 
                 <div className="fl-rv-card-actions">
                   <button
@@ -319,7 +323,7 @@ export function ReviewDeckPanel({ ctx }: { ctx: Context }) {
                     type="button"
                     onClick={() => handleReplaceCoverFromSelection(slot.id)}
                   >
-                    用选中项换封面
+                    <ImageIcon size={14} aria-hidden="true" /> 用选中项换封面
                   </button>
                   <button
                     type="button"

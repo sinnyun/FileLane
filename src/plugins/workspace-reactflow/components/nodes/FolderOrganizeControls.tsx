@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon } from '@shared/icons';
+import { ArrowDownIcon, ArrowUpIcon, LayersIcon, ChevronDownIcon, ChevronUpIcon } from '@shared/icons';
 import {
   FOLDER_GROUP_LABELS,
   FOLDER_GROUP_OPTIONS,
@@ -57,7 +57,7 @@ export function FolderOrganizeControls({
       onDoubleClick={stopPropagation}
       onKeyDown={stopPropagation}
     >
-      <select
+      <label className="fl-rf-icon-field"><LayersIcon size={11} aria-hidden="true" /><select
         className="fl-folder-organize-select"
         aria-label="分组"
         title={`${title} 分组方式`}
@@ -71,7 +71,7 @@ export function FolderOrganizeControls({
             {FOLDER_GROUP_LABELS[option]}
           </option>
         ))}
-      </select>
+      </select></label>
 
       {isGrouped && canToggleAllGroups ? (
         <button
@@ -82,11 +82,11 @@ export function FolderOrganizeControls({
           disabled={disabled}
           onClick={onToggleAllGroups}
         >
-          {hasCollapsedGroups ? '展开全部' : '折叠全部'}
+          {hasCollapsedGroups ? <ChevronDownIcon size={11} aria-hidden="true" />: <ChevronUpIcon size={11} aria-hidden="true" />}{hasCollapsedGroups ? '展开全部' : '折叠全部'}
         </button>
       ) : null}
 
-      <select
+      <label className="fl-rf-icon-field"><ArrowDownIcon size={11} aria-hidden="true" /><select
         className="fl-folder-organize-select fl-folder-organize-select--sort"
         aria-label="排序"
         title={`${title} 排序方式`}
@@ -100,7 +100,7 @@ export function FolderOrganizeControls({
             {FOLDER_SORT_LABELS[option]}
           </option>
         ))}
-      </select>
+      </select></label>
 
       <button
         type="button"

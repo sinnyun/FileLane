@@ -1320,3 +1320,17 @@
   visibility: hidden !important;
   pointer-events: none !important;
 }
+
+/* Keep themed control glyphs aligned without changing file/card text or hit targets. */
+.fl-rf-icon-field,
+.fl-rf-workspace :is(.fl-rf-folder-mode-btn,.fl-rf-folder-mode-pill,.fl-rf-qp-tab,.fl-rf-folder-stack-hint,.fl-rf-expand-btn,.fl-rf-note-toggle,.fl-rf-folder-more-btn,.fl-rf-legend-toggle,.fl-rf-profile-pill,.fl-rf-focus-exit,.fl-grid-selection button):has(> svg) {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:0;
+}
+.fl-rf-icon-field > svg,
+.fl-rf-workspace button > svg {flex-shrink:0;}
+.fl-rf-folder-header .fl-rf-folder-mode-btn:not([data-workbench-handle],[data-workbench-actions]) > svg {flex-shrink:0;}
+
+.fl-rf-folder-header :is(.fl-rf-folder-role-pill,.fl-rf-folder-pairs-pill):has(>svg) {display:inline-flex;align-items:center;gap:3px;}
+@container fl-folder-header (max-width:560px) {
+  .fl-folder-compact-glyph {display:none;}
+}

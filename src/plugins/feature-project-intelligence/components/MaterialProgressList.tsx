@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronRightIcon, XIcon } from '@shared/icons';
+import { ChevronDownIcon, ChevronRightIcon, ClipboardIcon, ExternalLinkIcon, GridIcon, LayersIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { MaterialSummary } from '@shared/domain';
@@ -158,7 +158,7 @@ export function MaterialProgressList({ ctx }: MaterialProgressListProps) {
         color: relPath ? activeColor : 'rgba(148,163,184,0.45)',
         cursor: relPath ? 'pointer' : 'default',
       }}
-    >
+    ><ExternalLinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
       {label}
     </button>
   );
@@ -200,7 +200,7 @@ export function MaterialProgressList({ ctx }: MaterialProgressListProps) {
             className={filter === id ? 'fl-toolbar-btn is-active' : 'fl-toolbar-btn'}
             style={{ padding: '2px 7px', fontSize: 11 }}
             onClick={() => setFilter(id)}
-          >
+          >{id === 'all' ? <GridIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : id === 'no_order' ? <ClipboardIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : id === 'pending_send' ? <ExternalLinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <TriangleAlertIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
             {label}
           </button>
         ))}
@@ -233,7 +233,7 @@ export function MaterialProgressList({ ctx }: MaterialProgressListProps) {
               fontSize: 11,
               padding: 0,
             }}
-          >
+          ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             清除 (Esc)
           </button>
         </div>
@@ -270,7 +270,7 @@ export function MaterialProgressList({ ctx }: MaterialProgressListProps) {
                 className="fl-toolbar-btn"
                 style={{ padding: '1px 5px', fontSize: 10 }}
                 onClick={() => void api.mergeMaterialAlias(sug.sourceName, sug.targetName)}
-              >
+              ><LayersIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                 合并
               </button>
               <button
@@ -370,7 +370,7 @@ export function MaterialProgressList({ ctx }: MaterialProgressListProps) {
                           color: '#6ee7b7',
                           cursor: 'pointer',
                         }}
-                      >
+                      ><ExternalLinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                         发出
                       </button>
                     );

@@ -1,3 +1,4 @@
+import { LayoutGridIcon } from '@shared/icons';
 import { createElement } from 'react';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { AutoLayoutControls } from './components/AutoLayoutControls';
@@ -19,13 +20,13 @@ export const featureAutoLayoutPlugin: FrontendPluginDefinition = {
           id: 'auto-layout-controls',
           group: '布局',
           placement: 'popover',
-          label: '自动布局',
+          label: '自动布局', icon: LayoutGridIcon, groupIcon: LayoutGridIcon,
           order: 60,
           render: () => createElement(AutoLayoutControls, { ctx }),
         }),
         ctx.ui.registerContextMenuItem({
           id: 'auto-layout-run',
-          label: '排列所选项目',
+          label: '排列所选项目', icon: LayoutGridIcon,
           order: 40,
           hint: '自动布局',
           group: 'layout',

@@ -1,4 +1,4 @@
-import { XIcon } from '@shared/icons';
+import { EyeIcon, XIcon } from '@shared/icons';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import { getWebHostBridgeController } from '../logic/controller';
@@ -71,7 +71,7 @@ export function WebQuickLookModal({ ctx }: WebQuickLookModalProps) {
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-semibold">{item.title}</span>
+            <EyeIcon size={15} aria-hidden="true" /><span className="truncate text-sm font-semibold">{item.title}</span>
             <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-secondary-foreground">
               网页预览
             </span>

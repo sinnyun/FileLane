@@ -1,4 +1,4 @@
-import {
+import { ArrowLeftIcon, ArrowRightIcon, Columns2Icon, LayoutDashboardIcon, LinkIcon, RotateCwIcon, SquareIcon,
   ArchiveIcon, ClipboardIcon, CopyIcon, FileTextIcon, FolderKanbanIcon, FolderPlusIcon, PencilIcon, ScissorsIcon, TrashIcon, UndoIcon,
 } from '@shared/icons';
 import { EmbeddedWorkspace } from '@core/shell/WorkspaceScope';
@@ -735,6 +735,9 @@ function BrowserWorkspaceView({
                           }))
                         }
                       >
+                        {b.mode === 'single' ? <SquareIcon size={14} aria-hidden="true" />
+                          : b.mode === 'dual' ? <Columns2Icon size={14} aria-hidden="true" />
+                          : <LayoutDashboardIcon size={14} aria-hidden="true" />}
                         {b.label}
                       </button>
                     ))}
@@ -780,7 +783,7 @@ function BrowserWorkspaceView({
                 </>
               )}
               {isDual && barDual ? (
-                <CommandMenu label="双栏操作">
+                <CommandMenu label={<><Columns2Icon size={14} aria-hidden="true" /> 双栏操作</>}>
                   <button
                     type="button"
                     className="fl-bw-btn"
@@ -788,7 +791,7 @@ function BrowserWorkspaceView({
                     onClick={() => handleTransferToOpposite(activeSelection.items, 'copy')}
                     title="复制到对侧栏"
                   >
-                    复制到对侧
+                    <CopyIcon size={14} aria-hidden="true" /> 复制到对侧
                   </button>
                   <button
                     type="button"
@@ -797,7 +800,7 @@ function BrowserWorkspaceView({
                     onClick={() => handleTransferToOpposite(activeSelection.items, 'move')}
                     title="移动到对侧栏"
                   >
-                    移动到对侧
+                    <ArrowRightIcon size={14} aria-hidden="true" /> 移动到对侧
                   </button>
                   <button
                     type="button"
@@ -805,7 +808,7 @@ function BrowserWorkspaceView({
                     onClick={() => setWs((prev) => swapPanes(prev))}
                     title="交换左右栏目录"
                   >
-                    交换
+                    <ArrowLeftIcon size={14} aria-hidden="true" /> 交换
                   </button>
                   <button
                     type="button"
@@ -814,7 +817,7 @@ function BrowserWorkspaceView({
                     onClick={() => setWs((prev) => syncOppositePane(prev))}
                     title="将对侧栏同步为当前栏目录"
                   >
-                    同步对侧
+                    <RotateCwIcon size={14} aria-hidden="true" /> 同步对侧
                   </button>
                   <button
                     type="button"
@@ -823,7 +826,7 @@ function BrowserWorkspaceView({
                     onClick={() => setSyncBrowse((v) => !v)}
                     title="开启后，左右栏按相对子目录同步进入/返回"
                   >
-                    {syncBrowse ? '同步漫游：开' : '同步漫游：关'}
+                    <LinkIcon size={14} aria-hidden="true" /> {syncBrowse ? '同步漫游：开' : '同步漫游：关'}
                   </button>
                 </CommandMenu>
               ) : null}
@@ -927,7 +930,7 @@ function BrowserWorkspaceView({
                 </>
               )}
               {barProject && (
-                <CommandMenu label="项目操作" align="end">
+                <CommandMenu label={<><FolderKanbanIcon size={14} aria-hidden="true" /> 项目操作</>} align="end">
                   <button
                     type="button"
                     className="fl-bw-btn"

@@ -1,4 +1,5 @@
 import { useState, type MouseEvent } from 'react';
+import { CheckIcon, CopyIcon } from '@shared/icons';
 import type { CanvasItem } from '@shared/domain';
 import type { LineageNodeRole } from '../../logic/lineage';
 import { BaseCanvasNode } from './BaseCanvasNode';
@@ -48,10 +49,14 @@ export function ColorSwatchCard({ item, selected, lineageRole }: ColorSwatchCard
               className="fl-rf-swatch-cell"
               style={{ background: swatch.hex }}
               title={`点击复制 ${swatch.hex}${swatch.name ? ` · ${swatch.name}` : ''}`}
+              aria-label={`复制颜色 ${swatch.hex}${swatch.name ? ` · ${swatch.name}` : ''}`}
               onClick={(event) => handleCopy(swatch.hex, event)}
             >
-              <span className="fl-rf-swatch-hex">
-                {copiedHex === swatch.hex ? '已复制' : swatch.hex.toUpperCase()}
+              <span className="fl-rf-swatch-hex" style={{display:'inline-flex',alignItems:'center',gap:2,maxWidth:'100%',minWidth:0}}>
+                {copiedHex === swatch.hex ? <CheckIcon size={9} aria-hidden="true" style={{flexShrink:0}} /> : <CopyIcon size={9} aria-hidden="true" style={{flexShrink:0}} />}
+                <span style={{minWidth:0,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>
+                  {copiedHex === swatch.hex ? '已复制' : swatch.hex.toUpperCase()}
+                </span>
               </span>
             </button>
           ))}

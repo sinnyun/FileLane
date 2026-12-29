@@ -1,4 +1,4 @@
-import { XIcon } from '@shared/icons';
+import { ChevronDownIcon, ChevronUpIcon, ExternalLinkIcon, EyeIcon, LayersIcon, NetworkIcon, PlusIcon, UndoIcon, XIcon } from '@shared/icons';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { FileCoverFlow } from '@shared/FileCoverFlow';
 import type { Context } from 'cordis';
@@ -277,7 +277,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
       >
         <div className="fl-vpeek-header">
           <div className="fl-vpeek-title-group">
-            <span className="fl-vpeek-title" title={target.title}>
+            <span className="fl-vpeek-title" title={target.title}><LayersIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               {target.title}
             </span>
             <span className="fl-vpeek-count">
@@ -335,7 +335,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
                       else if (popover.current)
                         files.place(looseFile(row), popover.current.getBoundingClientRect());
                     }}
-                  >
+                  >{loose ? <UndoIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <PlusIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
                     {loose ? '从画布收回' : '放到画布'}
                   </button>
                 )}
@@ -346,7 +346,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
                     aria-pressed={separate}
                     title="精简模式下，在原文件夹单独显示此文件"
                     onClick={() => api.toggleSeparateMember(row.relPath)}
-                  >
+                  >{separate ? <LayersIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <EyeIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
                     {separate ? '跟随折叠' : '单独显示'}
                   </button>
                 )}
@@ -354,7 +354,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
                   type="button"
                   className="fl-toolbar-btn"
                   onClick={() => void api.openFileInSystemApp(row.relPath)}
-                >
+                ><ExternalLinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                   打开
                 </button>
                 <button
@@ -364,7 +364,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
                     api.inspectFile(row.relPath);
                     openBottomLineageIfAvailable(ctx);
                   }}
-                >
+                ><NetworkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                   查看上下游
                 </button>
                 <button
@@ -374,7 +374,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
                     api.closeVersionPeek();
                     api.openDeliveryModal([row.relPath], row.name);
                   }}
-                >
+                ><ExternalLinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                   发出
                 </button>
               </div>
@@ -385,7 +385,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
         <div className="fl-vpeek-footer">
           <span>{api.getFoldMode() ? '精简模式' : '全部文件模式'}</span>
           {api.getFoldMode() && <button type="button" className="fl-toolbar-btn"
-            onClick={() => api.toggleFoldGroup(target.primaryRelPath)}>
+            onClick={() => api.toggleFoldGroup(target.primaryRelPath)}>{isExpandedInFolder ? <ChevronUpIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <ChevronDownIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
             {isExpandedInFolder ? '收起此组' : '展开此组'}
           </button>}
         </div>

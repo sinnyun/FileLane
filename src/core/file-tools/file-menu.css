@@ -368,3 +368,7 @@
   color: var(--fl-accent);
   font-weight: 600;
 }
+
+.fl-bw-modal-actions button,
+.fl-cm-side-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.fl-bw-modal-actions button > svg { flex-shrink: 0; }

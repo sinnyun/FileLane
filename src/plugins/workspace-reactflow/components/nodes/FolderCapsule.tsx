@@ -1,4 +1,4 @@
-import { ChevronDownIcon, FolderIcon } from '@shared/icons';
+import { ChevronDownIcon, FolderIcon, FolderOpenIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { FolderBrowserToolbarAction } from './FolderBrowserToolbarAction';
 import { memo, useSyncExternalStore } from 'react';
@@ -44,7 +44,7 @@ export const FolderCapsule = memo(function FolderCapsule({
             actions.toggleFolderCapsule(item.id);
           }}
         >
-          展开文件夹
+          <FolderOpenIcon size={11} aria-hidden="true" />展开文件夹
         </button>
         </>
       }

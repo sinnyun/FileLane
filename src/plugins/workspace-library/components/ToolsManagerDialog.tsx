@@ -1,3 +1,4 @@
+import { CheckIcon, DownloadIcon, ExternalLinkIcon, FolderInputIcon, FolderOpenIcon, RotateCwIcon, SaveIcon, SettingsIcon, UndoIcon, XIcon } from '@shared/icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Context } from 'cordis';
 import { IPC_COMMANDS, IPC_EVENTS } from '@shared/protocol';
@@ -187,13 +188,13 @@ export function useToolsManager(
         onClick={(e) => e.stopPropagation()}
       >
         <div className="lib-row">
-          <strong>工具管理 · 压缩与虚拟挂载</strong>
+          <strong><SettingsIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 工具管理 · 压缩与虚拟挂载</strong>
           <button disabled={isBusy || loading} onClick={() => void refresh()}>
-            {loading ? '检测中…' : '重新检测'}
+            <RotateCwIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {loading ? '检测中…' : '重新检测'}
           </button>
           {!embedded && (
             <button disabled={isBusy} onClick={() => setOpen(false)}>
-              关闭
+              <XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 关闭
             </button>
           )}
         </div>
@@ -249,7 +250,7 @@ export function useToolsManager(
                 )
               }
             >
-              {busyTool === 'zpaq' ? '处理中…' : zpaq?.installed ? '升级 / 重装' : '一键下载安装'}
+              <DownloadIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {busyTool === 'zpaq' ? '处理中…' : zpaq?.installed ? '升级 / 重装' : '一键下载安装'}
             </button>
             <button
               disabled={isBusy}
@@ -257,19 +258,19 @@ export function useToolsManager(
                 void runToolAction('zpaq', '导入 zpaqfranz.exe', { action: 'importZpaq' })
               }
             >
-              导入本地 exe
+              <FolderInputIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 导入本地 exe
             </button>
             <button
               disabled={isBusy}
               onClick={() => void callTools(kernel, { action: 'reveal', tool: 'zpaq' })}
             >
-              打开目录
+              <FolderOpenIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 打开目录
             </button>
             <button
               disabled={isBusy}
               onClick={() => void callTools(kernel, { action: 'openHomepage', tool: 'zpaq' })}
             >
-              官方发布页
+              <ExternalLinkIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 官方发布页
             </button>
           </div>
 
@@ -292,7 +293,7 @@ export function useToolsManager(
                   })
                 }
               >
-                应用路径
+                <CheckIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 应用路径
               </button>
               {customPathDraft && (
                 <button
@@ -304,7 +305,7 @@ export function useToolsManager(
                     })
                   }
                 >
-                  恢复默认
+                  <UndoIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 恢复默认
                 </button>
               )}
             </div>
@@ -344,7 +345,7 @@ export function useToolsManager(
                 )
               }
             >
-              {busyTool === 'winfsp'
+              <DownloadIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {busyTool === 'winfsp'
                 ? '处理中…'
                 : winfsp?.installed
                   ? '重新安装'
@@ -361,21 +362,21 @@ export function useToolsManager(
                 )
               }
             >
-              运行本地 MSI
+              <FolderInputIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 运行本地 MSI
             </button>
             {winfsp?.installed && (
               <button
                 disabled={isBusy}
                 onClick={() => void callTools(kernel, { action: 'reveal', tool: 'winfsp' })}
               >
-                打开目录
+                <FolderOpenIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 打开目录
               </button>
             )}
             <button
               disabled={isBusy}
               onClick={() => void callTools(kernel, { action: 'openHomepage', tool: 'winfsp' })}
             >
-              官方下载页
+              <ExternalLinkIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 官方下载页
             </button>
           </div>
         </section>
@@ -401,7 +402,7 @@ export function useToolsManager(
                   })
                 }
               >
-                保存镜像设置
+                <SaveIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 保存镜像设置
               </button>
             </div>
           </label>
@@ -415,7 +416,7 @@ export function useToolsManager(
               <div key={mountPath} className="lib-row" style={{ justifyContent: 'space-between' }}>
                 <small className="lib-tool-path">{mountPath}</small>
                 <button disabled={isBusy} onClick={() => void handleUnmount(mountPath)}>
-                  卸载
+                  <XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 卸载
                 </button>
               </div>
             ))}

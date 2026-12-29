@@ -1,3 +1,4 @@
+import { ImageIcon, ListChecksIcon, PauseIcon, PlayIcon, SearchIcon, SquareIcon, TrashIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useContext, useState, useEffect } from 'react';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -78,16 +79,16 @@ export function ThumbnailRepair({
           : '正在检查已有缓存…'}
       </small>
       <div className="lib-row">
-        <select value={ext} onChange={(e) => filter(e.target.value)}>
+        <span className="lib-select-control"><ImageIcon size={14} aria-hidden="true" className="lib-action-glyph" /><select value={ext} onChange={(e) => filter(e.target.value)}>
           <option value="">全部后缀</option>
           {[...groups].map(([k, n]) => (
             <option key={k} value={k}>
               {k} · {n}
             </option>
           ))}
-        </select>
-        <button onClick={() => select(list.map((f) => f.relPath))}>全选筛选结果</button>
-        <button onClick={() => select([])}>清空</button>
+        </select></span>
+        <button onClick={() => select(list.map((f) => f.relPath))}><ListChecksIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 全选筛选结果</button>
+        <button onClick={() => select([])}><XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 清空</button>
       </div>
       <div style={{ overflow: 'auto', maxHeight: '32vh', minHeight: 50 }}>
         {list.map((f) => (
@@ -116,7 +117,7 @@ export function ThumbnailRepair({
         disabled={store.busy || !chosen.length}
         onClick={() => void generate(false).catch((e) => setNotice(String(e)))}
       >
-        批量补图
+        <ImageIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 批量补图
       </button>
       <button
         disabled={store.busy}
@@ -129,7 +130,7 @@ export function ThumbnailRepair({
             .catch((e) => setNotice(String(e)));
         }}
       >
-        检测 Eagle 备用服务
+        <SearchIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 检测 Eagle 备用服务
       </button>
       {eagle && (
         <>
@@ -142,7 +143,7 @@ export function ThumbnailRepair({
               disabled={store.busy || !chosen.length}
               onClick={() => void generate(true).catch((e) => setNotice(String(e)))}
             >
-              通过 Eagle 补图
+              <ImageIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 通过 Eagle 补图
             </button>
             <button
               disabled={store.busy}
@@ -159,7 +160,7 @@ export function ThumbnailRepair({
                   .catch((e) => setNotice(String(e)));
               }}
             >
-              {reset ? '确认清空专用缓存' : '重置 Eagle 缓存'}
+              <TrashIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {reset ? '确认清空专用缓存' : '重置 Eagle 缓存'}
             </button>
           </div>
         </>
@@ -168,8 +169,8 @@ export function ThumbnailRepair({
       {store.busy && (
         <div className="lib-row">
           {store.status}
-          <button onClick={store.pause}>{store.paused ? '继续' : '暂停'}</button>
-          <button onClick={store.stop}>停止</button>
+          <button onClick={store.pause}>{store.paused ? <PlayIcon size={14} aria-hidden="true" className="lib-action-glyph" /> : <PauseIcon size={14} aria-hidden="true" className="lib-action-glyph" />} {store.paused ? '继续' : '暂停'}</button>
+          <button onClick={store.stop}><SquareIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 停止</button>
         </div>
       )}
     </>

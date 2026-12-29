@@ -1,3 +1,4 @@
+import { LayoutGridIcon } from '@shared/icons';
 import { createElement } from 'react';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { AppLauncherButton } from './components/AppLauncherButton';
@@ -21,7 +22,7 @@ export const featureAppManagerPlugin: FrontendPluginDefinition = {
       ctx.effect(() =>
         ctx.ui.registerSettings({
           id: 'app-manager',
-          title: '应用与工具管理',
+          title: '应用与工具管理', icon: LayoutGridIcon,
           order: 45,
           keywords: [
             '应用管理',

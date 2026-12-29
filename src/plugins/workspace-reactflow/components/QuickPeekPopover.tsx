@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, FolderOpenIcon, LayersIcon, XIcon } from '@shared/icons';
+import { ArrowLeftIcon, FolderOpenIcon, LayersIcon, XIcon, PanelRightCloseIcon, PanelRightIcon, FolderIcon, RotateCwIcon, LinkIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from 'react';
 import { FileCoverFlow } from '@shared/FileCoverFlow';
@@ -288,7 +288,7 @@ export function QuickPeekPopover({
             </span>
           ) : null}
         </div>
-        {mode === 'folder' && onDockChange && <button type="button" className="fl-rf-folder-mode-pill" onClick={() => onDockChange?.(!docked)}>{docked ? '浮窗' : '固定到右侧'}</button>}
+        {mode === 'folder' && onDockChange && <button type="button" className="fl-rf-folder-mode-pill" onClick={() => onDockChange?.(!docked)}>{docked ? <PanelRightCloseIcon size={13} aria-hidden="true" />: <PanelRightIcon size={13} aria-hidden="true" />}{docked ? '浮窗' : '固定到右侧'}</button>}
         <button
           type="button"
           className="fl-rf-icon-btn"
@@ -307,7 +307,7 @@ export function QuickPeekPopover({
           className={mode === 'folder' ? 'fl-rf-qp-tab is-active' : 'fl-rf-qp-tab'}
           onClick={() => onModeChange('folder')}
         >
-          文件夹
+          <FolderIcon size={13} aria-hidden="true" />文件夹
         </button>
         <button
           type="button"
@@ -316,7 +316,7 @@ export function QuickPeekPopover({
           className={mode === 'version' ? 'fl-rf-qp-tab is-active' : 'fl-rf-qp-tab'}
           onClick={() => onModeChange('version')}
         >
-          版本封面
+          <LayersIcon size={13} aria-hidden="true" />版本封面
         </button>
       </div>}
 
@@ -344,7 +344,7 @@ export function QuickPeekPopover({
             <button type="button" onClick={()=>{
               if(lazyEntries.length)loadMore();
               else {setLazyState({requestKey:'',entries:[],total:0});setRetry(n=>n+1);}
-            }}>重试</button>
+            }}><RotateCwIcon size={13} aria-hidden="true" />重试</button>
           </div>}
           {effectiveItems.length === 0 && lazyMatched && lazyState.failure ? null : effectiveItems.length === 0 ? (
             <div className="fl-rf-quickpeek-empty">
@@ -419,7 +419,7 @@ export function QuickPeekPopover({
                         onPinRef(item.id, child);
                       }}
                     >
-                      +引用
+                      <LinkIcon size={11} aria-hidden="true" />+引用
                     </button>
                     <MiddleEllipsis className="fl-rf-quickpeek-img-name" text={child.title}/>
                   </div>

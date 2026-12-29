@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LayoutDashboardIcon, LayoutGridIcon } from '@shared/icons';
+import { Columns2Icon, FileTextIcon, ImageIcon, LayersIcon, MoreHorizontalIcon, ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LayoutDashboardIcon, LayoutGridIcon } from '@shared/icons';
 import { createPortal } from 'react-dom';
 import { FileBrowserSearchField } from './FileBrowserSearchField';
 import { CommandMenu } from '../../shell/WorkspaceControls';
@@ -84,6 +84,12 @@ const SORT_LABELS: Readonly<Record<FileBrowserSortField, string>> = {
   type: '类型',
   size: '大小',
 };
+
+function ViewModeGlyph({ mode }: { mode: FileBrowserViewMode }) {
+  const Icon = { details: FileTextIcon, list: Columns2Icon, grid: LayoutGridIcon,
+    masonry: LayoutDashboardIcon, justified: ImageIcon }[mode];
+  return <Icon size={15} aria-hidden="true" />;
+}
 
 function compareItems(
   a: FileBrowserItem,
@@ -936,7 +942,7 @@ export function FileBrowserView({
                     )
                   }
                 >
-                  反选
+                  <CheckIcon size={14} aria-hidden="true" /> 反选
                 </button>
                 <button
                   type="button"
@@ -950,7 +956,7 @@ export function FileBrowserView({
                     );
                   }}
                 >
-                  选同扩展名
+                  <LayersIcon size={14} aria-hidden="true" /> 选同扩展名
                 </button>
               </div>
             </div>
@@ -982,7 +988,7 @@ export function FileBrowserView({
                 </select>
                 {isGrouped && (
                   <button type="button" onClick={() => setClosedGroups(closedGroups.length ? [] : [...grouped.keys()])}>
-                    {closedGroups.length ? '展开' : '折叠'}全部
+                    {closedGroups.length ? <ChevronDownIcon size={14} aria-hidden="true" /> : <ChevronRightIcon size={14} aria-hidden="true" />} {closedGroups.length ? '展开' : '折叠'}全部
                   </button>
                 )}
               </div>
@@ -990,7 +996,7 @@ export function FileBrowserView({
           )}
 
           {availableViews.length > 1 || (viewMode !== 'details' && viewMode !== 'list') ? (
-            <CommandMenu popover name={`视图模式，${VIEW_LABELS[viewMode]}`} label={inlineToolbar ? <LayoutGridIcon size={15} /> : VIEW_LABELS[viewMode]}>
+            <CommandMenu popover name={`视图模式，${VIEW_LABELS[viewMode]}`} label={<><ViewModeGlyph mode={viewMode} />{!inlineToolbar && VIEW_LABELS[viewMode]}</>}>
               {availableViews.length > 1 && (
                 <div className="fl-fb-view-group" role="group" aria-label="视图模式">
                   {availableViews.map((v) => (
@@ -1000,8 +1006,8 @@ export function FileBrowserView({
                       aria-pressed={v === viewMode}
                       onClick={() => setViewMode(v)}
                     >
-                      {VIEW_LABELS[v]}
-                      {v === viewMode && <CheckIcon size={14} />}
+                      <ViewModeGlyph mode={v} /> {VIEW_LABELS[v]}
+                      {v === viewMode && <CheckIcon size={14} aria-hidden="true" className="fl-fb-view-check" />}
                     </button>
                   ))}
                 </div>
@@ -1393,7 +1399,7 @@ export function FileBrowserView({
             className="fl-fb-load-more"
             onClick={() => setLimit((n) => n + 180)}
           >
-            加载更多
+            <MoreHorizontalIcon size={14} aria-hidden="true" /> 加载更多
           </button>
         ) : null}
       </div>

@@ -1,4 +1,4 @@
-import { XIcon } from '@shared/icons';
+import { ExternalLinkIcon, EyeIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useRef, useState } from 'react';
 import type { CanvasItem } from '@shared/domain';
@@ -75,7 +75,7 @@ export function LightboxModal({ item, onClose, imageUrl, textPreview, onOpenOrig
       <div className="fl-rf-lightbox-inner" onClick={(e) => e.stopPropagation()}>
         <div className="fl-rf-lightbox-header">
           <div className="fl-rf-lightbox-title">
-            <MiddleEllipsis className="truncate" text={item.title} style={{flex:"1 1 0"}}/>
+            <EyeIcon size={15} aria-hidden="true" /><MiddleEllipsis className="truncate" text={item.title} style={{flex:"1 1 0"}}/>
             {badge ? (
               <span
                 className="fl-rf-folder-list-badge"
@@ -86,8 +86,8 @@ export function LightboxModal({ item, onClose, imageUrl, textPreview, onOpenOrig
             ) : null}
           </div>
           <div style={{display:'flex',gap:8,flexShrink:0}}>
-            {onOpenOriginal?<button type="button" className="fl-rf-btn-xs" onClick={onOpenOriginal}>打开原文件</button>:null}
-            {onQuickLook?<button type="button" className="fl-rf-btn-xs" onClick={onQuickLook}>原生预览</button>:null}
+            {onOpenOriginal?<button type="button" className="fl-rf-btn-xs" onClick={onOpenOriginal}><ExternalLinkIcon size={14} aria-hidden="true" /> 打开原文件</button>:null}
+            {onQuickLook?<button type="button" className="fl-rf-btn-xs" onClick={onQuickLook}><EyeIcon size={14} aria-hidden="true" /> 原生预览</button>:null}
             <button ref={closeButton} type="button" className="fl-rf-btn-xs" onClick={onClose}>
               <XIcon size={13} />
               Esc 关闭

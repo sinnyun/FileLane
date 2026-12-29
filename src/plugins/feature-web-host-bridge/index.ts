@@ -18,7 +18,7 @@ export const featureWebHostBridgePlugin: FrontendPluginDefinition = {
         disposers.push(
           ctx.ui.registerToolbarAction({
             id: 'web-host-bridge-pick-folder',
-            label: '选本地目录',
+            label: '选本地目录', icon: FolderOpenIcon,
             order: 5,
             render: () =>
               createElement(

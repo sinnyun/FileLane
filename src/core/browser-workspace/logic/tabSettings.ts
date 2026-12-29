@@ -1,3 +1,4 @@
+import { Columns2Icon } from '@shared/icons';
 import { choice, preference, toggle } from '../../services/preference';
 import type { SettingsSection } from '../../services/ui.service';
 
@@ -53,6 +54,7 @@ const fields = [
 export const tabSettings: SettingsSection = {
   id: 'browser-tabs',
   title: '标签页',
+  icon: Columns2Icon,
   order: 21,
   description:
     '单栏和双栏浏览时可在新标签页打开文件夹。默认视图、排序、分组和缩略图大小只用于新标签页。',

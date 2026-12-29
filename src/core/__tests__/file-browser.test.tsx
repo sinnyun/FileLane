@@ -332,6 +332,9 @@ describe('FileBrowserView', () => {
     fireEvent.change(search, { target: { value: 'alpha' } });
     const view = left.getByLabelText(/^视图模式，/);
     fireEvent.click(view);
+    for (const button of left.getByRole('group', {name:'视图模式'}).querySelectorAll('button')) {
+      expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
     fireEvent.click(left.getByRole('button', { name: '网格' }));
     fireEvent.change(left.getByLabelText('文件大小缩放'), { target: { value: '208' } });
     expect(a!.querySelector<HTMLElement>('.fl-fb-grid')?.style.getPropertyValue('--tile')).toBe('208px');

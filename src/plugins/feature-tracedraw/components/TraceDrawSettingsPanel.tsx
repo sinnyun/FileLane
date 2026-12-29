@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Context } from 'cordis';
-import { CheckIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon } from '@shared/icons';
+import {
+  CheckIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FolderOpenIcon,
+  LinkIcon,
+  PuzzleIcon,
+  RotateCwIcon,
+  SaveIcon,
+  XIcon,
+} from '@shared/icons';
 import { IPC_EVENTS, type TraceDrawPingResponse, type TraceDrawToolsSnapshot } from '@shared/protocol';
 import { createTraceDrawClientService } from '../logic/service';
 import './TraceDrawSettingsPanel.css';
@@ -127,7 +137,7 @@ export function TraceDrawSettingsPanel({ ctx }: { ctx: Context }) {
     <div className="fl-td-settings">
       <div className="fl-td-header">
         <div>
-          <strong>TraceDraw（开源 .cdr 矢量引擎 · MCP）</strong>
+          <strong><PuzzleIcon size={14} aria-hidden="true" /> TraceDraw（开源 .cdr 矢量引擎 · MCP）</strong>
           <small>
             用于读取、脚本化批量替换模板图层、转曲、自动标注与导出 `.cdr` 文件，无需安装
             CorelDRAW。
@@ -197,11 +207,11 @@ export function TraceDrawSettingsPanel({ ctx }: { ctx: Context }) {
           disabled={busy || loading || !td?.installed}
           onClick={() => void handlePing()}
         >
-          <span>测试 MCP 连接</span>
+          <LinkIcon size={14} aria-hidden="true" /> <span>测试 MCP 连接</span>
         </button>
 
         <button type="button" disabled={busy || loading} onClick={() => void refresh()}>
-          <span>{loading ? '检测中…' : '重新检测'}</span>
+          <RotateCwIcon size={14} aria-hidden="true" /> <span>{loading ? '检测中…' : '重新检测'}</span>
         </button>
 
         <button
@@ -251,7 +261,7 @@ export function TraceDrawSettingsPanel({ ctx }: { ctx: Context }) {
                 )
               }
             >
-              保存
+              <SaveIcon size={14} aria-hidden="true" /> 保存
             </button>
             {td?.customPath && (
               <button
@@ -263,7 +273,7 @@ export function TraceDrawSettingsPanel({ ctx }: { ctx: Context }) {
                   )
                 }
               >
-                清除
+                <XIcon size={14} aria-hidden="true" /> 清除
               </button>
             )}
           </div>

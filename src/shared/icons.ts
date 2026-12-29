@@ -1,4 +1,20 @@
 import { themedIcon } from './iconTheme';
+import LineTagIcon from 'kubai-icons-react/line/icons/tag';
+import DuoTagIcon from 'kubai-icons-react/duotone/icons/tag';
+import ColorTagIcon from 'kubai-icons-react/icons/tag';
+import LineHistoryIcon from 'kubai-icons-react/line/icons/history';
+import DuoHistoryIcon from 'kubai-icons-react/duotone/icons/history';
+import ColorHistoryIcon from 'kubai-icons-react/icons/history';
+import LineListChecksIcon from 'kubai-icons-react/line/icons/list-checks';
+import DuoListChecksIcon from 'kubai-icons-react/duotone/icons/list-checks';
+import ColorListChecksIcon from 'kubai-icons-react/icons/list-checks';
+import LineFilterIcon from 'kubai-icons-react/line/icons/filter';
+import DuoFilterIcon from 'kubai-icons-react/duotone/icons/filter';
+import ColorFilterIcon from 'kubai-icons-react/icons/filter';
+import LineClockIcon from 'kubai-icons-react/line/icons/clock';
+import DuoClockIcon from 'kubai-icons-react/duotone/icons/clock';
+import ColorClockIcon from 'kubai-icons-react/icons/clock';
+
 import LineArchiveIcon from 'kubai-icons-react/line/icons/archive';
 import DuoArchiveIcon from 'kubai-icons-react/duotone/icons/archive';
 import ColorArchiveIcon from 'kubai-icons-react/icons/archive';
@@ -389,3 +405,9 @@ export const TriangleAlertIcon = themedIcon(
 export const UndoIcon = themedIcon(LineUndoIcon, undefined, undefined, '#478ff0');
 export const UsbIcon = themedIcon(LineUsbIcon, DuoUsbIcon, ColorUsbIcon, '#478ff0');
 export const XIcon = themedIcon(LineXIcon, DuoXIcon, ColorXIcon, '#eb5869');
+
+export const TagIcon = themedIcon(LineTagIcon, DuoTagIcon, ColorTagIcon, '#478ff0');
+export const HistoryIcon = themedIcon(LineHistoryIcon, DuoHistoryIcon, ColorHistoryIcon, '#478ff0');
+export const ListChecksIcon = themedIcon(LineListChecksIcon, DuoListChecksIcon, ColorListChecksIcon, '#478ff0');
+export const FilterIcon = themedIcon(LineFilterIcon, DuoFilterIcon, ColorFilterIcon, '#478ff0');
+export const ClockIcon = themedIcon(LineClockIcon, DuoClockIcon, ColorClockIcon, '#478ff0');

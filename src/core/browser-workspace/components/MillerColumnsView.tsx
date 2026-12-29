@@ -1,4 +1,4 @@
-import { ChevronRightIcon, FileIcon, FolderIcon } from '@shared/icons';
+import { FolderPlusIcon, MoreHorizontalIcon, ChevronRightIcon, FileIcon, FolderIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
 import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
@@ -433,7 +433,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
               if (currentPath) onCreateFolder(currentPath);
             }}
           >
-            新建文件夹
+            <FolderPlusIcon size={14} aria-hidden="true" /> 新建文件夹
           </button>
         </div>
       </div>
@@ -466,7 +466,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
               >
                 <div className="fl-bw-column-header" title={seg.path}>
                   <MiddleEllipsis className="truncate" text={seg.label} title={seg.path} style={{flex:"1 1 0"}}/>
-                  {rawEntries.length<(totals.get(key)??0)?<button className="fl-bw-btn" disabled={isLoading} onClick={()=>void loadNext(key,seg.path,rawEntries)}>更多 {rawEntries.length}/{totals.get(key)}</button>:<small>{filtered.length}</small>}
+                  {rawEntries.length<(totals.get(key)??0)?<button className="fl-bw-btn" disabled={isLoading} onClick={()=>void loadNext(key,seg.path,rawEntries)}><MoreHorizontalIcon size={14} aria-hidden="true" /> 更多 {rawEntries.length}/{totals.get(key)}</button>:<small>{filtered.length}</small>}
                 </div>
                 <div
                   className="fl-bw-column-list"

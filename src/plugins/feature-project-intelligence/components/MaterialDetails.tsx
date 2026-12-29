@@ -1,3 +1,4 @@
+import { ArrowDownIcon, FileIcon, FileTextIcon, PinIcon, PinOffIcon, PlusIcon, UndoIcon, XIcon } from '@shared/icons';
 import { useMemo, useState } from 'react';
 import type { IntelligenceSnapshot } from '@shared/domain';
 import type { ProjectIntelligenceApi } from '../types';
@@ -66,7 +67,7 @@ export function MaterialDetails({
       onToggle={(e) => setOpen(e.currentTarget.open)}
       style={{ position: 'relative' }}
     >
-      <summary style={{ cursor: 'pointer' }}>
+      <summary style={{ cursor: 'pointer' }}><FileTextIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
         {fixed ? '已固定' : '物料详情'} · {activeMaterialFilter} · {details.files.length} 个文件
       </summary>
       {open && (
@@ -86,7 +87,7 @@ export function MaterialDetails({
               setFixed(next);
               saveView({ fixed: next });
             }}
-          >
+          >{fixed ? <PinOffIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <PinIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
             {fixed ? '跟随选择' : '固定此物料'}
           </button>
           <button
@@ -96,7 +97,7 @@ export function MaterialDetails({
               setSorted(!sorted);
               saveView({ sorted: !sorted });
             }}
-          >
+          >{sorted ? <UndoIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <ArrowDownIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
             {sorted ? '恢复顺序' : '按路径排序'}
           </button>
           <label>
@@ -120,7 +121,7 @@ export function MaterialDetails({
               {d.sentAt} · {d.recipient}
             </div>
           ))}
-          <select
+          <span className="inline-flex min-w-0 items-center"><FileIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /><select
             aria-label="追加物料文件"
             style={{ maxWidth: 210 }}
             value={appendPath}
@@ -134,7 +135,7 @@ export function MaterialDetails({
                   {f.relPath}
                 </option>
               ))}
-          </select>
+          </select></span>
           <button
             className="fl-toolbar-btn"
             disabled={!appendPath || analyzing || details.paths.has(appendPath)}
@@ -142,7 +143,7 @@ export function MaterialDetails({
               void api.appendMaterial(appendPath, activeMaterialFilter);
               setAppendPath('');
             }}
-          >
+          ><PlusIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             追加归属
           </button>
 
@@ -151,7 +152,7 @@ export function MaterialDetails({
               <button
                 style={{ overflowWrap: 'anywhere', textAlign: 'left' }}
                 onClick={() => api.inspectFile(f.relPath)}
-              >
+              ><FileIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                 {f.needsReview ? '需复核 · ' : ''}
                 {f.relPath}
               </button>
@@ -162,7 +163,7 @@ export function MaterialDetails({
                   className="fl-toolbar-btn"
                   disabled={analyzing}
                   onClick={() => void api.removeMaterialMembership(f.relPath, activeMaterialFilter)}
-                >
+                ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                   移除此归属
                 </button>
               )}

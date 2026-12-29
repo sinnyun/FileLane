@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowRightIcon } from '@shared/icons';
+import { ArrowLeftIcon, ArrowRightIcon, LayersIcon, GridIcon, SettingsIcon } from '@shared/icons';
 import { MiddleEllipsis } from './MiddleEllipsis';
 import {
   useCallback,
@@ -291,10 +291,10 @@ export function FileCoverFlow<T>({
       {full && (
         <div className="fl-cover-layout" role="group" aria-label="文件显示方式">
           <button type="button" aria-pressed={!grid} onClick={() => switchLayout(false)}>
-            堆叠
+            <LayersIcon size={14} />堆叠
           </button>
           <button type="button" aria-pressed={grid} onClick={() => switchLayout(true)}>
-            网格
+            <GridIcon size={14} />网格
           </button>
         </div>
       )}
@@ -323,11 +323,11 @@ export function FileCoverFlow<T>({
       {full && (
         <>
           <button type="button" disabled={current === count - 1} onClick={() => choose(count - 1)}>
-            末张
+            <ArrowRightIcon size={14} />末张
           </button>
           {!grid && (
             <button type="button" aria-expanded={settings} onClick={() => setSettings(!settings)}>
-              视图
+              <SettingsIcon size={14} />视图
             </button>
           )}
         </>

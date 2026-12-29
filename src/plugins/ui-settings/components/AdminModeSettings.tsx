@@ -1,3 +1,4 @@
+import { ShieldIcon } from '@shared/icons';
 import { useEffect, useState } from 'react';
 import type { Context } from 'cordis';
 import { IPC_COMMANDS, type AdminModeStatus } from '@shared/protocol';
@@ -41,7 +42,7 @@ export function AdminModeSettings({ ctx }: { ctx: Context }) {
   return (
     <div className="fl-settings-tools-panel">
       <label className="fl-setting">
-        以管理员身份运行程序
+        <span className="fl-settings-field-label"><ShieldIcon size={14} aria-hidden="true" /> 以管理员身份运行程序</span>
         <input
           type="checkbox"
           checked={status?.enabled === true}

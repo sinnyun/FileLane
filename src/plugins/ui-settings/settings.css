@@ -158,3 +158,8 @@
   opacity: 0.55;
   cursor: default;
 }
+.fl-settings :is(nav button, h2, .fl-setting-action, .fl-settings-head-label, .fl-settings-field-label) {
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.fl-settings nav button { display: flex; width: 100%; }
+.fl-settings :is(nav button, h2, .fl-setting-action, .fl-settings-head-label, .fl-settings-field-label) > svg { flex-shrink: 0; }

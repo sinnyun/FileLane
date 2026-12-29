@@ -4,11 +4,13 @@ import { FloatingPanel } from '@core/floating-panel';
 import {
   CopyIcon,
   FileIcon,
+  GridIcon,
   ImageIcon,
   LayersIcon,
   LinkIcon,
   PlusIcon,
   RotateCwIcon,
+  SaveIcon,
   SparklesIcon,
   TrashIcon,
 } from '@shared/icons';
@@ -25,9 +27,9 @@ const TABS: readonly { id: PublicArchiveTab; label: string }[] = [
 ];
 
 function KindIcon({ kind }: { kind: PublicArchiveKind }) {
-  if (kind === 'asset') return <ImageIcon size={15} />;
-  if (kind === 'template') return <LayersIcon size={15} />;
-  return <SparklesIcon size={15} />;
+  if (kind === 'asset') return <ImageIcon size={15} aria-hidden="true" />;
+  if (kind === 'template') return <LayersIcon size={15} aria-hidden="true" />;
+  return <SparklesIcon size={15} aria-hidden="true" />;
 }
 
 export function PublicArchiveToolbarButton({ ctx }: { ctx: Context }) {
@@ -167,7 +169,7 @@ export function PublicArchivePanel({ ctx }: { ctx: Context }) {
       ariaLabel="公共档案"
       header={
         <div className="fl-pa-header-title">
-          <LayersIcon size={15} />
+          <LayersIcon size={15} aria-hidden="true" />
           <strong>项目公共档案</strong>
           <span className="fl-pa-count">{entries.length}</span>
         </div>
@@ -188,7 +190,7 @@ export function PublicArchivePanel({ ctx }: { ctx: Context }) {
                 className={activeTab === tab.id ? 'is-active' : undefined}
                 onClick={() => service.setActiveTab(tab.id)}
               >
-                {tab.label}
+                {tab.id === "all" ? <GridIcon size={14} aria-hidden="true" /> : <KindIcon kind={tab.id} />} {tab.label}
               </button>
             ))}
           </div>
@@ -235,7 +237,7 @@ export function PublicArchivePanel({ ctx }: { ctx: Context }) {
               onChange={(e) => setPaletteColorsText(e.target.value)}
             />
             <button type="button" className="primary" onClick={() => void handleCreatePalette()}>
-              保存
+              <SaveIcon size={14} aria-hidden="true" /> 保存
             </button>
           </div>
         )}

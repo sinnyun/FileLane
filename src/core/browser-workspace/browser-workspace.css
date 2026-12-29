@@ -1195,3 +1195,23 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Text actions retain their hit area while decorative glyphs stay aligned. */
+.fl-bw-segmented button,
+.fl-bw-preview-header button,
+.fl-bw-preview-actions button,
+.fl-bw-context-menu button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fl-bw-segmented button,
+.fl-bw-preview-header button,
+.fl-bw-preview-actions button { justify-content: center; }
+.fl-bw-context-menu button { justify-content: flex-start; }
+:is(.fl-bw-segmented, .fl-bw-preview-header, .fl-bw-preview-actions, .fl-bw-context-menu) button > svg { flex-shrink: 0; }
+
+.fl-bw-tab > svg { flex-shrink:0; }
+
+.fl-bw-sidebar-action { display:inline-flex; align-items:center; gap:4px; }
+.fl-bw-sidebar-action > svg { flex-shrink:0; }

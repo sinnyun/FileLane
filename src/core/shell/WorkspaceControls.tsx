@@ -42,12 +42,15 @@ export function FrameInterval() {
 
 export function CommandMenu({
   label,
+  icon,
   children,
   popover,
   name,
   align = popover ? 'end' : 'start',
 }: {
   label: ReactNode;
+  /** Decorative semantic icon; JSX labels with an existing icon can omit it. */
+  icon?: ReactNode;
   children: ReactNode;
   popover?: boolean;
   name?: string;
@@ -120,7 +123,7 @@ export function CommandMenu({
       }}
     >
       <summary className="fl-btn" aria-label={name} title={name}>
-        {label} <ChevronDownIcon size={13} />
+        {icon && <span className="fl-command-menu-icon" aria-hidden="true">{icon}</span>}{label} <ChevronDownIcon size={13} />
       </summary>
       <div
         popover={typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype ? 'manual' : undefined}

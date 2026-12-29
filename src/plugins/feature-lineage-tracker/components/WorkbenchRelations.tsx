@@ -1,4 +1,4 @@
-import { PanelRightCloseIcon, PanelRightIcon, PlusIcon, XIcon } from '@shared/icons';
+import { CheckIcon, ChevronDownIcon, LinkIcon, NetworkIcon, PanelRightCloseIcon, PanelRightIcon, PlusIcon, RotateCwIcon, SaveIcon, SearchIcon, TrashIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Context } from 'cordis';
@@ -56,7 +56,7 @@ export function WorkbenchRelationToolbar({controller}:{controller:WorkbenchRelat
   return <div className="fl-wb-rel-toolbar">
     <button type="button" data-testid="workbench-relations-toggle" className="fl-btn fl-wb-rel-toolbar-mode nodrag nopan"
       aria-pressed={state.active} title="查看和建立不同文件夹分区中的关联"
-      onClick={controller.toggle}>跨区关联{state.active?' · 已开启':''}</button>
+      onClick={controller.toggle}><NetworkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />跨区关联{state.active?' · 已开启':''}</button>
     <button type="button" id="workbench-relations-panel-toggle" data-testid="workbench-relations-panel-toggle"
       className="fl-btn fl-wb-rel-toolbar-panel nodrag nopan" disabled={!state.active}
       aria-label={panelAction} aria-expanded={panelOpen}
@@ -217,7 +217,7 @@ export function WorkbenchRelationPanel({controller}:{controller:WorkbenchRelatio
   const all=state.records.filter(r=>!query||[r.from,r.to,r.label,r.customLabel??''].some(v=>v.toLowerCase().includes(query)));
   const options=selected?.source==='canvas'?definitions.filter(d=>['link','reference','derived'].includes(d.type)):definitions;
   return <aside className="fl-wb-rel-panel nodrag nopan" data-testid="workbench-relations-panel" aria-label="跨分区文件关系">
-    <header><strong>跨区关联</strong><div className="fl-wb-rel-header-actions">
+    <header><strong><NetworkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />跨区关联</strong><div className="fl-wb-rel-header-actions">
       <button type="button" title="收起关系面板（保留当前关联选择）" aria-label="收起关系面板"
         onClick={()=>{
           controller.setPanelCollapsed(true);
@@ -228,28 +228,28 @@ export function WorkbenchRelationPanel({controller}:{controller:WorkbenchRelatio
     <small>点击两个不同分区的文件，或拖动卡片旁的 + 端口。仅编辑关联，不移动文件。</small>
     <section className="fl-wb-rel-editor">
       <div className="fl-wb-rel-endpoint"><b>起点</b><MiddleEllipsis text={start?fileName(start):'请选择源文件'} title={start}/>
-        <button type="button" disabled={!start} onClick={()=>start&&controller.locate(start)}>定位起点</button></div>
+        <button type="button" disabled={!start} onClick={()=>start&&controller.locate(start)}><SearchIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />定位起点</button></div>
       {start?<div className="fl-wb-rel-path-text">{start}</div>:null}
       <div className="fl-wb-rel-endpoint"><b>终点</b><MiddleEllipsis text={end?fileName(end):'请选择目标文件'} title={end}/>
-        <button type="button" disabled={!end} onClick={()=>end&&controller.locate(end)}>定位终点</button></div>
+        <button type="button" disabled={!end} onClick={()=>end&&controller.locate(end)}><SearchIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />定位终点</button></div>
       {end?<div className="fl-wb-rel-path-text">{end}</div>:null}
       {selected?.source==='analysis'?(
         <div className="fl-wb-rel-actions"><span>{selected.label} · {provenance(selected)}</span>
-          {selected.confidence!=='confirmed'?<button type="button" onClick={()=>void controller.decideAnalysis(true)}>确认分析关联</button>:null}
-          <button type="button" onClick={()=>void controller.decideAnalysis(false)}>拒绝分析关联</button></div>
+          {selected.confidence!=='confirmed'?<button type="button" onClick={()=>void controller.decideAnalysis(true)}><CheckIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />确认分析关联</button>:null}
+          <button type="button" onClick={()=>void controller.decideAnalysis(false)}><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />拒绝分析关联</button></div>
       ):<>
         <div className="fl-wb-rel-actions">
-          <select aria-label="跨区关系类型" disabled={state.busy} value={state.type} onChange={e=>controller.setType(e.target.value)}>
+          <span className="inline-flex min-w-0 flex-1 items-center"><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /><select aria-label="跨区关系类型" disabled={state.busy} value={state.type} onChange={e=>controller.setType(e.target.value)}>
             {options.map(d=><option key={d.type} value={d.type}>{d.forward}</option>)}
-          </select>
-          {selected?.source!=='canvas'?<button type="button" disabled={!start||!end||state.busy} onClick={controller.swap}>交换起终点</button>:null}
+          </select></span>
+          {selected?.source!=='canvas'?<button type="button" disabled={!start||!end||state.busy} onClick={controller.swap}><RotateCwIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />交换起终点</button>:null}
         </div>
         <input aria-label="关系备注" disabled={state.busy} placeholder="备注（可选）" value={state.label} maxLength={240} onChange={e=>controller.setLabel(e.target.value)}/>
         <div className="fl-wb-rel-actions">
-          {selected?<><button type="button" onClick={controller.save}>保存关系</button>
-            <button type="button" onClick={controller.remove}>删除关系</button></>:
-            <button type="button" disabled={!start||!end||state.busy} onClick={()=>void controller.create()}>{state.busy?'正在核对文件':'建立关系'}</button>}
-          <button type="button" onClick={controller.clearChoice}>取消选择</button>
+          {selected?<><button type="button" onClick={controller.save}><SaveIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />保存关系</button>
+            <button type="button" onClick={controller.remove}><TrashIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />删除关系</button></>:
+            <button type="button" disabled={!start||!end||state.busy} onClick={()=>void controller.create()}><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />{state.busy?'正在核对文件':'建立关系'}</button>}
+          <button type="button" onClick={controller.clearChoice}><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />取消选择</button>
         </div>
       </>}
     </section>
@@ -258,11 +258,11 @@ export function WorkbenchRelationPanel({controller}:{controller:WorkbenchRelatio
     <div className="fl-wb-rel-list">
       {all.slice(0,limit).map(r=><button type="button" key={r.id} data-wb-relation-id={r.id}
         aria-pressed={r.id===state.selectedId} className="fl-wb-rel-record" onClick={()=>controller.select(r.id)}>
-        <span className="fl-wb-rel-filename-pair"><MiddleEllipsis className="fl-wb-rel-filename" text={fileName(r.from)} title={r.from}/> → <MiddleEllipsis className="fl-wb-rel-filename" text={fileName(r.to)} title={r.to}/></span>
+        <span className="fl-wb-rel-filename-pair"><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /><MiddleEllipsis className="fl-wb-rel-filename" text={fileName(r.from)} title={r.from}/> → <MiddleEllipsis className="fl-wb-rel-filename" text={fileName(r.to)} title={r.to}/></span>
         <small>{r.label} · {provenance(r)}{r.missing?' · 文件缺失或已替换':''}{r.customLabel?' · '+r.customLabel:''}</small>
       </button>)}
       {!all.length?<span className="fl-wb-rel-empty">暂无跨区关系</span>:null}
-      {all.length>limit?<button type="button" onClick={()=>setLimit(n=>n+40)}>显示更多（{all.length-limit}）</button>:null}
+      {all.length>limit?<button type="button" onClick={()=>setLimit(n=>n+40)}><ChevronDownIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />显示更多（{all.length-limit}）</button>:null}
     </div>
     {state.records.length>MAX_EDGES?<small>为保持流畅，仅绘制当前可见的前 {MAX_EDGES} 条线，选中关系优先显示。</small>:null}
   </aside>;

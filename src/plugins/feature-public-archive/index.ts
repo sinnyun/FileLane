@@ -1,3 +1,4 @@
+import { ImageIcon, LayersIcon, PuzzleIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { extractFileExtension } from '@shared/publicArchiveNode';
 import {
@@ -26,6 +27,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerWorkspaceContribution({
         id: 'public-archive.toolbar',
+        icon: LayersIcon, groupIcon: PuzzleIcon,
         region: 'toolbar',
         workspaces: ['browse', 'project'],
         group: '工作室工具',
@@ -47,7 +49,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerContextMenuItem({
         id: 'public-archive.add-asset',
-        label: '加入公共档案（素材）',
+        label: '加入公共档案（素材）', icon: ImageIcon,
         group: 'public-archive',
         scope: 'node',
         order: 90,
@@ -62,7 +64,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerContextMenuItem({
         id: 'public-archive.add-template',
-        label: '加入公共档案（CDR 模板）',
+        label: '加入公共档案（CDR 模板）', icon: LayersIcon,
         group: 'public-archive',
         scope: 'node',
         order: 91,

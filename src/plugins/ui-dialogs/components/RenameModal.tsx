@@ -1,3 +1,10 @@
+import {
+  CheckIcon,
+  LinkIcon,
+  PencilIcon,
+  SaveIcon,
+  XIcon,
+} from '@shared/icons';
 import {syncDisk} from '@core/file-tools/sync';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CanvasItem, CanvasRelation } from '@shared/domain';
@@ -123,9 +130,9 @@ export function RenameModal({ kernel, item, onClose }: RenameModalProps) {
         }}
       >
         <div className="fl-modal-header">
-          <h2 className="fl-modal-title">重命名节点</h2>
+          <h2 className="fl-modal-title"><PencilIcon size={14} aria-hidden="true" /> 重命名节点</h2>
           <button type="button" className="fl-btn" onClick={onClose} disabled={submitting}>
-            关闭
+            <XIcon size={14} aria-hidden="true" /> 关闭
           </button>
         </div>
 
@@ -169,10 +176,10 @@ export function RenameModal({ kernel, item, onClose }: RenameModalProps) {
 
           <div className="fl-modal-actions">
             <button type="button" className="fl-btn" onClick={onClose} disabled={submitting}>
-              取消
+              <XIcon size={14} aria-hidden="true" /> 取消
             </button>
             <button type="submit" className="fl-btn fl-btn-primary" disabled={submitting}>
-              {submitting ? '重命名中…' : '确定'}
+              <CheckIcon size={14} aria-hidden="true" /> {submitting ? '重命名中…' : '确定'}
             </button>
           </div>
         </form>
@@ -245,9 +252,9 @@ export function EdgeLabelModal({ kernel, relation, onClose }: EdgeLabelModalProp
         }}
       >
         <div className="fl-modal-header">
-          <h2 className="fl-modal-title">编辑连线标签</h2>
+          <h2 className="fl-modal-title"><LinkIcon size={14} aria-hidden="true" /> 编辑连线标签</h2>
           <button type="button" className="fl-btn" onClick={onClose}>
-            关闭
+            <XIcon size={14} aria-hidden="true" /> 关闭
           </button>
         </div>
 
@@ -266,10 +273,10 @@ export function EdgeLabelModal({ kernel, relation, onClose }: EdgeLabelModalProp
 
           <div className="fl-modal-actions">
             <button type="button" className="fl-btn" onClick={onClose}>
-              取消
+              <XIcon size={14} aria-hidden="true" /> 取消
             </button>
             <button type="submit" className="fl-btn fl-btn-primary">
-              保存
+              <SaveIcon size={14} aria-hidden="true" /> 保存
             </button>
           </div>
         </form>

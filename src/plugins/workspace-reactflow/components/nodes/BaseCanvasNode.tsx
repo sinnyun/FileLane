@@ -1,4 +1,4 @@
-import { ArchiveIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, LockIcon, LockOpenIcon } from '@shared/icons';
+import { ArchiveIcon, FileIcon, FileTextIcon, FolderIcon, ImageIcon, LockIcon, LockOpenIcon, NetworkIcon, CopyIcon, TrashIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Handle, NodeToolbar, Position } from '@xyflow/react';
@@ -184,7 +184,7 @@ export function BaseCanvasNode({
             onMouseDown={(event) => event.stopPropagation()}
             onClick={handleBranch}
           >
-            分支
+            <NetworkIcon size={11} aria-hidden="true" />分支
           </button>
           <button
             type="button"
@@ -194,7 +194,7 @@ export function BaseCanvasNode({
             onMouseDown={(event) => event.stopPropagation()}
             onClick={handleDuplicate}
           >
-            副本
+            <CopyIcon size={11} aria-hidden="true" />副本
           </button>
           <button
             type="button"
@@ -228,7 +228,7 @@ export function BaseCanvasNode({
             onMouseDown={(event) => event.stopPropagation()}
             onClick={handleDelete}
           >
-            删除
+            <TrashIcon size={11} aria-hidden="true" />删除
           </button>
         </NodeToolbar>
       ) : null}

@@ -1,4 +1,4 @@
-import { CopyIcon } from '@shared/icons';
+import { ArchiveIcon, ArrowRightIcon, ExternalLinkIcon, EyeIcon, FolderKanbanIcon, FolderOpenIcon, PencilIcon, ScissorsIcon, TrashIcon, CopyIcon } from '@shared/icons';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { mediaPreview, showMetadata } from '../../services/filePreferences';
@@ -72,7 +72,7 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
         {native && selectedItems.length > 0 && (
           <button type="button" className="fl-bw-btn" title="拖到其他程序，保留原文件"
             onPointerDown={event => startDrag(event, () => [...selectedItems])}>
-            拖出原文件
+            <ExternalLinkIcon size={14} aria-hidden="true" /> 拖出原文件
           </button>
         )}
       </div>
@@ -191,26 +191,26 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
                   {!single.isDir ? (
                     <>
                       <button type="button" className="is-primary" onClick={() => onQuickLook(single)}>
-                        快速预览
+                        <EyeIcon size={14} aria-hidden="true" /> 快速预览
                       </button>
                       <button type="button" onClick={() => onOpenItem(single)}>
-                        默认打开
+                        <ArrowRightIcon size={14} aria-hidden="true" /> 默认打开
                       </button>
                     </>
                   ) : null}
                   <button type="button" onClick={() => onRevealPath(single.path)}>
-                    系统定位
+                    <FolderOpenIcon size={14} aria-hidden="true" /> 系统定位
                   </button>
                   <button type="button" onClick={() => onRenameItem(single)}>
-                    重命名
+                    <PencilIcon size={14} aria-hidden="true" /> 重命名
                   </button>
                 </>
               ) : null}
               <button type="button" onClick={() => onCopyItems(selectedItems)}>
-                复制
+                <CopyIcon size={14} aria-hidden="true" /> 复制
               </button>
               <button type="button" onClick={() => onCutItems(selectedItems)}>
-                剪切
+                <ScissorsIcon size={14} aria-hidden="true" /> 剪切
               </button>
               <button
                 type="button"
@@ -225,25 +225,25 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
                   )
                 }
               >
-                加入收集篮
+                <ArchiveIcon size={14} aria-hidden="true" /> 加入收集篮
               </button>
               {isDualMode && onTransferToOpposite ? (
                 <>
                   <button type="button" onClick={() => onTransferToOpposite(selectedItems, 'copy')}>
-                    复制到对侧
+                    <CopyIcon size={14} aria-hidden="true" /> 复制到对侧
                   </button>
                   <button type="button" onClick={() => onTransferToOpposite(selectedItems, 'move')}>
-                    移动到对侧
+                    <ArrowRightIcon size={14} aria-hidden="true" /> 移动到对侧
                   </button>
                 </>
               ) : null}
               {single?.isDir && onPromoteToProject ? (
                 <button type="button" onClick={() => onPromoteToProject(single.path)}>
-                  设为项目
+                  <FolderKanbanIcon size={14} aria-hidden="true" /> 设为项目
                 </button>
               ) : null}
               <button type="button" className="is-danger" onClick={() => onDeleteItems(selectedItems)}>
-                {single ? '删除' : '批量删除'}
+                <TrashIcon size={14} aria-hidden="true" /> {single ? '删除' : '批量删除'}
               </button>
             </>
           ) : (
@@ -254,15 +254,15 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
                   className="is-primary"
                   onClick={() => onPromoteToProject(matchedProject.rootPath)}
                 >
-                  在项目画布中打开
+                  <FolderKanbanIcon size={14} aria-hidden="true" /> 在项目画布中打开
                 </button>
               ) : onPromoteToProject ? (
                 <button type="button" onClick={() => onPromoteToProject(currentPath)}>
-                  设为项目
+                  <FolderKanbanIcon size={14} aria-hidden="true" /> 设为项目
                 </button>
               ) : null}
               <button type="button" onClick={() => onRevealPath(currentPath)}>
-                在资源管理器中打开
+                <FolderOpenIcon size={14} aria-hidden="true" /> 在资源管理器中打开
               </button>
             </>
           )}

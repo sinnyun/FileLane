@@ -1,4 +1,10 @@
-import { SettingsIcon } from '@shared/icons';
+import {
+  CheckIcon,
+  LayersIcon,
+  SettingsIcon,
+  UndoIcon,
+  XIcon,
+} from '@shared/icons';
 import { useState, useSyncExternalStore } from 'react';
 import { FloatingPanel } from '@core/floating-panel';
 import type { Context } from 'cordis';
@@ -15,7 +21,7 @@ function Field({ f }: { f: SettingField }) {
   useFieldValue(f);
   return (
     <label className="fl-setting" key={f.label}>
-      {f.label}
+      <span className="fl-settings-field-label">{f.type === 'toggle' ? <CheckIcon size={14} aria-hidden="true" /> : f.type === 'select' ? <LayersIcon size={14} aria-hidden="true" /> : <SettingsIcon size={14} aria-hidden="true" />} {f.label}</span>
       {f.type === 'toggle' ? (
         <input type="checkbox" checked={f.value} onChange={(e) => f.change(e.target.checked)} />
       ) : f.type === 'select' ? (
@@ -66,7 +72,7 @@ function Settings({ ctx, close }: SettingsProps) {
       ariaLabel="设置" className="fl-settings" initialSize={{width:780,height:650}}
       minSize={{width:400,height:280}} onClose={close} closeAriaLabel="关闭设置"
       header={<>
-        <span>设置</span>
+        <span className="fl-settings-head-label"><SettingsIcon size={14} aria-hidden="true" /> 设置</span>
         <input
           type="search"
           aria-label="搜索设置"
@@ -90,15 +96,15 @@ function Settings({ ctx, close }: SettingsProps) {
                   confirmReset('');
                 }}
               >
-                {s.title}
+                <span aria-hidden="true">{s.icon ? <s.icon size={16} /> : <SettingsIcon size={16} />}</span> {s.title}
               </button>
             ))}
           </nav>
           <section key={section?.id}>
-            <h2>{section?.title ?? (term ? '未找到匹配的设置' : '暂无可用设置')}</h2>
+            <h2><span aria-hidden="true">{section?.icon ? <section.icon size={16} /> : <SettingsIcon size={16} />}</span> {section?.title ?? (term ? '未找到匹配的设置' : '暂无可用设置')}</h2>
             {!section && term && (
               <button className="fl-setting-action" onClick={() => setQuery('')}>
-                清除搜索
+                <XIcon size={14} aria-hidden="true" /> 清除搜索
               </button>
             )}
             {section?.description && <p className="fl-settings-note">{section.description}</p>}
@@ -110,7 +116,7 @@ function Settings({ ctx, close }: SettingsProps) {
                   <>
                     <span>恢复「{section.title}」的默认设置？</span>
                     <button className="fl-setting-action" onClick={() => confirmReset('')}>
-                      取消
+                      <XIcon size={14} aria-hidden="true" /> 取消
                     </button>
                     <button
                       className="fl-setting-action"
@@ -119,12 +125,12 @@ function Settings({ ctx, close }: SettingsProps) {
                         confirmReset('');
                       }}
                     >
-                      确认恢复
+                      <CheckIcon size={14} aria-hidden="true" /> 确认恢复
                     </button>
                   </>
                 ) : (
                   <button className="fl-setting-action" onClick={() => confirmReset(section.id)}>
-                    恢复本页默认值
+                    <UndoIcon size={14} aria-hidden="true" /> 恢复本页默认值
                   </button>
                 )}
               </div>

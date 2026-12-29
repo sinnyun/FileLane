@@ -23,10 +23,13 @@
 
 - [三个工作空间布局与共享文件浏览](WORKSPACE_CHROME.md)：12-30 标注改版，记录浏览、项目画布、项目库的新布局，以及共享 SearchField、地址与工具栏、全局搜索和专用宿主职责。属于本地开发阶段，不代表已经发布；复测使用隔离真实 Chromium。
 
+- [操作图标与主题规范](ACTION_ICONS.md)：12-30 操作图标整理及共享动态注册接口，记录新增 Kubai 图标、开发接入、可访问性、原生输入例外和定向回归方法。
+
 ## 验收结果与原始证据（按阶段，不等于现行操作规范）
 
 | 阶段 | 验收记录 / 原始证据 |
 | --- | --- |
+| 12-30 操作图标统一（未发布） | [共享图标规范](ACTION_ICONS.md) · [隔离 Chromium 代表样本验收](action-icons-evidence/) |
 | 12-30 工作空间标注改版（未发布） | [共享布局与边界](WORKSPACE_CHROME.md) · [浏览验收](browser-markup-evidence/README.md) · [项目画布验收](project-markup-evidence/README.md) · [项目库验收](library-markup-evidence/README.md) |
 | 0.1.3 管理员启动、工作台几何、滚轮、框选、文件名省略、版本同框、聚焦联动和系统 QuickLook | [完整验收](ADMIN_WORKBENCH_INTERACTION_ACCEPTANCE.md)；[管理员截图](admin-mode-evidence/) · [几何截图](workbench-geometry-evidence/) · [框选截图](file-marquee-evidence/) · [省略截图](filename-ellipsis-evidence/) · [版本截图](version-group-evidence/) · [聚焦浏览截图](folder-focus-browser-evidence/) |
 | 0.1.3 项目库防删锁、云路径和管理员操作 | [防删锁验收](PROJECT_LIBRARY_LOCK_ACCEPTANCE.md) · [隔离截图](project-library-lock-evidence/) |

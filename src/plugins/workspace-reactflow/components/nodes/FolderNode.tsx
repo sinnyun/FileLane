@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, GripVerticalIcon, MinusIcon, SettingsIcon } from '@shared/icons';
+import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, GripVerticalIcon, MinusIcon, SettingsIcon, PanelRightIcon, FolderInputIcon, XIcon, EyeIcon, MinimizeIcon, ChevronUpIcon, ExternalLinkIcon, FolderOpenIcon, RotateCwIcon, GridIcon, LayersIcon, LinkIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { FolderBrowserToolbarAction } from './FolderBrowserToolbarAction';
 import {
@@ -1261,7 +1261,7 @@ export const FolderNode = memo(function FolderNode({
             }}
           />
           <button type="button" className="fl-rf-folder-stack-hint" onClick={handleSideExpand}>
-            在右侧浏览 ({countForStack})
+            <PanelRightIcon size={13} aria-hidden="true" />在右侧浏览 ({countForStack})
           </button>
         </div>
       );
@@ -1507,6 +1507,7 @@ export const FolderNode = memo(function FolderNode({
                   actions.openFolderRuleModal(item.sourcePath!, item.title);
                 }}
               >
+                <SettingsIcon className="fl-folder-compact-glyph" size={10} aria-hidden="true" />
                 {intelView.policy === 'ignore'
                   ? `${intelView.stageLabel}·不推断`
                   : intelView.stage === 'production' || intelView.stage === 'order' ? intelView.stageLabel + '文件' : intelView.stageLabel}
@@ -1523,7 +1524,7 @@ export const FolderNode = memo(function FolderNode({
                   actions.openLineagePanel(intelView.folderRelPath);
                 }}
               >
-                {intelView.crossDirPairCount}对
+                <LinkIcon className="fl-folder-compact-glyph" size={10} aria-hidden="true" />{intelView.crossDirPairCount}对
               </button>
             ) : null}
             {totalCount > 0 ? (
@@ -1606,7 +1607,7 @@ export const FolderNode = memo(function FolderNode({
                   />
                   <span className="fl-folder-organize nodrag nopan" onPointerDown={event=>event.stopPropagation()}
                     onMouseDown={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}>
-                    <select className="fl-folder-organize-select" aria-label="版本显示" data-folder-version-display={item.id}
+                    <LayersIcon size={11} aria-hidden="true" /><select className="fl-folder-organize-select" aria-label="版本显示" data-folder-version-display={item.id}
                       title={viewMode!=='grid'||isGrouped?'同框展开仅用于未分组的网格视图；其他排列保留原折叠方式':'版本与相关文件可折叠为一张卡，或在统一边框中分别显示'}
                       value={versionDisplay} disabled={isItemLocked(item)||folderUnavailable||viewMode!=='grid'||isGrouped}
                       onChange={event=>actions.updateItemMetadata(item.id,{[FOLDER_VERSION_DISPLAY_KEY]:event.target.value})}>
@@ -1626,7 +1627,7 @@ export const FolderNode = memo(function FolderNode({
                   onPointerDown={event=>actions.startWorkbenchDrag?.(item,event)}
                   onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();actions.folderWorkbench?.cancelDrag();}}}
                   onClick={event=>{event.stopPropagation();if(event.detail===0&&!workbenchPane)actions.folderWorkbench?.add(item);}}
-                >{workbenchPane?<GripVerticalIcon size={15} />:'入容器'}</button>
+                >{workbenchPane?<GripVerticalIcon size={15} />:<><FolderInputIcon size={11} aria-hidden="true" />入容器</>}</button>
               ):null}
               {workbenchPane ? <WorkbenchPaneMenu id={item.id} title={item.title}
                 nested={Boolean(workbenchPane.parentId)} focused={isFocused}
@@ -1662,7 +1663,7 @@ export const FolderNode = memo(function FolderNode({
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={handleToggleFocus}
               >
-                {isFocused ? '退出' : '聚焦'}
+                {isFocused ? <XIcon size={11} aria-hidden="true" />: <EyeIcon size={11} aria-hidden="true" />}{isFocused ? '退出' : '聚焦'}
               </button>
               </>}
             </div>
@@ -1708,7 +1709,7 @@ export const FolderNode = memo(function FolderNode({
       toolbarActions={
           <>
             <FolderBrowserToolbarAction item={item} selected={selected}/>
-            <select aria-label="显示方式" title="文件夹显示方式" value={viewMode}
+            <label className="fl-rf-icon-field"><GridIcon size={11} aria-hidden="true" /><select aria-label="显示方式" title="文件夹显示方式" value={viewMode}
               className="fl-rf-toolbar-btn nodrag nopan" disabled={isItemLocked(item)}
               onMouseDown={event=>event.stopPropagation()}
               onChange={event=>actions.updateItemMetadata(item.id,{viewMode:event.target.value})}>
@@ -1718,7 +1719,7 @@ export const FolderNode = memo(function FolderNode({
               <option value="equal">等宽</option>
               <option value="masonry">瀑布流</option>
               <option value="free">自由排列</option>
-            </select>
+            </select></label>
             {!workbenchPane?<button
               type="button"
               className="fl-rf-toolbar-btn"
@@ -1727,7 +1728,7 @@ export const FolderNode = memo(function FolderNode({
               onMouseDown={(event) => event.stopPropagation()}
               onClick={handleFitToContent}
             >
-              适应内容大小
+              <MinimizeIcon size={11} aria-hidden="true" />适应内容大小
             </button>:null}
             {isExpandedSubfolder && !workbenchPane ? (
               <button
@@ -1738,7 +1739,7 @@ export const FolderNode = memo(function FolderNode({
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={handleCollapseBranch}
               >
-                收起
+                <ChevronUpIcon size={11} aria-hidden="true" />收起
               </button>
             ) : null}
           </>
@@ -1780,14 +1781,14 @@ export const FolderNode = memo(function FolderNode({
           {!folderUnavailable && grid.selectedSet.size>0 ? <div className="fl-grid-selection nodrag nopan" aria-label="文件选择操作">
             <span aria-live="polite">已选 {grid.selectedSet.size} 项</span>
             {grid.nativeFile&&actions.accessOriginalFile?<><button aria-label="打开原文件" title="使用系统默认应用打开" type="button"
-              onClick={e=>{e.stopPropagation();if(grid.nativeFile)actions.accessOriginalFile?.(item.id,grid.nativeFile,'open');}}>打开</button>
+              onClick={e=>{e.stopPropagation();if(grid.nativeFile)actions.accessOriginalFile?.(item.id,grid.nativeFile,'open');}}><ExternalLinkIcon size={10} aria-hidden="true" />打开</button>
               <button aria-label="在资源管理器中显示" title="在资源管理器中显示位置" type="button"
-              onClick={e=>{e.stopPropagation();if(grid.nativeFile)actions.accessOriginalFile?.(item.id,grid.nativeFile,'reveal');}}>位置</button></>:null}
+              onClick={e=>{e.stopPropagation();if(grid.nativeFile)actions.accessOriginalFile?.(item.id,grid.nativeFile,'reveal');}}><FolderOpenIcon size={10} aria-hidden="true" />位置</button></>:null}
             {grid.nativeFiles.length>0&&grid.nativeFiles.every(physicalFile)&&actions.exportOriginalFile?<button type="button" draggable
               title="按住拖到其他程序，原文件保留在原位置" aria-label="拖出原文件"
               onPointerDown={e=>e.stopPropagation()}
-              onDragStart={e=>{e.preventDefault();e.stopPropagation();actions.exportOriginalFile?.(item.id,grid.nativeFiles);}}>拖出原文件</button>:null}
-            <button type="button" aria-label="清除文件选择" onClick={e=>{e.stopPropagation();grid.clear();}}>清除</button>
+              onDragStart={e=>{e.preventDefault();e.stopPropagation();actions.exportOriginalFile?.(item.id,grid.nativeFiles);}}><ExternalLinkIcon size={10} aria-hidden="true" />拖出原文件</button>:null}
+            <button type="button" aria-label="清除文件选择" onClick={e=>{e.stopPropagation();grid.clear();}}><XIcon size={10} aria-hidden="true" />清除</button>
           </div>:null}
           {folderUnavailable ? <div className="fl-rf-folder-empty nodrag nopan" tabIndex={-1} role="status" data-workbench-path-status={pathStatus??'unavailable'}>
             <span>{pathStatus==='unverified'?'目录路径待确认，已保留原引用':'目录暂不可用，已保留引用'}</span>
@@ -1795,7 +1796,7 @@ export const FolderNode = memo(function FolderNode({
             <button type="button" className="fl-btn nodrag nopan" disabled={retrying}
               onClick={()=>{if(workbenchPane&&workbench){setRetrying(true);void workbench.retryPath(item.id).finally(()=>setRetrying(false));}
                 else actions.updateItemMetadata(item.id,{scanRevision:scanRevision+1});}}>
-              {retrying?'正在检查…':'重新检查路径'}</button>
+              <RotateCwIcon size={13} aria-hidden="true" />{retrying?'正在检查…':'重新检查路径'}</button>
           </div> : mainCount === 0 || previewList.length === 0 ? (
             <div className="fl-rf-folder-empty nodrag nopan" tabIndex={-1}>
               {lazyLoading || loadingFolders ? (
@@ -1838,7 +1839,7 @@ export const FolderNode = memo(function FolderNode({
               onClick={handleSideExpand}
               title="在文件夹内滚动可查看全部内容，或在右侧浏览"
             >
-              {loadingMore
+              <PanelRightIcon size={11} aria-hidden="true" />{loadingMore
                 ? '正在加载更多…'
                 : `当前视野外还有 ${notVisibleCount} 项 · 滚动或在右侧浏览`}
             </button>

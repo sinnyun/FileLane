@@ -1,3 +1,4 @@
+import { TrashIcon } from '@shared/icons';
 import {
   useState,
   useSyncExternalStore,
@@ -303,7 +304,7 @@ export function InspectorPanel({ ctx }: InspectorPanelProps) {
           className="fl-inspector-danger-btn cursor-pointer rounded-md border border-destructive/45 bg-destructive/15 px-2.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/25"
           onClick={() => ctx.emit('intent:remove-items', { ids: model.selectedIds })}
         >
-          删除所选 ({model.count})
+          <TrashIcon size={14} aria-hidden="true" /> 删除所选 ({model.count})
         </button>
       </div>
     );

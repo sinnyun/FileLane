@@ -1,3 +1,4 @@
+import { CopyIcon } from '@shared/icons';
 import type { Context } from 'cordis';
 import type { BranchCommand } from '../types';
 
@@ -5,6 +6,7 @@ export function registerBranchMenu(ctx: Context, branch: BranchCommand) {
   return ctx.ui.registerContextMenuItem({
     id: 'lattice-branch-item',
     label: '复制创建分支',
+    icon: CopyIcon,
     hint: '分支',
     order: 16,
     group: 'edit',

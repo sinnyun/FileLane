@@ -1,3 +1,4 @@
+import { CheckIcon, PencilIcon } from '@shared/icons';
 import { noteContent } from '../../logic/notePreview';
 import { NoteOverviewContext, useNoteOverview } from '../noteOverviewStore';
 import './OverviewNote.css';
@@ -101,7 +102,7 @@ export function NoteNode({ item, selected, lineageRole }: NoteNodeProps) {
           onMouseDown={(event) => event.stopPropagation()}
           onClick={handleToolbarEdit}
         >
-          {editing ? '完成' : '编辑'}
+          {editing ? <CheckIcon size={11} aria-hidden="true" />: <PencilIcon size={11} aria-hidden="true" />}{editing ? '完成' : '编辑'}
         </button>
       }
     >
@@ -135,7 +136,7 @@ export function NoteNode({ item, selected, lineageRole }: NoteNodeProps) {
               }
             }}
           >
-            {editing ? '完成' : '编辑'}
+            {editing ? <CheckIcon size={11} aria-hidden="true" />: <PencilIcon size={11} aria-hidden="true" />}{editing ? '完成' : '编辑'}
           </button>
         </div>
         {editing ? (

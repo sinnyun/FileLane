@@ -1,4 +1,4 @@
-import { ArrowRightIcon, CheckIcon, XIcon } from '@shared/icons';
+import { ArchiveIcon, ArrowRightIcon, CheckIcon, Columns2Icon, FileIcon, FolderIcon, ImageIcon, ChevronDownIcon, ChevronUpIcon, FileTextIcon, FolderKanbanIcon, FolderOpenIcon, LayersIcon, LinkIcon, NetworkIcon, PencilIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { getProjectIntelligenceLike } from '../logic/intelMerge';
 import { ObjectLinks } from './ObjectLinks';
@@ -40,13 +40,15 @@ const KIND_LABELS: Record<CanvasItemKind, string> = {
   archive: 'ZIP',
 };
 
-function NodeKindIcon({ kind }: { kind: CanvasItemKind; size?: number }) {
+function NodeKindIcon({ kind, size = 14 }: { kind: CanvasItemKind; size?: number }) {
+  const Icon = { image: ImageIcon, file: FileIcon, folder: FolderIcon, group: FolderKanbanIcon, note: FileTextIcon, archive: ArchiveIcon }[kind] ?? FileIcon;
   return (
     <span
       className="fl-bl-kind-badge"
       aria-hidden="true"
       style={{ fontSize: 9, fontWeight: 700, opacity: 0.78 }}
     >
+      <Icon size={size} aria-hidden="true" />
       {KIND_LABELS[kind] ?? 'ITEM'}
     </span>
   );
@@ -286,7 +288,7 @@ export function BottomLineagePanel({
             className="fl-rf-lineage-mini-btn"
             onClick={() => onLocateItem(node.id)}
             title="在主画布定位并居中"
-          >
+          ><SearchIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             定位
           </button>
           {!isCenter ? (
@@ -295,7 +297,7 @@ export function BottomLineagePanel({
               className="fl-rf-lineage-mini-btn"
               onClick={() => onPinCenter(node.id)}
               title="将此节点设为关联中心并固定"
-            >
+            ><PinIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               设中心
             </button>
           ) : null}
@@ -309,7 +311,7 @@ export function BottomLineagePanel({
               }
               onClick={() => handleToggleBranch(node.id)}
               title={node.isExpanded ? '收起下一跳分支' : '继续展开下一跳关联'}
-            >
+            >{node.isExpanded ? <ChevronUpIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <ChevronDownIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
               {node.isExpanded ? '收起分支' : '+ 展开'}
             </button>
           ) : null}
@@ -319,7 +321,7 @@ export function BottomLineagePanel({
             disabled={isCompared}
             onClick={() => onAddCompare(node.id)}
             title="加入临时对照区（不会创建正式关系）"
-          >
+          ><Columns2Icon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             {isCompared ? '已对照' : '对照'}
           </button>
         </div>
@@ -350,7 +352,7 @@ export function BottomLineagePanel({
               aria-selected={mode === 'chain'}
               className={mode === 'chain' ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
               onClick={() => setMode('chain')}
-            >
+            ><NetworkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               查看上下游
             </button>
             <button
@@ -359,11 +361,11 @@ export function BottomLineagePanel({
               aria-selected={mode === 'pairs'}
               className={mode === 'pairs' ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
               onClick={() => setMode('pairs')}
-            >
+            ><FolderKanbanIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               目录配对 ({scopedPairs?.length ?? pairGroups.length})
             </button>
-            {materialDetails && <button type="button" role="tab" aria-selected={mode==='materials'} className="fl-rf-quick-pill" onClick={()=>setMode('materials')}>物料详情</button>}
-            {ctx && <button type="button" role="tab"  aria-selected={mode === 'objects'} className="fl-rf-quick-pill" onClick={()=>setMode('objects')}>文件关系</button>}
+            {materialDetails && <button type="button" role="tab" aria-selected={mode==='materials'} className="fl-rf-quick-pill" onClick={()=>setMode('materials')}><FileTextIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />物料详情</button>}
+            {ctx && <button type="button" role="tab"  aria-selected={mode === 'objects'} className="fl-rf-quick-pill" onClick={()=>setMode('objects')}><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />文件关系</button>}
           </div>
           <MiddleEllipsis className="fl-rf-bottom-lineage-center" text={centerItem ? `中心：${centerItem.title}` : '未选择对象'} title={centerItem?.title ?? '未选择对象'}/>
           <button
@@ -378,7 +380,7 @@ export function BottomLineagePanel({
               }
             }}
             title={pinnedCenterId ? '取消固定，恢复跟随当前选区' : '固定当前对象为中心'}
-          >
+          >{pinnedCenterId ? <PinIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <PinOffIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
             {pinnedCenterId ? '已固定' : '跟随选区'}
           </button>
           <button
@@ -386,7 +388,7 @@ export function BottomLineagePanel({
             className={showStructural ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
             onClick={() => setShowStructural((v) => !v)}
             title="切换是否显示目录包含等结构线"
-          >
+          ><NetworkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             结构线{!showStructural && snapshot.hiddenStructuralCount > 0 ? ` (隐藏 ${snapshot.hiddenStructuralCount})` : ''}
           </button>
           <button
@@ -394,7 +396,7 @@ export function BottomLineagePanel({
             className={expandAll ? 'fl-rf-quick-pill is-active' : 'fl-rf-quick-pill'}
             onClick={() => setExpandAll((v) => !v)}
             title="在展开全部上下游关联链与仅看一跳之间切换"
-          >
+          >{expandAll ? <LayersIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
             {expandAll ? '全链展开' : '仅看一跳'}
           </button>
         </div>
@@ -411,7 +413,7 @@ export function BottomLineagePanel({
               disabled={compareIds.includes(followedId)}
               onClick={() => onAddCompare(followedId)}
               title="将当前选中节点加入下方临时对照区（不写回主图关系）"
-            >
+            ><PlusIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
               + 临时对照
             </button>
           ) : null}
@@ -420,7 +422,7 @@ export function BottomLineagePanel({
             className="fl-rf-quick-pill"
             onClick={onClose}
             aria-label="关闭关联面板"
-          >
+          ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
             关闭
           </button>
         </div>
@@ -429,7 +431,7 @@ export function BottomLineagePanel({
       <div className="fl-rf-bottom-lineage-body">
         {mode==='materials' ? <div style={{padding:12,overflow:'auto',width:'100%'}}>{materialDetails??'请先开启项目分析'}</div> : mode==='pairs' && scopedPairs ? <div style={{padding:16,overflow:'auto',height:'100%'}}>
           <strong>{pairFolder || '根目录'} · 分析配对 {scopedPairs.reduce((n,g)=>n+g.count,0)}</strong>
-          <button className="fl-rf-quick-pill" onClick={()=>setScoped(false)}>查看全部目录</button>
+          <button className="fl-rf-quick-pill" onClick={()=>setScoped(false)}><FolderOpenIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />查看全部目录</button>
           {scopedPairs.flatMap(g=>g.pairs.map((edge,index)=><div key={JSON.stringify([g.sourceFolder,g.targetFolder,index])}>
             {edge.sourceRelPath} → {edge.targetRelPath} · {edge.evidence}
           </div>))}
@@ -518,7 +520,7 @@ export function BottomLineagePanel({
                               <span className="fl-rf-lineage-edge-names">
                                 <MiddleEllipsis className="fl-rf-relation-filename" text={src?.title ?? edge.sourceId}/> → <MiddleEllipsis className="fl-rf-relation-filename" text={dst?.title ?? edge.targetId}/>
                               </span>
-                               {edge.id.startsWith('object-link:') ? <button className="fl-rf-lineage-mini-btn" onClick={()=>setMode('objects')}>{edge.label} · 文件关系</button> : intelMeta ? (
+                               {edge.id.startsWith('object-link:') ? <button className="fl-rf-lineage-mini-btn" onClick={()=>setMode('objects')}><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />{edge.label} · 文件关系</button> : intelMeta ? (
                                 <>
                                   <span style={{ fontSize: 10, opacity: 0.72 }}>
                                     {isInferred ? '推断' : '已确认'}
@@ -558,7 +560,7 @@ export function BottomLineagePanel({
                                 </>
                               ) : (
                                 <>
-                                  <select
+                                  <span className="inline-flex items-center"><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /><select
                                     className="fl-rf-lineage-kind-select"
                                     value={edge.kind}
                                     aria-label="关系类型"
@@ -573,7 +575,7 @@ export function BottomLineagePanel({
                                         {k}
                                       </option>
                                     ))}
-                                  </select>
+                                  </select></span>
                                   {isEditing ? (
                                     <input
                                       type="text"
@@ -597,7 +599,7 @@ export function BottomLineagePanel({
                                       className="fl-rf-lineage-mini-btn"
                                       onClick={() => beginEditRelation(edge.id, edge.label)}
                                       title="编辑连线备注"
-                                    >
+                                    ><PencilIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                                       {edge.label || '备注'}
                                     </button>
                                   )}
@@ -625,7 +627,7 @@ export function BottomLineagePanel({
                   <div className="fl-rf-lineage-compare-head">
                     <span>临时对照区 · 无业务边 ({compareItems.length})</span>
                     {activeCenterId ? (
-                      <label className="fl-rf-lineage-promote-kind">
+                      <label className="fl-rf-lineage-promote-kind"><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                         <span>转正类型</span>
                         <select
                           className="fl-rf-lineage-kind-select"
@@ -654,7 +656,7 @@ export function BottomLineagePanel({
                             type="button"
                             className="fl-rf-lineage-mini-btn"
                             onClick={() => onLocateItem(cmp.id)}
-                          >
+                          ><SearchIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                             定位
                           </button>
                           {activeCenterId && activeCenterId !== cmp.id ? (
@@ -666,7 +668,7 @@ export function BottomLineagePanel({
                                 onRemoveCompare(cmp.id);
                               }}
                               title={`从「${centerItem?.title ?? ''}」建立 ${quickLinkKind} 正式关系`}
-                            >
+                            ><LinkIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                               建关系
                             </button>
                           ) : null}
@@ -674,7 +676,7 @@ export function BottomLineagePanel({
                             type="button"
                             className="fl-rf-lineage-mini-btn is-danger"
                             onClick={() => onRemoveCompare(cmp.id)}
-                          >
+                          ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                             移除
                           </button>
                         </div>
@@ -703,7 +705,7 @@ export function BottomLineagePanel({
                     }
                     onClick={() => setSelectedPairKey(grp.key)}
                   >
-                    <span className="fl-rf-dirpair-filenames">
+                    <span className="fl-rf-dirpair-filenames"><FolderKanbanIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
                       <MiddleEllipsis className="fl-rf-relation-filename" text={grp.sourceDirLabel}/> → <MiddleEllipsis className="fl-rf-relation-filename" text={grp.targetDirLabel}/>
                     </span>
                     <span className="fl-rf-dirpair-count">{grp.pairs.length}</span>

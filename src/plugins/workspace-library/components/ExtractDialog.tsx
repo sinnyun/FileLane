@@ -1,3 +1,4 @@
+import { EyeIcon, FileTextIcon, MinusIcon, SparklesIcon, UndoIcon } from '@shared/icons';
 import { useContext, useState } from 'react';
 import { Host } from './host';
 import { sample, snippets } from '../logic/sample';
@@ -72,7 +73,7 @@ export function ExtractDialog({
         />
       </label>
       <button onClick={() => configure({ ...config, prompt: defaults.prompt, extra: '' })}>
-        恢复默认指令
+        <UndoIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 恢复默认指令
       </button>
       <p>
         默认发送项目名、文件统计、目录采样和封面候选路径。可选加入每个项目最多两份说明文档的文本，共
@@ -80,7 +81,7 @@ export function ExtractDialog({
       </p>
       <div className="lib-row">
         <button disabled={loading} onClick={() => void include()}>
-          加入说明文本
+          <FileTextIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 加入说明文本
         </button>
         <button
           disabled={loading}
@@ -89,13 +90,13 @@ export function ExtractDialog({
             setMessage('');
           }}
         >
-          移除说明文本
+          <MinusIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 移除说明文本
         </button>
       </div>
       <small>{message}</small>
       {targets.map((item, i) => (
         <details key={item.path}>
-          <summary>{item.name} · 查看采样</summary>
+          <summary><EyeIcon size={14} aria-hidden="true" className="lib-action-glyph" /> {item.name} · 查看采样</summary>
           <pre>{inputs[i]}</pre>
         </details>
       ))}
@@ -107,7 +108,7 @@ export function ExtractDialog({
           void store.extract(targets, inputs);
         }}
       >
-        发送并提取 {targets.length} 个项目
+        <SparklesIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 发送并提取 {targets.length} 个项目
       </button>
     </>
   );
