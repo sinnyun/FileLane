@@ -1,80 +1,8 @@
 /* Browser-only chrome; embedded/file pickers keep their original controls. */
-.fl-bw-header-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  height: 30px;
-  width: 100%;
-  min-width: 0;
-  padding-inline: 8px;
-  color: var(--fl-text-muted);
-  background: var(--fl-surface);
-  border: 1px solid var(--fl-border);
-  border-radius: var(--fl-radius-sm);
-}
-.fl-bw-header-search:focus-within {
-  border-color: var(--fl-accent);
-}
-.fl-bw-header-search svg,
-.fl-bw-header-search small {
-  flex: none;
-}
-.fl-bw-header-search input {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  padding: 0;
-  color: var(--fl-text);
-  border: 0;
-  background: transparent;
-  outline: 0;
-  font: inherit;
-  user-select: text;
-}
-.fl-bw-header-search small {
-  font-size: 10px;
-}
 .fl-toolbar-trailing > .fl-bw-fallback-search {
   width: clamp(110px, 18vw, 250px);
 }
-.fl-fb-root .fl-fb-toolbar.fl-fb-toolbar--inline {
-  flex-wrap: nowrap;
-  gap: 2px;
-}
-.fl-fb-toolbar--inline > .fl-command-menu > summary,
-.fl-fb-root .fl-fb-toolbar--inline > .fl-bw-btn,
-.fl-fb-root .fl-fb-addr-trailing .fl-bw-open-project {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 27px;
-  min-width: 0;
-  height: 27px;
-  padding: 0;
-}
-.fl-fb-toolbar--inline > .fl-command-menu > summary > svg:last-child {
-  display: none;
-}
-.fl-fb-addr-trailing .fl-bw-open-project {
-  color: var(--fl-accent);
-}
-@container file-browser (max-width: 400px) {
-  .fl-fb-root .fl-fb-toolbar.fl-fb-toolbar--inline,
-  .fl-fb-root .fl-fb-addr-trailing {
-    gap: 1px;
-  }
-  .fl-fb-toolbar--inline > .fl-command-menu > summary,
-  .fl-fb-root .fl-fb-toolbar--inline > .fl-bw-btn,
-  .fl-fb-root .fl-fb-addr-trailing .fl-bw-open-project {
-    width: 22px;
-  }
-}
-@media (max-width: 920px) {
-  .fl-bw-header-search small {
-    display: none;
-  }
-}
+.fl-fb-addr-trailing .fl-bw-open-project { color: var(--fl-accent); }
 
 /* Activating the other pane can show selection-specific commands during a
    pointerdown. Keep the address row geometrically stable while that happens.

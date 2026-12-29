@@ -39,6 +39,7 @@ import { applyGridOrder, fileKey, physicalFile, readGridOrder } from '../../logi
 import { WorkbenchPaneMenu } from './WorkbenchPaneMenu';
 import { FolderGridSizeSlider } from './FolderGridSizeSlider';
 import { FolderOrganizeControls } from './FolderOrganizeControls';
+import { trackFolderDisplayDisclosure, closeFolderDisplayDisclosure } from '../folderDisplayDisclosure';
 import { VersionFrameGrid } from './VersionFrameGrid';
 import { FOLDER_VERSION_DISPLAY_KEY, readFolderVersionDisplay, versionBlocks, versionMembership } from '../../logic/folderVersionDisplay';
 import { FOLDER_GRID_SIZE_KEY, readFolderGridSize, folderGridMetrics } from '../../logic/folderGridSize';
@@ -249,18 +250,11 @@ export const FolderNode = memo(function FolderNode({
     const close=(event:Event)=>{
       if(event.target instanceof Node&&!disclosure.contains(event.target))disclosure.open=false;
     };
-    const escape=(event:KeyboardEvent)=>{
-      if(event.key!=='Escape'||!disclosure.open)return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      disclosure.open=false;
-      disclosure.querySelector('summary')?.focus({preventScroll:true});
-    };
+    const untrack=trackFolderDisplayDisclosure(disclosure);
     window.addEventListener('pointerdown',close,true);
-    window.addEventListener('keydown',escape,true);
     return ()=>{
+      untrack();
       window.removeEventListener('pointerdown',close,true);
-      window.removeEventListener('keydown',escape,true);
     };
   },[displayOpen]);
 
@@ -1576,8 +1570,7 @@ export const FolderNode = memo(function FolderNode({
                   if (event.key !== 'Escape' || !event.currentTarget.open) return;
                   event.preventDefault();
                   event.stopPropagation();
-                  event.currentTarget.open = false;
-                  event.currentTarget.querySelector('summary')?.focus();
+                  closeFolderDisplayDisclosure(event.currentTarget);
                 }}
                 onKeyDown={event => event.stopPropagation()}
               >

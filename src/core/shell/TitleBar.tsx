@@ -6,6 +6,7 @@ import {
   InfoIcon,
   MinusIcon,
   SquareIcon,
+  SearchIcon,
   XIcon,
 } from '@shared/icons';
 import type { FrontendKernel } from '../kernel/kernel';
@@ -64,6 +65,13 @@ export function TitleBar({
   const actions = useSyncExternalStore(
     (cb) => kernel?.ui.subscribe(cb) ?? (() => {}),
     () => kernel?.ui.getSnapshot().titleActions,
+  );
+  const globalSearchAvailable = useSyncExternalStore(
+    (cb) => kernel?.ui.subscribe(cb) ?? (() => {}),
+    () =>
+      Boolean(
+        kernel?.ui.getSnapshot().commands.some((command) => command.id === 'photowall-search'),
+      ),
   );
   const [selected, setSelected] = useState<(typeof workspaces)[number]>('浏览');
   const [maximized, setMaximized] = useState(false);
@@ -165,7 +173,24 @@ export function TitleBar({
           })}
         </div>
         <div className="fl-titlebar-end" data-tauri-drag-region>
-          <div className="fl-titlebar-search-slot" ref={searchHostRef} />
+          <div className="fl-titlebar-search-box">
+            <div className="fl-titlebar-search-slot" ref={searchHostRef} />
+            <button
+              type="button"
+              className="fl-titlebar-global-search"
+              aria-label="全局搜索"
+              title={globalSearchAvailable ? '全局搜索 (Ctrl+K / Alt+Space)' : '全局搜索插件未启用'}
+              disabled={!globalSearchAvailable}
+              onClick={() => kernel?.ui.executeCommand('photowall-search')}
+            >
+              <SearchIcon size={15} />
+              <span className="fl-titlebar-global-label">全局搜索</span>
+              <span className="fl-titlebar-global-short" aria-hidden="true">
+                全局
+              </span>
+              <kbd aria-hidden="true">Ctrl+K</kbd>
+            </button>
+          </div>
           {appWindow && (
             <div className="fl-window-controls">
               <button

@@ -1,4 +1,6 @@
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LayoutGridIcon, SearchIcon } from '@shared/icons';
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LayoutGridIcon } from '@shared/icons';
+import { createPortal } from 'react-dom';
+import { FileBrowserSearchField } from './FileBrowserSearchField';
 import { CommandMenu } from '../../shell/WorkspaceControls';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
@@ -139,6 +141,9 @@ export function FileBrowserView({
   onQueryChange,
   searchPlaceholder = '搜索文件、文件夹…',
   showSearchInput = true,
+  searchHost,
+  searchTestId,
+  searchScopeLabel,
   zoom: controlledZoom,
   onZoomChange,
   middleFileNames = true,
@@ -519,11 +524,6 @@ export function FileBrowserView({
       return;
     }
 
-    if (event.key === 'Escape' && target===searchInputRef.current && query) {
-      event.preventDefault();
-      setQuery('');
-      return;
-    }
     if (isEditable || target?.closest('.fl-command-menu')) {
       return;
     }
@@ -885,22 +885,14 @@ export function FileBrowserView({
   const isGrouped = groupBy !== 'none' && groupBy !== 'browse';
   let remaining = limit;
   const inlineToolbar = toolbarInAddressBar && Boolean(navigation);
+  const searchField = showToolbar && showSearchInput ? (
+    <FileBrowserSearchField inputRef={searchInputRef} query={query} onChange={setQuery}
+      placeholder={searchPlaceholder} inTitleBar={Boolean(searchHost)}
+      testId={searchHost ? searchTestId : undefined} scopeLabel={searchScopeLabel} />
+  ) : null;
   const toolbarControls = showToolbar ? (
         <div className={inlineToolbar ? "fl-fb-toolbar fl-fb-toolbar--inline" : "fl-fb-toolbar"}>
-          {showSearchInput ? (
-            <div className="fl-fb-search-field">
-              <SearchIcon size={14} />
-              <input
-                ref={searchInputRef}
-                type="search"
-                className="fl-fb-search"
-                aria-label={searchPlaceholder}
-                placeholder={searchPlaceholder}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-          ) : null}
+          {!searchHost && !inlineToolbar && searchField}
 
           <CommandMenu
             popover
@@ -1040,6 +1032,7 @@ export function FileBrowserView({
         trailingSlot={inlineToolbar ? <>{navigation.trailingSlot}{toolbarControls}</> : navigation.trailingSlot}
       /> : null}
 
+      {searchHost ? createPortal(searchField, searchHost) : inlineToolbar && searchField}
       {!inlineToolbar && toolbarControls}
 
       {filterSlot ? <div className="fl-fb-filterbar">{filterSlot}</div> : null}

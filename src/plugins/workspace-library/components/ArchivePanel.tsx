@@ -819,8 +819,8 @@ export function useArchive(
     const syncedCount = delta?.clean.length ?? 0;
 
     return (
-      <section className="archive-panel">
-        <div className="lib-row">
+      <section className="archive-panel lib-inspector-card" aria-label="归档仓">
+        <div className="lib-inspector-heading lib-inspector-archive-heading">
           <strong>归档仓 · ZPAQ</strong>
           {p.archive && (
             <small>
@@ -855,8 +855,10 @@ export function useArchive(
 
         {p.archive ? (
           <>
-            <small>{p.archive}</small>
-            <small>
+            <div className="lib-inspector-archive-meta">
+              <small>归档文件</small>
+              <small title={p.archive}><MiddleEllipsis text={p.archive}/></small>
+              <small>
               {size(bytes)}
               {original > 0
                 ? ' · 节省 ' + Math.max(0, Math.round(100 * (1 - bytes / original))) + '%'
@@ -864,7 +866,8 @@ export function useArchive(
               {archive?.verifiedAt
                 ? ' · 校验于 ' + new Date(archive.verifiedAt).toLocaleString()
                 : ''}
-            </small>
+              </small>
+            </div>
 
             <div
               className={
@@ -909,6 +912,8 @@ export function useArchive(
               </>}
             </div>
 
+            <div className="lib-inspector-subsection" aria-label="同步与归档状态">
+              <h4>同步与归档状态</h4>
             {delta && (pendingCommitCount || syncedCount || delta.missing || delta.removed?.length ? (
               <div className="lib-state-box">
                 {delta.missing && (
@@ -946,7 +951,7 @@ export function useArchive(
               <small>本地变更 0 项 · 已同步副本 0 项</small>
             ))}
 
-            <div className="lib-row">
+            <div className="lib-inspector-actions">
               <button
                 disabled={store.busy || running}
                 onClick={() => void store.update([p], true)}
@@ -967,26 +972,30 @@ export function useArchive(
                 当前没有新增或修改的文件，无需提交新版本；{syncedCount} 个未修改副本可直接「释放本地空间」。
               </small>
             )}
+            </div>
             {!activeMount && (
-              <div className="lib-row">
+              <div className="lib-inspector-subsection" aria-label="挂载与历史版本">
+                <h4>挂载与历史版本</h4>
+                <div className="lib-inspector-actions">
                 {button('mount', [p])}
                 {button('history', [p])}
+                </div>
               </div>
             )}
 
             {/* 3. 检出与退出归档区 */}
-            <details className="lib-maint-details">
+            <details className="lib-maint-details lib-inspector-subsection">
               <summary>检出与退出归档</summary>
-              <div className="lib-row">
+              <div className="lib-inspector-actions">
                 {button('restore', [p])}
                 {button('unpack', [p], undefined, 'danger')}
               </div>
             </details>
 
             {/* 4. 维护与迁移折叠区 */}
-            <details className="lib-maint-details">
+            <details className="lib-maint-details lib-inspector-subsection">
               <summary>维护、校验与旧数据迁移</summary>
-              <div className="lib-row" style={{ marginTop: 6 }}>
+              <div className="lib-inspector-actions">
                 {button('verify', [p])}
                 {button('reconcile', [p])}
                 {button('export', [p])}

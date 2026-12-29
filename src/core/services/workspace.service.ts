@@ -3,6 +3,8 @@ import { Service, type Context } from 'cordis';
 
 export interface WorkspaceComponentProps {
   ctx: Context;
+  /** Optional shared title-bar search mount; standalone workspaces may use their local input. */
+  searchHost?: HTMLElement | null;
 }
 
 export interface WorkspaceEngineDef {

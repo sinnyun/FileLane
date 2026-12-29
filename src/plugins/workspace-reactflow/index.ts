@@ -2,6 +2,7 @@ import { ProjectCanvasCommandHost } from '@core/shell/ProjectCanvasCommands';
 import {isSystemQuickLookItem,openQuickLook,openSystemQuickLook} from '@core/services/quickLook';
 import { createElement } from 'react';
 import { EdgeAppearanceToolbar } from './components/EdgeAppearanceToolbar';
+import { closeOpenFolderDisplay, hasOpenFolderDisplay } from './components/folderDisplayDisclosure';
 import {canvasSettings} from './settings';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { ReactFlowWorkspace } from './components/ReactFlowWorkspace';
@@ -50,6 +51,13 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
         render: () => createElement(EdgeAppearanceToolbar, { ctx }),
       });
 
+      const disposeFolderDisplayEscape = ctx.ui.registerCommand({
+        id: 'reactflow.folder-display-escape',
+        label: '关闭文件夹排列与显示',
+        matches: event => event.key === 'Escape' && !event.repeat && hasOpenFolderDisplay(),
+        execute: closeOpenFolderDisplay,
+      });
+
       const disposeQuickLook = ctx.ui.registerContextMenuItem({
         id: 'rf-node-quicklook',
         label: '快速预览',
@@ -96,6 +104,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
 
       return () => {
         disposeExpandArchive();
+        disposeFolderDisplayEscape();
         disposeQuickLook();
         disposeInternalLook();
         disposeEdgeAppearance();

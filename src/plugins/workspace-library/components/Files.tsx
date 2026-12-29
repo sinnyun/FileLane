@@ -1,3 +1,4 @@
+import { LayersIcon } from '@shared/icons';
 import { CommandMenu } from '@core/shell/WorkspaceControls';
 import { useCallback, useContext, useMemo, useState } from 'react';
 import {
@@ -49,6 +50,7 @@ function isDirItemRaw(raw: unknown): raw is DirItemRaw {
 
 export function Files({
   p,
+  searchHost,
   select,
   selected,
   save,
@@ -58,6 +60,7 @@ export function Files({
   onCheckoutFolder,
 }: {
   p: Project;
+  searchHost?: HTMLElement | null;
   selected?: Entry;
   select: (f?: Entry) => void;
   save: (patch: Partial<Project>) => void;
@@ -251,7 +254,10 @@ export function Files({
   const filters = (
     <CommandMenu
       popover
-      label={<span>{active?.name || (filterCount ? `筛选 · ${filterCount}` : '筛选与集合')}</span>}
+      label={<span className="fl-lib-toolbar-icon"><LayersIcon size={15} />
+        <span className="fl-lib-accessible-label">{active?.name || (filterCount ? `筛选 · ${filterCount}` : '筛选与集合')}</span>
+        {(active || filterCount > 0) && <i aria-hidden="true" />}
+      </span>}
       name={['筛选与集合', active?.name, categoryLabel, tag].filter(Boolean).join('，')}
     >
       <div className="lib-file-filters">
@@ -349,6 +355,10 @@ export function Files({
       bridge={kernel.bridge}
       marqueeEnabled
       blankDoubleClickUp
+      toolbarInAddressBar
+      searchHost={searchHost}
+      searchTestId="library-title-search"
+      searchScopeLabel="当前项目"
       toolbarTrailingSlot={filters}
       subHeaderSlot={
         selectedIds.size > 1 ? (

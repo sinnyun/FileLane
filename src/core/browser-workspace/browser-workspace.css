@@ -828,21 +828,6 @@
 }
 
 /* ── Right Preview Panel ── */
-.fl-bw-pane .fl-fb-group-title-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 8px;
-}
-
-.fl-bw-pane section + section > .fl-fb-group-title-row::after {
-  content: '';
-  flex: 1 1 0;
-  min-width: 0;
-  border-top: 1px dashed var(--fl-border-strong);
-  pointer-events: none;
-}
-
 .fl-bw-preview {
   width: clamp(220px, 19vw, 300px);
   flex-shrink: 0;

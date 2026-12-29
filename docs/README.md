@@ -21,10 +21,13 @@
 
 - [通用浮动面板](FLOATING_PANELS.md)：0.1.3 之后的新底座、设置及真实文件夹聚焦面板接入，记录操作、持久化、模态、关闭保护、最简开发示例和推荐迁移顺序。本条不属于上方已发布 0.1.3 的功能基线，也不表示其它推荐面板已经迁移。
 
+- [三个工作空间布局与共享文件浏览](WORKSPACE_CHROME.md)：12-30 标注改版，记录浏览、项目画布、项目库的新布局，以及共享 SearchField、地址与工具栏、全局搜索和专用宿主职责。属于本地开发阶段，不代表已经发布；复测使用隔离真实 Chromium。
+
 ## 验收结果与原始证据（按阶段，不等于现行操作规范）
 
 | 阶段 | 验收记录 / 原始证据 |
 | --- | --- |
+| 12-30 工作空间标注改版（未发布） | [共享布局与边界](WORKSPACE_CHROME.md) · [浏览验收](browser-markup-evidence/README.md) · [项目画布验收](project-markup-evidence/README.md) · [项目库验收](library-markup-evidence/README.md) |
 | 0.1.3 管理员启动、工作台几何、滚轮、框选、文件名省略、版本同框、聚焦联动和系统 QuickLook | [完整验收](ADMIN_WORKBENCH_INTERACTION_ACCEPTANCE.md)；[管理员截图](admin-mode-evidence/) · [几何截图](workbench-geometry-evidence/) · [框选截图](file-marquee-evidence/) · [省略截图](filename-ellipsis-evidence/) · [版本截图](version-group-evidence/) · [聚焦浏览截图](folder-focus-browser-evidence/) |
 | 0.1.3 项目库防删锁、云路径和管理员操作 | [防删锁验收](PROJECT_LIBRARY_LOCK_ACCEPTANCE.md) · [隔离截图](project-library-lock-evidence/) |
 | 12-28/29 早期工作台及焦点区阶段 | [工作台](folder-workbench-evidence/README.md) · [焦点区](folder-focus-evidence/README.md) · [扩展工作台](folder-workbench-expanded-evidence/README.md) · [浏览外联、连线、轮路由旧阶段](canvas-browser-reference-evidence/README.md) |

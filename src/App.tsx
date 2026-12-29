@@ -178,7 +178,7 @@ export function App() {
       />
     ),
     library: LibraryWorkspace ? (
-      createElement(LibraryWorkspace, { ctx: kernel.ctx })
+      createElement(LibraryWorkspace, { ctx: kernel.ctx, searchHost: activeWorkspace === 'library' ? browserSearchHost : null })
     ) : (
       <p>请在插件管理中启用项目库。</p>
     ),

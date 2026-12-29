@@ -427,6 +427,21 @@
   background: color-mix(in srgb, var(--fl-accent) 6%, transparent);
 }
 
+.fl-fb-root .fl-fb-group-title-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+
+.fl-fb-root section + section > .fl-fb-group-title-row::after {
+  content: '';
+  flex: 1 1 0;
+  min-width: 0;
+  border-top: 1px dashed var(--fl-border-strong);
+  pointer-events: none;
+}
+
 .fl-fb-root .fl-fb-group-heading {
   display: inline-flex;
   align-items: center;
@@ -1065,3 +1080,28 @@
 @container file-browser (max-width: 220px) {
   .fl-fb-details-table tr > :nth-child(4) { display: none; }
 }
+
+/* Compact address-row actions are shared by Browse, Project Library and any
+   future FileBrowserView host using toolbarInAddressBar. */
+.fl-fb-root .fl-fb-toolbar.fl-fb-toolbar--inline { flex-wrap: nowrap; gap: 2px; }
+.fl-fb-toolbar--inline > .fl-command-menu > summary,
+.fl-fb-root .fl-fb-toolbar--inline > button,
+.fl-fb-root .fl-fb-addr-trailing .fl-fb-icon-btn {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:27px; min-width:0; height:27px; padding:0;
+}
+.fl-fb-toolbar--inline > .fl-command-menu > summary > svg:last-child { display:none; }
+@container file-browser (max-width:400px) {
+  .fl-fb-root .fl-fb-toolbar.fl-fb-toolbar--inline,
+  .fl-fb-root .fl-fb-addr-trailing { gap:1px; }
+  .fl-fb-toolbar--inline > .fl-command-menu > summary,
+  .fl-fb-root .fl-fb-toolbar--inline > button,
+  .fl-fb-root .fl-fb-addr-trailing .fl-fb-icon-btn { width:22px; }
+}
+.fl-fb-title-search { display:flex; align-items:center; gap:6px; box-sizing:border-box; height:30px; width:100%; min-width:0; padding-inline:8px; color:var(--fl-text-muted); background:var(--fl-surface); border:1px solid var(--fl-border); border-radius:var(--fl-radius-sm); }
+.fl-fb-title-search:focus-within { border-color:var(--fl-accent); }
+.fl-fb-title-search svg,.fl-fb-title-search small { flex:none; }
+.fl-fb-title-search input { flex:1; min-width:0; width:100%; padding:0; color:var(--fl-text); border:0; background:transparent; outline:0; font:inherit; user-select:text; }
+.fl-fb-title-search small { font-size:10px; }
+
+@media(max-width:1100px){.fl-fb-title-search small{display:none;}}

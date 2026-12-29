@@ -1,4 +1,5 @@
-import { FolderKanbanIcon, SearchIcon } from '@shared/icons';
+import { FolderKanbanIcon } from '@shared/icons';
+import { FileBrowserSearchField } from '../../file-browser/components/FileBrowserSearchField';
 import type { Ref } from 'react';
 import type { ProjectRecord } from '../../shell/projectStore';
 
@@ -24,26 +25,17 @@ export function BrowserHeaderSearch({
         ? '左窗格'
         : '当前目录';
   return (
-    <label className="fl-bw-header-search" title={`搜索${scope} (Ctrl+F)`}>
-      <SearchIcon size={15} />
-      <input
-        ref={inputRef}
-        type="search"
-        data-testid="browse-title-search"
-        placeholder={hint}
-        aria-label={`搜索${scope}`}
-        value={query}
-        onChange={(e) => onChange(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && query) {
-            e.preventDefault();
-            e.stopPropagation();
-            onChange('');
-          }
-        }}
-      />
-      {pane && <small aria-hidden="true">{scope}</small>}
-    </label>
+    <FileBrowserSearchField
+      inputRef={inputRef}
+      query={query}
+      onChange={onChange}
+      inTitleBar
+      placeholder={hint}
+      name={`搜索${scope}`}
+      testId="browse-title-search"
+      scopeLabel={pane ? scope : undefined}
+      title={`搜索${scope} (Ctrl+F)`}
+    />
   );
 }
 

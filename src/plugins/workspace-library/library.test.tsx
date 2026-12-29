@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { get, set } from 'idb-keyval';
 import { FrontendKernel } from '@core/kernel';
@@ -176,7 +176,16 @@ it('requires confirmation before launching a pack job and keeps sources by defau
   kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, archiveMock);
   render(<LibraryWorkspace ctx={kernel.ctx} />);
   fireEvent.click(await screen.findByText('项目甲'));
-  fireEvent.click(screen.getByRole('button', { name: '归档' }));
+  const overview = screen.getByRole('region', { name: '项目概览' });
+  expect(within(overview).getByRole('heading', { name: '项目甲' })).toBeInTheDocument();
+  expect(within(overview).getByRole('button', { name: '在画布打开' })).toBeInTheDocument();
+  const archive = screen.getByRole('region', { name: '归档仓' });
+  const index = screen.getByRole('region', { name: '索引与缩略图' });
+  expect(within(index).getByRole('button', { name: '增量更新' })).toBeInTheDocument();
+  expect(within(index).getByRole('button', { name: '查看缩略图并补图' })).toBeInTheDocument();
+  expect(screen.getByText('项目资料与标签').closest('details')).not.toHaveAttribute('open');
+  expect(screen.getByText('AI 提取与记录').closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(within(archive).getByRole('button', { name: '归档' }));
   expect(screen.getByText(/校验后保留原文件/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '取消' }));
   expect(archiveMock).not.toHaveBeenCalled();

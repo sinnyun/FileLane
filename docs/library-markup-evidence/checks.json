@@ -1,0 +1,24 @@
+[
+  {
+    "check": "library commands on left, keyboard-accessible address sort/view, global header search and task log"
+  },
+  {
+    "check": "real image decoding for known project cover; explicit nonbroken fallback for missing cover"
+  },
+  {
+    "check": "title search filters actual current-project files; type/folder groups have dashed separators"
+  },
+  {
+    "check": "archive inspector hierarchy; locked, partial, unknown and unarchived; actions reachable without executing them"
+  },
+  {
+    "check": "overview cards and all-library files use title search, reset restores results"
+  },
+  {
+    "check": "same titlebar global search opens across all three workspaces, displays synthetic indexed result, Escape preserves workspace"
+  },
+  {
+    "check": "archived/locked, partial, unknown and unarchived states; actions reachable without executing writes; narrow header",
+    "readOnlyArchiveCalls": []
+  }
+]

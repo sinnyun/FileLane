@@ -1,0 +1,55 @@
+/* Project-detail navigation rows use the exact same cached cover as project cards. */
+.fl-library .lib-year-group .lib-project-list-row {
+  display: grid;
+  grid-template-columns: minmax(28px, 50px) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+}
+
+.fl-library .lib-project-cover {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 48px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: min(6px, var(--fl-radius));
+  border: 1px solid var(--fl-border);
+  background: var(--fl-bg);
+  color: var(--fl-text-dim);
+}
+
+.fl-library .lib-project-cover > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.fl-library .lib-project-cover > svg {
+  width: 24px;
+  height: 24px;
+  max-width: 100%;
+}
+
+.fl-library .lib-project-list-row .lib-project-list-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.fl-library .lib-project-list-row .fl-middle-ellipsis {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fl-library .lib-project-list-row .lib-proj-meta-end {
+  align-self: flex-start;
+  margin-left: 0;
+}
+
+.fl-library .lib-project-list-row .lib-proj-meta-end small {
+  font-size: 10.5px;
+}

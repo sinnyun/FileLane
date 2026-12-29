@@ -104,6 +104,10 @@ export interface FileBrowserViewProps {
   onQueryChange?: (query: string) => void;
   searchPlaceholder?: string;
   showSearchInput?: boolean;
+  /** Mount the same controlled search in the window title bar while active. */
+  searchHost?: HTMLElement | null;
+  searchTestId?: string;
+  searchScopeLabel?: string;
 
   zoom?: number;
   onZoomChange?: (zoom: number) => void;

@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArchiveIcon, LockIcon, LockOpenIcon, PlusIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
+import { ArrowLeftIcon, ArchiveIcon, CheckIcon, FileTextIcon, FolderKanbanIcon, LayersIcon, SettingsIcon, LockIcon, LockOpenIcon, PlusIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
 import { CommandMenu, RailToggle } from '@core/shell/WorkspaceControls';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
@@ -44,9 +44,12 @@ import { tryParseQueryExpression } from '../logic/query';
 import { useLibrary } from '../logic/store';
 import { Host } from './host';
 import { Files } from './Files';
+import { ProjectListCover, projectCoverUrls } from './ProjectListCover';
 import './library.css';
+import './library-header.css';
+import './project-inspector.css';
 
-export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
+export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; searchHost?: HTMLElement | null }) {
   const isDesktop = kernel.bridge.isTauri();
   const store = useLibrary(kernel);
   const { libs, patch, setStatus } = store;
@@ -172,12 +175,6 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
   const projectBrowserItems = useMemo<FileBrowserItem[]>(
     () =>
       visible.map((item) => {
-        const coverFile = item.files.find((v) => v.relPath === item.cover);
-        const candidates = thumbnailPaths(
-          item.path,
-          coverFile,
-          item.cover === item.originalCover ? item.coverFile : undefined,
-        );
         return {
           id: item.path,
           name: item.name,
@@ -189,7 +186,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
           category: 'folder',
           itemCount: item.files.length,
           tags: allTags(item),
-          cachedThumbUrls: candidates.map((rel) => kernel.bridge.toAssetUrl(join(item.path, rel))),
+          cachedThumbUrls: projectCoverUrls(item, kernel.bridge),
           raw: item,
         };
       }),
@@ -348,10 +345,22 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     setModal('AI 提取');
   }
   const info = p && (
-    <>
-      <h3>{p.name}</h3>
-      <small className="lib-project-path" title={p.path}><MiddleEllipsis text={p.path} /></small>
-      <div className="lib-row">
+    <div className="lib-project-inspector">
+      <section className="lib-inspector-card lib-inspector-overview" aria-label="项目概览">
+        <div className="lib-inspector-heading">
+          <span>项目概览</span>
+        </div>
+        <h3>{p.name}</h3>
+        <div className="lib-inspector-metrics">
+          <div><small>文件数量</small><b>{p.files.length} 项</b></div>
+          <div><small>文件总容量</small><b>{size(total(p.files))}</b></div>
+        </div>
+        <small>{new Date(p.scanned).toLocaleString()} 更新</small>
+        <div className="lib-inspector-path">
+          <small>项目路径</small>
+          <small className="lib-project-path" title={p.path}><MiddleEllipsis text={p.path} /></small>
+        </div>
+        <div className="lib-inspector-actions">
         <button onClick={() => copy(p.path)}>复制路径</button>
         {!p.path.startsWith('web://') && (
           <>
@@ -364,26 +373,26 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
             <button onClick={() => os(p.path)}>资源管理器</button>
           </>
         )}
-      </div>
+        </div>
+      </section>
       {p.archive &&
         ((p.delta?.added.length ?? 0) > 0 ||
           (p.delta?.modified.length ?? 0) > 0 ||
           (p.markedRemove?.length ?? 0) > 0) && (
-          <div className="lib-tool-card">
+          <section className="lib-inspector-card" aria-label="待提交变更">
+            <div className="lib-inspector-heading"><span>待提交变更</span></div>
             <small>
               暂存变更：+{p.delta?.added.length ?? 0} 新增 · ~{p.delta?.modified.length ?? 0} 修改 ·
               -{p.markedRemove?.length ?? 0} 待移除
             </small>
-            <div className="lib-row">{archive.button('append', [p])}</div>
-          </div>
+            <div className="lib-inspector-actions">{archive.button('append', [p])}</div>
+          </section>
         )}
-      <p>
-        {p.files.length} 个文件 · {size(total(p.files))}
-      </p>
-      <small>{new Date(p.scanned).toLocaleString()} 更新</small>
       {isDesktop && archive.panel(p)}
-      {p.checked && <p className="lib-warn">{p.checked}</p>}
-      <div className="lib-row">
+      <section className="lib-inspector-card" aria-label="索引与缩略图">
+        <div className="lib-inspector-heading"><span>索引与缩略图</span></div>
+        {p.checked && <p className="lib-warn">{p.checked}</p>}
+        <div className="lib-inspector-actions">
         {(!isDesktop || !p.archive) && (
           <button
             disabled={busy}
@@ -400,13 +409,14 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
         >
           增量更新
         </button>
-      </div>
-      {isDesktop && (
-        <button disabled={busy} onClick={() => setModal('查看缩略图并补图')}>
-          查看缩略图并补图
-        </button>
-      )}
-      <details className="lib-info-section">
+        {isDesktop && (
+          <button disabled={busy} onClick={() => setModal('查看缩略图并补图')}>
+            查看缩略图并补图
+          </button>
+        )}
+        </div>
+      </section>
+      <details className="lib-info-section lib-inspector-card">
         <summary>项目资料与标签</summary>
         <div className="lib-info-content">
           <label>
@@ -428,7 +438,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
           <TagField key={p.path} label="项目标签" values={p.tags} save={(v) => save({ tags: v })} />
         </div>
       </details>
-      <details className="lib-info-section">
+      <details className="lib-info-section lib-inspector-card">
         <summary>AI 提取与记录</summary>
         <div className="lib-info-content">
           {p.ai && (
@@ -438,7 +448,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
               <small>{p.ai.tags.join(' / ')}</small>
             </section>
           )}
-          <div className="lib-row">
+          <div className="lib-inspector-actions">
             <button disabled={busy} onClick={() => ai([p])}>
               AI 提取
             </button>
@@ -449,7 +459,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
           </div>
         </div>
       </details>
-    </>
+    </div>
   );
   const fileInfo = p && f && (
     <>
@@ -581,8 +591,16 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
     <Host.Provider value={kernel}>
       <div
         className="fl-library"
+        onKeyDownCapture={(e) => {
+          if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f' ||
+            e.defaultPrevented || (e.target as HTMLElement).closest('[role="dialog"], dialog')) return;
+          const input = searchHost?.querySelector<HTMLInputElement>('input[data-testid="library-title-search"]')
+            ?? e.currentTarget.querySelector<HTMLInputElement>('main input[type="search"]');
+          if (input) { e.preventDefault(); e.stopPropagation(); input.focus(); input.select(); }
+        }}
         onKeyDown={(e) => {
           e.stopPropagation();
+          if (e.defaultPrevented) return;
           if (e.key === 'Escape') {
             if (modal) setModal('');
             else if (f) setFile(undefined);
@@ -641,10 +659,9 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                     <small>{visible.length} 个项目</small>
                   </>
                 )}
-              </div>
-              <div className="fl-lib-cmd-group">
+                <span className="fl-lib-toolbar-separator" aria-hidden="true" />
                 {isDesktop && (
-                  <CommandMenu label="库管理" align="end">
+                  <CommandMenu label="库管理" align="start">
                     <button
                       disabled={busy}
                       onClick={() => {
@@ -723,29 +740,32 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                               const shortDate = datePrefix ? `${datePrefix[2]}/${datePrefix[3]}` : null;
                               return (
                                 <button
-                                  className="lib-link"
+                                  className="lib-link lib-project-list-row"
                                   key={item.path}
                                   title={item.name}
                                   aria-pressed={item === p}
                                   onClick={() => choose(item, true)}
                                 >
-                                  {shortDate && <span className="lib-proj-date">{shortDate}</span>}
-                                  <MiddleEllipsis text={displayTitle} title={item.name} />
-                                  <span className="lib-proj-meta-end">
-                                    {item.checked ? (
-                                      <span className="lib-proj-status-icon is-warn" title={item.checked}>
-                                        <TriangleAlertIcon size={11} />
-                                      </span>
-                                    ) : lockView === 'locked' ? (
-                                      <span className="lib-proj-status-icon is-locked" title="已归档锁定">
-                                        <LockIcon size={11} />
-                                      </span>
-                                    ) : item.archive ? (
-                                      <span className="lib-proj-status-icon" title="已归档">
-                                        <ArchiveIcon size={11} />
-                                      </span>
-                                    ) : null}
-                                    <small>{item.files.length}</small>
+                                  <ProjectListCover ctx={kernel} project={item} />
+                                  <span className="lib-project-list-text">
+                                    {shortDate && <span className="lib-proj-date">{shortDate}</span>}
+                                    <MiddleEllipsis text={displayTitle} title={item.name} />
+                                    <span className="lib-proj-meta-end">
+                                      {item.checked ? (
+                                        <span className="lib-proj-status-icon is-warn" title={item.checked}>
+                                          <TriangleAlertIcon size={11} />
+                                        </span>
+                                      ) : lockView === 'locked' ? (
+                                        <span className="lib-proj-status-icon is-locked" title="已归档锁定">
+                                          <LockIcon size={11} />
+                                        </span>
+                                      ) : item.archive ? (
+                                        <span className="lib-proj-status-icon" title="已归档">
+                                          <ArchiveIcon size={11} />
+                                        </span>
+                                      ) : null}
+                                      <small>{item.files.length}</small>
+                                    </span>
                                   </span>
                                 </button>
                               );
@@ -830,6 +850,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                 <Files
                   key={p.path}
                   p={p}
+                  searchHost={searchHost}
                   selected={f}
                   select={(v) => {
                     setFile(v);
@@ -848,28 +869,32 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                   middleFileNames={false}
                   ctx={kernel}
                   bridge={kernel.bridge}
-                  navigation={current ? {
-                    currentPath: current.path,
+                  toolbarInAddressBar
+                  searchHost={searchHost}
+                  searchTestId="library-title-search"
+                  searchScopeLabel={searchScope === 'files' ? '全库文件' : '项目'}
+                  navigation={{
+                    currentPath: current?.path ?? '',
                     breadcrumbs: libraryBreadcrumbs,
-                    canGoBack: true,
+                    canGoBack: Boolean(current),
                     canGoForward: false,
-                    canGoUp: true,
+                    canGoUp: Boolean(current),
                     editable: false,
                     placeholder: '全部项目',
                     onGoBack: () => switchLibrary(''),
                     onGoForward: () => {},
                     onGoUp: () => switchLibrary(''),
-                    onRefresh: () => {
+                    onRefresh: current ? () => {
                       if (current.web) {
                         setName(current.name);
                         browser.current?.click();
                       } else {
                         void scan(current.path, current.name);
                         }
-                    },
+                    } : undefined,
                     onNavigate: (target) => switchLibrary(target),
                     onCopyPath: copy,
-                  } : undefined}
+                  }}
                   viewMode={viewMode}
                   onViewModeChange={setViewMode}
                   availableViews={['details', 'grid', 'masonry', 'justified', 'list']}
@@ -913,6 +938,11 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                     if (item && !multi) choose(item, true);
                   }}
                   onItemContextMenu={(browserItem) => {
+                    if (searchScope === 'files') {
+                      const pair = browserItem.raw as { project: Project; entry: Entry } | undefined;
+                      if (pair) { choose(pair.project, true); setFile(pair.entry); setInspectorTab('file'); setRight(true); }
+                      return;
+                    }
                     const item = browserItem.raw as Project | undefined;
                     if (!item) return;
                     choose(item);
@@ -922,62 +952,37 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                     <>
                       <button
                         type="button"
+                        className="fl-lib-address-action"
+                        aria-label={searchScope === 'files' ? '搜全库文件' : '搜项目'}
+                        title={searchScope === 'files' ? '搜索范围：全库文件，点击切换至项目' : '搜索范围：项目，点击切换至全库文件'}
                         aria-pressed={searchScope === 'files'}
                         onClick={() =>
                           setSearchScope((prev) => (prev === 'projects' ? 'files' : 'projects'))
                         }
                       >
-                        {searchScope === 'files' ? '搜全库文件' : '搜项目'}
+                        {searchScope === 'files' ? <FileTextIcon size={15} /> : <FolderKanbanIcon size={15} />}
                       </button>
-                      {(selectedTags.length > 0 || query || changed) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedTags([]);
-                            setQuery('');
-                            setChanged(false);
-                          }}
-                        >
-                          清空筛选 {selectedTags.join('·')}
+                      <CommandMenu popover name={['筛选项目', changed ? '仅变更' : '', ...selectedTags].filter(Boolean).join('，')}
+                        label={<span className="fl-lib-toolbar-icon"><LayersIcon size={15} />{(changed || selectedTags.length > 0) && <i aria-hidden="true" />}</span>}>
+                        <button type="button" aria-pressed={changed} onClick={() => setChanged(!changed)}>仅变更</button>
+                        {(selectedTags.length > 0 || query || changed) && (
+                          <button type="button" onClick={() => { setSelectedTags([]); setQuery(''); setChanged(false); }}>
+                            清空筛选 {selectedTags.join('·')}
+                          </button>
+                        )}
+                      </CommandMenu>
+                      <button type="button" className="fl-lib-address-action" aria-label="多选" title="多选项目"
+                        aria-pressed={multi} onClick={() => { setMulti(!multi); setBatch([]); }}>
+                        <CheckIcon size={15} />
+                      </button>
+                      <CommandMenu popover name="整理与维护" label={<SettingsIcon size={15} />} align="end">
+                        <button type="button" disabled={busy || !aiTargets.length} onClick={() => ai(aiTargets)}>
+                          {multi ? '批量 AI 提取' : 'AI 提取未整理项目'}
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        aria-pressed={changed}
-                        onClick={() => setChanged(!changed)}
-                      >
-                        仅变更
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={multi}
-                        onClick={() => {
-                          setMulti(!multi);
-                          setBatch([]);
-                        }}
-                      >
-                        多选
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || !aiTargets.length}
-                        onClick={() => ai(aiTargets)}
-                      >
-                        {multi ? '批量 AI 提取' : 'AI 提取未整理项目'}
-                      </button>
-                      <CommandMenu label="整理与维护" align="end">
-                        <button
-                          type="button"
-                          disabled={visible.length === 0}
-                          onClick={() => setModal('批量表格编辑')}
-                        >
+                        <button type="button" disabled={visible.length === 0} onClick={() => setModal('批量表格编辑')}>
                           批量表格编辑
                         </button>
-                        <button
-                          type="button"
-                          disabled={projects.length === 0}
-                          onClick={() => setModal('健康巡检')}
-                        >
+                        <button type="button" disabled={projects.length === 0} onClick={() => setModal('健康巡检')}>
                           健康巡检
                         </button>
                       </CommandMenu>
@@ -1040,6 +1045,10 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                     ) : undefined
                   }
                   renderItemMeta={(browserItem) => {
+                    if (searchScope === 'files') {
+                      const pair = browserItem.raw as { project: Project; entry: Entry } | undefined;
+                      return pair ? <span className="fl-fb-card-sub">{pair.project.name} · {size(pair.entry.size)}</span> : null;
+                    }
                     const item = browserItem.raw as Project | undefined;
                     if (!item) return null;
                     return (
