@@ -528,3 +528,92 @@ pub struct IntelligenceSnapshot {
     #[serde(default)]
     pub alias_suggestions: Vec<MaterialAliasSuggestion>,
 }
+
+// ── Cross-project Public Archive (assets / scripted CDR templates / palettes) ──
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PublicArchiveKind {
+    Asset,
+    Template,
+    Palette,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TemplateSlotKind {
+    Text,
+    Image,
+    Color,
+    Stroke,
+    Toggle,
+    Size,
+    Frame,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateSlotDescriptor {
+    pub key: String,
+    pub kind: TemplateSlotKind,
+    pub label: String,
+    pub page_index: u32,
+    pub layer_name: String,
+    #[serde(default)]
+    pub default_value: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicArchiveFileMeta {
+    pub ext: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtime_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_count: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicArchiveEntry {
+    pub id: String,
+    pub kind: PublicArchiveKind,
+    pub title: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub source_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_meta: Option<PublicArchiveFileMeta>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_slots: Option<Vec<TemplateSlotDescriptor>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_scanned_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette_colors: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_project: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicArchiveStoreFile {
+    pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_dir: Option<String>,
+    #[serde(default)]
+    pub entries: Vec<PublicArchiveEntry>,
+    pub updated_at: String,
+}

@@ -670,7 +670,8 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerToolbarAction({
           id: `${featureProjectIntelligenceManifest.id}-fold-mode`,
-          label: '精简',
+          label: '智能分析',
+          placement: 'popover',
           order: 35,
           render: () => createElement(FoldModeToolbarButton, { api }),
         }),

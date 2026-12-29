@@ -174,4 +174,34 @@ describe('floating panel common shell',()=>{
     expect(screen.getByText('two body')).toBeTruthy();
     expect(localStorage.getItem(key('two'))).toBeNull();
   });
+  it('supports optional collapse-to-header without losing preferred height',()=>{
+    const k=newKernel();
+    render(
+      <FloatingPanel ctx={k.ctx} panelId="one" ariaLabel="one" mode="modeless" collapsible
+        initialSize={{width:500,height:400}} minSize={{width:280,height:220}}
+        header={<span>one</span>} onClose={()=>{}}>
+        <span>collapsible body</span>
+      </FloatingPanel>
+    );
+    const el=panel('one');
+    expect(el.style.height).toBe('400px');
+    expect(screen.getByText('collapsible body')).toBeTruthy();
+    expect(el.querySelectorAll('[data-floating-panel-resize]').length).toBe(8);
+
+    const toggle=el.querySelector<HTMLButtonElement>('[data-floating-panel-collapse]')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(el.getAttribute('data-floating-panel-collapsed')).toBe('true');
+    expect(el.style.height).toBe('auto');
+    expect(screen.queryByText('collapsible body')).toBeNull();
+    expect(el.querySelectorAll('[data-floating-panel-resize]').length).toBe(0);
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(el.style.height).toBe('400px');
+    expect(screen.getByText('collapsible body')).toBeTruthy();
+    expect(el.querySelectorAll('[data-floating-panel-resize]').length).toBe(8);
+  });
 });

@@ -17,6 +17,7 @@ export const featureAutoLayoutPlugin: FrontendPluginDefinition = {
       const disposers: Array<() => void> = [
         ctx.ui.registerToolbarAction({
           id: 'auto-layout-controls',
+          group: '布局',
           placement: 'popover',
           label: '自动布局',
           order: 60,

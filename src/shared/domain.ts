@@ -357,3 +357,58 @@ export interface IntelligenceSnapshot {
   staleAlerts: StaleAlert[];
   aliasSuggestions?: MaterialAliasSuggestion[];
 }
+
+// ── Cross-project Public Archive (assets / scripted CDR templates / palettes) ──
+
+export type PublicArchiveKind = 'asset' | 'template' | 'palette';
+
+export type TemplateSlotKind =
+  | 'text'
+  | 'image'
+  | 'color'
+  | 'stroke'
+  | 'toggle'
+  | 'size'
+  | 'frame';
+
+export interface TemplateSlotDescriptor {
+  key: string;
+  kind: TemplateSlotKind;
+  label: string;
+  pageIndex: number;
+  layerName: string;
+  defaultValue: string;
+}
+
+export interface PublicArchiveFileMeta {
+  ext: string;
+  sizeBytes?: number;
+  mtimeMs?: number;
+  widthMm?: number;
+  heightMm?: number;
+  pageCount?: number;
+}
+
+export interface PublicArchiveEntry {
+  id: string;
+  kind: PublicArchiveKind;
+  title: string;
+  category: string;
+  tags: string[];
+  sourcePath: string | null;
+  note?: string;
+  fileMeta?: PublicArchiveFileMeta;
+  templateSlots?: TemplateSlotDescriptor[];
+  templateScannedAt?: string;
+  paletteColors?: string[];
+  originProject?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicArchiveStoreFile {
+  version: number;
+  storageDir?: string | null;
+  entries: PublicArchiveEntry[];
+  updatedAt: string;
+}

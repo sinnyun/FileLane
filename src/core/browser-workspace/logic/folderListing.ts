@@ -3,6 +3,18 @@ import { defaultNormalizePath } from '../../file-browser';
 
 export type FolderListingEntry = IndexedEntrySummary & { folderDisplayPath?: string };
 
+export function summarizeListing(entries: readonly IndexedEntrySummary[]) {
+  let folders = 0;
+  let totalBytes = 0;
+  for (const entry of entries) {
+    if (entry.kind === 'folder') folders++;
+    else totalBytes += entry.size;
+  }
+  return { folders, files: entries.length - folders, totalBytes };
+}
+
+export type FolderSummary = ReturnType<typeof summarizeListing>;
+
 type ChildrenPage = { entries: IndexedEntrySummary[]; totalCount: number };
 
 /** Collect entries with their parent folders for the shared folder-group view. */

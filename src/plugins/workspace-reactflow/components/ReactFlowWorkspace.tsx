@@ -1,5 +1,5 @@
 import { CanvasControls } from './CanvasControls';
-import { FolderPlusIcon, PlusIcon, SparklesIcon } from '@shared/icons';
+import { ChevronDownIcon, FolderPlusIcon, PlusIcon, SparklesIcon } from '@shared/icons';
 import { flushSync } from 'react-dom';
 import { invalidateFolderPreviewForChanges } from '@core/file-browser';
 import { watchNotePaperSkin } from './notePaperSkin';
@@ -1282,50 +1282,57 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
               </Panel>
             ) : null}
             <Panel position="top-right" className="fl-rf-legend nodrag nopan">
-              <div className="fl-rf-legend-title">连线</div>
-              {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
-                <div key={kind} className="fl-rf-legend-row" data-relation-kind={kind}>
-                  <span
-                    className="fl-rf-legend-swatch"
-                    style={{ background: RELATION_KIND_COLORS[kind] }}
-                  />
-                  <span className="fl-rf-legend-kind">{kind}</span>
-                  <span className="fl-rf-legend-routing">
-                    {hasExplicitEdgeAppearance ? edgeRouteLabel(edgeAppearance.route) : smartRouting ? routing : '平滑阶梯'}
-                  </span>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="fl-rf-legend-toggle"
-                data-smart-routing={smartRouting ? 'on' : 'off'}
-                title={hasExplicitEdgeAppearance ? '顶部选择原有默认后可切换智能布线' : '切换智能连线路由'}
-                disabled={hasExplicitEdgeAppearance}
-                onClick={() => setSmartRouting((value) => !value)}
-              >
-                {hasExplicitEdgeAppearance ? '使用顶部指定样式' : smartRouting ? '智能路由：开启' : '智能路由：关闭'}
-              </button>
-              <div className="fl-rf-profile-bar" data-testid="profile-switcher">
-                <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
-                <div className="fl-rf-profile-pills" role="group" aria-label="画布交互预设">
-                  {INTERACTION_PROFILES.map((profile) => (
-                    <button
-                      key={profile.id}
-                      type="button"
-                      data-profile-id={profile.id}
-                      className={
-                        profile.id === activeProfile.id
-                          ? 'fl-rf-profile-pill is-active'
-                          : 'fl-rf-profile-pill'
-                      }
-                      title={profile.description}
-                      onClick={() => handleSelectProfile(profile.id)}
-                    >
-                      {profile.shortLabel}
-                    </button>
+              <details>
+                <summary title="连线图例、智能路由与交互预设">
+                  图例 · {activeProfile.label} <ChevronDownIcon size={13} />
+                </summary>
+                <div className="fl-rf-legend-content">
+                  <div className="fl-rf-legend-title">连线</div>
+                  {SMART_ROUTING_LEGEND.map(({ kind, routing }) => (
+                    <div key={kind} className="fl-rf-legend-row" data-relation-kind={kind}>
+                      <span
+                        className="fl-rf-legend-swatch"
+                        style={{ background: RELATION_KIND_COLORS[kind] }}
+                      />
+                      <span className="fl-rf-legend-kind">{kind}</span>
+                      <span className="fl-rf-legend-routing">
+                        {hasExplicitEdgeAppearance ? edgeRouteLabel(edgeAppearance.route) : smartRouting ? routing : '平滑阶梯'}
+                      </span>
+                    </div>
                   ))}
+                  <button
+                    type="button"
+                    className="fl-rf-legend-toggle"
+                    data-smart-routing={smartRouting ? 'on' : 'off'}
+                    title={hasExplicitEdgeAppearance ? '顶部选择原有默认后可切换智能布线' : '切换智能连线路由'}
+                    disabled={hasExplicitEdgeAppearance}
+                    onClick={() => setSmartRouting((value) => !value)}
+                  >
+                    {hasExplicitEdgeAppearance ? '使用顶部指定样式' : smartRouting ? '智能路由：开启' : '智能路由：关闭'}
+                  </button>
+                  <div className="fl-rf-profile-bar" data-testid="profile-switcher">
+                    <div className="fl-rf-legend-title">交互预设 · {activeProfile.label}</div>
+                    <div className="fl-rf-profile-pills" role="group" aria-label="画布交互预设">
+                      {INTERACTION_PROFILES.map((profile) => (
+                        <button
+                          key={profile.id}
+                          type="button"
+                          data-profile-id={profile.id}
+                          className={
+                            profile.id === activeProfile.id
+                              ? 'fl-rf-profile-pill is-active'
+                              : 'fl-rf-profile-pill'
+                          }
+                          title={profile.description}
+                          onClick={() => handleSelectProfile(profile.id)}
+                        >
+                          {profile.shortLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              </div>
+              </details>
             </Panel>
           </ReactFlow>
         </WorkspaceActionsContext.Provider>

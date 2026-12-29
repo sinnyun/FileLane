@@ -7,7 +7,10 @@ pub mod shared;
     feature = "plugin-thumb-generator",
     feature = "plugin-archive-vfs",
     feature = "plugin-project-intelligence",
-    feature = "plugin-project-library"
+    feature = "plugin-project-library",
+    feature = "plugin-tracedraw-bridge",
+    feature = "plugin-review-pdf",
+    feature = "plugin-order-pack"
 ))]
 pub mod plugins;
 
@@ -93,6 +96,33 @@ pub fn register_builtin_plugins(kernel: &BackendKernel) {
         Arc::new(|ctx| {
             let ctx = ctx.clone();
             Box::pin(async move { crate::plugins::project_library::spawn(&ctx).await })
+        }),
+    );
+
+    #[cfg(feature = "plugin-tracedraw-bridge")]
+    kernel.register_plugin_factory(
+        "tracedraw_bridge",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::tracedraw_bridge::spawn(&ctx).await })
+        }),
+    );
+
+    #[cfg(feature = "plugin-review-pdf")]
+    kernel.register_plugin_factory(
+        "review_pdf",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::review_pdf::spawn(&ctx).await })
+        }),
+    );
+
+    #[cfg(feature = "plugin-order-pack")]
+    kernel.register_plugin_factory(
+        "order_pack",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::order_pack::spawn(&ctx).await })
         }),
     );
 }

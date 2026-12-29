@@ -35,6 +35,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
 
       const disposeEdgeAppearance = ctx.ui.registerToolbarAction({
         id: 'canvas-edge-appearance',
+        group: '连线与关联',
         label: '连线样式',
         order: 29,
         render: () => createElement(EdgeAppearanceToolbar, { ctx }),

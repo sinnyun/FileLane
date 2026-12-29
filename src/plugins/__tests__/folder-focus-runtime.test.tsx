@@ -169,6 +169,15 @@ it('routes a real tile pointer gesture to this pane only; after unload a drag st
   }
 });
 
+it('keeps an empty focus area compact until explicitly resized, without writing defaults', async () => {
+  const { kernel, view, pane } = await open(folder({ workingOpen: true }), [first]);
+  expect(pane()!.style.getPropertyValue('--fl-working-pane-height')).toBe('80px');
+  expect(kernel.state.getState().items.get('root')?.metadata.workingHeight).toBeUndefined();
+  fireEvent.keyDown(view.getByRole('separator', { name: '调整焦点区高度' }), { key: 'ArrowDown' });
+  expect(pane()!.style.getPropertyValue('--fl-working-pane-height')).toBe('90px');
+  expect(kernel.state.getState().items.get('root')?.metadata.workingHeight).toBe(90);
+});
+
 it('keeps old dimensions and marks, uses a horizontal divider, and persists only focus height',async()=>{
   const initial=folder({workingOpen:true,workingWidth:204,workingFiles:JSON.stringify([legacyRecord(first)])});
   const {kernel,view,main,pane,host,tab}=await open(initial,[first,second]);

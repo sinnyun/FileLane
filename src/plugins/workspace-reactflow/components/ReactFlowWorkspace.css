@@ -196,9 +196,23 @@
   background: color-mix(in srgb, var(--card, #16181e) 94%, transparent);
   color: var(--card-foreground, #cbd5e1);
   font-size: 10px;
-  min-width: 148px;
   pointer-events: all;
   user-select: none;
+}
+.fl-rf-legend summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11px;
+}
+.fl-rf-legend details[open] summary svg { transform: rotate(180deg); }
+.fl-rf-legend-content {
+  display: grid;
+  min-width: 140px;
+  gap: 4px;
+  padding-top: 8px;
 }
 
 .fl-rf-legend-title {

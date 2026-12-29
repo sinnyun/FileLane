@@ -784,6 +784,87 @@ pub fn register_host_commands(
             },
         );
     }
+
+    // public-archive:load
+    {
+        let paths = Arc::clone(kernel.paths());
+        let _ = bridge.register_typed(
+            commands::PUBLIC_ARCHIVE_LOAD,
+            move |_: serde_json::Value| {
+                let config_dir = paths.config_dir.clone();
+                async move {
+                    let (file_path, store) =
+                        tokio::task::spawn_blocking(move || super::public_archive::load_store(&config_dir))
+                            .await
+                            .map_err(|err| err.to_string())??;
+                    Ok::<serde_json::Value, String>(serde_json::json!({
+                        "filePath": file_path,
+                        "store": store,
+                    }))
+                }
+            },
+        );
+    }
+
+    // public-archive:save
+    {
+        let paths = Arc::clone(kernel.paths());
+        let _ = bridge.register_typed(
+            commands::PUBLIC_ARCHIVE_SAVE,
+            move |req: super::public_archive::SavePublicArchiveRequest| {
+                let config_dir = paths.config_dir.clone();
+                async move {
+                    let store = req
+                        .store
+                        .ok_or_else(|| "缺少公共档案数据 store".to_string())?;
+                    let saved_path = tokio::task::spawn_blocking(move || {
+                        super::public_archive::save_store(&config_dir, &store)
+                    })
+                    .await
+                    .map_err(|err| err.to_string())??;
+                    Ok::<serde_json::Value, String>(serde_json::json!({
+                        "saved": true,
+                        "filePath": saved_path,
+                    }))
+                }
+            },
+        );
+    }
+
+    // public-archive:inspect-file
+    {
+        let ctx = kernel.ctx().clone();
+        let _ = bridge.register_typed(
+            commands::PUBLIC_ARCHIVE_INSPECT_FILE,
+            move |req: super::public_archive::InspectPublicArchiveFileRequest| {
+                let ctx = ctx.clone();
+                async move {
+                    if req.path.trim().is_empty() {
+                        return Err("缺少文件路径".to_string());
+                    }
+                    let tracedraw = ctx.try_service::<super::services::TraceDrawService>().ok();
+                    Ok::<serde_json::Value, String>(
+                        super::public_archive::inspect_file(&req.path, req.scan_template, tracedraw)
+                            .await,
+                    )
+                }
+            },
+        );
+    }
+
+    // public-archive:pick-file
+    {
+        let _ = bridge.register_typed(
+            commands::PUBLIC_ARCHIVE_PICK_FILE,
+            move |req: super::public_archive::PickPublicArchiveFileRequest| async move {
+                tokio::task::spawn_blocking(move || {
+                    super::public_archive::pick_file(req.kind.as_deref())
+                })
+                .await
+                .map_err(|err| err.to_string())
+            },
+        );
+    }
 }
 
 #[cfg(test)]

@@ -83,8 +83,8 @@
 .fl-rf-node.fl-rf-node--folder.fl-rf-workbench-pane:is(.fl-rf-node--lineage-target,.fl-rf-node--lineage-descendant) {border-color:#2dd4bf;}
 .fl-rf-node.fl-rf-node--folder.fl-rf-workbench-pane.fl-rf-node--locked {border-style:dashed;border-color:#d97706;}
 [data-workbench-pane] > :is(.fl-rf-folder-body,.fl-rf-folder-chrome) > .fl-rf-folder-header {
-  height:38px; min-height:38px; box-sizing:border-box; gap:5px; padding:0 5px 0 9px;
-  background:var(--fl-wb-header,var(--card)); border-radius:4px;
+  height:32px; min-height:32px; box-sizing:border-box; gap:5px; padding:0 5px 0 9px;
+  background:color-mix(in srgb,var(--fl-wb-header,var(--card)) 55%,var(--card)); border-radius:4px;
   box-shadow:none;color:var(--card-foreground);
 }
 [data-workbench-pane] > :is(.fl-rf-folder-body,.fl-rf-folder-chrome) > .fl-rf-folder-header .fl-rf-folder-icon {color:var(--fl-wb-accent,var(--ring));}

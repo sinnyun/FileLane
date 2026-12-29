@@ -1,4 +1,4 @@
-import { ArrowLeftIcon } from '@shared/icons';
+import { CommandMenu } from '@core/shell/WorkspaceControls';
 import { useCallback, useContext, useMemo, useState } from 'react';
 import {
   FileBrowserView,
@@ -240,89 +240,99 @@ export function Files({
     (s) => s.query === query && s.category === category && s.tag === tag,
   );
 
-  const filterSlot = (
-    <>
-      <button type="button" onClick={back}>
-        <ArrowLeftIcon size={16} /> 项目卡片
-      </button>
-      <select
-        aria-label="文件类型"
-        value={category}
-        onChange={(e) => setCategory(e.target.value)}
-      >
-        <option value="">全部类型</option>
-        {Object.entries(categories).map(([k, v]) => (
-          <option key={k} value={k}>
-            {v}
-          </option>
-        ))}
-      </select>
-      <select aria-label="文件标签" value={tag} onChange={(e) => setTag(e.target.value)}>
-        <option value="">全部标签</option>
-        {[...new Set(Object.values(p.fileTags).flat())].map((t) => (
-          <option key={t}>{t}</option>
-        ))}
-      </select>
-      <select
-        aria-label="智能集合"
-        value={active?.name ?? ''}
-        onChange={(e) => {
-          const s = p.searches.find((saved) => saved.name === e.target.value);
-          setQuery(s?.query ?? '');
-          setCategory(s?.category ?? '');
-          setTag(s?.tag ?? '');
-        }}
-      >
-        <option value="">智能集合</option>
-        {p.searches.map((s) => (
-          <option key={s.name}>{s.name}</option>
-        ))}
-      </select>
-      {collection === null ? (
-        <button type="button" disabled={!!error} onClick={() => setCollection('')}>
-          保存集合
-        </button>
-      ) : (
-        <form
-          className="lib-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const name = collection.trim();
-            if (name) {
-              save({
-                searches: [
-                  ...p.searches.filter((s) => s.name !== name),
-                  { name, query, tag, category },
-                ],
-              });
-              setCollection(null);
-            }
+  const filterCount = Number(!!category) + Number(!!tag);
+  const categoryLabel = Object.entries(categories).find(([key]) => key === category)?.[1];
+  const filters = (
+    <CommandMenu
+      popover
+      label={<span>{active?.name || (filterCount ? `筛选 · ${filterCount}` : '筛选与集合')}</span>}
+      name={['筛选与集合', active?.name, categoryLabel, tag].filter(Boolean).join('，')}
+    >
+      <div className="lib-file-filters">
+        <select
+          aria-label="文件类型"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+        >
+          <option value="">全部类型</option>
+          {Object.entries(categories).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <select aria-label="文件标签" value={tag} onChange={(e) => setTag(e.target.value)}>
+          <option value="">全部标签</option>
+          {[...new Set(Object.values(p.fileTags).flat())].map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+        <select
+          aria-label="智能集合"
+          value={active?.name ?? ''}
+          onChange={(e) => {
+            const s = p.searches.find((saved) => saved.name === e.target.value);
+            setQuery(s?.query ?? '');
+            setCategory(s?.category ?? '');
+            setTag(s?.tag ?? '');
           }}
         >
-          <input
-            autoFocus
-            maxLength={80}
-            placeholder="集合名称"
-            value={collection}
-            onChange={(e) => setCollection(e.target.value)}
-          />
-          <button type="submit" disabled={!collection.trim() || !!error}>
-            保存
+          <option value="">智能集合</option>
+          {p.searches.map((s) => (
+            <option key={s.name}>{s.name}</option>
+          ))}
+        </select>
+        {collection === null ? (
+          <button type="button" disabled={!!error} onClick={() => setCollection('')}>
+            保存集合
           </button>
-          <button type="button" onClick={() => setCollection(null)}>
-            取消
+        ) : (
+          <form
+            className="lib-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = collection.trim();
+              if (name) {
+                save({
+                  searches: [
+                    ...p.searches.filter((s) => s.name !== name),
+                    { name, query, tag, category },
+                  ],
+                });
+                setCollection(null);
+              }
+            }}
+          >
+            <input
+              autoFocus
+              maxLength={80}
+              placeholder="集合名称"
+              value={collection}
+              onChange={(e) => setCollection(e.target.value)}
+            />
+            <button type="submit" disabled={!collection.trim() || !!error}>
+              保存
+            </button>
+            <button type="button" onClick={() => setCollection(null)}>
+              取消
+            </button>
+          </form>
+        )}
+        {active && (
+          <button
+            type="button"
+            onClick={() => save({ searches: p.searches.filter((s) => s !== active) })}
+          >
+            删除集合
           </button>
-        </form>
-      )}
-      {active && (
-        <button
-          type="button"
-          onClick={() => save({ searches: p.searches.filter((s) => s !== active) })}
-        >
-          删除集合
-        </button>
-      )}
-    </>
+        )}
+        {filterCount > 0 && (
+          <button type="button" onClick={() => { setCategory(''); setTag(''); }}>
+            清空类型和标签
+          </button>
+        )}
+      </div>
+    </CommandMenu>
   );
 
   return (
@@ -330,7 +340,7 @@ export function Files({
       items={browserItems}
       ctx={kernel}
       bridge={kernel.bridge}
-      filterSlot={filterSlot}
+      toolbarTrailingSlot={filters}
       navigation={{
         currentPath: directory,
         breadcrumbs,

@@ -1,0 +1,135 @@
+.fl-op-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+}
+
+.fl-op-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.fl-op-toolbar,
+.fl-op-meta,
+.fl-op-submit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fl-op-mcp-box {
+  padding: 8px 10px;
+  border: 1px solid var(--border, var(--fl-border, #333842));
+  border-radius: var(--radius-sm, 8px);
+  background: var(--background, var(--fl-bg, #16191e));
+  font-size: 12px;
+}
+
+.fl-op-mcp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.fl-op-mcp-box pre {
+  margin: 0 0 6px;
+  overflow: auto;
+  font-size: 11px;
+}
+
+.fl-op-table-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border, var(--fl-border, #333842));
+  border-radius: var(--radius-sm, 8px);
+}
+
+.fl-op-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.fl-op-table th,
+.fl-op-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border, var(--fl-border, #2c313a));
+  border-right: 1px solid var(--border, var(--fl-border, #2c313a));
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.fl-op-table th {
+  position: sticky;
+  top: 0;
+  background: var(--card, var(--fl-surface, #20242b));
+  font-weight: 600;
+  z-index: 1;
+}
+
+.fl-op-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fl-op-size,
+.fl-op-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fl-op-size input {
+  width: 60px;
+}
+
+.fl-op-qty input:first-child {
+  width: 48px;
+}
+
+.fl-op-qty input:last-child {
+  width: 40px;
+}
+
+.fl-op-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.fl-op-muted {
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+  font-size: 11px;
+}
+
+.fl-op-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.fl-op-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #22ab79;
+  font-size: 12px;
+}
+
+.fl-op-err {
+  color: #eb5869;
+  font-size: 12px;
+}

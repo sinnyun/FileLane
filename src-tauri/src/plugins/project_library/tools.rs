@@ -9,16 +9,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{Read, Write},
     path::{Path, PathBuf},
     process::Command,
     sync::LazyLock,
     time::Duration,
 };
-use tokio::io::AsyncWriteExt;
 
 use super::progress::set as progress;
-use crate::core::transfer;
+use crate::core::{managed_tools, transfer};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -31,8 +29,9 @@ const MIN_PE_BYTES: u64 = 40 * 1024;
 const WINFSP_RELEASE_API_URL: &str = "https://api.github.com/repos/winfsp/winfsp/releases/latest";
 const WINFSP_HOMEPAGE_URL: &str = "https://winfsp.dev/rel/";
 const MIN_MSI_BYTES: u64 = 4096;
-const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
-const USER_AGENT: &str = "FileLane-Tools";
+#[cfg(test)]
+const OLE_MAGIC: [u8; 8] = managed_tools::OLE_MAGIC;
+const USER_AGENT: &str = managed_tools::TOOLS_USER_AGENT;
 
 static TOOL_OP: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(|| tokio::sync::Mutex::new(()));
 
@@ -54,16 +53,11 @@ pub struct ToolsRequest {
 }
 
 fn managed_tools_dir() -> Result<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("缺少 LOCALAPPDATA")?);
-    Ok(home.join("FileLane/tools"))
+    Ok(managed_tools::managed_tools_dir()?)
 }
 
 fn managed_zpaq_path() -> Result<PathBuf> {
     Ok(managed_tools_dir()?.join("zpaqfranz.exe"))
-}
-
-fn config_path() -> Result<PathBuf> {
-    Ok(managed_tools_dir()?.join("config.json"))
 }
 
 fn localfolio_zpaq_candidates() -> Vec<PathBuf> {
@@ -81,67 +75,47 @@ fn localfolio_zpaq_candidates() -> Vec<PathBuf> {
 }
 
 pub(crate) fn read_config() -> ToolConfig {
-    let Ok(path) = config_path() else {
-        return ToolConfig::default();
-    };
-    let Ok(bytes) = fs::read(path) else {
-        return ToolConfig::default();
-    };
-    serde_json::from_slice(&bytes).unwrap_or_default()
+    let map = managed_tools::read_tools_config();
+    ToolConfig {
+        mirror_prefix: map
+            .get("mirrorPrefix")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        custom_zpaq_path: map
+            .get("customZpaqPath")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned),
+    }
 }
 
 fn write_config(config: &ToolConfig) -> Result<()> {
-    let dir = managed_tools_dir()?;
-    fs::create_dir_all(&dir)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
-    serde_json::to_writer_pretty(&mut tmp, config)?;
-    tmp.flush()?;
-    tmp.as_file().sync_all()?;
-    let target = dir.join("config.json");
-    tmp.persist(&target).map_err(|e| e.error)?;
+    managed_tools::update_tools_config(|map| {
+        map.insert("mirrorPrefix".into(), json!(config.mirror_prefix));
+        match &config.custom_zpaq_path {
+            Some(path) => {
+                map.insert("customZpaqPath".into(), json!(path));
+            }
+            None => {
+                map.remove("customZpaqPath");
+            }
+        }
+    })?;
     Ok(())
 }
 
 /// Apply an optional mirror prefix using the same convention as LocalFolio:
 /// trailing `/` concatenates directly, otherwise inserts `/`.
 pub(crate) fn apply_mirror_prefix(raw_url: &str, mirror_prefix: &str) -> String {
-    let prefix = mirror_prefix.trim();
-    if prefix.is_empty() {
-        return raw_url.to_string();
-    }
-    if prefix.ends_with('/') {
-        format!("{prefix}{raw_url}")
-    } else {
-        format!("{prefix}/{raw_url}")
-    }
+    managed_tools::apply_mirror_prefix(raw_url, mirror_prefix)
 }
 
 pub(crate) fn is_valid_pe_executable(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    if !meta.is_file() || meta.len() < MIN_PE_BYTES {
-        return false;
-    }
-    let Ok(mut file) = fs::File::open(path) else {
-        return false;
-    };
-    let mut header = [0u8; 2];
-    file.read_exact(&mut header).is_ok() && header == [0x4D, 0x5A]
+    managed_tools::is_valid_pe_executable(path, MIN_PE_BYTES)
 }
 
 pub(crate) fn is_valid_msi_file(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    if !meta.is_file() || meta.len() < MIN_MSI_BYTES {
-        return false;
-    }
-    let Ok(mut file) = fs::File::open(path) else {
-        return false;
-    };
-    let mut header = [0u8; 8];
-    file.read_exact(&mut header).is_ok() && header == OLE_MAGIC
+    managed_tools::is_valid_msi_file(path, MIN_MSI_BYTES)
 }
 
 pub(crate) fn parse_zpaq_version(raw: &str) -> Option<String> {
@@ -220,15 +194,7 @@ pub(crate) fn resolve_zpaq_engine() -> Result<(PathBuf, &'static str)> {
 }
 
 fn hide_window(cmd: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = cmd;
-    }
+    managed_tools::hide_window(cmd);
 }
 
 pub(crate) fn probe_zpaq_version(path: &Path) -> Option<String> {
@@ -392,71 +358,11 @@ fn build_status_snapshot() -> Value {
 }
 
 async fn download_to_path(url: &str, dest: &Path, label: &str) -> Result<u64> {
-    progress(format!("正在连接 {label}…"));
-    let client = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(Duration::from_secs(300))
-        .build()?;
-    let mut resp = client.get(url).send().await.map_err(|e| {
-        format!("下载 {label} 失败：{e}；可在工具管理中设置 GitHub 镜像前缀后重试")
-    })?;
-    if !resp.status().is_success() {
-        return Err(format!(
-            "下载 {label} 失败 (HTTP {})；可在工具管理中设置 GitHub 镜像前缀后重试",
-            resp.status().as_u16()
-        )
-        .into());
-    }
-    if let Some(parent) = dest.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    let total = resp.content_length();
-    let mut file = tokio::fs::File::create(dest).await?;
-    let mut received: u64 = 0;
-
-    let stream_res: Result<()> = async {
-        while let Some(chunk) = resp.chunk().await? {
-            if chunk.is_empty() {
-                continue;
-            }
-            file.write_all(&chunk).await?;
-            received += chunk.len() as u64;
-            let mb = received as f64 / (1024.0 * 1024.0);
-            if let Some(total_bytes) = total
-                && total_bytes > 0
-            {
-                let pct = ((received as f64 / total_bytes as f64) * 100.0).round() as u64;
-                progress(format!("下载 {label}：{pct}% ({mb:.2} MB)"));
-            } else {
-                progress(format!("下载 {label}：{mb:.2} MB"));
-            }
-        }
-        file.flush().await?;
-        Ok(())
-    }
-    .await;
-
-    drop(file);
-    if let Err(err) = stream_res {
-        let _ = tokio::fs::remove_file(dest).await;
-        return Err(err);
-    }
-    if received == 0 {
-        let _ = tokio::fs::remove_file(dest).await;
-        return Err(format!("下载 {label} 得到空文件").into());
-    }
-    Ok(received)
+    managed_tools::download_file_with_progress(url, dest, label, |msg| progress(msg)).await
 }
 
 fn replace_file_atomic(staged: &Path, target: &Path) -> Result<()> {
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    if target.exists() {
-        let _ = fs::remove_file(target);
-    }
-    fs::rename(staged, target)?;
-    Ok(())
+    managed_tools::replace_file_atomic(staged, target)
 }
 
 async fn install_zpaq(mirror_override: Option<String>) -> Result<Value> {

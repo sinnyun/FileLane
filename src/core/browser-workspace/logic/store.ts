@@ -9,6 +9,7 @@ import {
   navigateHistoryToIndex,
   pushNavigationHistory,
 } from '../../file-browser';
+import { sidebarSections } from '../types';
 import type {
   BrowserPaneState,
   BrowserTabState,
@@ -63,6 +64,7 @@ export function createInitialWorkspaceState(initialPath = ''): BrowserWorkspaceS
     recents: initialPath ? [initialPath] : [],
     showHidden: false,
     sidebarOpen: true,
+    collapsedSections: [],
     previewOpen: true,
   };
 }
@@ -151,6 +153,9 @@ export function loadBrowserWorkspaceState(): BrowserWorkspaceState {
         : [],
       showHidden: Boolean(parsed.showHidden),
       sidebarOpen: parsed.sidebarOpen !== false,
+      collapsedSections: sidebarSections.filter((id) =>
+        Array.isArray(parsed.collapsedSections) && parsed.collapsedSections.includes(id),
+      ),
       previewOpen: parsed.previewOpen !== false,
     };
   } catch {

@@ -6,6 +6,7 @@ import type { TaskCategory, TaskRecord, TaskService, TaskStatus } from '../servi
 export interface TaskPanelProps {
   tasks: TaskService;
   resizable?: boolean;
+  initiallyCollapsed?: boolean;
 }
 
 type TaskFilter = 'all' | 'running' | 'folder' | 'thumbnail' | 'copy' | 'move';
@@ -65,8 +66,8 @@ function getProgressPercent(record: TaskRecord): number | null {
  * Left-rail task panel displaying live and historical progress for folder
  * scans/loads, thumbnail generation batches, copies, and file moves.
  */
-export const TaskPanel = memo(function TaskPanel({ tasks, resizable }: TaskPanelProps) {
-  const [expanded, setExpanded] = useState(true);
+export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCollapsed }: TaskPanelProps) {
+  const [expanded, setExpanded] = useState(!initiallyCollapsed);
   const [filter, setFilter] = useState<TaskFilter>('all');
 
   const records = useSyncExternalStore(
@@ -143,16 +144,18 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable }: TaskPanel
             )}
           </button>
 
-          <button
-            type="button"
-            className="fl-task-clear-btn"
-            disabled={!filteredRecords.length}
-            title="复制当前筛选的全部任务详情（JSON）"
-            onClick={() => void copyDetails(filteredRecords)}
-          >
-            复制列表
-          </button>
-          {hasHistory ? (
+          {expanded && (
+            <button
+              type="button"
+              className="fl-task-clear-btn"
+              disabled={!filteredRecords.length}
+              title="复制当前筛选的全部任务详情（JSON）"
+              onClick={() => void copyDetails(filteredRecords)}
+            >
+              复制列表
+            </button>
+          )}
+          {expanded && hasHistory ? (
             <button
               type="button"
               className="fl-task-clear-btn"

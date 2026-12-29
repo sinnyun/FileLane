@@ -1,4 +1,5 @@
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon } from '@shared/icons';
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, SearchIcon } from '@shared/icons';
+import { CommandMenu } from '../../shell/WorkspaceControls';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
 import {
@@ -496,7 +497,7 @@ export function FileBrowserView({
       setQuery('');
       return;
     }
-    if (isEditable) {
+    if (isEditable || target?.closest('.fl-command-menu')) {
       return;
     }
 
@@ -818,85 +819,114 @@ export function FileBrowserView({
       {showToolbar ? (
         <div className="fl-fb-toolbar">
           {showSearchInput ? (
-            <input
-              ref={searchInputRef}
-              type="search"
-              className="fl-fb-search"
-              placeholder={searchPlaceholder}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          ) : null}
-
-          {availableGroups.length > 1 ? (
-            <select
-              aria-label="分组"
-              value={groupBy}
-              onChange={(e) => setGroupBy(e.target.value as FileBrowserGroupBy)}
-            >
-              {availableGroups.map((g) => (
-                <option key={g} value={g}>
-                  {GROUP_LABELS[g]}
-                </option>
-              ))}
-            </select>
-          ) : null}
-
-          {isGrouped ? (
-            <button
-              type="button"
-              onClick={() => setClosedGroups(closedGroups.length ? [] : [...grouped.keys()])}
-            >
-              {closedGroups.length ? '展开' : '折叠'}全部
-            </button>
-          ) : null}
-
-          <select
-            aria-label="排序"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as FileBrowserSortField)}
-          >
-            {(['name', 'mtime', 'type', 'size'] as const).map((field) => (
-              <option key={field} value={field}>
-                {SORT_LABELS[field]}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            aria-label={sortDir === 'asc' ? '升序' : '降序'}
-            title={sortDir === 'asc' ? '当前升序，点击切换降序' : '当前降序，点击切换升序'}
-            onClick={() => setSortDir(sortDir === 'asc' ? 'desc' : 'asc')}
-          >
-            {sortDir === 'asc' ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />}
-          </button>
-
-          {availableViews.length > 1 ? (
-            <div className="fl-fb-view-group" role="group" aria-label="视图模式">
-              {availableViews.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  aria-pressed={v === viewMode}
-                  onClick={() => setViewMode(v)}
-                >
-                  {VIEW_LABELS[v]}
-                </button>
-              ))}
+            <div className="fl-fb-search-field">
+              <SearchIcon size={14} />
+              <input
+                ref={searchInputRef}
+                type="search"
+                className="fl-fb-search"
+                aria-label={searchPlaceholder}
+                placeholder={searchPlaceholder}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
             </div>
           ) : null}
 
-          {viewMode !== 'details' && viewMode !== 'list' ? (
-            <input
-              aria-label="文件大小缩放"
-              className="fl-fb-zoom"
-              type="range"
-              min="90"
-              max="320"
-              value={zoom}
-              onChange={(e) => setZoom(Number(e.target.value))}
-            />
+          <CommandMenu
+            popover
+            name={`排序与分组，${SORT_LABELS[sortBy]}${sortDir === 'asc' ? '升序' : '降序'}，${GROUP_LABELS[groupBy]}`}
+            label={
+              <>
+                {groupBy !== 'none' && (
+                  <span className="fl-fb-group-label">{GROUP_LABELS[groupBy]}</span>
+                )}
+                {SORT_LABELS[sortBy]}
+                {sortDir === 'asc' ? <ArrowUpIcon size={13} /> : <ArrowDownIcon size={13} />}
+              </>
+            }
+          >
+            <div className="fl-fb-arrange">
+              <span>排序</span>
+              <select
+                aria-label="排序"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as FileBrowserSortField)}
+              >
+                {(['name', 'mtime', 'type', 'size'] as const).map((field) => (
+                  <option key={field} value={field}>
+                    {SORT_LABELS[field]}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                aria-label={sortDir === 'asc' ? '升序' : '降序'}
+                title={sortDir === 'asc' ? '当前升序，点击切换降序' : '当前降序，点击切换升序'}
+                onClick={() => setSortDir(sortDir === 'asc' ? 'desc' : 'asc')}
+              >
+                {sortDir === 'asc' ? <ArrowUpIcon size={14} /> : <ArrowDownIcon size={14} />}
+              </button>
+              {availableGroups.length > 1 && <span>分组</span>}
+              {availableGroups.length > 1 ? (
+                <select
+                  aria-label="分组"
+                  value={groupBy}
+                  onChange={(e) => setGroupBy(e.target.value as FileBrowserGroupBy)}
+                >
+                  {availableGroups.map((g) => (
+                    <option key={g} value={g}>
+                      {GROUP_LABELS[g]}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+
+              {isGrouped ? (
+                <button
+                  type="button"
+                  onClick={() => setClosedGroups(closedGroups.length ? [] : [...grouped.keys()])}
+                >
+                  {closedGroups.length ? '展开' : '折叠'}全部
+                </button>
+              ) : null}
+            </div>
+          </CommandMenu>
+
+          {availableViews.length > 1 || (viewMode !== 'details' && viewMode !== 'list') ? (
+            <CommandMenu popover name={`视图模式，${VIEW_LABELS[viewMode]}`} label={VIEW_LABELS[viewMode]}>
+              {availableViews.length > 1 && (
+                <div className="fl-fb-view-group" role="group" aria-label="视图模式">
+                  {availableViews.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={v === viewMode}
+                      onClick={() => setViewMode(v)}
+                    >
+                      {VIEW_LABELS[v]}
+                      {v === viewMode && <CheckIcon size={14} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {viewMode !== 'details' && viewMode !== 'list' && (
+                <div className="fl-fb-zoom-row">
+                  <span>缩略图</span>
+                  <input
+                    aria-label="文件大小缩放"
+                    className="fl-fb-zoom"
+                    type="range"
+                    min="90"
+                    max="320"
+                    value={zoom}
+                    onChange={(e) => setZoom(Number(e.target.value))}
+                  />
+                  <span>{zoom}</span>
+                </div>
+              )}
+            </CommandMenu>
           ) : null}
 
           {toolbarTrailingSlot}
@@ -1119,7 +1149,10 @@ export function FileBrowserView({
                                 {renderBadge(item)}
                               </div>
                             </td>
-                            <td title={dateLabel}>{dateLabel}</td>
+                            <td title={dateLabel} aria-label={dateLabel}>
+                              {dateLabel.slice(0, 10)}
+                              <span className="fl-fb-time">{dateLabel.slice(10)}</span>
+                            </td>
                             <td title={typeLabel}>{typeLabel}</td>
                             <td title={sizeLabel}>{sizeLabel}</td>
                           </tr>

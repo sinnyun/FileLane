@@ -1,0 +1,139 @@
+.fl-rv-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+}
+
+.fl-rv-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.fl-rv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fl-rv-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.fl-rv-inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.fl-rv-inline-field input {
+  width: 56px;
+}
+
+.fl-rv-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+
+.fl-rv-empty {
+  grid-column: 1 / -1;
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+  font-size: 12px;
+}
+
+.fl-rv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border, var(--fl-border, #333842));
+  border-radius: var(--radius-sm, 8px);
+  background: var(--background, var(--fl-bg, #181b21));
+  box-shadow: 3px 3px 0 color-mix(in srgb, var(--border, #333842) 55%, transparent);
+}
+
+.fl-rv-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.fl-rv-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fl-rv-page-num {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #3b82f6 20%, transparent);
+  color: #60a5fa;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.fl-rv-ver-badge {
+  font-size: 11px;
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+  flex-shrink: 0;
+}
+
+.fl-rv-cover-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.fl-rv-cover-info code {
+  word-break: break-all;
+}
+
+.fl-rv-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.fl-rv-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.fl-rv-status {
+  font-size: 12px;
+}
+
+.fl-rv-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #22ab79;
+}
+
+.fl-rv-err {
+  color: #eb5869;
+}

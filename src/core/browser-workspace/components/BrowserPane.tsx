@@ -20,7 +20,7 @@ import type { FrontendKernel } from '../../kernel/kernel';
 import { getParentPath, splitPathBreadcrumbs } from '../../shell/projectStore';
 import type { BrowserPaneState, BrowserTabState, PaneId } from '../types';
 import { getActiveTab } from '../logic/store';
-import { listFolderGroups, type FolderListingEntry } from '../logic/folderListing';
+import { listFolderGroups, summarizeListing, type FolderListingEntry, type FolderSummary } from '../logic/folderListing';
 import {
   BrowserContextMenu,
   type BrowserContextMenuRequest,
@@ -47,7 +47,8 @@ export interface BrowserPaneProps {
   onGoHistoryIndex: (index: number) => void;
   onRefresh: () => void;
   onUpdateTab: (updater: (tab: BrowserTabState) => BrowserTabState) => void;
-  onSelectionChange: (ids: Set<string>, items: FileBrowserItem[], summary: { folders: number; files: number; totalBytes: number }) => void;
+  onSelectionChange: (ids: Set<string>, items: FileBrowserItem[]) => void;
+  onSummaryChange?: (summary: FolderSummary) => void;
   onRenamingChange: (id: string | null) => void;
   onRenameItem: (item: FileBrowserItem, newName: string) => Promise<void>;
   onDeleteItems: (items: FileBrowserItem[], permanent: boolean) => void;
@@ -109,6 +110,7 @@ export const BrowserPane = memo(function BrowserPane({
   onRefresh,
   onUpdateTab,
   onSelectionChange,
+  onSummaryChange,
   onRenamingChange,
   onRenameItem,
   onDeleteItems,
@@ -240,19 +242,9 @@ export const BrowserPane = memo(function BrowserPane({
   }, [kernel.ctx, currentPath, loadDirectory, folderGrouped]);
 
   const items = useMemo(() => entries.map(entryToBrowserItem), [entries]);
-  const summary = useMemo(() => {
-    let folders = 0;
-    let files = 0;
-    let totalBytes = 0;
-    for (const it of items) {
-      if (it.isDir) folders += 1;
-      else {
-        files += 1;
-        totalBytes += it.size;
-      }
-    }
-    return { folders, files, totalBytes };
-  }, [items]);
+  useEffect(() => {
+    onSummaryChange?.(summarizeListing(entries));
+  }, [entries, onSummaryChange]);
 
   // Select (and optionally start inline rename) once a newly created or located target appears in this pane.
   useEffect(() => {
@@ -260,12 +252,12 @@ export const BrowserPane = memo(function BrowserPane({
     const normTarget = defaultNormalizePath(pendingSelectPath.path);
     const match = items.find((it) => defaultNormalizePath(it.path) === normTarget);
     if (!match) return;
-    onSelectionChange(new Set([match.id]), [match], summary);
+    onSelectionChange(new Set([match.id]), [match]);
     if (pendingSelectPath.rename) {
       onRenamingChange(match.id);
     }
     onPendingSelectConsumed?.();
-  }, [isActive, pendingSelectPath, items, summary, onSelectionChange, onRenamingChange, onPendingSelectConsumed]);
+  }, [isActive, pendingSelectPath, items, onSelectionChange, onRenamingChange, onPendingSelectConsumed]);
 
   const breadcrumbs = useMemo<BreadcrumbSegment[]>(
     () => (currentPath ? splitPathBreadcrumbs(currentPath) : []),
@@ -421,7 +413,7 @@ export const BrowserPane = memo(function BrowserPane({
           marqueeEnabled
           blankDoubleClickUp
           selectedIds={selectedIds}
-          onSelectionChange={(ids, picked) => onSelectionChange(ids, picked, summary)}
+          onSelectionChange={onSelectionChange}
           clipboard={clipboard}
           renamingItemId={renamingItemId}
           onRenamingItemIdChange={onRenamingChange}

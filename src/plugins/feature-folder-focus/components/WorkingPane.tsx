@@ -3,7 +3,7 @@ import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { IndexedEntrySummary } from '@shared/domain';
 import type { WorkingPaneProps } from '../types';
-import { DEFAULT_FOCUS_HEIGHT, effectiveFocusHeight, getWorkingToggleSize, preferredFocusHeight,
+import { DEFAULT_FOCUS_HEIGHT, MIN_FOCUS_HEIGHT, effectiveFocusHeight, getWorkingToggleSize, preferredFocusHeight,
   resolveWorkingFiles } from '../logic/workingFiles';
 import './WorkingFiles.css';
 
@@ -19,7 +19,9 @@ function ScopedWorkingPane({
     [workingOpen,workingFiles,previews,resolvePreview]);
   const splitterCleanup=useRef<(()=>void)|null>(null);
   const [scrollTop,setScrollTop]=useState(0);
-  const preferred=preferredFocusHeight(item.metadata);
+  const compact = workingFiles.length === 0 &&
+    item.metadata.workingHeight == null && item.metadata.workingWidth == null;
+  const preferred = compact ? MIN_FOCUS_HEIGHT : preferredFocusHeight(item.metadata);
   const savedHeight=effectiveFocusHeight(preferred,item.size.height);
   const [liveHeight,setLiveHeight]=useState<number|null>(null);
   const [splitting,setSplitting]=useState(false);

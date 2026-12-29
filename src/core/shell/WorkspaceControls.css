@@ -52,22 +52,49 @@
   list-style: none;
   cursor: pointer;
 }
+.fl-command-menu[open] > summary {
+  background: var(--fl-accent-soft);
+  color: var(--fl-text);
+}
+.fl-command-menu[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
 .fl-command-menu > div {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: inherit;
+  box-sizing: border-box;
   z-index: 500;
   display: grid;
   gap: 3px;
   min-width: 136px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  max-height: min(55vh, 460px);
+  overflow: auto;
   padding: 5px;
   background: var(--fl-surface);
   border: 1px solid var(--fl-border);
   border-radius: 8px;
-  box-shadow: 0 6px 20px #0003;
+  box-shadow: 0 4px 18px #0002;
 }
 .fl-command-menu > div button {
   justify-content: flex-start;
+}
+.fl-command-menu > div > button:not(:hover, [aria-pressed='true']) {
+  background: transparent;
+  border-color: transparent;
+}
+.fl-command-menu > div[popover]:not(:popover-open) {
+  display: none;
+}
+.fl-command-menu > div > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  white-space: nowrap;
 }
 .fl-statusbar :is(.fl-btn, .fl-select) {
   height: 21px;
@@ -87,9 +114,23 @@
   justify-content: flex-end;
 }
 .fl-command-menu > .fl-command-popover {
-  left: auto;
-  right: 0;
   padding: 10px;
+}
+/* Keep command surfaces quiet until hover, focus or selection. */
+:is(.fl-bw-commandbar, .fl-topbar, .fl-library main > .lib-row, .fl-fb-toolbar)
+  :is(.fl-btn, .fl-bw-btn, .fl-select, .fl-toolbar-btn):not(:hover, :focus-visible, .is-active, .fl-btn-primary, [aria-pressed='true'], [open] > summary) {
+  border-color: transparent;
+  background: transparent;
+}
+:is(.fl-bw-commandbar, .fl-topbar, .fl-library main > .lib-row, .fl-fb-toolbar)
+  .fl-command-menu > summary {
+  gap: 5px;
+  padding-inline: 7px;
+}
+:is(.fl-bw-commandbar, .fl-topbar, .fl-library main > .lib-row, .fl-fb-toolbar)
+  .fl-command-menu > summary:hover {
+  background: var(--fl-accent-soft);
+  border-color: transparent;
 }
 .fl-topbar > .fl-topbar-group:first-child {
   flex: 1 1 0;
@@ -100,6 +141,22 @@
 .fl-topbar .fl-toolbar-slot {
   display: contents;
 }
+.fl-project-command {
+  display: grid;
+  gap: 6px;
+}
+.fl-project-command:empty {
+  display: none;
+}
+.fl-project-command > span:first-child:not(:only-child) {
+  border-top: 1px solid var(--fl-border);
+  padding: 8px 6px 0;
+  color: var(--fl-text-muted);
+  font-size: 11px;
+}
+.fl-topbar .fl-command-popover :is(.fl-btn, .fl-toolbar-btn)[aria-pressed='true'] {
+  background: var(--fl-accent-soft);
+}
 @media (max-width: 1100px) {
   .fl-topbar .fl-btn {
     padding-inline: 5px;
@@ -108,4 +165,9 @@
   .fl-topbar .fl-topbar-group {
     gap: 4px;
   }
+}
+
+.fl-body:has(> .fl-sidebar) > .fl-left-rail,
+.fl-body:has(> .fl-left-rail) > .fl-sidebar {
+  max-width: clamp(24%, (100% - 410px) / 2, 38%);
 }

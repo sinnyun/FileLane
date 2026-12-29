@@ -11,7 +11,7 @@ const plugin:FrontendPluginDefinition={
     const controller=createWorkbenchController(ctx);
     ctx.set('folderWorkbench',controller.service);
     ctx.effect(()=>{
-      const unregisterToolbar=ctx.ui.registerToolbarAction({id:'folder-workbench',label:'主容器',order:12,
+      const unregisterToolbar=ctx.ui.registerToolbarAction({id:'folder-workbench',label:'工作台',order:12,placement:'popover',
         render:()=>createElement(WorkbenchToolbar,{controller})});
       const unregisterOverlay=ctx.ui.registerCanvasOverlay({id:'folder-workbench',space:'world',order:20,
         component:props=>createElement(WorkbenchLayer,{...props,controller})});

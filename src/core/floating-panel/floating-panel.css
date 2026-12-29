@@ -92,3 +92,5 @@ dialog.fl-floating-panel::backdrop { background: rgb(0 0 0 / 32%); }
 .fl-floating-panel-resizer.is-sw { bottom: 0; left: 0; cursor: nesw-resize; }
 .fl-floating-panel[data-floating-panel-dragging='true'] { user-select: none; }
 .fl-floating-panel[data-floating-panel-dragging='true'] .fl-floating-panel-body { pointer-events: none; }
+.fl-floating-panel[data-floating-panel-collapsed='true'] { height: auto; }
+.fl-floating-panel[data-floating-panel-collapsed='true'] .fl-floating-panel-header { border-bottom-color: transparent; }

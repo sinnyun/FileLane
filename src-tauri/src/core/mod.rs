@@ -5,7 +5,9 @@ pub mod file_drag;
 pub mod fs_walk;
 pub mod host;
 pub mod kernel;
+pub mod managed_tools;
 pub mod preview;
+pub mod public_archive;
 pub mod services;
 pub mod shell_menu;
 mod system_quicklook;
@@ -23,5 +25,6 @@ pub use host::{
 pub use kernel::{BackendKernel, PLUGINS_CONFIG_FILENAME, PluginFactory};
 pub use services::{
     ArchiveStreamProvider, ArchiveStreamService, HostPaths, IndexSnapshotProvider,
-    IndexSnapshotService, IndexUpdateProvider, IndexUpdateService,
+    IndexSnapshotService, IndexUpdateProvider, IndexUpdateService, TraceDrawProvider,
+    TraceDrawService,
 };

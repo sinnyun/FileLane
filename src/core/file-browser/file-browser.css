@@ -1,5 +1,6 @@
 /* Unified File Browser Framework (used by Browse Workspace & Project Library) */
 .fl-fb-root {
+  container: file-browser / inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -20,10 +21,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
-  background: var(--fl-surface);
-  border: 1px solid var(--fl-border);
-  border-radius: 7px;
+  padding: 0;
   flex-shrink: 0;
 }
 
@@ -67,13 +65,13 @@
 .fl-fb-root .fl-fb-crumb-box {
   flex: 1 1 0;
   min-width: 0;
-  height: 26px;
+  height: 29px;
   display: flex;
   align-items: center;
   padding: 0 8px;
   border: 1px solid var(--fl-border);
   border-radius: 5px;
-  background: var(--fl-bg);
+  background: var(--fl-surface);
   cursor: text;
   overflow: hidden;
 }
@@ -305,9 +303,72 @@
   cursor: default;
 }
 
-.fl-fb-root .fl-fb-search {
-  flex: 1 1 160px;
-  min-width: 130px;
+.fl-fb-root .fl-fb-toolbar {
+  justify-content: flex-end;
+  gap: 4px;
+}
+.fl-fb-search-field {
+  position: relative;
+  flex: 1 1 100px;
+  min-width: 0;
+  margin-right: auto;
+  color: var(--fl-text-muted);
+}
+.fl-fb-search-field > svg {
+  position: absolute;
+  top: 50%;
+  left: 9px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.fl-fb-root .fl-fb-search-field input.fl-fb-search {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding-left: 29px;
+  height: 29px;
+  background: var(--fl-surface);
+}
+.fl-fb-root .fl-fb-search:focus {
+  outline: 2px solid var(--fl-accent-soft);
+  border-color: var(--fl-accent);
+}
+.fl-fb-group-label {
+  color: var(--fl-text-muted);
+  border-right: 1px solid var(--fl-border);
+  padding-right: 9px;
+  margin-right: 4px;
+}
+.fl-fb-arrange {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fl-text-muted);
+}
+.fl-fb-arrange select {
+  min-width: 88px;
+}
+.fl-fb-root .fl-fb-arrange :is(select, button) {
+  color: var(--fl-text);
+}
+.fl-fb-arrange [aria-label='分组'] {
+  grid-column: 2 / -1;
+}
+.fl-fb-arrange button:last-child:not([aria-label]) {
+  grid-column: 2 / -1;
+}
+.fl-fb-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--fl-border);
+  margin-top: 5px;
+  padding: 9px 2px 0;
+  color: var(--fl-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .fl-fb-root .fl-fb-zoom {
@@ -316,9 +377,28 @@
 }
 
 .fl-fb-root .fl-fb-view-group {
-  display: inline-flex;
-  align-items: center;
+  display: grid;
+  min-width: 124px;
   gap: 2px;
+}
+.fl-fb-root .fl-fb-view-group button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-color: transparent;
+  background: transparent;
+}
+.fl-fb-root .fl-fb-view-group button[aria-pressed='true'] {
+  border-color: transparent;
+  color: var(--fl-text);
+}
+.fl-fb-root .fl-fb-view-group button svg {
+  color: var(--fl-accent);
+}
+@container file-browser (max-width: 355px) {
+  .fl-fb-group-label { display: none; }
+  .fl-fb-root .fl-fb-address-bar { gap: 2px; }
+  .fl-fb-root .fl-fb-icon-btn { width: 21px; }
 }
 
 .fl-fb-root .fl-fb-query-error {
@@ -398,9 +478,9 @@
   flex-direction: column;
   gap: 4px;
   padding: 0 0 8px;
-  border: 1px solid var(--fl-border);
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--fl-surface);
+  background: transparent;
   color: var(--fl-text);
   font: inherit;
   text-align: left;
@@ -458,7 +538,8 @@
   place-items: center;
   width: 100%;
   height: calc(var(--tile, 150px) * 0.65);
-  background: var(--fl-surface-elevated);
+  background: color-mix(in srgb, var(--fl-surface-elevated) 70%, var(--fl-surface));
+  border-radius: min(7px, var(--fl-card-radius, var(--fl-radius)));
   color: var(--fl-text-dim);
   font-weight: 600;
   font-size: 15px;
@@ -523,9 +604,6 @@
 /* ── Details Table View ── */
 .fl-fb-root .fl-fb-details-table {
   width: 100%;
-  /* Reserve name space before metadata, even in split-pane widths. At very
-     narrow sizes the existing scroll surface exposes all columns horizontally. */
-  min-width: 344px;
   border-collapse: collapse;
   font-size: 12px;
   table-layout: fixed;
@@ -570,15 +648,24 @@
 }
 
 .fl-fb-root .fl-fb-col-size {
-  width: clamp(60px, 14%, 100px);
+  width: clamp(70px, 14cqi, 100px);
 }
 
 .fl-fb-root .fl-fb-col-type {
-  width: clamp(54px, 13%, 100px);
+  width: clamp(58px, 13cqi, 100px);
 }
 
 .fl-fb-root .fl-fb-col-date {
-  width: clamp(88px, 23%, 142px);
+  width: 142px;
+}
+@container file-browser (max-width: 570px) {
+  .fl-fb-root .fl-fb-col-date { width: 88px; }
+  .fl-fb-time { display: none; }
+  .fl-fb-root .fl-fb-row td,
+  .fl-fb-root .fl-fb-col-sort-btn {
+    padding-inline: 5px;
+  }
+  .fl-fb-root .fl-fb-row-name-cell { gap: 4px; }
 }
 
 .fl-fb-root .fl-fb-row {
@@ -895,4 +982,15 @@
 
 .fl-fb-root .fl-fb-grid[data-view='masonry'] .fl-fb-thumb:has(.fl-fb-folder-host.has-preview) {
   height: calc(var(--tile, 150px) * 0.65);
+}
+
+/* Keep metadata sorting available in the sort menu in compact panes. */
+@container file-browser (max-width: 370px) {
+  .fl-fb-details-table tr > :nth-child(3) { display: none; }
+}
+@container file-browser (max-width: 310px) {
+  .fl-fb-details-table tr > :nth-child(2) { display: none; }
+}
+@container file-browser (max-width: 220px) {
+  .fl-fb-details-table tr > :nth-child(4) { display: none; }
 }

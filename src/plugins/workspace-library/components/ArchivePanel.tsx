@@ -890,7 +890,7 @@ export function useArchive(
               </>}
             </div>
 
-            {delta && (
+            {delta && (pendingCommitCount || syncedCount || delta.missing || delta.removed?.length ? (
               <div className="lib-state-box">
                 {delta.missing && (
                   <p className="lib-warn">
@@ -923,10 +923,10 @@ export function useArchive(
                   </small>
                 )}
               </div>
-            )}
+            ) : (
+              <small>本地变更 0 项 · 已同步副本 0 项</small>
+            ))}
 
-            {/* 2. 核心高频区 */}
-            <div className="lib-section-label">日常高频操作</div>
             <div className="lib-row">
               <button
                 disabled={store.busy || running}
@@ -948,18 +948,21 @@ export function useArchive(
                 当前没有新增或修改的文件，无需提交新版本；{syncedCount} 个未修改副本可直接「释放本地空间」。
               </small>
             )}
-            <div className="lib-row">
-              {!activeMount && button('mount', [p])}
-              {!activeMount && button('history', [p])}
-              {activeMount && button('unmount', [p])}
-            </div>
+            {!activeMount && (
+              <div className="lib-row">
+                {button('mount', [p])}
+                {button('history', [p])}
+              </div>
+            )}
 
             {/* 3. 检出与退出归档区 */}
-            <div className="lib-section-label">检出与退出归档</div>
-            <div className="lib-row">
-              {button('restore', [p])}
-              {button('unpack', [p], undefined, 'danger')}
-            </div>
+            <details className="lib-maint-details">
+              <summary>检出与退出归档</summary>
+              <div className="lib-row">
+                {button('restore', [p])}
+                {button('unpack', [p], undefined, 'danger')}
+              </div>
+            </details>
 
             {/* 4. 维护与迁移折叠区 */}
             <details className="lib-maint-details">

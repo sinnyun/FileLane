@@ -244,6 +244,11 @@ describe('FolderNode grouping and sorting UI', () => {
     try {
       const nodeA = ui.container.querySelector<HTMLElement>('[data-item-id="A"]')!;
       const nodeB = ui.container.querySelector<HTMLElement>('[data-item-id="B"]')!;
+      const display = within(nodeA).getByLabelText(/^排列与显示 /);
+      expect(display.closest('details')).not.toHaveAttribute('open');
+      fireEvent.click(display);
+      expect(display.closest('details')).toHaveAttribute('open');
+      expect(within(nodeB).getByLabelText(/^排列与显示 /).closest('details')).not.toHaveAttribute('open');
 
       // Initially preserves incoming order when sort metadata is unset
       const tileNamesA = () =>

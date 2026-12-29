@@ -1,0 +1,157 @@
+.fl-sc-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+}
+
+.fl-sc-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.fl-sc-dirs,
+.fl-sc-actions,
+.fl-sc-globals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fl-sc-label {
+  font-size: 12px;
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+}
+
+.fl-sc-dir-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fl-sc-actions button,
+.fl-sc-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.fl-sc-paste-box {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.fl-sc-paste-box textarea {
+  flex: 1 1 auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.fl-sc-globals {
+  padding: 8px 10px;
+  border: 1px solid var(--border, var(--fl-border, #333842));
+  border-radius: var(--radius-sm, 8px);
+  background: var(--background, var(--fl-bg, #181b21));
+}
+
+.fl-sc-global-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.fl-sc-table-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border, var(--fl-border, #333842));
+  border-radius: var(--radius-sm, 8px);
+}
+
+.fl-sc-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.fl-sc-table th,
+.fl-sc-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border, var(--fl-border, #2c313a));
+  border-right: 1px solid var(--border, var(--fl-border, #2c313a));
+  white-space: nowrap;
+  text-align: left;
+}
+
+.fl-sc-table th {
+  position: sticky;
+  top: 0;
+  background: var(--card, var(--fl-surface, #20242b));
+  font-weight: 600;
+  z-index: 1;
+}
+
+.fl-sc-size-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fl-sc-size-cell input {
+  width: 64px;
+}
+
+.fl-sc-color-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fl-sc-row-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.fl-sc-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #22ab79;
+}
+
+.fl-sc-err {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #eb5869;
+}
+
+.fl-sc-muted {
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+}
+
+.fl-sc-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.fl-sc-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}

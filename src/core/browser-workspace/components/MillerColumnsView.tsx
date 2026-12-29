@@ -22,6 +22,7 @@ import {
 } from '../../file-browser';
 import type { FrontendKernel } from '../../kernel/kernel';
 import { getParentPath, splitPathBreadcrumbs } from '../../shell/projectStore';
+import { summarizeListing, type FolderSummary } from '../logic/folderListing';
 import {
   BrowserContextMenu,
   type BrowserContextMenuRequest,
@@ -44,6 +45,7 @@ export interface MillerColumnsViewProps {
   onGoHistoryIndex: (index: number) => void;
   onRefresh: () => void;
   onSelectItem: (item: FileBrowserItem | null) => void;
+  onSummaryChange?: (summary: FolderSummary) => void;
   onOpenItem: (item: FileBrowserItem) => void;
   onQuickLook: (item: FileBrowserItem) => void;
   onCreateFolder: (parentPath: string) => void;
@@ -99,6 +101,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   onGoHistoryIndex,
   onRefresh,
   onSelectItem,
+  onSummaryChange,
   onOpenItem,
   onQuickLook,
   onCreateFolder,
@@ -165,6 +168,13 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     [currentPath],
   );
   const canGoUp = currentPath ? getParentPath(currentPath) !== null : false;
+
+  const activeColumn = columnCache.get(
+    `${defaultNormalizePath(currentPath)}#${refreshTick}#${showHidden}`,
+  );
+  useEffect(() => {
+    onSummaryChange?.(summarizeListing(activeColumn ?? []));
+  }, [activeColumn, onSummaryChange]);
 
   const allLoadedItems = useMemo(() => {
     const out: FileBrowserItem[] = [];

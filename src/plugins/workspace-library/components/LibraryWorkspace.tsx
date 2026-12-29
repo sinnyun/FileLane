@@ -1,5 +1,5 @@
 import { ArrowLeftIcon, LockIcon, LockOpenIcon, PlusIcon, RotateCwIcon, XIcon } from '@shared/icons';
-import { RailToggle } from '@core/shell/WorkspaceControls';
+import { CommandMenu, RailToggle } from '@core/shell/WorkspaceControls';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
@@ -311,7 +311,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
   const info = p && (
     <>
       <h3>{p.name}</h3>
-      <small>{p.path}</small>
+      <small className="lib-project-path" title={p.path}><MiddleEllipsis text={p.path} /></small>
       <div className="lib-row">
         <button onClick={() => copy(p.path)}>复制路径</button>
         {!p.path.startsWith('web://') && <button onClick={() => os(p.path)}>打开目录</button>}
@@ -323,9 +323,11 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
       {isDesktop && archive.panel(p)}
       {p.checked && <p className="lib-warn">{p.checked}</p>}
       <div className="lib-row">
-        <button disabled={busy} onClick={() => void store.update([p], true)}>
-          检测变更
-        </button>
+        {(!isDesktop || !p.archive) && (
+          <button disabled={busy} onClick={() => void store.update([p], true)}>
+            检测变更
+          </button>
+        )}
         <button disabled={busy} onClick={() => void store.update([p], false)}>
           增量更新
         </button>
@@ -335,39 +337,49 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
           查看缩略图并补图
         </button>
       )}
-      <label>
-        项目类型
-        <input
-          value={p.projectType}
-          placeholder={p.ai?.projectType || '例如：品牌设计'}
-          onChange={(e) => save({ projectType: e.target.value })}
-        />
-      </label>
-      <label>
-        简介
-        <textarea
-          value={p.summary}
-          placeholder={p.ai?.summary || '填写项目简介、交付物说明…'}
-          onChange={(e) => save({ summary: e.target.value })}
-        />
-      </label>
-      <TagField key={p.path} label="项目标签" values={p.tags} save={(v) => save({ tags: v })} />
-      {p.ai && (
-        <section>
-          <h4>AI · {p.ai.projectType}</h4>
-          <p>{p.ai.summary}</p>
-          <small>{p.ai.tags.join(' / ')}</small>
-        </section>
-      )}
-      <div className="lib-row">
-        <button disabled={busy} onClick={() => ai([p])}>
-          AI 提取
-        </button>
-        {p.trace && <button onClick={() => setModal('提取记录')}>提取记录</button>}
-        {(p.ai || p.trace) && (
-          <button onClick={() => save({ ai: undefined, trace: undefined })}>清空 AI</button>
-        )}
-      </div>
+      <details className="lib-info-section">
+        <summary>项目资料与标签</summary>
+        <div className="lib-info-content">
+          <label>
+            项目类型
+            <input
+              value={p.projectType}
+              placeholder={p.ai?.projectType || '例如：品牌设计'}
+              onChange={(e) => save({ projectType: e.target.value })}
+            />
+          </label>
+          <label>
+            简介
+            <textarea
+              value={p.summary}
+              placeholder={p.ai?.summary || '填写项目简介、交付物说明…'}
+              onChange={(e) => save({ summary: e.target.value })}
+            />
+          </label>
+          <TagField key={p.path} label="项目标签" values={p.tags} save={(v) => save({ tags: v })} />
+        </div>
+      </details>
+      <details className="lib-info-section">
+        <summary>AI 提取与记录</summary>
+        <div className="lib-info-content">
+          {p.ai && (
+            <section>
+              <h4>AI · {p.ai.projectType}</h4>
+              <p>{p.ai.summary}</p>
+              <small>{p.ai.tags.join(' / ')}</small>
+            </section>
+          )}
+          <div className="lib-row">
+            <button disabled={busy} onClick={() => ai([p])}>
+              AI 提取
+            </button>
+            {p.trace && <button onClick={() => setModal('提取记录')}>提取记录</button>}
+            {(p.ai || p.trace) && (
+              <button onClick={() => save({ ai: undefined, trace: undefined })}>清空 AI</button>
+            )}
+          </div>
+        </div>
+      </details>
     </>
   );
   const fileInfo = p && f && (
@@ -491,10 +503,21 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                 open={left}
                 onToggle={() => setLeft(!left)}
               />
-              <strong>{detail ? '项目文件' : (current?.name ?? '全部项目')}</strong>
-              <small>{visible.length} 个项目</small>
-              {isDesktop && (
+              {detail && p ? (
                 <>
+                  <button type="button" onClick={() => choose()}>
+                    <ArrowLeftIcon size={14} /> 返回项目卡片
+                  </button>
+                  <small className="lib-file-count">{p.files.length} 个文件</small>
+                </>
+              ) : (
+                <>
+                  <strong>{current?.name ?? '全部项目'}</strong>
+                  <small>{visible.length} 个项目</small>
+                </>
+              )}
+              {isDesktop && (
+                <CommandMenu label="库管理" align="end">
                   <button
                     disabled={busy}
                     onClick={() => {
@@ -512,7 +535,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                     防删锁与迁移
                   </button>
                   <button onClick={() => void tools.open()}>工具管理</button>
-                </>
+                </CommandMenu>
               )}
               <button onClick={() => setModal('任务记录')}>任务记录</button>
               <RailToggle
@@ -536,14 +559,6 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                   </div>
                   {detail && p ? (
                     <>
-                      <button
-                        onClick={() => {
-                          choose();
-                          setFile(undefined);
-                        }}
-                      >
-                        <ArrowLeftIcon size={14} /> 返回项目卡片
-                      </button>
                       <input
                         type="search"
                         placeholder="筛选项目名 / 标签…"
@@ -557,7 +572,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                           aria-pressed={item === p}
                           onClick={() => choose(item, true)}
                         >
-                          {item.name} <small>{item.files.length}</small>
+                          <MiddleEllipsis text={item.name} title={item.name} /> <small>{item.files.length}</small>
                         </button>
                       ))}
                     </>
@@ -639,10 +654,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                   action={preview}
                   report={setStatus}
                   onCheckoutFolder={(folderRel) => archive.checkoutFolder(p, folderRel)}
-                  back={() => {
-                    choose();
-                    setFile(undefined);
-                  }}
+                  back={() => choose()}
                 />
               ) : (
                 <FileBrowserView
@@ -650,30 +662,28 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                   middleFileNames={false}
                   ctx={kernel}
                   bridge={kernel.bridge}
-                  navigation={{
-                    currentPath: current?.path ?? '',
+                  navigation={current ? {
+                    currentPath: current.path,
                     breadcrumbs: libraryBreadcrumbs,
-                    canGoBack: Boolean(current),
+                    canGoBack: true,
                     canGoForward: false,
-                    canGoUp: Boolean(current),
+                    canGoUp: true,
                     editable: false,
                     placeholder: '全部项目',
                     onGoBack: () => switchLibrary(''),
                     onGoForward: () => {},
                     onGoUp: () => switchLibrary(''),
-                    onRefresh: current
-                      ? () => {
-                          if (current.web) {
-                            setName(current.name);
-                            browser.current?.click();
-                          } else {
-                            void scan(current.path, current.name);
-                          }
+                    onRefresh: () => {
+                      if (current.web) {
+                        setName(current.name);
+                        browser.current?.click();
+                      } else {
+                        void scan(current.path, current.name);
                         }
-                      : undefined,
+                    },
                     onNavigate: (target) => switchLibrary(target),
                     onCopyPath: copy,
-                  }}
+                  } : undefined}
                   viewMode={viewMode}
                   onViewModeChange={setViewMode}
                   availableViews={['details', 'grid', 'masonry', 'justified', 'list']}
@@ -712,7 +722,7 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
                     choose(item);
                     setModal('项目操作');
                   }}
-                  filterSlot={
+                  toolbarTrailingSlot={
                     <>
                       {(tagFilter || query || changed) && (
                         <button
@@ -868,8 +878,9 @@ export function LibraryWorkspace({ ctx: kernel }: { ctx: Context }) {
               label: '调整项目信息宽度',
               content: (
                 <aside className="lib-right" aria-label="项目信息">
-                  <strong>项目信息</strong>
+                  <strong>{fileInfo ? '文件信息' : '项目信息'}</strong>
                   {fileInfo}
+                  {fileInfo && <strong>项目信息</strong>}
                   {info ?? (
                     <>
                       <h2>{current?.name ?? '全部项目'}</h2>

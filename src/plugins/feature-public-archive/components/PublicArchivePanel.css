@@ -1,0 +1,175 @@
+.fl-pa-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.fl-pa-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--accent, var(--fl-surface-elevated, #2f343d));
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+}
+
+.fl-pa-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.fl-pa-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fl-pa-tabs {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.fl-pa-tabs button.is-active {
+  background: var(--accent, var(--fl-surface-elevated, #353b45));
+  color: var(--foreground, var(--fl-text, #f2f4f7));
+}
+
+.fl-pa-search {
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+
+.fl-pa-quick-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fl-pa-quick-add button,
+.fl-pa-card-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.fl-pa-palette-form {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fl-pa-palette-form input {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+
+.fl-pa-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.fl-pa-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 36px 16px;
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+  font-size: 12px;
+  text-align: center;
+}
+
+.fl-pa-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border, var(--fl-border, #333842));
+  border-radius: var(--radius-sm, 8px);
+  background: var(--background, var(--fl-bg, #181b21));
+}
+
+.fl-pa-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fl-pa-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--accent, var(--fl-surface-elevated, #2a2f38));
+}
+
+.fl-pa-card-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fl-pa-card-title small {
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+  font-size: 11px;
+}
+
+.fl-pa-card-path {
+  font-size: 11px;
+  word-break: break-all;
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+}
+
+.fl-pa-swatches {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fl-pa-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid rgb(255 255 255 / 18%);
+}
+
+.fl-pa-slots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.fl-pa-slot-summary {
+  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+  margin-right: 4px;
+}
+
+.fl-pa-slot-chip {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #3b82f6 16%, transparent);
+  color: #60a5fa;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.fl-pa-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

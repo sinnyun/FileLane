@@ -169,6 +169,7 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerToolbarAction({
           id: 'photowall-layout-grid',
+          group: '布局',
           label: '网格布局',
           order: 30,
           render: () =>
@@ -184,6 +185,7 @@ export const featurePhotowallPlugin: FrontendPluginDefinition = {
         }),
         ctx.ui.registerToolbarAction({
           id: 'photowall-layout-masonry',
+          group: '布局',
           label: '瀑布流布局',
           order: 40,
           render: () =>

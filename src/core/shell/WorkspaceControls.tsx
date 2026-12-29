@@ -40,35 +40,86 @@ export function CommandMenu({
   label,
   children,
   popover,
+  name,
+  align = popover ? 'end' : 'start',
 }: {
-  label: string;
+  label: ReactNode;
   children: ReactNode;
   popover?: boolean;
+  name?: string;
+  align?: 'start' | 'end';
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    function close(e: PointerEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) ref.current.open = false;
+    const menu = ref.current!;
+    const trigger = menu.querySelector('summary')!;
+    const panel = menu.lastElementChild as HTMLElement;
+    function position() {
+      if (!menu.open) return;
+      const rect = trigger.getBoundingClientRect();
+      const above = rect.top - 12;
+      const below = window.innerHeight - rect.bottom - 12;
+      const flip = panel.scrollHeight > below && above > below;
+      panel.style.maxHeight = `min(55vh, 460px, ${Math.max(0, flip ? above : below)}px)`;
+      const x = align === 'end' ? rect.right - panel.offsetWidth : rect.left;
+      panel.style.left = Math.max(8, Math.min(x, window.innerWidth - panel.offsetWidth - 8)) + 'px';
+      panel.style.top = (flip ? rect.top - panel.offsetHeight - 4 : rect.bottom + 4) + 'px';
     }
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, []);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      if (!trigger.getClientRects().length) menu.open = false;
+      else position();
+    });
+    function toggle() {
+      if (menu.open) {
+        panel.showPopover?.();
+        position();
+        observer?.observe(trigger);
+        observer?.observe(panel);
+        window.addEventListener('resize', position);
+        document.addEventListener('scroll', position, true);
+      } else {
+        panel.hidePopover?.();
+        detach();
+      }
+    }
+    function detach() {
+      observer?.disconnect();
+      window.removeEventListener('resize', position);
+      document.removeEventListener('scroll', position, true);
+    }
+    function close(e: PointerEvent) {
+      if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false;
+    }
+    if (menu.open) toggle();
+    menu.addEventListener('toggle', toggle);
+    document.addEventListener('pointerdown', close, true);
+    return () => {
+      detach();
+      menu.removeEventListener('toggle', toggle);
+      document.removeEventListener('pointerdown', close, true);
+    };
+  }, [align]);
   return (
     <details
       className="fl-command-menu"
       ref={ref}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && e.currentTarget.open) {
+          e.preventDefault();
+          e.stopPropagation();
           e.currentTarget.open = false;
           e.currentTarget.querySelector('summary')?.focus();
         }
       }}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
       }}
     >
-      <summary className="fl-btn">{label} <ChevronDownIcon size={14} /></summary>
+      <summary className="fl-btn" aria-label={name} title={name}>
+        {label} <ChevronDownIcon size={13} />
+      </summary>
       <div
+        popover={typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype ? 'manual' : undefined}
         className={popover ? 'fl-command-popover' : undefined}
         onClick={(e) => {
           if (popover) return;

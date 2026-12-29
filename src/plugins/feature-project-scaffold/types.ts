@@ -1,0 +1,32 @@
+import type { TraceDrawBatchGenerateRowResult } from '@shared/protocol';
+
+export interface ScaffoldRow {
+  id: string;
+  enabled: boolean;
+  outputFormat: 'cdr' | 'psd';
+  templateId: string;
+  outputName: string;
+  targetSubdir: string;
+  values: Record<string, string | number | boolean>;
+  widthMm: number;
+  heightMm: number;
+  dpi: number;
+  fitToA3: boolean;
+  groupName: string;
+  paletteColors: string[];
+  lastResult?: TraceDrawBatchGenerateRowResult;
+}
+
+export interface ProjectScaffoldService {
+  isOpen(): boolean;
+  openPanel(): void;
+  closePanel(): void;
+  togglePanel(): void;
+  subscribe(listener: () => void): () => void;
+}
+
+declare module 'cordis' {
+  interface Context {
+    projectScaffold?: ProjectScaffoldService;
+  }
+}

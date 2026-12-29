@@ -1206,3 +1206,13 @@
 .fl-rf-floating-label:has(.fl-rf-floating-file-name) {display:flex;align-items:center;gap:3px;}
 .fl-rf-floating-file-name,.fl-rf-audio-file-name {flex:1;min-width:0;}
 .fl-rf-floating-label > .fl-rf-ref-pill,.fl-rf-audio-meta > .fl-rf-audio-time {flex-shrink:0;}
+
+/* Keep the drag handle and focus exit available even when the pointer leaves. */
+@media (hover: hover) and (pointer: fine) {
+  .fl-rf-node:not(:hover, :focus-within, .fl-rf-node--selected)
+    .fl-rf-folder-header-actions:not(:has([aria-expanded='true'], [open]))
+    > .fl-rf-folder-mode-btn:not(.fl-workbench-handle, .is-active) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}

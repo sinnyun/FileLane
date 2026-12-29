@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest';
 import { FrontendKernel } from '../kernel';
 import { WorkspaceScope, WorkspaceOutlet, EmbeddedWorkspace } from '../shell/WorkspaceScope';
+import { CommandMenu } from '../shell/WorkspaceControls';
 import { WorkspaceFrame } from '../shell/WorkspaceFrame';
 
 afterEach(cleanup);
@@ -84,3 +85,24 @@ it.each(['browser', 'canvas', 'catalog'] as const)(
     expect(body.style.getPropertyValue('--fl-size-left')).toBe('');
   },
 );
+
+it('keeps form controls interactive and dismisses commands by Escape or outside pointer', () => {
+  render(
+    <CommandMenu label="显示选项" popover>
+      <input aria-label="比例" type="range" />
+    </CommandMenu>,
+  );
+  const trigger = screen.getByText('显示选项');
+  const menu = trigger.closest('details')!;
+  fireEvent.click(trigger);
+  const slider = screen.getByLabelText('比例');
+  slider.focus();
+  fireEvent.change(slider, { target: { value: '80' } });
+  expect(menu.open).toBe(true);
+  fireEvent.keyDown(slider, { key: 'Escape' });
+  expect(menu.open).toBe(false);
+  expect(trigger).toHaveFocus();
+  fireEvent.click(trigger);
+  fireEvent.pointerDown(document.body);
+  expect(menu.open).toBe(false);
+});

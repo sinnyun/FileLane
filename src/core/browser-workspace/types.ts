@@ -38,6 +38,9 @@ export interface FavoriteFolder {
   groupId?: string | null;
 }
 
+export const sidebarSections = ['quick', 'favorites', 'drives', 'projects', 'recents'] as const;
+export type SidebarSection = (typeof sidebarSections)[number];
+
 export interface BrowserWorkspaceState {
   layoutMode: BrowserLayoutMode;
   splitRatio: number;
@@ -51,5 +54,6 @@ export interface BrowserWorkspaceState {
   recents: string[];
   showHidden: boolean;
   sidebarOpen: boolean;
+  collapsedSections: SidebarSection[];
   previewOpen: boolean;
 }

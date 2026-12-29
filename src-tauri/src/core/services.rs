@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use cordis::Service;
 
+use crate::core::bridge::BoxFuture;
 use crate::shared::domain::{FsChangeEvent, IndexedEntrySummary};
 
 /// Host-managed filesystem directories provided as a core `cordis-rs` service.
@@ -66,4 +67,31 @@ pub struct IndexSnapshotService(pub Arc<dyn IndexSnapshotProvider>);
 
 impl Service for IndexSnapshotService {
     const NAME: &'static str = "index_snapshot";
+}
+
+/// Core-owned abstraction for driving the managed TraceDraw vector/CDR engine
+/// via MCP without coupling workflow plugins to `tracedraw_bridge`.
+pub trait TraceDrawProvider: Send + Sync + 'static {
+    fn status(&self) -> serde_json::Value;
+
+    fn call_tool<'a>(
+        &'a self,
+        tool_name: &'a str,
+        arguments: serde_json::Value,
+    ) -> BoxFuture<Result<serde_json::Value, String>>;
+
+    fn run_script<'a>(
+        &'a self,
+        file_path: Option<&'a str>,
+        script: &'a str,
+        params: serde_json::Value,
+    ) -> BoxFuture<Result<serde_json::Value, String>>;
+}
+
+/// `cordis-rs` service slot exposing the active [`TraceDrawProvider`].
+#[derive(Clone)]
+pub struct TraceDrawService(pub Arc<dyn TraceDrawProvider>);
+
+impl Service for TraceDrawService {
+    const NAME: &'static str = "tracedraw";
 }

@@ -112,6 +112,16 @@ it('scans the selected root, saves a collection and removes only the library ind
   fireEvent.change(screen.getByPlaceholderText('搜索文件、文件夹、标签…'), {
     target: { value: '样本' },
   });
+  const filters = screen.getByLabelText('筛选与集合');
+  fireEvent.click(filters);
+  expect(filters.closest('details')).toHaveAttribute('open');
+  fireEvent.change(screen.getByLabelText('文件类型'), { target: { value: 'design' } });
+  expect(filters).toHaveTextContent('筛选 · 1');
+  click('清空类型和标签');
+  fireEvent.keyDown(filters, { key: 'Escape' });
+  expect(filters.closest('details')).not.toHaveAttribute('open');
+  expect(screen.getByPlaceholderText('搜索文件、文件夹、标签…')).toHaveValue('样本');
+  fireEvent.click(filters);
   click('保存集合');
   fireEvent.change(screen.getByPlaceholderText('集合名称'), { target: { value: '参考' } });
   click('保存');
@@ -121,7 +131,10 @@ it('scans the selected root, saves a collection and removes only the library ind
         ?.name,
     ).toBe('参考'),
   );
+  expect(screen.getAllByRole('button', { name: '返回项目卡片' })).toHaveLength(1);
+  fireEvent.click(screen.getByLabelText('收起项目库导航'));
   click('返回项目卡片');
+  fireEvent.click(screen.getByLabelText('展开项目库导航'));
   fireEvent.click(screen.getByTitle('移除索引'));
   click('确认移除');
   expect(screen.getByText('添加第一个项目库')).toBeTruthy();

@@ -11,8 +11,12 @@ import type {
   PluginsConfigFile,
   Point2D,
   ProjectIntelligenceConfig,
+  PublicArchiveFileMeta,
+  PublicArchiveKind,
+  PublicArchiveStoreFile,
   QuickAccessEntry,
   Size2D,
+  TemplateSlotDescriptor,
   ThumbReadyItem,
   ThumbTaskDescriptor,
   Viewport,
@@ -81,6 +85,20 @@ export const IPC_COMMANDS = {
   LIBRARY_TOOLS: 'library:tools',
   LIBRARY_PROGRESS: 'library:progress',
   LIBRARY_PROGRESS_SNAPSHOT: 'library:progress-snapshot',
+  TRACEDRAW_TOOLS: 'tracedraw:tools',
+  TRACEDRAW_PING: 'tracedraw:ping',
+  TRACEDRAW_INSPECT: 'tracedraw:inspect',
+  TRACEDRAW_RUN_SCRIPT: 'tracedraw:run-script',
+  TRACEDRAW_EXPORT: 'tracedraw:export',
+  TRACEDRAW_BATCH_GENERATE: 'tracedraw:batch-generate',
+  PUBLIC_ARCHIVE_LOAD: 'public-archive:load',
+  PUBLIC_ARCHIVE_SAVE: 'public-archive:save',
+  PUBLIC_ARCHIVE_INSPECT_FILE: 'public-archive:inspect-file',
+  PUBLIC_ARCHIVE_PICK_FILE: 'public-archive:pick-file',
+  REVIEW_EXPORT_PDF: 'review:export-pdf',
+  ORDER_INSPECT_FILE: 'order:inspect-file',
+  ORDER_EXECUTE_PACK: 'order:execute-pack',
+  ORDER_MCP_CONFIG: 'order:mcp-config',
 } as const;
 
 export const IPC_EVENTS = {
@@ -91,6 +109,9 @@ export const IPC_EVENTS = {
   QUICKLOOK_TARGET_CHANGED: 'quicklook:target-changed',
   INTEL_SNAPSHOT_READY: 'intel:snapshot-ready',
   LIBRARY_PROGRESS: 'library:progress',
+  TRACEDRAW_PROGRESS: 'tracedraw:progress',
+  REVIEW_PROGRESS: 'review:progress',
+  ORDER_PROGRESS: 'order:progress',
 } as const;
 
 export type IpcCommandName = (typeof IPC_COMMANDS)[keyof typeof IPC_COMMANDS];
@@ -368,6 +389,79 @@ export interface IpcCommandMap {
     request: { taskId?: string } | EmptyRequest | void;
     response: unknown;
   };
+  [IPC_COMMANDS.TRACEDRAW_TOOLS]: {
+    request: TraceDrawToolsRequest;
+    response: TraceDrawToolsSnapshot;
+  };
+  [IPC_COMMANDS.TRACEDRAW_PING]: {
+    request: EmptyRequest | void;
+    response: TraceDrawPingResponse;
+  };
+  [IPC_COMMANDS.TRACEDRAW_INSPECT]: {
+    request: { path: string };
+    response: TraceDrawInspectResult;
+  };
+  [IPC_COMMANDS.TRACEDRAW_RUN_SCRIPT]: {
+    request: {
+      path?: string | null;
+      script?: string;
+      templateId?: string;
+      params?: Record<string, unknown>;
+    };
+    response: unknown;
+  };
+  [IPC_COMMANDS.TRACEDRAW_EXPORT]: {
+    request: {
+      path: string;
+      outputPath: string;
+      format?: string;
+      pageIndex?: number;
+      dpi?: number;
+    };
+    response: unknown;
+  };
+  [IPC_COMMANDS.TRACEDRAW_BATCH_GENERATE]: {
+    request: TraceDrawBatchGenerateRequest;
+    response: TraceDrawBatchGenerateResponse;
+  };
+  [IPC_COMMANDS.PUBLIC_ARCHIVE_LOAD]: {
+    request: EmptyRequest | void;
+    response: { filePath: string; store: PublicArchiveStoreFile };
+  };
+  [IPC_COMMANDS.PUBLIC_ARCHIVE_SAVE]: {
+    request: { store: PublicArchiveStoreFile };
+    response: { saved: boolean; filePath: string };
+  };
+  [IPC_COMMANDS.PUBLIC_ARCHIVE_INSPECT_FILE]: {
+    request: { path: string; scanTemplate?: boolean };
+    response: {
+      path: string;
+      exists: boolean;
+      fileMeta?: PublicArchiveFileMeta;
+      templateSlots?: TemplateSlotDescriptor[];
+      scanWarning?: string;
+    };
+  };
+  [IPC_COMMANDS.PUBLIC_ARCHIVE_PICK_FILE]: {
+    request: { kind?: PublicArchiveKind };
+    response: { cancelled: boolean; path: string | null };
+  };
+  [IPC_COMMANDS.REVIEW_EXPORT_PDF]: {
+    request: ReviewExportPdfRequest;
+    response: ReviewExportPdfResponse;
+  };
+  [IPC_COMMANDS.ORDER_INSPECT_FILE]: {
+    request: { path: string };
+    response: OrderInspectFileResponse;
+  };
+  [IPC_COMMANDS.ORDER_EXECUTE_PACK]: {
+    request: OrderPackRequest;
+    response: OrderPackResponse;
+  };
+  [IPC_COMMANDS.ORDER_MCP_CONFIG]: {
+    request: EmptyRequest | void;
+    response: OrderMcpConfigResponse;
+  };
 }
 
 export interface IpcEventMap {
@@ -405,6 +499,15 @@ export interface IpcEventMap {
   [IPC_EVENTS.LIBRARY_PROGRESS]: {
     message: string;
     snapshot: unknown;
+  };
+  [IPC_EVENTS.TRACEDRAW_PROGRESS]: {
+    message: string;
+  };
+  [IPC_EVENTS.REVIEW_PROGRESS]: {
+    message: string;
+  };
+  [IPC_EVENTS.ORDER_PROGRESS]: {
+    message: string;
   };
 }
 
@@ -551,4 +654,169 @@ export interface FileToolResult {
   text?: string; newPath?: string; paths?: string[]; changes?: DiskChange[]; changed?: boolean;
   rows?: {label:string; value:string; key?:string; time?:number; path?:string; rect?:number[]}[];
   done?:number; total?:number; sequence?:number; conflict?:boolean; canReplace?:boolean;
+}
+
+export type TraceDrawToolSource = 'custom' | 'managed' | 'system' | 'none';
+
+export interface TraceDrawToolStatus {
+  installed: boolean;
+  source: TraceDrawToolSource;
+  path: string | null;
+  version: string | null;
+  managedPath: string | null;
+  customPath: string | null;
+  homepage: string;
+}
+
+export interface TraceDrawToolsSnapshot {
+  tracedraw: TraceDrawToolStatus;
+  settings: {
+    mirrorPrefix: string;
+    customTracedrawPath: string | null;
+  };
+  message?: string;
+  cancelled?: boolean;
+  openedUrl?: string;
+}
+
+export interface TraceDrawToolsRequest {
+  action:
+    | 'status'
+    | 'install'
+    | 'pickCustomPath'
+    | 'setCustomPath'
+    | 'clearCustomPath'
+    | 'saveSettings'
+    | 'reveal'
+    | 'openHomepage';
+  mirrorPrefix?: string;
+  customTracedrawPath?: string;
+}
+
+export interface TraceDrawMcpToolInfo {
+  name: string;
+  description?: string;
+}
+
+export interface TraceDrawPingResponse {
+  ok: boolean;
+  path: string;
+  version: string | null;
+  protocolVersion: string | null;
+  tools: TraceDrawMcpToolInfo[];
+}
+
+export interface TraceDrawInspectResult {
+  path: string;
+  raw: unknown;
+}
+
+export interface TraceDrawBatchGenerateRow {
+  id: string;
+  enabled: boolean;
+  outputFormat: 'cdr' | 'psd';
+  templatePath?: string | null;
+  outputName: string;
+  targetSubdir: string;
+  values: Record<string, string | number | boolean>;
+  widthMm?: number;
+  heightMm?: number;
+  dpi?: number;
+  fitToA3?: boolean;
+  groupName?: string;
+  paletteColors?: string[];
+  exportPreview?: boolean;
+}
+
+export interface TraceDrawBatchGenerateRequest {
+  projectRoot: string;
+  createDirs: string[];
+  rows: TraceDrawBatchGenerateRow[];
+}
+
+export interface TraceDrawBatchGenerateRowResult {
+  rowId: string;
+  ok: boolean;
+  outputPath: string | null;
+  previewPath: string | null;
+  error: string | null;
+}
+
+export interface TraceDrawBatchGenerateResponse {
+  createdDirs: string[];
+  results: TraceDrawBatchGenerateRowResult[];
+  succeeded: number;
+  failed: number;
+}
+
+export interface ReviewExportPdfRequest {
+  outputDir: string;
+  baseName: string;
+  pages: Array<{ path: string; title?: string }>;
+  orientation: 'landscape' | 'portrait';
+  maxSizeMb?: number;
+  autoVersion?: boolean;
+}
+
+export interface ReviewExportPdfResponse {
+  outputPath: string;
+  pageCount: number;
+  sizeBytes: number;
+  usedDpi: number;
+  usedQuality: number;
+  version: number;
+  warnings: string[];
+}
+
+export interface OrderInspectFileResponse {
+  path: string;
+  ext: string;
+  exists: boolean;
+  widthPx?: number | null;
+  heightPx?: number | null;
+  dpiX?: number | null;
+  dpiY?: number | null;
+  widthMm?: number | null;
+  heightMm?: number | null;
+  pageCount?: number | null;
+  warning?: string | null;
+}
+
+export interface OrderPackRowInput {
+  id: string;
+  enabled: boolean;
+  name: string;
+  widthMm?: number | null;
+  heightMm?: number | null;
+  quantity: number;
+  unit: string;
+  material: string;
+  note: string;
+  productionFiles: string[];
+  previewScreenshots: string[];
+  convertToCurves: boolean;
+  autoAnnotate: boolean;
+}
+
+export interface OrderPackRequest {
+  projectRoot: string;
+  outputSubdir: string;
+  batchName: string;
+  recipient: string;
+  createZip: boolean;
+  rows: OrderPackRowInput[];
+}
+
+export interface OrderPackResponse {
+  batchDir: string;
+  manifestPath: string;
+  zipPath: string | null;
+  copiedFiles: number;
+  warnings: string[];
+}
+
+export interface OrderMcpConfigResponse {
+  executablePath: string;
+  headlessConfigJson: string;
+  windowBridgeHint: string;
 }

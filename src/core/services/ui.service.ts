@@ -36,6 +36,8 @@ export interface WorkspaceContribution {
 
 export interface ToolbarActionSlot {
   placement?: 'popover';
+  /** Actions sharing a group appear in one menu at the first action's position. */
+  group?: string;
   id: string;
   label: string;
   order?: number;

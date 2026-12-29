@@ -1,6 +1,7 @@
-import { FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, PanelRightCloseIcon, PlusIcon, PuzzleIcon, RedoIcon, SaveIcon, UndoIcon, XIcon } from '@shared/icons';
+import { FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, PlusIcon, PuzzleIcon, RedoIcon, SaveIcon, UndoIcon, XIcon } from '@shared/icons';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
+import type { ToolbarActionSlot } from '../services/ui.service';
 import { FocusedFolderBrowserProvider } from '../browser-workspace';
 import { CommandMenu, RailToggle } from './WorkspaceControls';
 import { checkFileIdentity } from './fileIdentity';
@@ -72,6 +73,39 @@ function StatusBarViewport({ kernel }: { kernel: FrontendKernel }) {
       缩放 {Math.round(viewport.zoom * 100)}% ({Math.round(viewport.x)}, {Math.round(viewport.y)})
     </span>
   );
+}
+
+function ProjectToolbarActions({ actions }: { actions: ToolbarActionSlot[] }) {
+  const groups = new Map<string, ToolbarActionSlot[]>();
+  for (const action of actions) {
+    if (!action.group) continue;
+    const entries = groups.get(action.group) ?? [];
+    entries.push(action);
+    groups.set(action.group, entries);
+  }
+  return actions.map((action) => {
+    if (!action.group) {
+      return action.placement === 'popover' ? (
+        <CommandMenu key={action.id} label={action.label} popover>
+          {action.render()}
+        </CommandMenu>
+      ) : (
+        <span key={action.id}>{action.render()}</span>
+      );
+    }
+    const entries = groups.get(action.group)!;
+    if (action !== entries[0]) return null;
+    return (
+      <CommandMenu key={'group:' + action.group} label={action.group} popover>
+        {entries.map((entry) => (
+          <div key={entry.id} className="fl-project-command">
+            {entry.placement === 'popover' && <span>{entry.label}</span>}
+            {entry.render()}
+          </div>
+        ))}
+      </CommandMenu>
+    );
+  });
 }
 
 export function AppShell({
@@ -823,21 +857,11 @@ export function AppShell({
               >
                 <PlusIcon size={12} />
               </button>
-              <div className="fl-breadcrumb" title={breadcrumbLabel ?? canvasState.workspaceName}>
-                <span>
-                  {showProjectHome
-                    ? '项目主页'
-                    : activeProject
-                      ? activeProject.name
-                      : canvasState.workspaceName || 'FileLane'}
-                </span>
-                {breadcrumbLabel && !showProjectHome ? (
-                  <>
-                    <span className="fl-breadcrumb-sep">/</span>
-                    <span className="truncate">{breadcrumbLabel}</span>
-                  </>
-                ) : null}
-              </div>
+              {!showProjectHome && (breadcrumbLabel || !activeProject) && (
+                <div className="fl-breadcrumb" title={breadcrumbLabel ?? canvasState.workspaceName}>
+                  <span className="truncate">{breadcrumbLabel || canvasState.workspaceName || 'FileLane'}</span>
+                </div>
+              )}
             </div>
           </>
         }
@@ -957,15 +981,7 @@ export function AppShell({
                 <>
                   <span className="fl-divider" />
                   <div className="fl-toolbar-slot">
-                    {uiSnapshot.toolbarActions.map((action) =>
-                      action.placement === 'popover' ? (
-                        <CommandMenu key={action.id} label={action.label} popover>
-                          {action.render()}
-                        </CommandMenu>
-                      ) : (
-                        <span key={action.id}>{action.render()}</span>
-                      ),
-                    )}
+                    <ProjectToolbarActions actions={uiSnapshot.toolbarActions} />
                   </div>
                 </>
               )}
@@ -1003,7 +1019,7 @@ export function AppShell({
                   onCollapseSubFolder={handleCollapseSubFolder}
                 />
                 <WorkspaceOutlet region="left" />
-                <TaskPanel tasks={kernel.tasks} resizable />
+                <TaskPanel tasks={kernel.tasks} resizable initiallyCollapsed />
               </div>
             ),
           }
@@ -1097,15 +1113,6 @@ export function AppShell({
                       </button>
                     );
                   })}
-                  <button
-                    type="button"
-                    className="fl-sidebar-collapse-btn"
-                    title="收起侧边栏"
-                    aria-label="收起侧边栏"
-                    onClick={() => setSidebarVisible(false)}
-                  >
-                    <PanelRightCloseIcon size={14} />
-                  </button>
                 </div>
                 <section
                   key={activeSidebarPanel.id}

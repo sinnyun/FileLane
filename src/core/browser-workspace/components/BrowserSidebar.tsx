@@ -7,11 +7,13 @@ import { IPC_COMMANDS } from '@shared/protocol';
 import { defaultNormalizePath, getPathLeaf } from '../../file-browser';
 import type { BridgeService } from '../../services/bridge.service';
 import type { ProjectRecord } from '../../shell/projectStore';
-import type { FavoriteFolder, FavoriteGroup } from '../types';
+import type { FavoriteFolder, FavoriteGroup, SidebarSection } from '../types';
 
 const FAV_DRAG_MIME = 'application/x-filelane-fav-path';
 
 export interface BrowserSidebarProps {
+  collapsedSections?: SidebarSection[];
+  onSectionsChange?: (sections: SidebarSection[]) => void;
   bridge: BridgeService;
   activePath: string;
   favorites: readonly FavoriteFolder[];
@@ -60,6 +62,8 @@ function renderQuickAccessIcon(id: QuickAccessKind) {
 
 export const BrowserSidebar = memo(function BrowserSidebar({
   bridge,
+  collapsedSections,
+  onSectionsChange,
   activePath,
   favorites,
   favoriteGroups = [],
@@ -76,6 +80,23 @@ export const BrowserSidebar = memo(function BrowserSidebar({
   onPickDirectory,
   onPathContextMenu,
 }: BrowserSidebarProps) {
+  const [localSections, setLocalSections] = useState<SidebarSection[]>([]);
+  const collapsed = collapsedSections ?? localSections;
+  function setSectionExpanded(id: SidebarSection, isOpen: boolean) {
+    const next = isOpen ? collapsed.filter((key) => key !== id) : [...collapsed, id];
+    if (!collapsedSections) setLocalSections(next);
+    onSectionsChange?.(next);
+  }
+  function sectionToggle(id: SidebarSection, label: string) {
+    const open = !collapsed.includes(id);
+    return (
+      <button type="button" className="fl-bw-section-toggle" aria-expanded={open}
+        onClick={() => setSectionExpanded(id, !open)}>
+        {open ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+        {label}
+      </button>
+    );
+  }
   const [quickAccess, setQuickAccess] = useState<QuickAccessEntry[]>([]);
   const [drives, setDrives] = useState<DriveEntry[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -303,8 +324,9 @@ export const BrowserSidebar = memo(function BrowserSidebar({
       {quickAccess.length > 0 ? (
         <section className="fl-bw-sidebar-section" aria-label="快捷入口">
           <div className="fl-bw-sidebar-title">
-            <span>快捷入口</span>
+            {sectionToggle('quick', '快捷入口')}
           </div>
+          <div className="fl-bw-section-items" hidden={collapsed.includes('quick')}>
           <div className="fl-bw-quick-grid">
             {quickAccess.map((entry) => {
               const isActive = defaultNormalizePath(entry.path) === activeKey;
@@ -335,12 +357,13 @@ export const BrowserSidebar = memo(function BrowserSidebar({
               );
             })}
           </div>
+          </div>
         </section>
       ) : null}
 
       <section className="fl-bw-sidebar-section" aria-label="收藏夹">
         <div className="fl-bw-sidebar-title">
-          <span>收藏夹</span>
+          {sectionToggle('favorites', '收藏夹')}
           {(onCreateFavoriteGroup || onOpenFavoriteManager) ? (
             <div className="fl-bw-sidebar-title-actions">
               {onCreateFavoriteGroup ? (
@@ -350,6 +373,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
                   title="新建收藏分组"
                   aria-label="新建收藏分组"
                   onClick={() => {
+                    if (collapsed.includes('favorites')) setSectionExpanded('favorites', true);
                     setCreatingGroup(true);
                     setNewGroupName('');
                   }}
@@ -371,6 +395,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
             </div>
           ) : null}
         </div>
+        <div className="fl-bw-section-items" hidden={collapsed.includes('favorites')}>
         {creatingGroup ? (
           <form
             className="fl-bw-fav-inline-create"
@@ -549,17 +574,19 @@ export const BrowserSidebar = memo(function BrowserSidebar({
             ) : null}
           </div>
         )}
+        </div>
       </section>
 
       <section className="fl-bw-sidebar-section" aria-label="驱动器">
         <div className="fl-bw-sidebar-title">
-          <span>驱动器</span>
+          {sectionToggle('drives', '驱动器')}
           {onPickDirectory ? (
             <button type="button" className="fl-bw-sidebar-action" onClick={onPickDirectory}>
               打开…
             </button>
           ) : null}
         </div>
+        <div className="fl-bw-section-items" hidden={collapsed.includes('drives')}>
         {drives.length === 0 ? (
           <div className="fl-bw-tree-hint">无可用驱动器</div>
         ) : (
@@ -624,13 +651,15 @@ export const BrowserSidebar = memo(function BrowserSidebar({
             })}
           </div>
         )}
+        </div>
       </section>
 
       {projects.length > 0 ? (
-        <section className="fl-bw-sidebar-section">
+        <section className="fl-bw-sidebar-section" aria-label="项目">
           <div className="fl-bw-sidebar-title">
-            <span>项目</span>
+            {sectionToggle('projects', '项目')}
           </div>
+          <div className="fl-bw-section-items" hidden={collapsed.includes('projects')}>
           {projects.slice(0, 8).map((proj) => {
             const isActive = defaultNormalizePath(proj.rootPath) === activeKey;
             return (
@@ -653,14 +682,16 @@ export const BrowserSidebar = memo(function BrowserSidebar({
               </div>
             );
           })}
+          </div>
         </section>
       ) : null}
 
       {recents.length > 0 ? (
-        <section className="fl-bw-sidebar-section">
+        <section className="fl-bw-sidebar-section" aria-label="最近访问">
           <div className="fl-bw-sidebar-title">
-            <span>最近访问</span>
+            {sectionToggle('recents', '最近访问')}
           </div>
+          <div className="fl-bw-section-items" hidden={collapsed.includes('recents')}>
           {recents.slice(0, 8).map((recentPath) => {
             const isActive = defaultNormalizePath(recentPath) === activeKey;
             return (
@@ -683,6 +714,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
               </div>
             );
           })}
+          </div>
         </section>
       ) : null}
     <WorkspaceOutlet region="left" /></aside>

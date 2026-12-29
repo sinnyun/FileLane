@@ -65,7 +65,7 @@ export const featureLineageTrackerPlugin: FrontendPluginDefinition = {
       const disposers: Array<() => void> = [
         disposeOverlay,
         disposeBottomPanel,
-        ctx.ui.registerToolbarAction({id:'workbench-relations',label:'跨区关联',order:31,
+        ctx.ui.registerToolbarAction({id:'workbench-relations',label:'跨区关联',order:31,group:'连线与关联',
           render:()=>createElement(WorkbenchRelationToolbar,{controller:workbenchRelations})}),
         ctx.ui.registerCanvasOverlay({id:'workbench-relations-world',space:'world',order:45,
           component:props=>createElement(WorkbenchRelationWorld,{...props,controller:workbenchRelations})}),

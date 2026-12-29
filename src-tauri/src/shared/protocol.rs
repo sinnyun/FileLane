@@ -74,6 +74,24 @@ pub mod commands {
     pub const LIBRARY_TOOLS: &str = "library:tools";
     pub const LIBRARY_PROGRESS: &str = "library:progress";
     pub const LIBRARY_PROGRESS_SNAPSHOT: &str = "library:progress-snapshot";
+
+    pub const TRACEDRAW_TOOLS: &str = "tracedraw:tools";
+    pub const TRACEDRAW_PING: &str = "tracedraw:ping";
+    pub const TRACEDRAW_INSPECT: &str = "tracedraw:inspect";
+    pub const TRACEDRAW_RUN_SCRIPT: &str = "tracedraw:run-script";
+    pub const TRACEDRAW_EXPORT: &str = "tracedraw:export";
+    pub const TRACEDRAW_BATCH_GENERATE: &str = "tracedraw:batch-generate";
+
+    pub const PUBLIC_ARCHIVE_LOAD: &str = "public-archive:load";
+    pub const PUBLIC_ARCHIVE_SAVE: &str = "public-archive:save";
+    pub const PUBLIC_ARCHIVE_INSPECT_FILE: &str = "public-archive:inspect-file";
+    pub const PUBLIC_ARCHIVE_PICK_FILE: &str = "public-archive:pick-file";
+
+    pub const REVIEW_EXPORT_PDF: &str = "review:export-pdf";
+
+    pub const ORDER_INSPECT_FILE: &str = "order:inspect-file";
+    pub const ORDER_EXECUTE_PACK: &str = "order:execute-pack";
+    pub const ORDER_MCP_CONFIG: &str = "order:mcp-config";
 }
 
 pub mod events {
@@ -86,6 +104,9 @@ pub mod events {
     pub const QUICKLOOK_TARGET_CHANGED: &str = "quicklook:target-changed";
     pub const INTEL_SNAPSHOT_READY: &str = "intel:snapshot-ready";
     pub const LIBRARY_PROGRESS: &str = "library:progress";
+    pub const TRACEDRAW_PROGRESS: &str = "tracedraw:progress";
+    pub const REVIEW_PROGRESS: &str = "review:progress";
+    pub const ORDER_PROGRESS: &str = "order:progress";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -295,6 +295,41 @@ describe('FileBrowserView', () => {
     }
   });
 
+  it('keeps sorting, grouping and zoom local to each pane and closes menus before clearing search', () => {
+    const ui = render(
+      <>
+        <FileBrowserView items={sampleItems} />
+        <FileBrowserView items={sampleItems} />
+      </>,
+    );
+    const [a, b] = ui.container.querySelectorAll<HTMLElement>('.fl-fb-root');
+    const left = within(a!);
+    const right = within(b!);
+    const sort = left.getByLabelText(/^排序与分组/);
+    fireEvent.click(sort);
+    expect(sort.closest('details')).toHaveAttribute('open');
+    fireEvent.change(left.getByLabelText('排序'), { target: { value: 'size' } });
+    fireEvent.click(left.getByRole('button', { name: '升序' }));
+    fireEvent.change(left.getByLabelText('分组'), { target: { value: 'type' } });
+    expect(sort).toHaveAttribute('aria-label', '排序与分组，大小降序，按类型分组');
+    expect(right.getByLabelText('排序')).toHaveValue('name');
+    expect(right.getByLabelText('分组')).toHaveValue('none');
+    fireEvent.pointerDown(b!);
+    expect(sort.closest('details')).not.toHaveAttribute('open');
+    const search = left.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'alpha' } });
+    const view = left.getByLabelText(/^视图模式，/);
+    fireEvent.click(view);
+    fireEvent.click(left.getByRole('button', { name: '网格' }));
+    fireEvent.change(left.getByLabelText('文件大小缩放'), { target: { value: '208' } });
+    expect(a!.querySelector<HTMLElement>('.fl-fb-grid')?.style.getPropertyValue('--tile')).toBe('208px');
+    expect(right.getByRole('table')).toBeInTheDocument();
+    fireEvent.keyDown(left.getByLabelText('文件大小缩放'), { key: 'Escape' });
+    expect(view.closest('details')).not.toHaveAttribute('open');
+    expect(view).toHaveFocus();
+    expect(search).toHaveValue('alpha');
+  });
+
   it('switches view modes, filters by query, supports multi-select and inline rename', async () => {
     const onRenameItem = vi.fn();
     const onQuickLook = vi.fn();
@@ -415,13 +450,29 @@ describe('BrowserWorkspace (OneCommander layout)', () => {
       });
 
       // Navigate right pane into Work
+      const separator = screen.getByRole('separator', { name: '调整分栏比例' });
+      fireEvent.keyDown(separator, { key: 'ArrowRight' });
+      expect(separator).toHaveAttribute('aria-valuenow', '55');
+      for (let i = 0; i < 8; i++) fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+      expect(separator).toHaveAttribute('aria-valuenow', '20');
+      fireEvent.doubleClick(separator);
+      expect(separator).toHaveAttribute('aria-valuenow', '50');
+      const preview = screen.getByRole('complementary', { name: '预览与属性' });
+      expect(preview).toHaveTextContent('120 B');
+      expect(screen.queryByRole('group', { name: '编辑文件' })).toBeNull();
+      fireEvent.mouseDown(rightPane);
       fireEvent.doubleClick(within(rightPane).getByText('Work'));
       await waitFor(() => {
         expect(within(rightPane).getByText('spec.md')).toBeInTheDocument();
+        expect(preview).toHaveTextContent('340 B');
       });
 
       // Select notes.txt in left pane and copy to opposite (right) pane
+      fireEvent.mouseDown(leftPane);
+      expect(preview).toHaveTextContent('120 B');
       fireEvent.click(within(leftPane).getByText('notes.txt'));
+      expect(screen.getByRole('group', { name: '编辑文件' })).toBeInTheDocument();
+      fireEvent.click(screen.getByText('双栏操作'));
       fireEvent.click(screen.getAllByRole('button', { name: '复制到对侧' })[0]!);
       await waitFor(() => {
         expect(copyMock).toHaveBeenCalledWith({
@@ -481,6 +532,34 @@ describe('BrowserWorkspace (OneCommander layout)', () => {
 });
 
 describe('BrowserSidebar quick access', () => {
+  it('collapses navigation sections independently and reveals inline group creation', () => {
+    const bridge = { invoke: vi.fn(async () => ({ entries: [], drives: [] })) } as unknown as BridgeService;
+    render(
+      <BrowserSidebar bridge={bridge} activePath="" favorites={[]} recents={['D:/Demo']}
+        projects={[]} onNavigate={vi.fn()} onOpenInNewTab={vi.fn()} onRemoveFavorite={vi.fn()}
+        onCreateFavoriteGroup={vi.fn()} />
+    );
+    const favorites = screen.getByRole('button', { name: '收藏夹' });
+    const recents = screen.getByRole('button', { name: '最近访问' });
+    fireEvent.click(recents);
+    fireEvent.click(favorites);
+    expect(recents).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Demo')).not.toBeVisible();
+    expect(favorites).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: '新建收藏分组' }));
+    expect(favorites).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox')).toHaveFocus();
+    expect(recents).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('restores only valid unique sidebar sections from storage', () => {
+    localStorage.setItem(BROWSER_WORKSPACE_STORAGE_KEY, JSON.stringify({
+      collapsedSections: ['recents', 'drives', 'drives', 42, 'unknown'],
+    }));
+    expect(loadBrowserWorkspaceState().collapsedSections).toEqual(['drives', 'recents']);
+    localStorage.removeItem(BROWSER_WORKSPACE_STORAGE_KEY);
+  });
+
   it('renders desktop, pictures, and downloads shortcuts with active highlight and navigation', async () => {
     const invoke = vi.fn(async (command: string) => {
       if (command === IPC_COMMANDS.HOST_LIST_QUICK_ACCESS) {

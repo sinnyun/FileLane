@@ -1,4 +1,4 @@
-import { XIcon } from '@shared/icons';
+import { ChevronDownIcon, ChevronUpIcon, XIcon } from '@shared/icons';
 import {
   useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore,
   type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
@@ -32,6 +32,9 @@ export interface FloatingPanelProps {
   closeOnBackdrop?: boolean;
   /** Used when the original focused element no longer exists. */
   restoreFocus?: () => HTMLElement | null | undefined;
+  /** Optional collapse-to-title-bar toggle for modeless workbenches. */
+  collapsible?: boolean;
+  defaultCollapsed?: boolean;
 }
 
 const directions: readonly ResizeDirection[]=['n','ne','e','se','s','sw','w','nw'];
@@ -63,7 +66,7 @@ export function FloatingPanel({
   ctx,panelId,mode='modeless',scope='window',ariaLabel,header,children,initialSize,
   minSize=defaultMinimum,onClose,className='',layerClassName='',headerClassName='',
   panelData,layerData,closeLabel=<XIcon size={14} />,closeAriaLabel='关闭'+ariaLabel,closeTitle='关闭（Esc）',
-  closeOnBackdrop=mode==='native-modal',restoreFocus,
+  closeOnBackdrop=mode==='native-modal',restoreFocus,collapsible=false,defaultCollapsed=false,
 }:FloatingPanelProps) {
   // Cordis may expose a fresh service proxy on each property access; keep the mount's service identity stable.
   const service=useRef(ctx.floatingPanels).current;
@@ -83,6 +86,7 @@ export function FloatingPanel({
   // press. Only one of those events may decide the gesture/panel outcome.
   const escapeGesture=useRef<{keySeen:boolean;until:number}|null>(null);
   const [dragging,setDragging]=useState(false);
+  const [collapsed,setCollapsed]=useState(defaultCollapsed);
   const latest=useRef({onClose,restoreFocus,minSize,initialSize});
   latest.current={onClose,restoreFocus,minSize,initialSize};
 
@@ -261,22 +265,31 @@ export function FloatingPanel({
       data-floating-panel-drag="" onPointerDown={e=>begin(e,'move')}
       onLostPointerCapture={e=>{if(drag.current?.pointerId===e.pointerId)releaseDrag(false);}}>
       {header}
+      {collapsible && (
+        <button type="button" data-panel-no-drag="" data-floating-panel-collapse=""
+          className="fl-floating-panel-close" aria-label={collapsed?'展开'+ariaLabel:'收起'+ariaLabel}
+          aria-expanded={!collapsed} title={collapsed?'展开':'收起'}
+          onClick={()=>setCollapsed(prev=>!prev)}>
+          {collapsed?<ChevronDownIcon size={14} />:<ChevronUpIcon size={14} />}
+        </button>
+      )}
       <button type="button" data-panel-no-drag="" className="fl-floating-panel-close" aria-label={closeAriaLabel}
         title={closeTitle} onClick={()=>latest.current.onClose()}>{closeLabel}</button>
     </header>
-    <div className="fl-floating-panel-body">{children}</div>
-    {directions.map(direction=><span key={direction} aria-hidden="true"
+    {!collapsed && <div className="fl-floating-panel-body">{children}</div>}
+    {!collapsed && directions.map(direction=><span key={direction} aria-hidden="true"
       className={'fl-floating-panel-resizer is-'+direction}
       data-floating-panel-resize={direction}
       onPointerDown={e=>begin(e,direction)}
       onLostPointerCapture={e=>{if(drag.current?.pointerId===e.pointerId)releaseDrag(false);}}/>)}
   </>;
 
-  const style:CSSProperties={left:rect.x,top:rect.y,width:rect.width,height:rect.height};
+  const style:CSSProperties={left:rect.x,top:rect.y,width:rect.width,height:collapsed?'auto':rect.height};
   const common={
     ...panelData,
     'data-floating-panel-id':panelId,
     'data-floating-panel-dragging':dragging?'true':undefined,
+    'data-floating-panel-collapsed':collapsed?'true':undefined,
     'aria-label':ariaLabel,
     'aria-modal':mode!=='modeless' || undefined,
     tabIndex:-1,

@@ -17,3 +17,12 @@ pub mod project_intelligence;
 
 #[cfg(feature = "plugin-project-library")]
 pub mod project_library;
+
+#[cfg(feature = "plugin-tracedraw-bridge")]
+pub mod tracedraw_bridge;
+
+#[cfg(feature = "plugin-review-pdf")]
+pub mod review_pdf;
+
+#[cfg(feature = "plugin-order-pack")]
+pub mod order_pack;

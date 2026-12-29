@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Viewport } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -231,4 +231,39 @@ describe('ProjectHomeView', () => {
       localStorage.removeItem(PROJECTS_STORAGE_KEY);
     }
   });
+});
+
+it('updates an open toolbar group as plugins register, replace and unload actions', async () => {
+  const kernel = new FrontendKernel();
+  await kernel.boot({ loadConfig: false });
+  const add = (id: string, order: number, label: string) =>
+    kernel.ui.registerToolbarAction({
+      id, order, label, group: '测试工具', render: () => <button>{label}</button>,
+    });
+  try {
+    const stale = add('a', 20, '旧操作');
+    const { unmount } = render(<AppShell kernel={kernel} defaultProjectHome />);
+    const trigger = await screen.findByText('测试工具');
+    fireEvent.click(trigger);
+    const group = trigger.closest('details')!;
+    let removeA!: () => void;
+    let removeB!: () => void;
+    act(() => {
+      removeB = add('b', 10, '首项');
+      removeA = add('a', 20, '替换项');
+      stale();
+    });
+    expect(screen.getAllByText('测试工具')).toHaveLength(1);
+    expect(group.open).toBe(true);
+    expect([...group.querySelectorAll('button')].map((el) => el.textContent)).toEqual(['首项', '替换项']);
+    act(() => removeB());
+    expect(group).toHaveTextContent('替换项');
+    expect(group).not.toHaveTextContent('首项');
+    act(() => removeA());
+    expect(screen.queryByText('测试工具')).toBeNull();
+    unmount();
+  } finally {
+    cleanup();
+    await kernel.dispose();
+  }
 });

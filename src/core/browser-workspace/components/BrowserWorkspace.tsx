@@ -1,4 +1,6 @@
-import { FolderKanbanIcon, FolderPlusIcon } from '@shared/icons';
+import {
+  ClipboardIcon, CopyIcon, FolderKanbanIcon, FolderPlusIcon, PencilIcon, ScissorsIcon, TrashIcon,
+} from '@shared/icons';
 import { EmbeddedWorkspace } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import { toolbar, shortcuts } from '../../services/filePreferences';
@@ -65,7 +67,6 @@ const EMPTY_SELECTION = new Set<string>();
 const EMPTY_ACTIVE_SELECTION = {
   ids: EMPTY_SELECTION,
   items: [] as FileBrowserItem[],
-  summary: EMPTY_SUMMARY,
   scope: undefined,
 };
 
@@ -122,22 +123,14 @@ function BrowserWorkspaceView({
   const [projects, setProjects] = useState<ProjectRecord[]>(() => loadProjects());
 
   // Per-pane selection tracking
-  const [selections, setSelections] = useState<{
-    left: {
-      ids: Set<string>;
-      items: FileBrowserItem[];
-      summary: typeof EMPTY_SUMMARY;
-      scope?: string;
-    };
-    right: {
-      ids: Set<string>;
-      items: FileBrowserItem[];
-      summary: typeof EMPTY_SUMMARY;
-      scope?: string;
-    };
-  }>({
-    left: { ids: new Set(), items: [], summary: EMPTY_SUMMARY },
-    right: { ids: new Set(), items: [], summary: EMPTY_SUMMARY },
+  const [folderSummary, setFolderSummary] = useState(EMPTY_SUMMARY);
+  const [selections, setSelections] = useState<Record<PaneId, {
+    ids: Set<string>;
+    items: FileBrowserItem[];
+    scope?: string;
+  }>>({
+    left: { ids: new Set(), items: [] },
+    right: { ids: new Set(), items: [] },
   });
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [pendingSelectPath, setPendingSelectPath] = useState<{
@@ -363,7 +356,7 @@ function BrowserWorkspaceView({
       deleteItems(items, permanent, () =>
         setSelections((prev) => ({
           ...prev,
-          [activePaneId]: { ids: new Set(), items: [], summary: EMPTY_SUMMARY },
+          [activePaneId]: { ids: new Set(), items: [] },
         })),
       );
     },
@@ -474,6 +467,9 @@ function BrowserWorkspaceView({
   }, [kernel.bridge]);
 
   const isDual = !focused && ws.layoutMode === 'dual';
+  const showEditActions =
+    ((barClipboard || barEdit) && activeSelection.items.length > 0) ||
+    (barClipboard && (!!clipboard?.paths.length || systemClipboardHasFiles));
 
   const renderPane = (paneId: PaneId) => {
     const opp: PaneId = paneId === 'left' ? 'right' : 'left';
@@ -505,10 +501,11 @@ function BrowserWorkspaceView({
         onGoHistoryIndex={(idx) => setWs((prev) => goHistoryIndexPaneTab(prev, paneId, idx))}
         onRefresh={bumpRefresh}
         onUpdateTab={(updater) => setWs((prev) => updateActiveTab(prev, paneId, updater))}
-        onSelectionChange={(ids, items, summary) =>
+        onSummaryChange={activePaneId === paneId ? setFolderSummary : undefined}
+        onSelectionChange={(ids, items) =>
           setSelections((prev) => ({
             ...prev,
-            [paneId]: { ids, items, summary, scope: paneScope },
+            [paneId]: { ids, items, scope: paneScope },
           }))
         }
         onRenamingChange={setRenamingId}
@@ -550,7 +547,9 @@ function BrowserWorkspaceView({
             (target.tagName === 'INPUT' ||
               target.tagName === 'TEXTAREA' ||
               target.tagName === 'SELECT' ||
-              target.tagName === 'BUTTON')
+              target.tagName === 'BUTTON' ||
+              target.tagName === 'SUMMARY' ||
+              target.getAttribute('role') === 'separator')
           ) {
             return;
           }
@@ -612,59 +611,6 @@ function BrowserWorkspaceView({
                   </button>
                 </>
               )}
-              {barClipboard && (
-                <>
-                  <button
-                    type="button"
-                    className="fl-bw-btn"
-                    disabled={activeSelection.items.length === 0}
-                    onClick={() => handleCopyItems(activeSelection.items)}
-                  >
-                    复制
-                  </button>
-                  <button
-                    type="button"
-                    className="fl-bw-btn"
-                    disabled={activeSelection.items.length === 0}
-                    onClick={() => handleCutItems(activeSelection.items)}
-                  >
-                    剪切
-                  </button>
-                  <button
-                    type="button"
-                    className="fl-bw-btn"
-                    disabled={
-                      ((!clipboard || clipboard.paths.length === 0) && !systemClipboardHasFiles) ||
-                      !activePath
-                    }
-                    onClick={() => handlePaste(activePath)}
-                  >
-                    粘贴
-                  </button>
-                </>
-              )}
-              {barEdit && (
-                <>
-                  <span className="fl-bw-sep" />
-
-                  <button
-                    type="button"
-                    className="fl-bw-btn"
-                    disabled={activeSelection.items.length !== 1}
-                    onClick={() => setRenamingId(activeSelection.items[0]!.id)}
-                  >
-                    重命名
-                  </button>
-                  <button
-                    type="button"
-                    className="fl-bw-btn"
-                    disabled={activeSelection.items.length === 0}
-                    onClick={() => handleDeleteItems(activeSelection.items, false)}
-                  >
-                    删除
-                  </button>
-                </>
-              )}
               {isDual && barDual ? (
                 <CommandMenu label="双栏操作">
                   <button
@@ -704,6 +650,74 @@ function BrowserWorkspaceView({
                   </button>
                 </CommandMenu>
               ) : null}
+              {showEditActions && (
+                <>
+                  <span className="fl-bw-sep" />
+                  <div className="fl-bw-edit-actions" role="group" aria-label="编辑文件">
+                    {barClipboard && (
+                      <>
+                        <button
+                          type="button"
+                          className="fl-bw-btn"
+                          aria-label="复制"
+                          title="复制"
+                          disabled={activeSelection.items.length === 0}
+                          onClick={() => handleCopyItems(activeSelection.items)}
+                        >
+                          <CopyIcon size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="fl-bw-btn"
+                          aria-label="剪切"
+                          title="剪切"
+                          disabled={activeSelection.items.length === 0}
+                          onClick={() => handleCutItems(activeSelection.items)}
+                        >
+                          <ScissorsIcon size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="fl-bw-btn"
+                          aria-label="粘贴"
+                          title="粘贴"
+                          disabled={
+                            ((!clipboard || clipboard.paths.length === 0) && !systemClipboardHasFiles) ||
+                            !activePath
+                          }
+                          onClick={() => handlePaste(activePath)}
+                        >
+                          <ClipboardIcon size={15} />
+                        </button>
+                      </>
+                    )}
+                    {barEdit && (
+                      <>
+                        <button
+                          type="button"
+                          className="fl-bw-btn"
+                          aria-label="重命名"
+                          title="重命名"
+                          disabled={activeSelection.items.length !== 1}
+                          onClick={() => setRenamingId(activeSelection.items[0]!.id)}
+                        >
+                          <PencilIcon size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="fl-bw-btn"
+                          aria-label="删除"
+                          title="删除"
+                          disabled={activeSelection.items.length === 0}
+                          onClick={() => handleDeleteItems(activeSelection.items, false)}
+                        >
+                          <TrashIcon size={15} />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="fl-bw-cmd-group">
@@ -727,14 +741,13 @@ function BrowserWorkspaceView({
                         : undefined
                     }
                   />
-                  <span className="fl-bw-sep" />
                 </>
               )}
               {barProject && (
-                <>
+                <CommandMenu label="项目操作" align="end">
                   <button
                     type="button"
-                    className="fl-bw-btn fl-bw-btn-accent"
+                    className="fl-bw-btn"
                     data-testid="browser-add-folder-reference"
                     aria-label="添加到画布作为参考"
                     disabled={
@@ -760,7 +773,7 @@ function BrowserWorkspaceView({
                   {onPromoteToProject && activePath ? (
                     <button
                       type="button"
-                      className="fl-bw-btn fl-bw-btn-accent"
+                      className="fl-bw-btn"
                       onClick={() => onPromoteToProject(activePath)}
                       title="将当前目录设为项目并在项目画布中打开"
                     >
@@ -768,7 +781,7 @@ function BrowserWorkspaceView({
                       设为项目
                     </button>
                   ) : null}
-                </>
+                </CommandMenu>
               )}
               <RailToggle
                 className="fl-bw-btn"
@@ -786,6 +799,8 @@ function BrowserWorkspaceView({
             label: '调整导航栏宽度',
             content: (
               <BrowserSidebar
+                collapsedSections={ws.collapsedSections}
+                onSectionsChange={(collapsedSections) => setWs((prev) => ({ ...prev, collapsedSections }))}
                 bridge={kernel.bridge}
                 activePath={activePath}
                 favorites={ws.favorites}
@@ -847,13 +862,13 @@ function BrowserWorkspaceView({
                     setWs((prev) => goHistoryIndexPaneTab(prev, activePaneId, idx))
                   }
                   onRefresh={bumpRefresh}
+                  onSummaryChange={setFolderSummary}
                   onSelectItem={(item) =>
                     setSelections((prev) => ({
                       ...prev,
                       [activePaneId]: {
                         ids: item ? new Set([item.id]) : new Set(),
                         items: item ? [item] : [],
-                        summary: prev[activePaneId].summary,
                         scope: activeScope,
                       },
                     }))
@@ -886,7 +901,20 @@ function BrowserWorkspaceView({
                     role="separator"
                     aria-orientation="vertical"
                     aria-label="调整分栏比例"
-                    title="拖动调整左右栏宽度，双击重置 50/50"
+                    tabIndex={0}
+                    aria-valuemin={20}
+                    aria-valuemax={80}
+                    aria-valuenow={Math.round(ws.splitRatio * 100)}
+                    title="拖动或用左右键调整分栏，双击均分"
+                    onKeyDown={(event) => {
+                      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                      event.preventDefault();
+                      const delta = event.key === 'ArrowLeft' ? -0.05 : 0.05;
+                      setWs((prev) => ({
+                        ...prev,
+                        splitRatio: Math.min(0.8, Math.max(0.2, prev.splitRatio + delta)),
+                      }));
+                    }}
                     onPointerDown={() => {
                       draggingSplitRef.current = true;
                     }}
@@ -909,7 +937,7 @@ function BrowserWorkspaceView({
                 bridge={kernel.bridge}
                 currentPath={activePath}
                 selectedItems={activeSelection.items}
-                folderSummary={activeSelection.summary}
+                folderSummary={folderSummary}
                 isDualMode={isDual}
                 onQuickLook={handleQuickLook}
                 onOpenItem={handleOpenItem}

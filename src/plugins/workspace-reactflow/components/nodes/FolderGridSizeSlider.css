@@ -1,8 +1,36 @@
+.fl-folder-display {
+  flex: none;
+  min-width: 0;
+  max-height: 120px;
+  overflow: auto;
+  scrollbar-width: thin;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.fl-folder-display summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  cursor: pointer;
+  padding: 2px 4px;
+  min-height: 22px;
+  list-style: none;
+  white-space: nowrap;
+}
+.fl-folder-display summary:hover, .fl-folder-display[open] summary {
+  color: var(--card-foreground);
+  background: var(--fl-accent-soft);
+}
+.fl-folder-display[open] summary > svg {transform: rotate(180deg);}
+.fl-folder-display-sort {display: inline-flex; align-items: center; gap: 2px;}
+.fl-folder-display-group {min-width: 0; overflow: hidden; text-overflow: ellipsis;}
 .fl-folder-display-meta {
+  padding-block: 5px;
   display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;min-width:0;min-height:20px;flex-shrink:0;
 }
-.fl-folder-display-meta > .fl-workbench-source {
-  min-width:0; flex:1 1 140px; padding:0 2px; max-width:none; overflow:hidden;
+.fl-folder-display .fl-workbench-source {
+  min-width:0; flex:1 1 90px; padding:0 2px; max-width:none; overflow:hidden;
 }
 .fl-folder-grid-size {
   display:inline-flex;align-items:center;gap:4px;min-width:0;
