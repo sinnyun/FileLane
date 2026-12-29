@@ -34,7 +34,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJDNDQ3RDI2Q0MzMDZDRkIKUldUN2JERE1KbjFFTEp5cnB6bzlJdWxtelozQ2FiSXpsSUlOcGFxVURlL2ZsWm1jNmVOc2h0NGsK",
-      "endpoints": ["https://api.github.com/repos/sinnyun/FileLane/contents/latest.json?ref=updates"],
+      "endpoints": ["https://github.com/sinnyun/FileLane/releases/latest/download/latest.json"],
       "windows": { "installMode": "passive" }
     }
   },

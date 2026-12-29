@@ -10,16 +10,12 @@ function report(message: string, busy = false) {
   listeners.forEach((notify) => notify());
 }
 
-export async function runUpdate(token: string) {
+export async function runUpdate() {
   if (state.busy) return;
   report('正在检查更新…', true);
   let installing = false;
   try {
-    const authorization = 'Bearer ' + token.trim();
-    const update = await check({
-      timeout: 30000,
-      headers: { authorization, accept: 'application/vnd.github.raw+json' },
-    });
+    const update = await check({ timeout: 30000 });
     if (!update) return report('已是最新版本');
     try {
       if (
@@ -34,15 +30,13 @@ export async function runUpdate(token: string) {
       const url = update.rawJson.url;
       if (
         typeof url !== 'string' ||
-        !/^https:\/\/api\.github\.com\/repos\/sinnyun\/FileLane\/releases\/assets\/\d+$/.test(
+        !/^https:\/\/github\.com\/sinnyun\/FileLane\/releases\/download\/v[\d.]+\/[\w.-]+-setup\.exe$/.test(
           url,
         ) ||
         'platforms' in update.rawJson
       )
         throw new Error('Unexpected asset');
-      await update.downloadAndInstall(undefined, {
-        headers: { authorization, accept: 'application/octet-stream' },
-      });
+      await update.downloadAndInstall();
       report('安装程序已启动');
     } finally {
       await update.close();
@@ -52,7 +46,7 @@ export async function runUpdate(token: string) {
     report(
       installing
         ? '下载、签名验证或安装失败，请稍后重试。'
-        : '无法获取更新，请检查令牌权限和 GitHub 连接后重试。',
+        : '无法获取更新，请检查GitHub 连接后重试。',
     );
   }
 }

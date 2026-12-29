@@ -32,23 +32,7 @@ jobs:
           $exe = (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
           $sig = (Get-Content "$exe.sig" -Raw).Trim()
           if (!$sig) { throw 'Missing signature' }
-          gh release create $tag $exe "$exe.sig" --target $env:GITHUB_SHA --title "FileLane $version" --generate-notes
-          if ($LASTEXITCODE) { throw 'Release failed' }
-          $repo = $env:GITHUB_REPOSITORY
-          $url = gh api "repos/$repo/releases/tags/$tag" --jq '.assets[] | select(.name | endswith(".exe")) | .url'
-          if (!$url) { throw 'Missing installer asset' }
-          $manifest = @{ version=$version; url=$url; signature=$sig } | ConvertTo-Json
-          $dir = Join-Path $env:RUNNER_TEMP 'feed'
-          git fetch origin refs/heads/updates:refs/remotes/origin/updates
-          if ($LASTEXITCODE) {
-            git worktree add --orphan -b updates $dir
-          } else {
-            git worktree add -b updates $dir origin/updates
-          }
-          if ($LASTEXITCODE) { throw 'Cannot prepare feed' }
-          Set-Location $dir
-          if ((Test-Path latest.json) -and ([version](Get-Content latest.json -Raw | ConvertFrom-Json).version -ge [version]$version)) { throw 'Version must increase' }
-          $manifest | Set-Content latest.json -Encoding utf8NoBOM
-          git add latest.json
-          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Publish $tag"
-          git push origin HEAD:updates
+          $name = Split-Path $exe -Leaf
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$name"
+          @{ version=$version; url=$url; signature=$sig } | ConvertTo-Json | Set-Content latest.json -Encoding utf8NoBOM
+          gh release create $tag $exe "$exe.sig" latest.json --target $env:GITHUB_SHA --title "FileLane $version" --generate-notes
