@@ -144,7 +144,7 @@ function requestClose() {
 | 已接入 | [设置](../src/plugins/ui-settings/components/Settings.tsx)、[聚焦文件夹](../src/plugins/workspace-reactflow/components/FolderBrowserOverlay.tsx) | 共用底座，不改变现有业务语义或源文件 |
 | 第一批 | [任务记录与左侧任务列表](../src/core/shell/TaskPanel.tsx)、[项目库任务记录入口](../src/plugins/workspace-library/components/LibraryWorkspace.tsx) | 增加适合的 modeless 弹出视图，沿用同一 tasks 服务；保留原停靠位置与任务状态，不建立第二套任务。未来若新增停靠切换，应作为底座明确的独立能力，不假装现有 pin/dock API 已有 |
 | 第一批 | [收藏管理](../src/core/browser-workspace/components/FavoriteManagerModal.tsx) | 统一几何和关闭，保留排序、编辑、持久化与视图选择 |
-| 第一批 | [插件管理](../src/core/shell/PluginManagerModal.tsx) | 统一几何和焦点；保留启停及依赖处理，不允许窗口关闭影响宿主服务生命周期 |
+| 保留设置入口，不迁移 | [设置中的插件管理](../src/plugins/ui-settings/index.ts) · [应急恢复面板](../src/core/shell/PluginManagerModal.tsx) | 正常使用只从「设置 → 插件管理」进入，不为插件管理新增独立浮动窗口。AppShell 仅在设置标题入口不可用（如设置插件停用）时提供旧的应急恢复入口，避免无法重新启用设置、造成应用管理锁死。此后备入口维持原样 |
 | 第二批 | [项目管理](../src/core/shell/ProjectManagerModal.tsx) | 保留打开/关闭项目、待保存状态及确认；关闭浮窗不是关闭项目或强制中断保存 |
 | 第二批 | [文件工具](../src/core/file-tools/FileTools.tsx)、[文件传输](../src/core/file-tools/useTransfer.tsx) | 保留执行中状态、取消确认、结果和真实路径边界，不能因拖动标题或关闭面板丢失运行任务 |
 | 第二批 | [项目库归档](../src/plugins/workspace-library/components/ArchivePanel.tsx)、[工具管理](../src/plugins/workspace-library/components/ToolsManagerDialog.tsx)、[归档任务进度](../src/plugins/workspace-library/components/WorkflowProgressPanel.tsx) | 明确任务运行期间关闭/停靠/隐藏规则及 UAC 等待反馈、锁定结果与重试；不能用普通模态 backdrop 默默丢掉待确认事务 |
