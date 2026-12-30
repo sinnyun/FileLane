@@ -251,6 +251,34 @@ impl ArchiveLockStatus {
         }
     }
 }
+#[cfg(all(windows,test))]
+pub(super) fn set_journal_fixture_lock(root: &Path, files: &[PathBuf], on: bool) -> Result<()> {
+    // Called only with a tempfile::TempDir by the non-elevating journal integration test.
+    apply_item_direct(root,files,on)
+}
+
+// Read-only ACL preflight for a verified journal. A partly published archive can
+// legitimately have a temporarily absent index; never infer ACL status from catalog counts.
+pub(super) fn verify_journal_objects_unlocked(root: &Path, files: &[PathBuf]) -> Result<()> {
+    super::lock_paths::check_root(root)?;
+    #[cfg(windows)]
+    {
+        let (supported, reason) = is_ntfs_lock_supported(root);
+        if !supported { return Err(reason.unwrap_or_else(|| "无法核实本地权限".into()).into()); }
+        if acl::inspect(root,true)? || acl::inspect(&root.join(".filelane"),true)? {
+            return Err("项目目录有防删保护，未写入".into());
+        }
+        for path in files {
+            if path.parent()!=Some(root) && path != &root.join(".filelane/archive.json") {
+                return Err("提交目标不属于项目归档".into());
+            }
+            if acl::inspect(path, false)? {return Err("归档文件有防删保护，未写入".into());}
+        }
+    }
+    #[cfg(not(windows))] let _ = files;
+    Ok(())
+}
+
 pub fn inspect_project_lock(root: &Path, artifacts: &[PathBuf]) -> ArchiveLockStatus {
     let (supported, reason) = is_ntfs_lock_supported(root);
     let mut st = ArchiveLockStatus {

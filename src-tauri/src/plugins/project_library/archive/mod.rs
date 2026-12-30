@@ -7,6 +7,7 @@ mod conflicts;
 #[cfg(test)]
 mod conflict_tests;
 mod sync_mode;
+mod automatic;
 pub mod engine;
 pub mod lock;
 pub(crate) mod lock_paths;
@@ -284,6 +285,7 @@ fn execute(mut req: Request, cache: &Path, config: &Path) -> Result<Value> {
         "lock" | "unlock" | "lockLibrary" | "unlockLibrary" | "lockStatus"
             | "scanConflicts" | "compareConflicts" | "isolateConflicts"
             | "preview" | "verify" | "mount" | "unmount" | "save" | "export"
+            | "autoEdit" | "autoPreview" | "autoTick" | "autoReview" | "autoAdopt"
     ) {
         lock_paths::check_root(root)?;
     } else {
@@ -298,13 +300,26 @@ fn execute(mut req: Request, cache: &Path, config: &Path) -> Result<Value> {
     let policy = sync_mode::guard(config, &req)?;
     let _settings = policy.try_read().map_err(|_| "正在切换同步盘设置，请重试")?;
     if req.action == "isolateConflicts" {
-        if sync_mode::read(config, root)? == sync_mode::Mode::Replica {
+        if matches!(sync_mode::read(config, root)?, sync_mode::Mode::Replica | sync_mode::Mode::Auto) {
             return Err("请在同步主机上隔离副本".into());
         }
         return conflicts::isolate(root, &req.destination, &req.selection);
     }
     let mode = sync_mode::enforce(config, &mut req)?;
     let root = &req.path;
+    if mode == sync_mode::Mode::Auto && matches!(req.action.as_str(), "autoTick" | "autoAdopt" | "autoReview" | "autoEdit" | "autoPreview") {
+        let library=if req.action=="autoTick" {root.as_path()} else {root.parent().ok_or("缺少项目库目录")?};
+        let _process = automatic::process_lease(config, library)?;
+        if sync_mode::read(config,library)? != sync_mode::Mode::Auto {return Err("归档自动更新模式已变更".into());}
+        match req.action.as_str() {
+            "autoTick" => return automatic::tick(config, root),
+            "autoReview" => return automatic::review(config,root),
+            "autoAdopt" => return automatic::adopt(config,root,&req.rel,&req.annotations),
+            "autoEdit" | "autoPreview" => return automatic::edit(config, root, &req.rel, req.action == "autoPreview"),
+            _ => {}
+        }
+    }
+
     let is_write_action = matches!(
         req.action.as_str(),
         "pack"
@@ -346,6 +361,8 @@ fn execute(mut req: Request, cache: &Path, config: &Path) -> Result<Value> {
     if is_write_action && !matches!(req.action.as_str(), "unlock" | "unlockLibrary" | "lockLibrary") {
         conflicts::require_clear(root, &lock_paths::catalog_for_lock(root)?)?;
     }
+
+
 
     if req.action == "snippet" {
         use std::io::Read;

@@ -16,9 +16,10 @@ pub enum Mode {
     Local,
     Primary,
     Replica,
+    Auto,
 }
 
-fn file(config: &Path, library: &Path) -> std::path::PathBuf {
+pub(super) fn file(config: &Path, library: &Path) -> std::path::PathBuf {
     let id = Sha256::digest(engine::normalize_path_key(library).as_bytes());
     config.join("library-sync").join(format!("{id:x}.json"))
 }
@@ -41,17 +42,26 @@ pub fn settings(config: &Path, library: &Path, req: &Request) -> Result<Value> {
             .map_err(|_| "归档操作中，稍后再切换模式")?;
         let folder = target.parent().ok_or("本机配置目录无效")?;
         fs::create_dir_all(folder)?;
+        let _process = super::automatic::process_lease(config, library)?;
+        if req.sync_mode == Mode::Auto {
+            super::automatic::enable(config, library)?;
+        }
         let tmp = tempfile::NamedTempFile::new_in(folder)?;
         serde_json::to_writer(tmp.as_file(), &req.sync_mode)?;
         tmp.as_file().sync_all()?;
         tmp.persist(target)?;
     }
-    Ok(json!({"mode":read(config,library)?}))
+    let mode = read(config, library)?;
+    let mut response = json!({"mode": mode});
+    if mode == Mode::Auto {
+        response["automatic"] = super::automatic::status(config, library)?;
+    }
+    Ok(response)
 }
 
 fn library(req: &Request) -> Result<&Path> {
     match req.action.as_str() {
-        "lockLibrary" | "unlockLibrary" | "exportUnlockScript" | "isolateConflicts" => {
+        "lockLibrary" | "unlockLibrary" | "exportUnlockScript" | "isolateConflicts" | "autoTick" => {
             Ok(&req.path)
         }
         _ => req
@@ -72,6 +82,23 @@ pub fn enforce(config: &Path, req: &mut Request) -> Result<Mode> {
     let mode = read(config, library)?;
     if mode == Mode::Local {
         return Ok(mode);
+    }
+    // A sync client can deliver the new manifest and indexes before its data volume.
+    // A read-only receiver must not return stale content during that window.
+    if mode == Mode::Replica && matches!(req.action.as_str(), "preview"|"snippet"|"mount"|"save"|"export") {
+        let meta = catalog::read_catalog(root)?;
+        if let Some(name)=meta["archive"]["archiveFileName"].as_str().filter(|_|meta["archive"]["archiveLayout"]=="backup-chunk") {
+            let n=meta["archive"]["volumeCount"].as_u64().ok_or("同步副本缺少分卷数")?;
+            let (_,parts)=catalog::volumes(root,name)?;
+            catalog::check_volumes(&parts,n,name)?;
+            let stem=&name[..name.len()-5];
+            if meta["catalogOutOfSync"]==true || parts.len() as u64 != n+2 ||
+                !parts.contains(&root.join(format!("{stem}_00000000_backup.index"))) ||
+                !parts.contains(&root.join(format!("{stem}_00000000_backup.txt"))) {
+                return Err("同步副本的分卷、索引与清单尚未一致，请等待同步完成".into());
+            }
+            super::conflicts::require_clear(root,&meta)?;
+        }
     }
     req.auto_lock = false;
     match req.action.as_str() {
@@ -96,6 +123,10 @@ pub fn enforce(config: &Path, req: &mut Request) -> Result<Mode> {
             if dst == lib || dst.starts_with(&format!("{}/", lib.trim_end_matches('/'))) {
                 return Err("请选择同步项目库之外的目录".into());
             }
+        }
+        "autoEdit" | "autoPreview" | "autoTick" | "autoReview" | "autoAdopt" if mode == Mode::Auto => {}
+        _ if mode == Mode::Auto => {
+            return Err("自动增量归档已接管写入，请使用本地编辑".into());
         }
         _ if mode == Mode::Replica => {
             return Err("本机为同步只读副本，请在主机操作，或另存到库外目录".into());

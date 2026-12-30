@@ -1,0 +1,20 @@
+{
+  "surface": "real Windows Tauri WebView2/native IPC; synthetic ordinary TEMP directory",
+  "passed": [
+    "actual ZPAQ backup-chunk project visible",
+    "non-Huawei auto enable rejected",
+    "failed enable leaves mode local and no success indicator",
+    "one numbered conflict discovered then verified identical by the backend",
+    "replica disables one-click auto and mode option; private profile reload retains replica",
+    "explicit switch back to local"
+  ],
+  "notTested": [
+    "real Huawei sync",
+    "two physical PCs",
+    "auto success in production GUI"
+  ],
+  "archiveAndMetadataFingerprintsUnchanged": true,
+  "normalDebugExeRestored": true,
+  "restoredDebugExeSha256": "F629C6FC5E7B69C30017259555F877D5B12985F98E4A2EBAB79744A7BCB7DA11",
+  "fixtureFileCount": 6
+}

@@ -13,6 +13,7 @@ import {
 } from '@core/file-browser';
 import { view, zoomSize, sidebar, info as infoPanel } from '../settings';
 import { projectLockView } from '../logic/lockEvidence';
+import { applyArchiveHeaders, backups } from '../logic/automatic';
 import { thumbnailPaths } from '../logic/archive';
 import { ExtractDialog } from './ExtractDialog';
 import { ThumbnailRepair } from './ThumbnailRepair';
@@ -65,7 +66,15 @@ function libraryModalGlyph(modal: string) {
 export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; searchHost?: HTMLElement | null }) {
   const isDesktop = kernel.bridge.isTauri();
   const store = useLibrary(kernel);
-  const { libs, patch, setStatus } = store;
+  const { libs, patch, setStatus, setLibs, ready } = store;
+  useEffect(() => {
+    if (!ready || !isDesktop) return;
+    return backups(kernel).subscribe((library, report) => {
+      if (report?.archives && Object.keys(report.archives).length) {
+        setLibs(current => applyArchiveHeaders(current, library, report.archives));
+      }
+    });
+  }, [ready, isDesktop, kernel, setLibs]);
   const tools = useToolsManager(kernel, setStatus);
   const modes = useArchiveModes(kernel, libs);
   const [syncBusy, setSyncBusy] = useState(false);
@@ -289,7 +298,24 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
       .then(() => setStatus('已复制'))
       .catch(fail);
   }
+  async function workingFile(project: Project, entry: Entry, action: 'autoPreview' | 'autoEdit') {
+    const result = await kernel.bridge.invoke(IPC_COMMANDS.LIBRARY_ARCHIVE, {
+      action, path: project.path, rel: entry.relPath,
+    }) as {path:string} | null;
+    return result?.path;
+  }
+  async function editLocal(project: Project, entry: Entry) {
+    setStatus('正在准备本地编辑文件…');
+    const file = await workingFile(project, entry, 'autoEdit');
+    if (!file) throw Error('未找到本地编辑文件');
+    setStatus('本地编辑 · 请保存回此工作文件，保存稳定后将自动更新原归档');
+    os(file, true);
+  }
   async function resolveFile(project: Project, entry: Entry) {
+    if (modes.forProject(project) === 'auto') {
+      const file = await workingFile(project, entry, 'autoPreview');
+      if (file) return file;
+    }
     if (!entry.offline) return join(project.path, entry.relPath);
     setStatus('正在从归档读取 ' + entry.relPath);
     const result = await archiveRequest(kernel, 'preview', project, entry);
@@ -510,7 +536,11 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
         <button type="button" className="primary" onClick={() => preview(f)}>
           <EyeIcon size={14} aria-hidden="true" className="lib-action-glyph" /> Quick Look 预览
         </button>
-        {f.offline ? (
+        {modes.forProject(p) === 'auto' ? (
+          <button type="button" className="primary" disabled={busy} onClick={() => void editLocal(p, f).catch(fail)}>
+            <PencilIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 本地编辑
+          </button>
+        ) : f.offline ? (
           archive.button('extract', [p], f)
         ) : !f.blob ? (
           <button
@@ -525,7 +555,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
           </button>
         ) : null}
         <CommandMenu label="更多操作" icon={<MoreHorizontalIcon size={14} aria-hidden="true" />} align="end">
-          {f.offline && !f.blob && (
+          {f.offline && !f.blob && modes.forProject(p) !== 'auto' && (
             <button
               type="button"
               onClick={() =>
@@ -1282,8 +1312,10 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                     {modal === '移除项目库' && (
                       <>
                         <p>仅移除「{current?.name}」的索引和本地标注，保留磁盘文件。</p>
+                        {current && modes.modes[current.path] === 'auto' && <p>移除后停止自动更新，保留本地工作文件和原归档。</p>}
                         <button
                           onClick={() => {
+                            if (current) backups(kernel).configure(current.path);
                             store.setLibs(libs.filter((l) => l !== current));
                             switchLibrary('');
                             setModal('');

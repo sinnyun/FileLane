@@ -1,4 +1,5 @@
 import { librarySettings } from './settings';
+import { backups } from './logic/automatic';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { LibraryWorkspace } from './components/LibraryWorkspace';
 import { libraryManifest } from './manifest';
@@ -8,6 +9,7 @@ export const workspaceLibraryPlugin: FrontendPluginDefinition = {
   settings: librarySettings,
   manifest: libraryManifest,
   apply(ctx) {
+    if (ctx.bridge.isTauri()) ctx.effect(() => backups(ctx).start());
     ctx.effect(() =>
       ctx.workspace.registerWorkspace(libraryManifest.id, {
         id: libraryManifest.id,

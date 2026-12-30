@@ -74,6 +74,19 @@ fn canonical_stem<'a>(stem: &'a str, base: &str) -> Option<&'a str> {
 
 fn original_name(file: &str, base: &str, manifest: bool) -> Option<String> {
     let (stem, ext) = file.rsplit_once('.')?;
+    // The synchronized backup indexes can conflict independently of data volumes.
+    // Recognize only copies of the exact backup index stem, never arbitrary .txt files.
+    if !manifest && (ext.eq_ignore_ascii_case("index") || ext.eq_ignore_ascii_case("txt")) {
+        let prefix=stem.get(..base.len())?;
+        if !prefix.eq_ignore_ascii_case(base) { return None; }
+        let suffix=stem.get(base.len()..)?.strip_prefix('_')?;
+        let (id, rest)=suffix.split_once('_')?;
+        if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit()) || !rest.get(..6)?.eq_ignore_ascii_case("backup") { return None; }
+        let backup_base=format!("{prefix}_{id}_{}", &rest[..6]);
+        let canonical=canonical_stem(stem,&backup_base)?;
+        if !canonical.eq_ignore_ascii_case(&backup_base) {return None;}
+        return Some(format!("{canonical}.{}",ext.to_ascii_lowercase()));
+    }
     let expected = if manifest { "json" } else { "zpaq" };
     if !ext.eq_ignore_ascii_case(expected) {
         return None;
@@ -162,7 +175,7 @@ pub(super) fn local_file(path: &Path) -> Result<fs::Metadata> {
     Ok(m)
 }
 
-fn open_local(path: &Path, moving: bool) -> Result<fs::File> {
+pub(super) fn open_local(path: &Path, moving: bool) -> Result<fs::File> {
     local_file(path)?;
     let mut options = fs::OpenOptions::new();
     options.read(true);
@@ -259,7 +272,7 @@ pub fn scan(library: &Path, compare: bool) -> Result<Value> {
 // Rename the same open, write-denying handle whose content was just checked.
 // The zeroed ReplaceIfExists flag disallows overwrites. No copy/delete fallback.
 #[cfg(windows)]
-fn relocate(file: &fs::File, _src: &Path, dst: &Path) -> Result<()> {
+pub(super) fn relocate(file: &fs::File, _src: &Path, dst: &Path) -> Result<()> {
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows_sys::Win32::Storage::FileSystem::*;
     let name: Vec<u16> = dst.as_os_str().encode_wide().collect();
@@ -289,7 +302,7 @@ fn relocate(file: &fs::File, _src: &Path, dst: &Path) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-fn relocate(file: &fs::File, src: &Path, dst: &Path) -> Result<()> {
+pub(super) fn relocate(file: &fs::File, src: &Path, dst: &Path) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     let opened = file.metadata()?;
     let current = local_file(src)?;

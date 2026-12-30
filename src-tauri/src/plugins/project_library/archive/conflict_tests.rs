@@ -96,12 +96,14 @@ fn scans_only_scoped_siblings_and_guards_archive_writes() -> Result<()> {
         "B (1).zpaq",
         "A (1).txt",
         "A_0001_backup.txt",
+        "A_0001_backup (1).txt",
+        "A_0001_backup (conflict).index",
     ] {
         fs::write(root.join(name), b"bytes")?;
     }
     let report = conflicts::scan(&library, false)?;
     let rows = report["rows"].as_array().unwrap();
-    assert_eq!(rows.len(), 6, "{report}");
+    assert_eq!(rows.len(), 8, "{report}");
     assert!(rows.iter().all(|r| r.get("digest").is_none()));
     assert!(rows.iter().any(|r| r["status"] == "missing"));
     let meta = super::catalog::read_catalog(&root)?;

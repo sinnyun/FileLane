@@ -357,6 +357,15 @@ pub fn run_pack_batches(
     method: &str,
     rel_paths: &[String],
 ) -> Result<()> {
+    pack_batches(root, name, single, force_modified, chunk_gb, method, rel_paths, false)
+}
+
+pub(super) fn pack_increment(root: &Path, name: &str, chunk_gb: f64, method: &str, rel_paths: &[String]) -> Result<()> {
+    pack_batches(root, name, false, true, chunk_gb, method, rel_paths, true)
+}
+
+fn pack_batches(root: &Path, name: &str, single: bool, force_modified: bool, chunk_gb: f64, method: &str,
+                rel_paths: &[String], keep_old: bool) -> Result<()> {
     // Keep plenty of headroom below Windows 32KB CreateProcess command line limit.
     let batches = batch_pack_args(rel_paths, 20_000);
     let total_batches = batches.len();
@@ -378,6 +387,7 @@ pub fn run_pack_batches(
             // full switch: "-f" can silently skip same-size, same-time edits.
             c.arg("-force");
         }
+        if keep_old { c.arg("-notrim"); }
         if !single {
             c.arg("-chunk")
                 .arg(format!("{}MB", (chunk_gb * 1024.).round() as u64));
@@ -451,6 +461,24 @@ pub fn extract_single_file(target: &Path, rel: &str, stage_dir: &Path, dest_file
         return Err(format!("归档内未找到目标文件：{rel}").into());
     }
     std::fs::rename(extracted, dest_file)?;
+    Ok(())
+}
+
+/// Strictly select one member. Automatic mode must never fall back to extracting
+/// an entire multi-terabyte archive. A UTF-8 list keeps "-" and "@" names out of CLI options.
+pub fn extract_exact_file(target: &Path, rel: &str, stage_dir: &Path, dest: &Path) -> Result<()> {
+    if !super::catalog::safe(rel) || rel.contains(['\n','\r']) || dest.try_exists()? { return Err("工作文件路径或提取目标无效".into()); }
+    let tmp = tempfile::tempdir_in(stage_dir)?;
+    let list = tmp.path().join("select.txt");
+    let one = tmp.path().join("data");
+    std::fs::write(&list,format!("{rel}\n"))?;
+    let mut cmd=command(tmp.path())?;
+    cmd.arg("x").arg(target).arg("-listfrom").arg(list).arg("-to").arg(&one);
+    run_captured(&mut cmd, false, false)?;
+    super::conflicts::local_file(&one)?;
+    // Same-volume, non-replacing installation inside the local staging area.
+    let handle=super::conflicts::open_local(&one,true)?;
+    super::conflicts::relocate(&handle,&one,dest)?;
     Ok(())
 }
 

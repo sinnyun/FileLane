@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react';
 import type { Context } from 'cordis';
-import { SearchIcon, ShieldIcon, FolderInputIcon } from '@shared/icons';
+import { SearchIcon, ShieldIcon, FolderInputIcon, FolderOpenIcon } from '@shared/icons';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { size, type Library, type Project } from '../logic/model';
 import type { useLibrary } from '../logic/store';
 import { lockKey } from '../logic/lockEvidence';
 
-const roles = { local: '本地项目库', primary: '同步主机', replica: '同步只读副本' };
+import { backups, type Backup } from '../logic/automatic';
+import { ArchiveReview } from './ArchiveReview';
+
+const roles = {
+  local: '本地项目库',
+  primary: '同步主机',
+  replica: '同步只读副本',
+  auto: '同步主机 · 自动增量更新原归档',
+};
 type Mode = keyof typeof roles;
 const labels = {
   identical: '内容相同',
@@ -33,15 +41,22 @@ function request<T>(ctx: Context, path: string, action: string, args?: Record<st
 
 export function useArchiveModes(ctx: Context, libs: Library[]) {
   const [modes, setModes] = useState<Record<string, Mode>>({});
+  const [automatic, setAutomatic] = useState<Record<string, Backup | undefined>>({});
+  useEffect(
+    () =>
+      backups(ctx).subscribe((path, data) => setAutomatic((prev) => ({ ...prev, [path]: data }))),
+    [ctx],
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const paths = JSON.stringify(libs.filter((l) => !l.web).map((l) => l.path));
   useEffect(() => {
     if (!ctx.bridge.isTauri()) return;
     let active = true;
     for (const path of JSON.parse(paths) as string[]) {
-      void request<{ mode: Mode }>(ctx, path, 'status')
+      void request<{ mode: Mode; automatic?: Backup }>(ctx, path, 'status')
         .then((result) => {
           if (!active || !result?.mode) return;
+          backups(ctx).configure(path, result.automatic);
           setModes((prev) => ({ ...prev, [path]: result.mode }));
           setErrors((prev) => ({ ...prev, [path]: '' }));
         })
@@ -60,11 +75,14 @@ export function useArchiveModes(ctx: Context, libs: Library[]) {
     return (path && modes[path]) || 'local';
   }
   async function change(path: string, syncMode: Mode) {
-    const result = await request<{ mode: Mode }>(ctx, path, 'setSyncMode', { syncMode });
+    const result = await request<{ mode: Mode; automatic?: Backup }>(ctx, path, 'setSyncMode', {
+      syncMode,
+    });
+    backups(ctx).configure(path, result.automatic);
     setModes((prev) => ({ ...prev, [path]: result.mode }));
     setErrors((prev) => ({ ...prev, [path]: '' }));
   }
-  return { modes, errors, forProject, change };
+  return { modes, errors, forProject, change, automatic };
 }
 
 export function ArchiveSync({
@@ -92,6 +110,12 @@ export function ArchiveSync({
   const [destination, setDestination] = useState('');
   if (!lib) return <p>请先添加桌面项目库。</p>;
   const mode = modes.modes[path];
+  const auto = modes.automatic[path];
+  function openFolder(folder: string) {
+    void ctx.bridge
+      .invoke(IPC_COMMANDS.FS_OPEN_ENTRY, { path: folder })
+      .catch((e) => setFailures([String(e)]));
+  }
   const canIsolate = mode === 'local' || mode === 'primary';
   const identical = report?.rows.filter((r) => r.status === 'identical' && r.digest) ?? [];
   const chosen = identical.filter((r) => selected.includes(keyOf(r)));
@@ -184,6 +208,91 @@ export function ArchiveSync({
         </select>
       </label>
       <section className="lib-tool-card">
+        <strong>华为家庭存储 · 更新原归档</strong>
+        <small>
+          只在主工作电脑开启，其他电脑请选择「同步只读副本」。原项目库不用搬，也不用整库复制。
+          在项目中选择「本地编辑」后，保存到工作文件，FileLane 运行时会把修改增量写回原分卷归档。
+        </small>
+        {mode !== 'auto' ? (
+          <button
+            className="primary"
+            disabled={busy || !mode || mode === 'replica'}
+            title={mode === 'replica' ? '只读副本不能自动写入，请在主工作电脑开启。' : undefined}
+            onClick={() =>
+              void run('正在识别同步盘并配置本机工作区…', async () => {
+                await modes.change(path, 'auto');
+                say('已开启自动更新，不迁移现有项目库。');
+              })
+            }
+          >
+            <ShieldIcon size={14} aria-hidden="true" className="lib-action-glyph" />{' '}
+            一键开启原归档自动更新
+          </button>
+        ) : auto ? (
+          <>
+            <strong>已开启 · {auto.tracked} 个本地编辑文件</strong>
+            <small role="status">
+              {auto.checking
+                ? '正在检查工作文件；如有稳定变更，将准备增量并回读校验。'
+                : auto.pending
+                  ? auto.pending + ' 个工作文件等待保存稳定。'
+                  : !auto.last && !auto.issues?.length && !auto.review?.length
+                    ? '等待本地编辑。'
+                    : ''}
+            </small>
+            {!!auto.last && (
+              <small>上次原归档更新 · {new Date(auto.last).toLocaleString()}（已在本机写入）</small>
+            )}
+            <small>
+              云端传输由华为客户端负责；FileLane 不能确认上传完成，也不能阻止同步盘删除文件。
+            </small>
+            <div className="lib-row">
+              <button disabled={busy} onClick={() => openFolder(auto.work)}>
+                <FolderOpenIcon size={14} aria-hidden="true" className="lib-action-glyph" />{' '}
+                打开本地工作区
+              </button>
+              <button
+                disabled={busy || auto.checking}
+                onClick={() => void backups(ctx).check(path)}
+              >
+                <SearchIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 立即检查
+              </button>
+            </div>
+            {auto.issues?.map((issue) => (
+              <small role="alert" key={issue}>
+                {issue}
+              </small>
+            ))}
+            {auto.review?.map((root) => (
+              <ArchiveReview
+                key={root}
+                ctx={ctx}
+                path={root}
+                busy={busy}
+                run={(msg, action) =>
+                  run(msg, async () => {
+                    await action();
+                    say((old) => (old === msg ? '' : old));
+                  })
+                }
+                notify={say}
+                recheck={() => backups(ctx).check(path)}
+              />
+            ))}
+          </>
+        ) : (
+          <small role="status">正在读取本机工作区状态…</small>
+        )}
+        {notice && (
+          <div role="status" className="lib-tool-path">
+            {notice}
+          </div>
+        )}
+        {failures.map((msg, i) => (
+          <small key={i} role="alert" className="lib-tool-path">
+            {msg}
+          </small>
+        ))}
         <label>
           本机归档模式
           <select
@@ -203,7 +312,7 @@ export function ArchiveSync({
               </option>
             )}
             {Object.entries(roles).map(([id, name]) => (
-              <option key={id} value={id}>
+              <option key={id} value={id} disabled={id === 'auto' && mode === 'replica'}>
                 {name}
               </option>
             ))}
@@ -211,18 +320,20 @@ export function ArchiveSync({
         </label>
         {modes.errors[path] && <small role="alert">{modes.errors[path]}</small>}
         <small>
-          {mode === 'local'
-            ? '多台电脑同步时，只指定一台同步主机，其余选择同步只读副本。'
-            : mode === 'primary'
-              ? '仅主机提交归档。提交前等同步完成并暂停同步，校验通过后恢复。保留工作文件，不自动上锁。'
-              : mode === 'replica'
-                ? '只读副本可预览、挂载、校验和另存到库外。要处理冲突，请在主机上操作。'
-                : '模式尚未确认，请检查库路径。'}
+          {mode === 'auto'
+            ? '切换模式将停止自动更新，保留同步盘外的工作文件和原归档。'
+            : mode === 'local'
+              ? '多台电脑同步时，只指定一台同步主机，其余选择同步只读副本。'
+              : mode === 'primary'
+                ? '仅主机提交归档。提交前等同步完成并暂停同步，校验通过后恢复。保留工作文件，不自动上锁。'
+                : mode === 'replica'
+                  ? '只读副本可预览、挂载、校验和另存到库外。请在主机处理冲突；确需更换主机时先停止旧主机写入。'
+                  : '模式尚未确认，请检查库路径。'}
         </small>
         <small>
           切换模式不会解除已有防删锁，也不会更改同步软件设置。
           {locked > 0 && '索引显示 ' + locked + ' 个项目可能仍被锁定。'}
-          请在「防删锁与迁移」核验并按需解锁。
+          {'如仍有锁，请在「防删锁与迁移」核验；不会自动解锁。'}
         </small>
       </section>
       <section className="lib-tool-card">
@@ -240,12 +351,7 @@ export function ArchiveSync({
         <small>
           先暂停各端同步。比对会读取大小相同的本地文件，可能耗时较长。内容不同或缺少原件时，保留整套分卷和清单，单独校验版本。
         </small>
-        {notice && (
-          <div role="status" className="lib-tool-path">
-            {notice}
-          </div>
-        )}
-        {[...failures, ...(report?.errors ?? [])].map((msg, i) => (
+        {report?.errors.map((msg, i) => (
           <small key={i} role="alert" className="lib-tool-path">
             {msg}
           </small>

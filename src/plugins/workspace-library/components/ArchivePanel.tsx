@@ -178,7 +178,7 @@ export function useArchive(
   kernel: Context,
   store: ReturnType<typeof useLibrary>,
   onOpenTools?: () => void,
-  modeFor: (project: Project) => 'local' | 'primary' | 'replica' = () => 'local',
+  modeFor: (project: Project) => 'local' | 'primary' | 'replica' | 'auto' = () => 'local',
 ) {
   const [options, setOptions] = useState(settings);
   const [stats, setStats] = useState<ArchiveResult>();
@@ -264,7 +264,7 @@ export function useArchive(
   function blocked(p: Project, action: ArchiveAction) {
     const mode = modeFor(p);
     if (['verify', 'mount', 'history', 'unmount', 'save', 'export', 'unlock'].includes(action)) return false;
-    if (p.conflicts?.length || mode === 'replica') return true;
+    if (p.conflicts?.length || mode === 'replica' || mode === 'auto') return true;
     return mode === 'primary' && !['pack', 'append', 'reconcile', 'thumb', 'migrateFolio', 'pruneOrphanThumbs'].includes(action);
   }
 
@@ -863,7 +863,7 @@ export function useArchive(
         </div>
 
         {modeFor(p) !== 'local' && (
-          <small>{modeFor(p) === 'primary' ? '同步主机 · 保留工作文件，不自动上锁' : '同步只读副本 · 可挂载或另存到库外'}</small>
+          <small>{modeFor(p) === 'auto' ? '原归档自动更新已开启 · 选中文件后使用「本地编辑」，保存稳定后自动增量写回' : modeFor(p) === 'primary' ? '同步主机 · 保留工作文件，不自动上锁' : '同步只读副本 · 可挂载或另存到库外'}</small>
         )}
         {!!p.conflicts?.length && (
           <div className="lib-alert-danger">

@@ -8,6 +8,7 @@ import { Files } from './components/Files';
 import { Host } from './components/host';
 import type { Entry } from './logic/model';
 import { LibraryWorkspace } from './index';
+import { applyArchiveHeaders, backups } from './logic/automatic';
 import { buildReadableThumbRelPath } from './logic/archive';
 import { directoryListing, merge, matches, changes, join, type Library } from './logic/model';
 import { parseQueryExpression } from './logic/query';
@@ -204,6 +205,153 @@ it('excludes detected conflict files from the working set and clears the warning
   expect(item.files).toEqual([file]);
   expect(item.checked).toContain('归档冲突');
   expect(merge(project.path, { files: [file] }, item, true).conflicts).toEqual([]);
+});
+
+it('enables updates to the original archive without moving the library or claiming cloud delivery', async () => {
+  const kernel = createDesktopKernel();
+  const path = 'D:/库';
+  vi.mocked(get).mockResolvedValue({ libs: [{ name: '测试', path, projects: [project] }] });
+  const automatic = { work: 'D:/FileLane工作区-123', tracked: 1 };
+  const handler = vi.fn(async (req: Record<string, unknown>) => {
+    if (req.action === 'setSyncMode') return { mode: 'auto', automatic };
+    if (req.action === 'autoTick') return { ...automatic, last: 1800000000000, updated: [] };
+    return { mode: 'local' };
+  });
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, handler);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  await screen.findByText('项目甲');
+  fireEvent.click(screen.getByRole('button', { name: '归档冲突与同步' }));
+  const dialog = within(screen.getByRole('dialog', { name: '归档冲突与同步' }));
+  const enable = dialog.getByRole('button', { name: '一键开启原归档自动更新' });
+  await waitFor(() => expect(enable).toBeEnabled());
+  fireEvent.click(enable);
+  await dialog.findByText(/上次原归档更新/);
+  expect(dialog.getByText(/不能确认上传完成/)).toBeInTheDocument();
+  expect(dialog.queryByRole('button', {name: '查看备份版本'})).not.toBeInTheDocument();
+  expect(handler.mock.calls.map(([req]) => req.action)).toEqual(['status', 'setSyncMode', 'autoTick']);
+  expect(dialog.getByRole('combobox', {name:'本机归档模式'})).toHaveValue('auto');
+  kernel.dispose();
+});
+
+it('requires per-file decisions and resubmits reviewed version and fingerprints, never an old review', async () => {
+  const kernel = createDesktopKernel(), path='D:/库', projectPath=project.path;
+  vi.mocked(get).mockResolvedValue({libs:[{name:'测试', path, projects:[project]}]});
+  const data={work:'C:/filelane-work',tracked:2};
+  const both={rel:'文件.txt',status:'both',localExists:true,remoteExists:true,localSha:'local1',remoteSha:'remote1',
+    localPath:'C:/work/file.txt', remotePath:'C:/review/file.txt'};
+  const remote={...both,rel:'单边.txt',status:'remote',localSha:'local2',remoteSha:'remote2'};
+  let stale=true, adopted=false;
+  const handler=vi.fn(async (req:Record<string,unknown>)=>{
+    if(req.action==='status') return {mode:'auto',automatic:data};
+    if(req.action==='autoReview') return {revision:stale?'r1':'r2',base:'r0',files:[both,remote]};
+    if(req.action==='autoAdopt'){
+      if(stale){stale=false;throw Error('核对期间归档已改变');}
+      adopted=true;return {...data,preserved:['C:/work/file.txt']};
+    }
+    if(req.action==='autoTick') return {...data, review:adopted?[]:[projectPath]};
+    throw Error('unexpected '+req.action);
+  });
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE,handler);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  fireEvent.click(await screen.findByRole('button',{name:'归档冲突与同步'}));
+  const dlg=within(screen.getByRole('dialog',{name:'归档冲突与同步'}));
+  for(const version of ['r1','r2']){
+    const inspect=await dlg.findByRole('button',{name:'核对外部更新'});
+    fireEvent.click(inspect);
+    const accept=await dlg.findByRole('button',{name:'确认处理并恢复自动更新'});
+    expect(accept).toBeDisabled();
+    fireEvent.change(dlg.getByRole('combobox',{name:'文件.txt 处理方式'}),{target:{value:'local'}});
+    fireEvent.click(accept);
+    await waitFor(()=>expect(handler).toHaveBeenCalledWith({action:'autoAdopt',path:projectPath,rel:version,
+      annotations:{'文件.txt':{choice:'local',localSha:'local1',remoteSha:'remote1'},'单边.txt':{choice:'remote',localSha:'local2',remoteSha:'remote2'}}}));
+    if(version==='r1') expect(await dlg.findByText(/核对期间归档已改变/)).toBeInTheDocument();
+  }
+  expect(await dlg.findByText(/保留的原工作文件：C:\/work\/file.txt/)).toBeInTheDocument();
+  expect(dlg.queryByRole('button',{name:'核对外部更新'})).not.toBeInTheDocument();
+  kernel.dispose();
+});
+
+it('does not offer write activation on a read-only replica', async()=>{
+  const kernel=createDesktopKernel(),path='D:/库';
+  vi.mocked(get).mockResolvedValue({libs:[{name:'测试',path,projects:[project]}]});
+  const handler=vi.fn(async()=>({mode:'replica'}));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE,handler);
+  render(<LibraryWorkspace ctx={kernel.ctx}/>);
+  await screen.findByText('项目甲');
+  fireEvent.click(screen.getByRole('button',{name:'归档冲突与同步'}));
+  const dlg=within(screen.getByRole('dialog',{name:'归档冲突与同步'}));
+  await waitFor(()=>expect(dlg.getByRole('combobox',{name:'本机归档模式'})).toHaveValue('replica'));
+  expect(dlg.getByRole('button',{name:'一键开启原归档自动更新'})).toBeDisabled();
+  expect(dlg.getByRole('option',{name:'同步主机 · 自动增量更新原归档'})).toBeDisabled();
+  expect(handler).toHaveBeenCalledTimes(1);
+  kernel.dispose();
+});
+
+it('opens 本地编辑 and previews the same checked-out file outside the sync root', async () => {
+  const kernel = createDesktopKernel(), path='D:/库', working='C:/work/项目甲/资料/样本.txt';
+  vi.mocked(get).mockResolvedValue({libs:[{name:'库',path,projects:[project]}]});
+  const automatic={work:'C:/work', tracked:1};
+  const handler=vi.fn(async(req:Record<string,unknown>)=>{
+    if(req.action==='status') return {mode:'auto',automatic};
+    if(req.action==='autoTick') return automatic;
+    if(req.action==='autoEdit' || req.action==='autoPreview') return {path:working};
+    if(req.action==='snippet') return null;
+    throw Error('unexpected '+req.action);
+  });
+  const open=vi.fn(async (req: {path:string})=>({opened:true,path:req.path}));
+  const quick=vi.fn(async()=>({opened:true,windowLabel:'quicklook'}));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE,handler);
+  kernel.bridge.setMockHandler(IPC_COMMANDS.FS_OPEN_ENTRY,open);
+  kernel.bridge.setMockHandler(IPC_COMMANDS.HOST_OPEN_QUICKLOOK,quick);
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  const card=await screen.findByText('项目甲');
+  fireEvent.doubleClick(card);
+  fireEvent.click(await screen.findByText('样本.txt'));
+  fireEvent.click(await screen.findByRole('button',{name:'本地编辑'}));
+  await waitFor(()=>expect(open).toHaveBeenCalledExactlyOnceWith({path:working}));
+  expect(handler).toHaveBeenCalledWith({action:'autoEdit',path:project.path,rel:file.relPath});
+  fireEvent.click(screen.getByRole('button',{name:'Quick Look 预览'}));
+  await waitFor(()=>expect(quick).toHaveBeenCalledWith({item:expect.objectContaining({sourcePath:working})}));
+  expect(handler).toHaveBeenCalledWith({action:'autoPreview',path:project.path,rel:file.relPath});
+  kernel.dispose();
+});
+
+it('applies confirmed archive headers only to the published project without enumerating any file', () => {
+  const path='D:/库', original=[{name:'测试',path,projects:[project]}];
+  const entry={archiveFileName:'项目甲.zpaq',mode:'archived',volumeCount:3,versions:2,archiveBytes:45};
+  const headers={ [project.path.toUpperCase().replaceAll('\\','/')]:entry };
+  const next=applyArchiveHeaders(original,path,headers);
+  expect(next[0].projects[0].archiveInfo).toEqual(entry);
+  expect(next[0].projects[0].files).toBe(project.files);
+  expect(applyArchiveHeaders(original,'D:/other',headers)).toBe(original);
+  expect(applyArchiveHeaders(original,path,{})).toBe(original);
+});
+
+it('resumes automatic backups after a disconnected start and stops polling on removal', async () => {
+  const kernel = createDesktopKernel();
+  const path = 'D:/库';
+  const automatic = { work: 'D:/work', tracked: 1 };
+  localStorage.setItem('filelane.library.auto.v1', JSON.stringify([path]));
+  const handler = vi.fn(async (req: Record<string, unknown>) =>
+    req.action === 'status' ? {mode:'auto', automatic} : automatic
+  ).mockRejectedValueOnce(Error('offline'));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, handler);
+  vi.useFakeTimers();
+  const stop = backups(kernel.ctx).start();
+  try {
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(handler.mock.calls.map(([req]) => req.action)).toEqual(['status','status','autoTick']);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(handler).toHaveBeenCalledTimes(4);
+    backups(kernel.ctx).configure(path);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(handler).toHaveBeenCalledTimes(4);
+    expect(get).not.toHaveBeenCalled();
+  } finally {
+    stop();
+    vi.useRealTimers();
+    kernel.dispose();
+  }
 });
 
 it('compares conflicts explicitly and isolates only selected identical copies outside the library', async () => {
