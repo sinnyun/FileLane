@@ -45,6 +45,8 @@ impl Service for ArchiveStreamService {
 /// the active in-memory index without coupling the watcher plugin to the indexer.
 pub trait IndexUpdateProvider: Send + Sync + 'static {
     fn apply_fs_changes(&self, root_path: &str, changes: &[FsChangeEvent]);
+    /// Previously scanned listings cannot be trusted after a notification overflow.
+    fn invalidate_listings(&self, _root_path: &str, _recursive: bool) {}
 }
 
 /// `cordis-rs` service slot exposing the active [`IndexUpdateProvider`].

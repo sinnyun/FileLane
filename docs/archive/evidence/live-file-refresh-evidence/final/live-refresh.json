@@ -1,0 +1,182 @@
+[
+  {
+    "view": "external-folder-on-canvas",
+    "case": "initial-thumbnail",
+    "status": "pass",
+    "ms": 116,
+    "colour": "red",
+    "fraction": 0.688
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "external-create",
+    "status": "pass",
+    "ms": 1051,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.688
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "external-rename",
+    "status": "pass",
+    "ms": 923,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "external-delete",
+    "status": "pass",
+    "ms": 401,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "same-name-inplace-thumbnail",
+    "status": "pass",
+    "ms": 982,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.688,
+    "sameByteLength": true
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "same-name-atomic-thumbnail",
+    "status": "pass",
+    "ms": 966,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "green",
+    "fraction": 0.688,
+    "sameByteLength": true
+  },
+  {
+    "view": "canvas",
+    "case": "camera-and-node-position-stable",
+    "status": "pass",
+    "ms": 0
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "initial-thumbnail",
+    "status": "pass",
+    "ms": 108,
+    "colour": "green",
+    "fraction": 0.812
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "external-create",
+    "status": "pass",
+    "ms": 1019,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.844
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "external-rename",
+    "status": "pass",
+    "ms": 936,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "external-delete",
+    "status": "pass",
+    "ms": 404,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "same-name-inplace-thumbnail",
+    "status": "pass",
+    "ms": 1059,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.812,
+    "sameByteLength": true
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "same-name-atomic-thumbnail",
+    "status": "pass",
+    "ms": 1065,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "green",
+    "fraction": 0.812,
+    "sameByteLength": true
+  },
+  {
+    "view": "focus",
+    "case": "canvas-camera-when-closed",
+    "status": "pass",
+    "ms": 0
+  },
+  {
+    "view": "browser-without-project",
+    "case": "initial-thumbnail",
+    "status": "pass",
+    "ms": 89,
+    "colour": "red",
+    "fraction": 0.938
+  },
+  {
+    "view": "browser-without-project",
+    "case": "external-create",
+    "status": "pass",
+    "ms": 1018,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.938
+  },
+  {
+    "view": "browser-without-project",
+    "case": "external-rename",
+    "status": "pass",
+    "ms": 916,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "browser-without-project",
+    "case": "external-delete",
+    "status": "pass",
+    "ms": 396,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "browser-without-project",
+    "case": "same-name-inplace-thumbnail",
+    "status": "pass",
+    "ms": 926,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.938,
+    "sameByteLength": true
+  },
+  {
+    "view": "browser-without-project",
+    "case": "same-name-atomic-thumbnail",
+    "status": "pass",
+    "ms": 922,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "green",
+    "fraction": 0.938,
+    "sameByteLength": true
+  }
+]

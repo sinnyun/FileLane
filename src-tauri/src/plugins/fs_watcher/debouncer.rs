@@ -8,7 +8,7 @@ use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
 use sha2::{Digest, Sha256};
 
-use crate::core::{EventBus, IndexUpdateService, preview};
+use crate::core::{EventBus, IndexUpdateService, preview, thumb_revision::SourceRevision};
 use crate::shared::domain::{FsChangeEvent, FsChangeKind, IndexedEntrySummary};
 use crate::shared::protocol::{FsItemsChangedPayload, events};
 
@@ -28,7 +28,7 @@ const FILE_QUIET_DURATION: Duration = Duration::from_millis(350);
 /// unchanged for this duration, emit once anyway.
 const BUSY_IDLE_EMIT_DURATION: Duration = Duration::from_millis(1800);
 
-/// Suppress duplicate identical `(size, mtime_ms)` emissions within this window.
+/// Suppress duplicate observations of the same settled source revision.
 const DUPLICATE_SUPPRESS_WINDOW: Duration = Duration::from_secs(2);
 const MAX_EMITTED_CACHE: usize = 4096;
 
@@ -60,7 +60,7 @@ struct PendingFile {
 #[derive(Debug, Default)]
 struct SettlerInner {
     pending: HashMap<PathBuf, PendingFile>,
-    last_emitted: HashMap<PathBuf, (u64, u64, Instant)>,
+    last_emitted: HashMap<PathBuf, (SourceRevision, Instant)>,
     shutdown: bool,
 }
 
@@ -98,15 +98,8 @@ impl SettlerState {
                     existing.last_meta_change = now;
                 }
             } else {
-                // Skip scheduling if we just emitted this exact `(size, mtime_ms)` snapshot.
-                if let Some(&(emitted_size, emitted_mtime, emitted_at)) =
-                    guard.last_emitted.get(&path)
-                    && emitted_size == size
-                    && emitted_mtime == mtime_ms
-                    && now.saturating_duration_since(emitted_at) < DUPLICATE_SUPPRESS_WINDOW
-                {
-                    return;
-                }
+                // Size and millisecond mtime alone are not write identity (e.g.
+                // replace preserving timestamp). Deduplicate after settling.
                 guard.pending.insert(
                     path,
                     PendingFile {
@@ -128,16 +121,16 @@ impl SettlerState {
         }
     }
 
-    fn record_emitted(guard: &mut SettlerInner, path: PathBuf, size: u64, mtime_ms: u64, now: Instant) {
+    fn record_emitted(guard: &mut SettlerInner, path: PathBuf, revision: SourceRevision, now: Instant) {
         if guard.last_emitted.len() >= MAX_EMITTED_CACHE {
             guard
                 .last_emitted
-                .retain(|_, (_, _, at)| now.saturating_duration_since(*at) < DUPLICATE_SUPPRESS_WINDOW);
+                .retain(|_, (_, at)| now.saturating_duration_since(*at) < DUPLICATE_SUPPRESS_WINDOW);
             if guard.last_emitted.len() >= MAX_EMITTED_CACHE {
                 guard.last_emitted.clear();
             }
         }
-        guard.last_emitted.insert(path, (size, mtime_ms, now));
+        guard.last_emitted.insert(path, (revision, now));
     }
 
     fn drain_settled(&self, now: Instant) -> Vec<FsChangeEvent> {
@@ -189,8 +182,11 @@ impl SettlerState {
                     };
 
                     if ready_to_emit {
-                        ready.push(build_entry_change(&path, &meta));
-                        settled_records.push((path, size, mtime_ms));
+                        // One metadata-only attribute query per *settled* candidate:
+                        // never read source bytes or probe revisions in the hot callback.
+                        let revision = SourceRevision::read(&path);
+                        let change = build_entry_change(&path, &meta);
+                        settled_records.push((path, size, mtime_ms, tracked.last_event, revision, change));
                     }
                 }
                 Err(_) => {
@@ -217,13 +213,21 @@ impl SettlerState {
                 guard.pending.remove(&path);
                 guard.last_emitted.remove(&path);
             }
-            for (path, size, mtime_ms) in settled_records {
+            for (path, size, mtime_ms, last_event, revision, change) in settled_records {
                 if let Some(entry) = guard.pending.get(&path)
                     && entry.size == size
                     && entry.mtime_ms == mtime_ms
+                    && entry.last_event == last_event
                 {
                     guard.pending.remove(&path);
-                    Self::record_emitted(&mut guard, path, size, mtime_ms, now);
+                    let duplicate = revision.is_some_and(|rev| guard.last_emitted.get(&path)
+                        .is_some_and(|&(old, at)| old == rev && now.saturating_duration_since(at) < DUPLICATE_SUPPRESS_WINDOW));
+                    if !duplicate {
+                        ready.push(change);
+                        if let Some(rev) = revision {
+                            Self::record_emitted(&mut guard, path, rev, now);
+                        }
+                    }
                 }
             }
         }
@@ -237,6 +241,7 @@ impl SettlerState {
 /// Dropping the returned [`WatchedDirectory`] stops watching cleanly.
 pub fn create_debouncer(
     root_path: String,
+    recursive: bool,
     events: Arc<EventBus>,
     index_updater: Option<Arc<IndexUpdateService>>,
 ) -> Result<WatchedDirectory, String> {
@@ -258,6 +263,7 @@ pub fn create_debouncer(
     let mut debouncer = new_debouncer(DEBOUNCE_DURATION, move |res: DebounceEventResult| {
         handle_debounced_result(
             &handler_root,
+            recursive,
             res,
             &events,
             index_updater.as_deref(),
@@ -271,7 +277,7 @@ pub fn create_debouncer(
 
     if let Err(err) = debouncer
         .watcher()
-        .watch(Path::new(&root_path), RecursiveMode::Recursive)
+        .watch(Path::new(&root_path), if recursive { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive })
     {
         settler.shutdown();
         let _ = worker.join();
@@ -391,6 +397,7 @@ fn is_ignored_watch_path(path: &Path) -> bool {
 
 fn handle_debounced_result(
     root_path: &str,
+    recursive: bool,
     result: DebounceEventResult,
     events: &EventBus,
     index_updater: Option<&IndexUpdateService>,
@@ -434,6 +441,9 @@ fn handle_debounced_result(
             }
         }
         Ok(DebouncedEventBatch::Rescan) => {
+            if let Some(updater) = index_updater {
+                updater.0.invalidate_listings(root_path, recursive);
+            }
             events.emit(
                 events::FS_ITEMS_CHANGED,
                 &FsItemsChangedPayload {
@@ -560,6 +570,29 @@ mod tests {
         let entry = change.entry.expect("entry summary");
         assert_eq!(entry.kind, CanvasItemKind::Image);
         assert_eq!(entry.mime_type.as_deref(), Some("image/vnd.adobe.photoshop"));
+    }
+
+    #[test]
+    fn same_length_save_with_original_mtime_is_not_lost_inside_duplicate_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("same-size.png");
+        std::fs::write(&file, b"red").unwrap();
+        let original = std::fs::metadata(&file).unwrap();
+        let modified = original.modified().unwrap();
+        let mtime_ms = meta_mtime_ms(&original);
+        let t0 = Instant::now();
+        let settler = SettlerState::new();
+        settler.track_file(file.clone(), 3, mtime_ms, t0);
+        assert_eq!(settler.drain_settled(t0 + Duration::from_millis(400)).len(), 1);
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&file, b"new").unwrap();
+        std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(modified).unwrap();
+        let meta = std::fs::metadata(&file).unwrap();
+        assert_eq!((meta.len(), meta_mtime_ms(&meta)), (3, mtime_ms));
+        settler.track_file(file.clone(), 3, mtime_ms, t0 + Duration::from_millis(450));
+        assert_eq!(settler.drain_settled(t0 + Duration::from_millis(850)).len(), 1);
+        settler.track_file(file, 3, mtime_ms, t0 + Duration::from_millis(900));
+        assert!(settler.drain_settled(t0 + Duration::from_millis(1300)).is_empty());
     }
 
     #[test]

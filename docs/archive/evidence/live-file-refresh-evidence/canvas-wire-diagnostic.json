@@ -1,0 +1,94 @@
+{
+  "bridgeTap": {
+    "error": "BridgeService module URL not found"
+  },
+  "canvas-baseline": {
+    "cards": [
+      "TXT\nTXT\n聚焦-01.txt",
+      "内部子目录",
+      "PNG\n01-overwrite.png",
+      "PNG\n聚焦图片.png",
+      "TXT\nTXT\n00-delete-source.txt",
+      "TXT\nTXT\n00-keep-selected.txt",
+      "TXT\nTXT\n00-rename-source.txt",
+      "TXT\nTXT\n聚焦-02.txt",
+      "TXT\nTXT\n聚焦-03.txt",
+      "TXT\nTXT\n聚焦-04.txt",
+      "TXT\nTXT\n聚焦-05.txt",
+      "TXT\nTXT\n聚焦-06.txt"
+    ],
+    "bridge": [],
+    "events": {
+      "events": []
+    }
+  },
+  "automatic-create": {
+    "cards": [
+      "TXT\nTXT\n聚焦-01.txt",
+      "内部子目录",
+      "PNG\n01-overwrite.png",
+      "PNG\n聚焦图片.png",
+      "TXT\nTXT\n00-delete-source.txt",
+      "TXT\nTXT\n00-keep-selected.txt",
+      "TXT\nTXT\n00-rename-source.txt",
+      "TXT\nTXT\n聚焦-02.txt",
+      "TXT\nTXT\n聚焦-03.txt",
+      "TXT\nTXT\n聚焦-04.txt",
+      "TXT\nTXT\n聚焦-05.txt",
+      "TXT\nTXT\n聚焦-06.txt"
+    ],
+    "bridge": [],
+    "events": {
+      "events": [
+        {
+          "rootLeaf": "合成焦点项目",
+          "rescanRequired": false,
+          "changes": [
+            {
+              "kind": "modified",
+              "file": "普通浏览保留",
+              "entry": "普通浏览保留"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "explicitWatchResponse": {
+    "rootPath": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+    "watching": true
+  },
+  "explicit-watch-create": {
+    "cards": [
+      "TXT\nTXT\n聚焦-01.txt",
+      "内部子目录",
+      "PNG\n01-overwrite.png",
+      "PNG\n03-native-…al-watch.png",
+      "PNG\n聚焦图片.png",
+      "TXT\nTXT\n00-delete-source.txt",
+      "TXT\nTXT\n00-keep-selected.txt",
+      "TXT\nTXT\n00-rename-source.txt",
+      "TXT\nTXT\n聚焦-02.txt",
+      "TXT\nTXT\n聚焦-03.txt",
+      "TXT\nTXT\n聚焦-04.txt",
+      "TXT\nTXT\n聚焦-05.txt",
+      "TXT\nTXT\n聚焦-06.txt"
+    ],
+    "bridge": [],
+    "events": {
+      "events": [
+        {
+          "rootLeaf": "外联起点",
+          "rescanRequired": false,
+          "changes": [
+            {
+              "kind": "modified",
+              "file": "03-native-manual-watch.png",
+              "entry": "03-native-manual-watch.png"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

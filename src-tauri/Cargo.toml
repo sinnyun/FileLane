@@ -41,6 +41,7 @@ rarchive = "0.1.2"
 rf-archive = { git = "https://github.com/gelenmedya/rustyfiles", rev = "f64254b4266e63ea3f983492613996b239dc37a7" }
 # 4. Multi-core parallel thumbnail decoding & persistent disk cache
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "ico"] }
+crc32fast = "1"
 rayon = "1.12.0"
 sha2 = "0.10"
 # 5. Helix-grade fuzzy matcher in Rust memory

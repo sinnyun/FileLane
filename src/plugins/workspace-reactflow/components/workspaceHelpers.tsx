@@ -267,6 +267,8 @@ export function createLazyThumbStore(): LazyThumbStore {
         const isStale = staleIds.has(id);
         const isNewer = incomingMtime > 0 && incomingMtime > prevMtime;
         const isOlder = incomingMtime > 0 && prevMtime > 0 && incomingMtime < prevMtime;
+        const expected = requested.get(id);
+        if (isStale && expected && incomingMtime && incomingMtime !== expected) return;
         if (isOlder && !isStale) {
           return;
         }
@@ -299,6 +301,8 @@ export function createLazyThumbStore(): LazyThumbStore {
         const normPath = normalizeThumbPath(sourcePath ?? pathById.get(id));
         const incomingMtime = typeof mtimeMs === 'number' && Number.isFinite(mtimeMs) ? mtimeMs : 0;
         if (normPath) {
+          const expected = requested.get(id);
+          if (staleIds.has(id) && expected && incomingMtime && incomingMtime !== expected) continue;
           const prevByPath = urlByPath.get(normPath);
           const isNewerByPath = incomingMtime > 0 && incomingMtime > (prevByPath?.mtimeMs ?? 0);
           if (
@@ -400,13 +404,10 @@ export function createLazyThumbStore(): LazyThumbStore {
         }
 
         const entry = change.entry;
-        const incomingMtime = entry?.mtimeMs ?? 0;
         let needsRefresh = false;
         for (const id of knownIds) {
-          const cachedMtime = mtimeById.get(id) ?? 0;
-          if (incomingMtime > 0 && cachedMtime === incomingMtime && !staleIds.has(id)) {
-            continue;
-          }
+          // An affirmative OS change wins over equal/older displayed mtimes:
+          // save-as/replacement and sync tools often preserve timestamps.
           requested.delete(id);
           staleIds.add(id);
           needsRefresh = true;
@@ -451,9 +452,9 @@ export function createLazyThumbStore(): LazyThumbStore {
         }
         const entryMtime = typeof entry.mtimeMs === 'number' && Number.isFinite(entry.mtimeMs) ? entry.mtimeMs : 0;
         const cachedMtime = mtimeById.get(entry.id) ?? 0;
-        const isStale = staleIds.has(entry.id) || (entryMtime > 0 && cachedMtime > 0 && entryMtime > cachedMtime);
+        const isStale = staleIds.has(entry.id) || (entryMtime > 0 && cachedMtime > 0 && entryMtime !== cachedMtime);
         const alreadyRequested =
-          !staleIds.has(entry.id) && requested.has(entry.id) && requested.get(entry.id) === entryMtime;
+          requested.has(entry.id) && requested.get(entry.id) === entryMtime;
         if (alreadyRequested) {
           continue;
         }
@@ -467,7 +468,7 @@ export function createLazyThumbStore(): LazyThumbStore {
           !isStale &&
           sharedByPath &&
           LOD_RANK[sharedByPath.lodLevel] >= LOD_RANK.lod1 &&
-          (entryMtime === 0 || sharedByPath.mtimeMs >= entryMtime)
+          (entryMtime === 0 || sharedByPath.mtimeMs === entryMtime)
         ) {
           if (!nextUrls) {
             nextUrls = new Map(urls);
@@ -480,7 +481,7 @@ export function createLazyThumbStore(): LazyThumbStore {
           reusedAny = true;
           continue;
         }
-        staleIds.delete(entry.id);
+        if (isStale) staleIds.add(entry.id);
         requested.set(entry.id, entryMtime);
         tasks.push({
           id: entry.id,

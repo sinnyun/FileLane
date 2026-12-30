@@ -1,3 +1,5 @@
+import { acquireDirectoryWatch, watchRescanTouches } from '../../services/directoryWatch';
+import { parentFsPath } from '../logic/folderIncremental';
 import { archiveCollection } from '../../file-tools/externalDrop';
 import { FolderPlusIcon, MoreHorizontalIcon, ChevronRightIcon, FileIcon, FolderIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
@@ -339,42 +341,52 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     }
   };
 
+  const cached = useRef(columnCache);
+  useEffect(() => { cached.current = columnCache; }, [columnCache]);
   useEffect(() => {
-    if (breadcrumbs.length === 0) return;
+    if (!breadcrumbs.length) return;
     let alive = true;
-    for (const seg of breadcrumbs) {
-      const key = `${defaultNormalizePath(seg.path)}#${refreshTick}#${showHidden}`;
-      if (columnCache.has(key)) continue;
-
-      void kernel.bridge
-        .invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
-          parentPath: seg.path,
-          offset: 0,
-          limit: 500,
-          includeHidden: showHidden,
-        })
-        .then((res) => {
-          if (!alive) return;
-          setTotals(prev=>new Map(prev).set(key,res.totalCount));
-          setColumnCache((prev) => {
-            const next = new Map(prev);
-            next.set(key, res.entries);
-            return next;
+    const versions = new Map<string, number>();
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const releases: Array<() => void> = [];
+    const columns = breadcrumbs.map(({ path }) => ({ path, norm: defaultNormalizePath(path),
+      key: [defaultNormalizePath(path), refreshTick, showHidden].join('#') }));
+    const refreshColumn = async ({ path, key }: typeof columns[number]) => {
+      const version = (versions.get(key) ?? 0) + 1;
+      versions.set(key, version);
+      const keep = Math.max(500, cached.current.get(key)?.length ?? 0);
+      const entries: IndexedEntrySummary[] = [];
+      let total = 0;
+      try {
+        do {
+          const page = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
+            parentPath: path, offset: entries.length, limit: 500, includeHidden: showHidden,
           });
-        })
-        .catch(() => {
-          if (!alive) return;
-          setColumnCache((prev) => {
-            const next = new Map(prev);
-            next.set(key, []);
-            return next;
-          });
-        });
-    }
-    return () => {
-      alive = false;
+          if (!alive || version !== versions.get(key)) return;
+          total = page.totalCount;
+          entries.push(...page.entries);
+          if (!page.entries.length) break;
+        } while (entries.length < keep && entries.length < total);
+      } catch {
+        if (!alive || version !== versions.get(key) || cached.current.has(key)) return;
+      }
+      setTotals(prev => new Map(prev).set(key, total));
+      setColumnCache(prev => new Map(prev).set(key, entries));
     };
-  }, [breadcrumbs, kernel.bridge, refreshTick, showHidden, columnCache]);
+    const unsubscribe = kernel.ctx.on('fs:items-changed', ({ rootPath, changes, rescanRequired }) => {
+      const parents = new Set(changes.map(c => parentFsPath(c.path)));
+      for (const col of columns) {
+        if (!parents.has(col.norm) && !(rescanRequired && watchRescanTouches(col.path, rootPath, false))) continue;
+        clearTimeout(timers.get(col.key));
+        timers.set(col.key, setTimeout(() => { void refreshColumn(col); }, 80));
+      }
+    });
+    for (const col of columns) {
+      releases.push(acquireDirectoryWatch(kernel.bridge, col.path));
+      void refreshColumn(col);
+    }
+    return () => { alive = false; unsubscribe(); timers.forEach(clearTimeout); releases.forEach(fn => fn()); };
+  }, [breadcrumbs, kernel.bridge, kernel.ctx, refreshTick, showHidden]);
 
   const loadNext = async(key:string,path:string,entries:IndexedEntrySummary[])=>{
     setLoadingCols(prev=>new Set(prev).add(key));

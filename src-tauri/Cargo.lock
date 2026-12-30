@@ -1934,6 +1934,7 @@ version = "0.1.5"
 dependencies = [
  "chrono",
  "cordis-rs",
+ "crc32fast",
  "ignore",
  "image",
  "notify 8.2.2",

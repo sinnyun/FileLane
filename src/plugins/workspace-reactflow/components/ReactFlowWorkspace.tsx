@@ -75,6 +75,7 @@ import './ReactFlowWorkspace.css';
 import './ReactFlowOverlays.css';
 import './ReactFlowFeatures.css';
 import { useFolderWorkbench } from './useFolderWorkbench';
+import { useCanvasFolderWatches } from './useCanvasFolderWatches';
 import { useCanvasDragSync, type DragSnapCache } from './useCanvasDragSync';
 import { createInsertedNoteItem } from '../logic/edgeMeta';
 import { FileTools } from '../../../core/file-tools/FileTools';
@@ -209,7 +210,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         // Folder and panel previews must never adopt a zoomed canvas variant.
         if (ready.lodLevel !== 'lod1') continue;
         const url = ready.cachePath
-          ? ctx.bridge.toAssetUrl(ready.cachePath, ready.mtimeMs)
+          ? ctx.bridge.toAssetUrl(ready.cachePath, ready.cacheVersion ?? ready.mtimeMs)
           : (ready.assetUrl ?? '');
         if (url) {
           batch.push({
@@ -266,6 +267,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   // the ref mirrors it for event callbacks and subscriptions.
   const [overlays, setOverlays] = useState<RenderOverlays>(() => readOverlays(ctx));
   const overlaysRef = useRef<RenderOverlays>(overlays);
+  useCanvasFolderWatches(ctx, state.items, overlays.visible.hiddenIds, workbench, state.extensions);
   const [nodes, setNodes] = useState<CanvasFlowNode[]>(() =>
     toFlowNodes(
       state.items,

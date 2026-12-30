@@ -1,0 +1,361 @@
+{
+  "canvas-start": {
+    "events": []
+  },
+  "external-folder-on-canvas": {
+    "events": [
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "02-external-new.png",
+            "entry": "02-external-new.png"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "合成焦点项目",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "普通浏览保留",
+            "entry": "普通浏览保留"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": "00-rename-source.txt",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "03-external-renamed.txt",
+            "entry": "03-external-renamed.txt"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": "00-delete-source.txt",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "01-overwrite.png",
+            "entry": "01-overwrite.png"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": ".temporary-save",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "01-overwrite.png",
+            "entry": "01-overwrite.png"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": "02-external-new.png",
+            "entry": null
+          },
+          {
+            "kind": "removed",
+            "file": "03-external-renamed.txt",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "00-delete-source.txt",
+            "entry": "00-delete-source.txt"
+          },
+          {
+            "kind": "modified",
+            "file": "00-rename-source.txt",
+            "entry": "00-rename-source.txt"
+          }
+        ]
+      }
+    ]
+  },
+  "focus-start": {
+    "events": []
+  },
+  "focused-external-folder": {
+    "events": [
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "02-external-new.png",
+            "entry": "02-external-new.png"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": "00-rename-source.txt",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "03-external-renamed.txt",
+            "entry": "03-external-renamed.txt"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": "00-delete-source.txt",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "01-overwrite.png",
+            "entry": "01-overwrite.png"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": ".temporary-save",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "01-overwrite.png",
+            "entry": "01-overwrite.png"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": "02-external-new.png",
+            "entry": null
+          },
+          {
+            "kind": "removed",
+            "file": "03-external-renamed.txt",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "00-delete-source.txt",
+            "entry": "00-delete-source.txt"
+          },
+          {
+            "kind": "modified",
+            "file": "00-rename-source.txt",
+            "entry": "00-rename-source.txt"
+          }
+        ]
+      }
+    ]
+  },
+  "browser-start": {
+    "events": []
+  },
+  "browser-without-project": {
+    "events": [
+      {
+        "rootLeaf": "ordinary-directory",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "02-external-new.png",
+            "entry": "02-external-new.png"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "ordinary-directory",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": "00-rename-source.txt",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "ordinary-directory",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "03-external-renamed.txt",
+            "entry": "03-external-renamed.txt"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "ordinary-directory",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": "00-delete-source.txt",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "ordinary-directory",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "01-overwrite.png",
+            "entry": "01-overwrite.png"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "ordinary-directory",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": ".temporary-save",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "ordinary-directory",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "01-overwrite.png",
+            "entry": "01-overwrite.png"
+          }
+        ]
+      },
+      {
+        "rootLeaf": "ordinary-directory",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "removed",
+            "file": "03-external-renamed.txt",
+            "entry": null
+          },
+          {
+            "kind": "removed",
+            "file": "02-external-new.png",
+            "entry": null
+          }
+        ]
+      },
+      {
+        "rootLeaf": "ordinary-directory",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "00-delete-source.txt",
+            "entry": "00-delete-source.txt"
+          },
+          {
+            "kind": "modified",
+            "file": "00-rename-source.txt",
+            "entry": "00-rename-source.txt"
+          }
+        ]
+      }
+    ]
+  }
+}

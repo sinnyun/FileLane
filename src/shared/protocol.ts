@@ -234,11 +234,11 @@ export interface IpcCommandMap {
     };
   };
   [IPC_COMMANDS.FS_WATCH_DIRECTORY]: {
-    request: { rootPath: string };
+    request: { rootPath: string; recursive?: boolean };
     response: { watching: boolean; rootPath: string };
   };
   [IPC_COMMANDS.FS_UNWATCH_DIRECTORY]: {
-    request: { rootPath?: string };
+    request: { rootPath?: string; recursive?: boolean };
     response: { watching: boolean };
   };
   [IPC_COMMANDS.FS_DRAG]: {

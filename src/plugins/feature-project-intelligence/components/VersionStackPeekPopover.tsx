@@ -143,7 +143,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
         for (const item of items) {
           if (item.lodLevel !== 'lod1' || !requestedIdsRef.current.has(item.id)) continue;
           const url = item.cachePath
-            ? ctx.bridge.toAssetUrl(item.cachePath)
+            ? ctx.bridge.toAssetUrl(item.cachePath, item.cacheVersion ?? item.mtimeMs)
             : (item.assetUrl ?? '');
           if (url && next.get(item.id) !== url) {
             next.set(item.id, url);

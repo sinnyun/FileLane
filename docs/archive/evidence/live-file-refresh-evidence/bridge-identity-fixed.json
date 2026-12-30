@@ -1,0 +1,620 @@
+{
+  "attempt": 2,
+  "visible": true,
+  "ms": 930,
+  "trace": [
+    {
+      "step": "canvas specs",
+      "t": 1798622838550,
+      "bridgeId": 2,
+      "items": [
+        {
+          "id": "external-focus",
+          "kind": "folder",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "lazy": true,
+          "missing": null,
+          "pane": {
+            "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+            "parentId": null,
+            "childKeys": [],
+            "scrollTop": null,
+            "appearance": {
+              "rootId": "external-focus",
+              "family": "plum",
+              "depth": 0,
+              "depthLabel": "一级分区",
+              "accent": "#aa63b7",
+              "header": "color-mix(in srgb, var(--card), #aa63b7 24%)",
+              "border": "color-mix(in srgb, var(--border), #aa63b7 84%)"
+            },
+            "pathStatus": null
+          },
+          "hidden": false
+        },
+        {
+          "id": "virtual-group",
+          "kind": "group",
+          "path": null,
+          "lazy": null,
+          "missing": null,
+          "pane": null,
+          "hidden": false
+        }
+      ],
+      "specs": [
+        {
+          "id": "external-focus",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "recursive": false
+        }
+      ]
+    },
+    {
+      "step": "canvas reconcile",
+      "t": 1798622838551,
+      "bridgeId": 3,
+      "viewport": {
+        "bounds": {
+          "maxX": 1179.3103448275865,
+          "maxY": 987.9310344827588,
+          "minX": -120.6896551724138,
+          "minY": -163.79310344827587
+        },
+        "height": 668,
+        "width": 754,
+        "x": 70,
+        "y": 95,
+        "zoom": 0.58
+      },
+      "candidates": [
+        {
+          "id": "external-focus",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "recursive": false,
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "size": {
+            "height": 500,
+            "width": 630
+          }
+        }
+      ],
+      "wanted": [
+        "dir:<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点"
+      ],
+      "leased": []
+    },
+    {
+      "step": "acquire",
+      "t": 1798622838551,
+      "bridgeId": 4,
+      "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+      "key": "<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点",
+      "recursive": false,
+      "refs": 1,
+      "state": "idle"
+    },
+    {
+      "step": "reconcile",
+      "t": 1798622838551,
+      "bridgeId": 4,
+      "slots": [
+        {
+          "path": "<TEMP_FIXTURE>\\ordinary-directory",
+          "refs": 1,
+          "state": "open",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "refs": 1,
+          "state": "idle",
+          "recursive": false,
+          "minimal": true
+        }
+      ]
+    },
+    {
+      "step": "IPC watch",
+      "t": 1798622838551,
+      "bridgeId": 4,
+      "args": {
+        "rootPath": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+        "recursive": false
+      }
+    },
+    {
+      "step": "canvas reconcile",
+      "t": 1798622838553,
+      "bridgeId": 5,
+      "viewport": {
+        "bounds": {
+          "maxX": 1179.3103448275865,
+          "maxY": 987.9310344827588,
+          "minX": -120.6896551724138,
+          "minY": -163.79310344827587
+        },
+        "height": 668,
+        "width": 754,
+        "x": 70,
+        "y": 95,
+        "zoom": 0.58
+      },
+      "candidates": [
+        {
+          "id": "external-focus",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "recursive": false,
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "size": {
+            "height": 500,
+            "width": 630
+          }
+        }
+      ],
+      "wanted": [
+        "dir:<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点"
+      ],
+      "leased": [
+        "dir:<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点"
+      ]
+    },
+    {
+      "step": "acquire",
+      "t": 1798622838562,
+      "bridgeId": 1,
+      "path": "<TEMP_FIXTURE>\\focus-fixtures\\合成焦点项目",
+      "key": "<TEMP_FIXTURE>/focus-fixtures/合成焦点项目",
+      "recursive": true,
+      "refs": 1,
+      "state": "idle"
+    },
+    {
+      "step": "reconcile",
+      "t": 1798622838562,
+      "bridgeId": 1,
+      "slots": [
+        {
+          "path": "<TEMP_FIXTURE>\\ordinary-directory",
+          "refs": 1,
+          "state": "open",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "refs": 1,
+          "state": "opening",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\合成焦点项目",
+          "refs": 1,
+          "state": "idle",
+          "recursive": true,
+          "minimal": true
+        }
+      ]
+    },
+    {
+      "step": "IPC watch",
+      "t": 1798622838562,
+      "bridgeId": 1,
+      "args": {
+        "rootPath": "<TEMP_FIXTURE>\\focus-fixtures\\合成焦点项目"
+      }
+    },
+    {
+      "step": "canvas end",
+      "t": 1798622838565,
+      "bridgeId": 6,
+      "leased": [
+        "dir:<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点"
+      ]
+    },
+    {
+      "step": "release",
+      "t": 1798622838565,
+      "bridgeId": 4,
+      "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+      "key": "<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点",
+      "recursive": false,
+      "refs": 0,
+      "state": "opening"
+    },
+    {
+      "step": "reconcile",
+      "t": 1798622838565,
+      "bridgeId": 4,
+      "slots": [
+        {
+          "path": "<TEMP_FIXTURE>\\ordinary-directory",
+          "refs": 1,
+          "state": "open",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "refs": 0,
+          "state": "opening",
+          "recursive": false,
+          "minimal": false
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\合成焦点项目",
+          "refs": 1,
+          "state": "opening",
+          "recursive": true,
+          "minimal": true
+        }
+      ]
+    },
+    {
+      "step": "canvas specs",
+      "t": 1798622838583,
+      "bridgeId": 7,
+      "items": [
+        {
+          "id": "external-focus",
+          "kind": "folder",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "lazy": true,
+          "missing": null,
+          "pane": {
+            "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+            "parentId": null,
+            "childKeys": [],
+            "scrollTop": null,
+            "appearance": {
+              "rootId": "external-focus",
+              "family": "plum",
+              "depth": 0,
+              "depthLabel": "一级分区",
+              "accent": "#aa63b7",
+              "header": "color-mix(in srgb, var(--card), #aa63b7 24%)",
+              "border": "color-mix(in srgb, var(--border), #aa63b7 84%)"
+            },
+            "pathStatus": null
+          },
+          "hidden": false
+        },
+        {
+          "id": "virtual-group",
+          "kind": "group",
+          "path": null,
+          "lazy": null,
+          "missing": null,
+          "pane": null,
+          "hidden": false
+        }
+      ],
+      "specs": [
+        {
+          "id": "external-focus",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "recursive": false
+        }
+      ]
+    },
+    {
+      "step": "canvas reconcile",
+      "t": 1798622838583,
+      "bridgeId": 8,
+      "viewport": {
+        "bounds": {
+          "maxX": 1179.3103448275865,
+          "maxY": 987.9310344827588,
+          "minX": -120.6896551724138,
+          "minY": -163.79310344827587
+        },
+        "height": 668,
+        "width": 754,
+        "x": 70,
+        "y": 95,
+        "zoom": 0.58
+      },
+      "candidates": [
+        {
+          "id": "external-focus",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "recursive": false,
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "size": {
+            "height": 500,
+            "width": 630
+          }
+        }
+      ],
+      "wanted": [
+        "dir:<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点"
+      ],
+      "leased": []
+    },
+    {
+      "step": "acquire",
+      "t": 1798622838584,
+      "bridgeId": 9,
+      "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+      "key": "<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点",
+      "recursive": false,
+      "refs": 1,
+      "state": "opening"
+    },
+    {
+      "step": "reconcile",
+      "t": 1798622838584,
+      "bridgeId": 9,
+      "slots": [
+        {
+          "path": "<TEMP_FIXTURE>\\ordinary-directory",
+          "refs": 1,
+          "state": "open",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "refs": 1,
+          "state": "opening",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\合成焦点项目",
+          "refs": 1,
+          "state": "opening",
+          "recursive": true,
+          "minimal": true
+        }
+      ]
+    },
+    {
+      "step": "canvas reconcile",
+      "t": 1798622838584,
+      "bridgeId": 10,
+      "viewport": {
+        "bounds": {
+          "maxX": 1179.3103448275865,
+          "maxY": 987.9310344827588,
+          "minX": -120.6896551724138,
+          "minY": -163.79310344827587
+        },
+        "height": 668,
+        "width": 754,
+        "x": 70,
+        "y": 95,
+        "zoom": 0.58
+      },
+      "candidates": [
+        {
+          "id": "external-focus",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "recursive": false,
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "size": {
+            "height": 500,
+            "width": 630
+          }
+        }
+      ],
+      "wanted": [
+        "dir:<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点"
+      ],
+      "leased": [
+        "dir:<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点"
+      ]
+    },
+    {
+      "step": "IPC watch ok",
+      "t": 1798622838787,
+      "bridgeId": 4,
+      "args": {
+        "rootPath": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+        "recursive": false
+      },
+      "result": {
+        "rootPath": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+        "watching": true
+      }
+    },
+    {
+      "step": "reconcile",
+      "t": 1798622838787,
+      "bridgeId": 4,
+      "slots": [
+        {
+          "path": "<TEMP_FIXTURE>\\ordinary-directory",
+          "refs": 1,
+          "state": "open",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "refs": 1,
+          "state": "open",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\合成焦点项目",
+          "refs": 1,
+          "state": "opening",
+          "recursive": true,
+          "minimal": true
+        }
+      ]
+    },
+    {
+      "step": "IPC watch ok",
+      "t": 1798622838789,
+      "bridgeId": 1,
+      "args": {
+        "rootPath": "<TEMP_FIXTURE>\\focus-fixtures\\合成焦点项目"
+      },
+      "result": {
+        "rootPath": "<TEMP_FIXTURE>\\focus-fixtures\\合成焦点项目",
+        "watching": true
+      }
+    },
+    {
+      "step": "reconcile",
+      "t": 1798622838789,
+      "bridgeId": 1,
+      "slots": [
+        {
+          "path": "<TEMP_FIXTURE>\\ordinary-directory",
+          "refs": 1,
+          "state": "open",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "refs": 1,
+          "state": "open",
+          "recursive": false,
+          "minimal": true
+        },
+        {
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\合成焦点项目",
+          "refs": 1,
+          "state": "open",
+          "recursive": true,
+          "minimal": true
+        }
+      ]
+    },
+    {
+      "step": "canvas specs",
+      "t": 1798622838940,
+      "bridgeId": 11,
+      "items": [
+        {
+          "id": "external-focus",
+          "kind": "folder",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "lazy": true,
+          "missing": null,
+          "pane": {
+            "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+            "parentId": null,
+            "childKeys": [],
+            "scrollTop": null,
+            "appearance": {
+              "rootId": "external-focus",
+              "family": "plum",
+              "depth": 0,
+              "depthLabel": "一级分区",
+              "accent": "#aa63b7",
+              "header": "color-mix(in srgb, var(--card), #aa63b7 24%)",
+              "border": "color-mix(in srgb, var(--border), #aa63b7 84%)"
+            },
+            "pathStatus": null
+          },
+          "hidden": false
+        },
+        {
+          "id": "virtual-group",
+          "kind": "group",
+          "path": null,
+          "lazy": null,
+          "missing": null,
+          "pane": null,
+          "hidden": false
+        }
+      ],
+      "specs": [
+        {
+          "id": "external-focus",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "recursive": false
+        }
+      ]
+    },
+    {
+      "step": "canvas reconcile",
+      "t": 1798622838941,
+      "bridgeId": 12,
+      "viewport": {
+        "bounds": {
+          "maxX": 1179.3103448275865,
+          "maxY": 987.9310344827588,
+          "minX": -120.6896551724138,
+          "minY": -163.79310344827587
+        },
+        "height": 668,
+        "width": 754,
+        "x": 70,
+        "y": 95,
+        "zoom": 0.58
+      },
+      "candidates": [
+        {
+          "id": "external-focus",
+          "path": "<TEMP_FIXTURE>\\focus-fixtures\\外联父目录\\外联起点",
+          "recursive": false,
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "size": {
+            "height": 500,
+            "width": 630
+          }
+        }
+      ],
+      "wanted": [
+        "dir:<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点"
+      ],
+      "leased": [
+        "dir:<TEMP_FIXTURE>/focus-fixtures/外联父目录/外联起点"
+      ]
+    }
+  ],
+  "cards": [
+    "TXT\nTXT\n聚焦-01.txt",
+    "内部子目录",
+    "PNG\n01-overwrite.png",
+    "PNG\n02-watch-…empt-02.png",
+    "PNG\n聚焦图片.png",
+    "TXT\nTXT\n00-delete-source.txt",
+    "TXT\nTXT\n00-keep-selected.txt",
+    "TXT\nTXT\n00-rename-source.txt",
+    "TXT\nTXT\n聚焦-02.txt",
+    "TXT\nTXT\n聚焦-03.txt",
+    "TXT\nTXT\n聚焦-04.txt",
+    "TXT\nTXT\n聚焦-05.txt",
+    "TXT\nTXT\n聚焦-06.txt"
+  ],
+  "events": {
+    "events": [
+      {
+        "rootLeaf": "外联起点",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "02-watch-attempt-02.png",
+            "entry": "02-watch-attempt-02.png"
+          }
+        ]
+      }
+    ]
+  }
+}

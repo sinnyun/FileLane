@@ -1,0 +1,20 @@
+{
+  "canvas-start": {
+    "events": []
+  },
+  "external-folder-failed-auto-create": {
+    "events": [
+      {
+        "rootLeaf": "合成焦点项目",
+        "rescanRequired": false,
+        "changes": [
+          {
+            "kind": "modified",
+            "file": "普通浏览保留",
+            "entry": "普通浏览保留"
+          }
+        ]
+      }
+    ]
+  }
+}

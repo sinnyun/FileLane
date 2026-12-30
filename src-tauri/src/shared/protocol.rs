@@ -359,6 +359,7 @@ pub struct ListDrivesResponse {
 #[serde(rename_all = "camelCase")]
 pub struct WatchDirectoryRequest {
     pub root_path: String,
+    pub recursive: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -372,6 +373,7 @@ pub struct WatchDirectoryResponse {
 #[serde(rename_all = "camelCase")]
 pub struct UnwatchDirectoryRequest {
     pub root_path: Option<String>,
+    pub recursive: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

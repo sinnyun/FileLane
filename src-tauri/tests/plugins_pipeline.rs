@@ -452,6 +452,7 @@ async fn fs_watcher_debounces_changes() {
 
     let watch_req = WatchDirectoryRequest {
         root_path: root_path.clone(),
+        recursive: None,
     };
     let watch_raw = kernel
         .bridge()
@@ -489,6 +490,7 @@ async fn fs_watcher_debounces_changes() {
 
     let unwatch_req = UnwatchDirectoryRequest {
         root_path: Some(root_path),
+        recursive: None,
     };
     let unwatch_raw = kernel
         .bridge()

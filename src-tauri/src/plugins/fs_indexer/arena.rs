@@ -529,6 +529,17 @@ impl IndexArena {
 pub struct ArenaIndexUpdateProvider(pub SharedIndexArena);
 
 impl IndexUpdateProvider for ArenaIndexUpdateProvider {
+    fn invalidate_listings(&self, root_path: &str, recursive: bool) {
+        if let Ok(mut arena) = self.0.write() {
+            let key = normalize_dir_key(root_path);
+            if recursive {
+                arena.scanned_dirs.retain(|dir| !Path::new(dir).starts_with(&key));
+            } else {
+                arena.scanned_dirs.remove(&key);
+            }
+        }
+    }
+
     fn apply_fs_changes(&self, root_path: &str, changes: &[FsChangeEvent]) {
         if let Ok(mut arena) = self.0.write() {
             arena.apply_fs_changes(root_path, changes);

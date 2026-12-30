@@ -1,3 +1,5 @@
+import { acquireDirectoryWatch, pathInWatch, watchRescanTouches } from '../../services/directoryWatch';
+import { applyIncrementalFolderChanges, parentFsPath } from '../logic/folderIncremental';
 import { FolderIcon, ArrowRightIcon, Columns2Icon, CopyIcon, MoreHorizontalIcon, PlusIcon, XIcon, NetworkIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { fullPath, newTabFolders } from '../logic/tabSettings';
@@ -175,6 +177,7 @@ export const BrowserPane = memo(function BrowserPane({
     setRecursiveEntries(null);
     setRecursiveSearch(false);
   }
+  const [searchRevision, setSearchRevision] = useState(0);
   const activeQuery = activeTab.query.trim();
   const isRecursiveActive = recursiveSearch && Boolean(activeQuery) && Boolean(currentPath);
   useEffect(() => {
@@ -206,7 +209,7 @@ export const BrowserPane = memo(function BrowserPane({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [isRecursiveActive, activeQuery, currentPath, kernel.bridge]);
+  }, [isRecursiveActive, activeQuery, currentPath, kernel.bridge, searchRevision]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<BrowserContextMenuRequest | null>(null);
@@ -251,52 +254,64 @@ export const BrowserPane = memo(function BrowserPane({
   const [total,setTotal]=useState(0);
   const [loadingMore,setLoadingMore]=useState(false);
   const [loadingFolders, setLoadingFolders] = useState(false);
-  const loadDirectory = useCallback(async (offset=0) => {
+  const loaded = useRef({ entries, total, listingKey });
+  useEffect(() => { loaded.current = { entries, total, listingKey }; }, [entries, total, listingKey]);
+  const pendingLoad = useRef(false);
+  const loadDirectory = useCallback(async (offset=0, background=false) => {
     const id=++requestId.current;
-    setLoadingMore(offset>0);
+    pendingLoad.current = true;
+    if (!background) setLoadingMore(offset>0);
     setLoadingFolders(false);
-    if(!offset)setTotal(0);
+    if(!offset && !background)setTotal(0);
     if (!currentPath) {
+      pendingLoad.current = false;
       setLoading(false);
       setEntries([]);
       setError(null);
       return;
     }
-    setLoading(offset===0);
+    if (!background) setLoading(offset===0);
     setError(null);
     try {
       if (folderGrouped) {
-        setEntries([]);
-        setLoadingFolders(true);
-        await listFolderGroups(
+        if (!background) { setEntries([]); setLoadingFolders(true); }
+        const result = await listFolderGroups(
           currentPath,
           (parentPath, pageOffset) => kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
             parentPath, offset: pageOffset, limit: 500, includeHidden: showHidden,
           }),
           () => id !== requestId.current,
           (batch) => {
-            if (id !== requestId.current) return;
+            if (id !== requestId.current || background) return;
             setEntries((prev) => [...prev, ...batch]);
             setLoading(false);
           },
         );
+        if (id === requestId.current) { if (background) setEntries(result); setTotal(result.length); }
         return;
       }
-      const res = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
-        parentPath: currentPath,
-        offset,
-        limit: 500,
-        includeHidden: showHidden,
-      });
-      if(id!==requestId.current)return;
-      setTotal(res.totalCount);
-      setEntries(prev=>offset?[...prev,...res.entries]:res.entries);
+      const keep = background ? Math.max(500, loaded.current.entries.length) : 0;
+      let cursor = offset;
+      const result: FolderListingEntry[] = [];
+      let count: number;
+      do {
+        const page = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
+          parentPath: currentPath, offset: cursor, limit: 500, includeHidden: showHidden,
+        });
+        if (id !== requestId.current) return;
+        result.push(...page.entries);
+        cursor += page.entries.length;
+        count = page.totalCount;
+        if (!page.entries.length) break;
+      } while (cursor < keep && cursor < count);
+      setTotal(count);
+      setEntries(prev => offset ? [...prev, ...result] : result);
     } catch (err) {
       if(id!==requestId.current)return;
-      setEntries([]);
+      if (!background) setEntries([]);
       setError(err instanceof Error ? err.message : '读取目录失败');
     } finally {
-      if(id===requestId.current){setLoading(false);setLoadingMore(false);setLoadingFolders(false); }
+      if(id===requestId.current){pendingLoad.current = false;setLoading(false);setLoadingMore(false);setLoadingFolders(false); }
     }
   }, [kernel, currentPath, showHidden, folderGrouped]);
 
@@ -306,33 +321,40 @@ export const BrowserPane = memo(function BrowserPane({
     return () => {window.clearTimeout(timer);requestId.current += 1;};
   }, [loadDirectory, refreshTick]);
 
-  // Auto-refresh on fs watcher changes matching this pane's path
+  // Register for the visible path even without an active project. Selection and
+  // viewport survive a disk change; never clear a populated pane to request page 1.
   useEffect(() => {
     if (!currentPath) return;
-    const normCurrent = defaultNormalizePath(currentPath);
-    const prefix = normCurrent.endsWith('/') ? normCurrent : `${normCurrent}/`;
+    const recursive = folderGrouped || isRecursiveActive;
+    const norm = defaultNormalizePath(currentPath);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reconcile = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { void loadDirectory(0, true); }, 80);
+    };
     const dispose = kernel.ctx.on('fs:items-changed', ({ rootPath, changes, rescanRequired }) => {
       if (rescanRequired) {
-        const changedRoot = defaultNormalizePath(rootPath);
-        if (normCurrent === changedRoot || normCurrent.startsWith(`${changedRoot}/`)) {
-          void loadDirectory();
+        if (watchRescanTouches(currentPath, rootPath, recursive)) {
+          reconcile();
+          if (isRecursiveActive) setSearchRevision(n => n + 1);
         }
         return;
       }
-      const touchesCurrent = changes.some((change) => {
-        const changed = defaultNormalizePath(change.path);
-        const slash = changed.lastIndexOf('/');
-        const parent = slash > 0 ? changed.slice(0, slash) : '';
-        return parent === normCurrent || (folderGrouped && changed.startsWith(prefix));
-      });
-      if (touchesCurrent) {
-        void loadDirectory();
+      if (!changes.some(c => parentFsPath(c.path) === norm || (recursive && pathInWatch(c.path, currentPath)))) return;
+      if (isRecursiveActive) setSearchRevision(n => n + 1);
+      const live = loaded.current;
+      if (pendingLoad.current || live.listingKey !== listingKey) { reconcile(); return; }
+      const result = applyIncrementalFolderChanges({ ...live, totalCount: live.total, recursiveCount: live.total }, currentPath, folderGrouped, changes);
+      if (result.changed) {
+        loaded.current = { ...live, entries: result.entries, total: result.totalCount };
+        setEntries(result.entries);
+        setTotal(result.totalCount);
       }
+      if (result.needsSilentReload) reconcile();
     });
-    return () => {
-      dispose();
-    };
-  }, [kernel.ctx, currentPath, loadDirectory, folderGrouped]);
+    const release = acquireDirectoryWatch(kernel.bridge, currentPath, recursive);
+    return () => { clearTimeout(timer); dispose(); release(); };
+  }, [kernel.ctx, kernel.bridge, currentPath, loadDirectory, folderGrouped, isRecursiveActive, listingKey]);
 
   const effectiveEntries = isRecursiveActive ? (recursiveEntries ?? []) : entries;
   const items = useMemo(() => effectiveEntries.map(entryToBrowserItem), [effectiveEntries]);

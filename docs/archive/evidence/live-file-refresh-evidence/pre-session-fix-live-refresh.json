@@ -1,0 +1,17 @@
+[
+  {
+    "view": "external-folder-on-canvas",
+    "case": "initial-thumbnail",
+    "status": "pass",
+    "ms": 114,
+    "colour": "red",
+    "fraction": 0.688
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "external-create",
+    "status": "failed",
+    "ms": 16015,
+    "error": "AssertionError"
+  }
+]

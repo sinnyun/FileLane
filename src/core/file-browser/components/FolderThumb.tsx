@@ -7,6 +7,7 @@ import {
   deleteCachedFolderThumbUrl,
   getCachedFolderPreviewEntries,
   getCachedFolderThumbUrl,
+  getFolderThumbCacheKey,
   isSvgPreviewEntry,
   loadFolderPreviewEntries,
   MAX_FOLDER_PREVIEW_IMAGES,
@@ -14,6 +15,7 @@ import {
   subscribeFolderPreviewInvalidation,
   type FolderChildrenFetcher,
 } from '../logic/folderThumbPreview';
+import { defaultNormalizePath } from '../logic/format';
 import { FolderGlyph } from './FileThumbFallback';
 
 export interface FolderThumbCollageProps {
@@ -156,7 +158,7 @@ export function FolderThumb({
   }, [onEntriesDiscovered]);
 
   const notifyEntries = useCallback((path: string, found: readonly IndexedEntrySummary[]) => {
-    const sig = `${path}::${found.map((e) => `${e.id}:${e.mtimeMs}`).join('|')}`;
+    const sig = `${path}::${found.map(getFolderThumbCacheKey).join('|')}`;
     if (lastNotifiedKeyRef.current === sig) return;
     lastNotifiedKeyRef.current = sig;
     onEntriesRef.current?.(found);
@@ -165,10 +167,12 @@ export function FolderThumb({
   // Subscribe once per Context to fs:items-changed invalidations.
   useEffect(() => {
     if (!canScan) return;
-    return subscribeFolderPreviewInvalidation(() => {
+    return subscribeFolderPreviewInvalidation((keys) => {
+      if (!keys.has(defaultNormalizePath(folderPath))) return;
+      lastNotifiedKeyRef.current = "";
       setRevision((n) => n + 1);
     }, ctx);
-  }, [canScan, ctx]);
+  }, [canScan, ctx, folderPath]);
 
   // Lazy-activate when the folder card approaches the viewport.
   useEffect(() => {
@@ -250,7 +254,7 @@ export function FolderThumb({
         continue;
       }
       if (!ctx) continue;
-      const reqId = `fbt-${entry.id}`;
+      const reqId = `fbt-${entry.id}:${crypto.randomUUID()}`;
       pendingByRequestId.set(reqId, entry);
       batchItems.push({
         id: reqId,
@@ -272,9 +276,9 @@ export function FolderThumb({
         const entry = pendingByRequestId.get(ready.id);
         if (!entry) continue;
         pendingByRequestId.delete(ready.id);
-        const version = ready.mtimeMs ?? entry.mtimeMs;
+        const version = ready.cacheVersion ?? ready.mtimeMs ?? entry.mtimeMs;
         const url = ready.cachePath
-          ? resolvedBridge.toAssetUrl(ready.cachePath, version && version > 0 ? version : undefined)
+          ? resolvedBridge.toAssetUrl(ready.cachePath, version || undefined)
           : (ready.assetUrl ?? '');
         if (url) {
           rememberFolderThumbUrl(entry, url);

@@ -149,14 +149,10 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         Ok(()) => Ok(()),
         Err(err) => {
             let _ = fs::remove_file(&tmp_path);
-            if exists(path) {
-                Ok(())
-            } else {
-                Err(format!(
-                    "Failed to finalize thumbnail cache file '{}': {err}",
-                    path.display()
-                ))
-            }
+            Err(format!(
+                "Failed to finalize thumbnail cache file '{}': {err}",
+                path.display()
+            ))
         }
     }
 }

@@ -58,6 +58,9 @@ function isTauriRuntime(): boolean {
 }
 
 export class BridgeService extends Service {
+  // Cordis returns a different contextual Proxy on successive service reads.
+  // A primitive token identifies the actual bridge/native transport across them.
+  readonly directoryWatchSession = Symbol('filelane.directory-watch');
   private readonly mockHandlers: Map<IpcCommandName, MockIpcHandler<IpcCommandName>> = new Map();
   private readonly mockWorkspaces: Map<string, WorkspaceDocument> = new Map();
   private mockPluginsConfig: PluginsConfigFile = createDefaultPluginsConfig();
@@ -112,7 +115,7 @@ export class BridgeService extends Service {
     return this.invokeMock(command, request);
   }
 
-  toAssetUrl(localPath: string, version?: number): string {
+  toAssetUrl(localPath: string, version?: number | string): string {
     if (!localPath) {
       return '';
     }
@@ -127,14 +130,13 @@ export class BridgeService extends Service {
       url = this.isTauri() ? convertFileSrc(localPath) : localPath;
     }
     if (
-      typeof version === 'number' &&
-      Number.isFinite(version) &&
-      version > 0 &&
+      ((typeof version === 'number' && Number.isFinite(version) && version > 0) ||
+        (typeof version === 'string' && version.length > 0)) &&
       !url.startsWith('data:') &&
       !url.startsWith('blob:')
     ) {
       const sep = url.includes('?') ? '&' : '?';
-      return `${url}${sep}v=${Math.trunc(version)}`;
+      return `${url}${sep}v=${typeof version === 'number' ? Math.trunc(version) : encodeURIComponent(version)}`;
     }
     return url;
   }

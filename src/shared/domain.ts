@@ -135,6 +135,8 @@ export interface ThumbReadyItem {
   lodLevel: LODLevel;
   cachePath: string;
   assetUrl: string | null;
+  /** Actual decoded source revision, independent of the display timestamp. */
+  cacheVersion?: string;
   mtimeMs?: number;
 }
 

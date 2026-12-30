@@ -1,3 +1,4 @@
+import { pathInWatch, watchRescanTouches } from '@core/services/directoryWatch';
 import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, GripVerticalIcon, MinusIcon, SettingsIcon, PanelRightIcon, FolderInputIcon, XIcon, EyeIcon, MinimizeIcon, ChevronUpIcon, ExternalLinkIcon, FolderOpenIcon, RotateCwIcon, GridIcon, LayersIcon, LinkIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { FolderBrowserToolbarAction } from './FolderBrowserToolbarAction';
@@ -421,10 +422,22 @@ export const FolderNode = memo(function FolderNode({
       };
     }
     const baseLimit = preferLargePageRef.current ? ORGANIZED_PAGE_SIZE : LAZY_PAGE_SIZE;
-    const pageLimit = isSamePathRefresh
-      ? Math.min(ORGANIZED_PAGE_SIZE, Math.max(baseLimit, lazyStateRef.current.entries.length))
-      : baseLimit;
-    void listFolderChildren(activeBrowsePath, 0, pageLimit, { silent: isSamePathRefresh })
+    const keep = isSamePathRefresh ? Math.max(baseLimit, lazyStateRef.current.entries.length) : baseLimit;
+    const fetchVisiblePages = async () => {
+      const page = await listFolderChildren(activeBrowsePath, 0, Math.min(ORGANIZED_PAGE_SIZE, keep), { silent: isSamePathRefresh });
+      // Native directory pages cap at 500 entries. Reconcile only as far as
+      // the last loaded row rather than truncating a scrolled folder to page 1.
+      const entries = [...page.entries];
+      while (!cancelled && entries.length && entries.length < keep && entries.length < page.totalCount) {
+        const next = await listFolderChildren(activeBrowsePath, entries.length, Math.min(ORGANIZED_PAGE_SIZE, keep - entries.length), { silent: true });
+        if (!next.entries.length) break;
+        entries.push(...next.entries);
+        page.totalCount = next.totalCount;
+        page.totalRecursiveCount = next.totalRecursiveCount;
+      }
+      return { ...page, entries };
+    };
+    void fetchVisiblePages()
       .then((page) => {
         if (cancelled) {
           return;
@@ -467,8 +480,9 @@ export const FolderNode = memo(function FolderNode({
     if (!isLazyDirectory || !activeBrowsePath || !pathKey || !actions.subscribeFsChanges) {
       return;
     }
-    return actions.subscribeFsChanges(({ changes, rescanRequired }) => {
+    return actions.subscribeFsChanges(({ rootPath, changes, rescanRequired }) => {
       if (rescanRequired) {
+        if (!watchRescanTouches(activeBrowsePath, rootPath, folderGrouped)) return;
         setSilentRefreshTick((tick) => tick + 1);
         return;
       }
@@ -476,7 +490,8 @@ export const FolderNode = memo(function FolderNode({
         return;
       }
       const prev = lazyStateRef.current;
-      if (prev.pathKey !== pathKey) {
+      if (prev.pathKey !== pathKey || prev.requestKey !== requestKey || prev.loadingFolders) {
+        if (changes.some(change => pathInWatch(change.path, activeBrowsePath))) setSilentRefreshTick(t => t + 1);
         return;
       }
       const result = applyIncrementalFolderChanges(prev, activeBrowsePath, folderGrouped, changes);
@@ -504,7 +519,7 @@ export const FolderNode = memo(function FolderNode({
         setSilentRefreshTick((tick) => tick + 1);
       }
     });
-  }, [actions, activeBrowsePath, folderGrouped, isLazyDirectory, pathKey]);
+  }, [actions, activeBrowsePath, folderGrouped, isLazyDirectory, pathKey, requestKey]);
 
   const lazyMatched = Boolean(pathKey) && lazyState.pathKey === pathKey;
   const lazyEntries = useMemo(
@@ -533,7 +548,7 @@ export const FolderNode = memo(function FolderNode({
     void listFolderChildren(activeBrowsePath, lazyEntries.length, pageLimit)
       .then((page) => {
         setLazyState((prev) => {
-          if (prev.pathKey !== pathKey) {
+          if (prev.pathKey !== pathKey || prev.requestKey !== requestKey || prev.entries.length !== lazyEntries.length) {
             return prev;
           }
           const seen = new Set(prev.entries.map((e) => e.id));

@@ -120,6 +120,20 @@ describe('loadFolderPreviewEntries', () => {
   });
 });
 
+it('invalidates an in-flight scan before it can shadow the refreshed folder cover', async () => {
+  const old = entry('old.jpg','/cover/old.jpg','image');
+  const fresh = entry('fresh.jpg','/cover/fresh.jpg','image');
+  let finish!: (value: { entries: IndexedEntrySummary[]; totalCount:number }) => void;
+  const slow = loadFolderPreviewEntries('/cover', () => new Promise(resolve => { finish = resolve; }));
+  invalidateFolderPreviewForChanges([{kind:'created',path:'/cover/fresh.jpg',entry:fresh}]);
+  const fetchNew = vi.fn(async () => ({ entries:[fresh], totalCount:1 }));
+  expect(await loadFolderPreviewEntries('/cover', fetchNew)).toEqual([fresh]);
+  finish({entries:[old], totalCount:1});
+  expect(await slow).toEqual([]);
+  expect(await loadFolderPreviewEntries('/cover', fetchNew)).toEqual([fresh]);
+  expect(fetchNew).toHaveBeenCalledTimes(1);
+});
+
 describe('FolderThumbCollage', () => {
   it('renders FolderGlyph when empty and falls back when all images fail', () => {
     const empty = render(<FolderThumbCollage urls={[]} />);
@@ -193,25 +207,26 @@ describe('FileBrowserThumb folder previews', () => {
         IPC_COMMANDS.THUMB_REQUEST_BATCH,
         expect.objectContaining({
           items: expect.arrayContaining([
-            expect.objectContaining({ id: 'fbt-id:/work/photos/one.jpg' }),
-            expect.objectContaining({ id: 'fbt-id:/work/photos/two.png' }),
+            expect.objectContaining({ id: expect.stringMatching(/^fbt-id:\/work\/photos\/one\.jpg:/) }),
+            expect.objectContaining({ id: expect.stringMatching(/^fbt-id:\/work\/photos\/two\.png:/) }),
           ]),
         }),
       );
     });
 
+    const batch = invoke.mock.calls.find(([cmd]) => cmd === IPC_COMMANDS.THUMB_REQUEST_BATCH)![1] as { items: Array<{id:string}> };
     act(() => {
       kernel.ctx.emit('thumb:batch-ready', {
         generation: 1,
         items: [
           {
-            id: 'fbt-id:/work/photos/one.jpg',
+            id: batch.items[0]!.id,
             lodLevel: 'lod1',
             cachePath: '/cache/one.webp',
             assetUrl: null,
           },
           {
-            id: 'fbt-id:/work/photos/two.png',
+            id: batch.items[1]!.id,
             lodLevel: 'lod1',
             cachePath: '/cache/two.webp',
             assetUrl: null,

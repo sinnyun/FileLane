@@ -1,0 +1,170 @@
+[
+  {
+    "view": "browser-without-project",
+    "case": "initial-thumbnail",
+    "status": "pass",
+    "ms": 88,
+    "colour": "red",
+    "fraction": 0.938
+  },
+  {
+    "view": "browser-without-project",
+    "case": "external-create",
+    "status": "pass",
+    "ms": 1003,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.938
+  },
+  {
+    "view": "browser-without-project",
+    "case": "external-rename",
+    "status": "pass",
+    "ms": 917,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "browser-without-project",
+    "case": "external-delete",
+    "status": "pass",
+    "ms": 403,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "browser-without-project",
+    "case": "same-name-inplace-thumbnail",
+    "status": "pass",
+    "ms": 914,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.938,
+    "sameByteLength": true
+  },
+  {
+    "view": "browser-without-project",
+    "case": "same-name-atomic-thumbnail",
+    "status": "pass",
+    "ms": 925,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "green",
+    "fraction": 0.938,
+    "sameByteLength": true
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "initial-thumbnail",
+    "status": "pass",
+    "ms": 96,
+    "colour": "red",
+    "fraction": 0.656
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "external-create",
+    "status": "failed",
+    "ms": 16007,
+    "error": "AssertionError"
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "external-rename",
+    "status": "failed",
+    "ms": 16015,
+    "error": "AssertionError"
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "external-delete",
+    "status": "pass",
+    "ms": 20,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "same-name-inplace-thumbnail",
+    "status": "failed",
+    "ms": 16144,
+    "error": "AssertionError"
+  },
+  {
+    "view": "external-folder-on-canvas",
+    "case": "same-name-atomic-thumbnail",
+    "status": "failed",
+    "ms": 16217,
+    "error": "AssertionError"
+  },
+  {
+    "view": "canvas",
+    "case": "camera-and-node-position-stable",
+    "status": "pass",
+    "ms": 0
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "initial-thumbnail",
+    "status": "pass",
+    "ms": 113,
+    "colour": "green",
+    "fraction": 0.812
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "external-create",
+    "status": "pass",
+    "ms": 1023,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.812
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "external-rename",
+    "status": "pass",
+    "ms": 923,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "external-delete",
+    "status": "pass",
+    "ms": 407,
+    "selectionStable": true,
+    "scrollStable": true
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "same-name-inplace-thumbnail",
+    "status": "pass",
+    "ms": 1016,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "blue",
+    "fraction": 0.812,
+    "sameByteLength": true
+  },
+  {
+    "view": "focused-external-folder",
+    "case": "same-name-atomic-thumbnail",
+    "status": "pass",
+    "ms": 1031,
+    "selectionStable": true,
+    "scrollStable": true,
+    "colour": "green",
+    "fraction": 0.812,
+    "sameByteLength": true
+  },
+  {
+    "view": "focus",
+    "case": "canvas-camera-when-closed",
+    "status": "pass",
+    "ms": 0
+  }
+]

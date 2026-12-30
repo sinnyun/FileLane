@@ -27,9 +27,10 @@ interface CacheEntry {
 }
 
 const previewCache = new Map<string, CacheEntry>();
-const inFlight = new Map<string, Promise<IndexedEntrySummary[]>>();
+type Scan = { cancelled: boolean; dirs: Set<string>; task?: Promise<IndexedEntrySummary[]> };
+const inFlight = new Map<string, Scan>();
 const thumbUrlCache = new Map<string, string>();
-const invalidationListeners = new Set<() => void>();
+const invalidationListeners = new Set<(keys: ReadonlySet<string>) => void>();
 const contextWatchers = new WeakMap<Context, { count: number; dispose: () => void }>();
 
 let activeScans = 0;
@@ -92,12 +93,12 @@ export function getCachedFolderPreviewEntries(
   return cached.images.slice(0, maxImages);
 }
 
-export function getFolderThumbCacheKey(entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs'>): string {
-  return `${entry.id}::${entry.mtimeMs ?? 0}`;
+export function getFolderThumbCacheKey(entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs' | 'size'>): string {
+  return `${entry.id}::${entry.mtimeMs ?? 0}::${entry.size ?? 0}`;
 }
 
 export function getCachedFolderThumbUrl(
-  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs'>,
+  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs' | 'size'>,
 ): string | undefined {
   const key = getFolderThumbCacheKey(entry);
   const url = thumbUrlCache.get(key);
@@ -108,7 +109,7 @@ export function getCachedFolderThumbUrl(
 }
 
 export function rememberFolderThumbUrl(
-  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs'>,
+  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs' | 'size'>,
   url: string,
 ) {
   if (!url || url.startsWith('blob:')) return;
@@ -123,7 +124,7 @@ export function rememberFolderThumbUrl(
 }
 
 export function deleteCachedFolderThumbUrl(
-  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs'>,
+  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs' | 'size'>,
 ) {
   thumbUrlCache.delete(getFolderThumbCacheKey(entry));
 }
@@ -138,52 +139,34 @@ export function invalidateFolderPreviewForChanges(
   changes: readonly FsChangeEvent[],
   rescanRequired = false,
 ): void {
-  if (rescanRequired) {
-    if (previewCache.size > 0) {
-      previewCache.clear();
-      notifyInvalidation();
-    }
-    return;
-  }
-  if (changes.length === 0 || previewCache.size === 0) return;
-
-  const affectedDirs = new Set<string>();
-  for (const change of changes) {
-    const norm = defaultNormalizePath(change.path);
-    if (!norm) continue;
-    affectedDirs.add(norm);
-    const parent = parentDirKey(norm);
-    if (parent) {
-      affectedDirs.add(parent);
-      const grandParent = parentDirKey(parent);
-      if (grandParent) affectedDirs.add(grandParent);
-    }
-  }
-  if (affectedDirs.size === 0) return;
-
-  let invalidated = false;
+  if (!changes.length && !rescanRequired) return;
+  const paths = new Set(changes.map(c => defaultNormalizePath(c.path)).filter(Boolean));
+  const dirs = new Set([...paths].map(parentDirKey));
+  const affected = (scanned: Iterable<string>) => {
+    if (rescanRequired) return true;
+    for (const dir of scanned) if (dirs.has(dir) || paths.has(dir)) return true;
+    return false;
+  };
+  const invalidated = new Set<string>();
   for (const [key, entry] of previewCache) {
-    if (
-      affectedDirs.has(key) ||
-      entry.scannedDirs.some((dir) => affectedDirs.has(dir))
-    ) {
-      previewCache.delete(key);
-      invalidated = true;
+    if (!affected(entry.scannedDirs)) continue;
+    for (const image of entry.images) {
+      if (rescanRequired || paths.has(defaultNormalizePath(image.path))) deleteCachedFolderThumbUrl(image);
     }
+    previewCache.delete(key);
+    invalidated.add(key);
   }
-  if (invalidated) {
-    notifyInvalidation();
+  for (const [key, scan] of inFlight) {
+    if (!affected(scan.dirs)) continue;
+    scan.cancelled = true;
+    inFlight.delete(key);
+    invalidated.add(key);
   }
-}
-
-function notifyInvalidation() {
-  for (const listener of invalidationListeners) {
-    listener();
-  }
+  if (invalidated.size) for (const listener of invalidationListeners) listener(invalidated);
 }
 
 export function subscribeFolderPreviewInvalidation(
-  listener: () => void,
+  listener: (keys: ReadonlySet<string>) => void,
   ctx?: Context,
 ): () => void {
   invalidationListeners.add(listener);
@@ -237,10 +220,12 @@ export function loadFolderPreviewEntries(
   }
 
   const pending = inFlight.get(key);
-  if (pending) {
-    return pending.then((images) => images.slice(0, maxImages));
+  if (pending?.task) {
+    return pending.task.then((images) => images.slice(0, maxImages));
   }
 
+  const scan: Scan = { cancelled: false, dirs: new Set([key]) };
+  inFlight.set(key, scan);
   const task = enqueueScan(async () => {
     const queue: Array<{ path: string; depth: number }> = [{ path: folderPath, depth: 0 }];
     const visited = new Set<string>();
@@ -250,7 +235,7 @@ export function loadFolderPreviewEntries(
     let failedRoot = false;
 
     while (
-      queue.length > 0 &&
+      !scan.cancelled && queue.length > 0 &&
       visited.size < MAX_SCAN_DIRS &&
       rasterImages.length < MAX_FOLDER_PREVIEW_IMAGES
     ) {
@@ -259,6 +244,7 @@ export function loadFolderPreviewEntries(
       if (!normDir || visited.has(normDir)) continue;
       visited.add(normDir);
       scannedDirs.push(normDir);
+      scan.dirs.add(normDir);
 
       try {
         const page = await listChildren(current.path, 0, SCAN_PAGE_LIMIT);
@@ -286,6 +272,7 @@ export function loadFolderPreviewEntries(
       }
     }
 
+    if (scan.cancelled) return [];
     if (failedRoot) {
       touchCache(key, {
         status: 'error',
@@ -309,10 +296,10 @@ export function loadFolderPreviewEntries(
     });
     return images;
   }).finally(() => {
-    inFlight.delete(key);
+    if (inFlight.get(key) === scan) inFlight.delete(key);
   });
 
-  inFlight.set(key, task);
+  scan.task = task;
   return task.then((images) => images.slice(0, maxImages));
 }
 
@@ -323,7 +310,7 @@ export function forgetFolderThumbUrls(): void {
 
 export function clearFolderPreviewCache(): void {
   previewCache.clear();
+  for (const scan of inFlight.values()) scan.cancelled = true;
   inFlight.clear();
   thumbUrlCache.clear();
-  scanQueue.length = 0;
 }

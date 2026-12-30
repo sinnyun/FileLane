@@ -264,6 +264,42 @@ export function useWorkspaceActions({
     return true;
   }, [ctx, lazyThumbStore]);
 
+  // Selection and drag state change baseActions; never tear down a filesystem
+  // subscription merely because a node has become selected.
+  const listFolderChildren = useCallback<WorkspaceActions['listFolderChildren']>(async (parentPath, offset = 0, limit = 60, options) => {
+    const silent = options?.silent === true;
+    const clean = parentPath.replace(/[\\/]+$/, '');
+    const folderLabel = clean.split(/[\\/]/).filter(Boolean).pop() || parentPath;
+    const taskId = silent
+      ? null
+      : ctx.tasks.startTask({
+          category: 'folder',
+          title: `加载文件夹 · ${folderLabel}`,
+          detail: parentPath,
+          total: 1,
+          completed: 0,
+        });
+    try {
+      const page = await ctx.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
+        parentPath,
+        offset,
+        limit,
+      });
+      if (taskId) {
+        ctx.tasks.completeTask(
+          taskId,
+          `已加载 ${page.entries.length}/${page.totalCount} 项`,
+        );
+      }
+      return page;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (taskId) {
+        ctx.tasks.failTask(taskId, msg);
+      }
+      throw err;
+    }
+  }, [ctx]);
   const folderPane = useFolderPane(ctx);
   const folderWorkbench = useFolderWorkbench(ctx);
   const baseActions = useMemo<WorkspaceActions>(
@@ -831,40 +867,7 @@ export function useWorkspaceActions({
         ]);
         ctx.canvasState.flush();
       },
-      listFolderChildren: async (parentPath, offset = 0, limit = 60, options) => {
-        const silent = options?.silent === true;
-        const clean = parentPath.replace(/[\\/]+$/, '');
-        const folderLabel = clean.split(/[\\/]/).filter(Boolean).pop() || parentPath;
-        const taskId = silent
-          ? null
-          : ctx.tasks.startTask({
-              category: 'folder',
-              title: `加载文件夹 · ${folderLabel}`,
-              detail: parentPath,
-              total: 1,
-              completed: 0,
-            });
-        try {
-          const page = await ctx.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
-            parentPath,
-            offset,
-            limit,
-          });
-          if (taskId) {
-            ctx.tasks.completeTask(
-              taskId,
-              `已加载 ${page.entries.length}/${page.totalCount} 项`,
-            );
-          }
-          return page;
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (taskId) {
-            ctx.tasks.failTask(taskId, msg);
-          }
-          throw err;
-        }
-      },
+      listFolderChildren,
       subscribeFsChanges: (listener) => ctx.on('fs:items-changed', listener),
       requestFolderThumbnails: (entries: readonly IndexedEntrySummary[], label?: string) => {
         const tasks = lazyThumbStore.filterUnrequested(entries);
@@ -931,6 +934,7 @@ export function useWorkspaceActions({
     }),
     [
       applyResizeItem,
+      listFolderChildren,
       pinRefCard,
       childDragCleanupRef,
       containerRef,

@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 
 use crate::shared::domain::CanvasItemKind;
 
-use super::{disk_cache, win_path};
+use super::{disk_cache, thumb_revision::SourceRevision, win_path};
 
 /// Classify a filesystem path into a [`CanvasItemKind`] and optional MIME type.
 ///
@@ -391,10 +391,11 @@ pub fn find_fresh_project_thumbnail(
     let base_mirrored = project_thumb_root(project_root).join(rel);
     let orig_name = base_mirrored.file_name()?.to_string_lossy().into_owned();
 
+    let revision = SourceRevision::read(source_path);
     for lod in ["lod2", "original", "lod1"] {
         let mut candidate = base_mirrored.clone();
         candidate.set_file_name(format!("{orig_name}.{id}.{lod}.png"));
-        if disk_cache::is_fresh(&candidate, source_mtime_ms) {
+        if revision.map_or_else(|| disk_cache::is_fresh(&candidate, source_mtime_ms), |r| r.matches(&candidate)) {
             return Some(candidate);
         }
     }

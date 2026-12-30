@@ -15,7 +15,7 @@ use crate::shared::protocol::{
 
 use self::debouncer::{WatchedDirectory, create_debouncer};
 
-type WatcherMap = Arc<Mutex<HashMap<String, WatchedDirectory>>>;
+type WatcherMap = Arc<Mutex<HashMap<(String, bool), WatchedDirectory>>>;
 
 /// Backend `cordis-rs` plugin watching workspace directories with a 300ms
 /// debouncer and pushing `fs:items-changed` events without cross-plugin imports.
@@ -66,11 +66,14 @@ impl Plugin for FsWatcherPlugin {
                     // completely decoupled from fs_indexer.
                     let updater = ctx.try_service::<IndexUpdateService>().ok();
                     let root_path = req.root_path;
-                    let debouncer = create_debouncer(root_path.clone(), events, updater)?;
+                    let recursive = req.recursive.unwrap_or(true);
                     let mut guard = map
                         .lock()
                         .map_err(|_| "Watcher registry lock poisoned".to_string())?;
-                    guard.insert(root_path.clone(), debouncer);
+                    let key = (root_path.replace('\\', "/").trim_end_matches('/').to_lowercase(), recursive);
+                    if let std::collections::hash_map::Entry::Vacant(slot) = guard.entry(key) {
+                        slot.insert(create_debouncer(root_path.clone(), recursive, events, updater)?);
+                    }
                     Ok(WatchDirectoryResponse {
                         watching: true,
                         root_path,
@@ -89,7 +92,7 @@ impl Plugin for FsWatcherPlugin {
                         .lock()
                         .map_err(|_| "Watcher registry lock poisoned".to_string())?;
                     if let Some(root_path) = req.root_path {
-                        guard.remove(&root_path);
+                        guard.remove(&(root_path.replace('\\', "/").trim_end_matches('/').to_lowercase(), req.recursive.unwrap_or(true)));
                     } else {
                         guard.clear();
                     }

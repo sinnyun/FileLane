@@ -73,6 +73,25 @@ describe('incremental canvas refresh', () => {
     expect(store.filterUnrequested([aUpdated, b])).toHaveLength(0);
   });
 
+  it('accepts equal- and older-dated replacements without queuing siblings or late superseded work', () => {
+    const store = createLazyThumbStore();
+    const before = makeEntry();
+    store.filterUnrequested([before]);
+    const receive = (entry: IndexedEntrySummary, url: string) => store.ingest([{ id: entry.id, sourcePath: entry.path, lodLevel:'lod1', mtimeMs:entry.mtimeMs, url }]);
+    receive(before, 'first');
+    expect(store.invalidateChanges([{kind:'modified',path:before.path,entry:before}])).toEqual([before]);
+    expect(store.filterUnrequested([before])).toHaveLength(1);
+    receive(before,'same-time-replacement');
+    const older = {...before,mtimeMs:10};
+    store.invalidateChanges([{kind:'modified',path:older.path,entry:older}]);
+    expect(store.filterUnrequested([older])).toHaveLength(1);
+    expect(store.filterUnrequested([older])).toHaveLength(0);
+    receive(before,'late-before');
+    expect(store.getUrl(before.id)).toBe('same-time-replacement');
+    receive(older,'older-date-new-pixels');
+    expect(store.getUrl(before.id)).toBe('older-date-new-pixels');
+  });
+
   it('applyIncrementalFolderChanges updates only touched entries and preserves untouched siblings', () => {
     const a = makeEntry({ id: 'a', name: 'a.psd', path: 'D:/Proj/Design/a.psd', mtimeMs: 100 });
     const b = makeEntry({ id: 'b', name: 'b.png', path: 'D:/Proj/Design/b.png', mtimeMs: 100 });
@@ -299,5 +318,18 @@ describe('incremental canvas refresh', () => {
     expect(kernel.state.getState().items.get('img-1')?.displayUrl).toBe(
       'D:/Proj/.filelane/thumbnails/poster.psd.12345678.lod1.png?v=2000',
     );
+
+    // A watcher event for the same path must invalidate earlier displayUrl even when
+    // no CanvasItem metadata changed. Keep the previous picture while decoding.
+    kernel.ctx.emit('fs:items-changed', { rootPath:'D:/Proj', rescanRequired:false,
+      changes:[{kind:'modified', path:img.sourcePath!.toUpperCase().replaceAll('/',String.fromCharCode(92)), entry:null}] });
+    vi.advanceTimersByTime(60);
+    expect(priorityCalls).toHaveLength(3);
+    expect(priorityCalls[2]!.items).toEqual([{id:'img-1',mtimeMs:2000}]);
+    kernel.ctx.emit('thumb:batch-ready',{generation:priorityCalls[2]!.generation,items:[{
+      id:'img-1',lodLevel:'lod1',cachePath:'/mirrored.png',assetUrl:null,mtimeMs:2000,cacheVersion:'exact-native-revision',
+    }]});
+    kernel.state.flush();
+    expect(kernel.state.getState().items.get('img-1')?.displayUrl).toBe('/mirrored.png?v=exact-native-revision');
   });
 });

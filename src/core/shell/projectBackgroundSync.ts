@@ -1,3 +1,4 @@
+import { acquireDirectoryWatch } from '../services/directoryWatch';
 import { excludedDirectories, prewarmThumbs } from '../services/filePreferences';
 import type { Context } from 'cordis';
 import type { IndexedEntrySummary, ThumbTaskDescriptor } from '@shared/domain';
@@ -137,7 +138,7 @@ export function startProjectBackgroundSync({
   };
 
   // 1. Start real-time file system watching for this project root.
-  void bridge.invoke(IPC_COMMANDS.FS_WATCH_DIRECTORY, { rootPath });
+  const releaseWatch = acquireDirectoryWatch(bridge, rootPath, true);
 
   // 2. React to live file changes by queuing mirrored thumbnails for new/updated files.
   const disposeItemsChanged = ctx.on('fs:items-changed', (payload) => {
@@ -249,6 +250,6 @@ export function startProjectBackgroundSync({
       tasks.cancelTask(uiTaskId, '已切换项目，停止后台扫描');
       uiTaskId = null;
     }
-    void bridge.invoke(IPC_COMMANDS.FS_UNWATCH_DIRECTORY, { rootPath });
+    releaseWatch();
   };
 }

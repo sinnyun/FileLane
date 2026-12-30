@@ -28,7 +28,7 @@ export function computeTargetLod(pixels: number, previous?: LODLevel): ImageLod 
 }
 
 function sourceKey(item: CanvasItem): string {
-  return JSON.stringify([item.sourcePath, item.archiveSource, getMtimeMs(item)]);
+  return JSON.stringify([item.sourcePath, item.archiveSource, getMtimeMs(item), item.metadata.size]);
 }
 
 function insideFolder(item: CanvasItem, items: ReadonlyMap<string, CanvasItem>): boolean {
@@ -130,6 +130,26 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
     const pending = new Map<string, number>();
     const sources = new Map<string, string>();
     const staleUrls = new Set<string>();
+    const knownPaths = new Map<string, Set<string>>();
+    const pathById = new Map<string, string>();
+    const normalizePath = (p: string) => p.replace(/\\/g, '/').toLowerCase();
+    const setKnownPath = (id: string, path?: string | null) => {
+      const norm = path ? normalizePath(path) : '';
+      const old = pathById.get(id);
+      if (norm === old) return;
+      if (old) {
+        const aliases = knownPaths.get(old);
+        aliases?.delete(id);
+        if (!aliases?.size) knownPaths.delete(old);
+        pathById.delete(id);
+      }
+      if (norm) {
+        let aliases = knownPaths.get(norm);
+        if (!aliases) knownPaths.set(norm, aliases = new Set());
+        aliases.add(id);
+        pathById.set(id, norm);
+      }
+    };
     let staleGenRetries = 0;
 
     const forget = (id: string) => {
@@ -187,6 +207,7 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
           staleUrls.add(id);
         }
         sources.set(id, source);
+        setKnownPath(id, item.sourcePath);
         const pixels = Math.max(item.size.width, item.size.height) * viewport.zoom * pixelRatio;
         const targetLod = insideFolder(item, itemsMap)
           ? 'lod1'
@@ -301,6 +322,19 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
 
     ctx.effect(() => {
       const disposers = [
+        ctx.on('fs:items-changed', ({ changes }) => {
+          let dirty = false;
+          for (const c of changes) {
+            const aliases = knownPaths.get(normalizePath(c.path));
+            if (!aliases) continue;
+            for (const id of aliases) {
+              forget(id);
+              staleUrls.add(id);
+              dirty = true;
+            }
+          }
+          if (dirty && latestViewport) scheduleViewport(latestViewport);
+        }),
         ctx.on('canvas:items-added', ({ items }) => {
           if (latestViewport) scheduleViewport(latestViewport);
           for (const item of items) {
@@ -321,6 +355,7 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
         ctx.on('canvas:items-removed', ({ ids }) => {
           for (const id of ids) {
             forget(id);
+            setKnownPath(id, null);
             rtree.remove(id);
           }
           updateStats({});
@@ -347,7 +382,7 @@ export const featureLodSchedulerPlugin: FrontendPluginDefinition = {
             }
             const version = ready.mtimeMs ?? getMtimeMs(item);
             const url = ready.cachePath
-              ? ctx.bridge.toAssetUrl(ready.cachePath, version > 0 ? version : undefined)
+              ? ctx.bridge.toAssetUrl(ready.cachePath, ready.cacheVersion ?? (version > 0 ? version : undefined))
               : (ready.assetUrl ?? '');
             if (!url) continue;
             pending.delete(key);
