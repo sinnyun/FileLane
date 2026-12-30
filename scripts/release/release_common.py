@@ -87,12 +87,29 @@ def replace_version(root: Path, target: str):
         raise ReleaseError("版本更新后校验失败")
 
 
-def run(root, args, *, show=False, allowed=(0,), raw=False, extra_env=None):
+def run(root, args, *, show=False, allowed=(0,), raw=False, extra_env=None, stream=False):
     executable = args[0]
     # gh command outputs are metadata only; no token reads or env printing.
     env = dict(os.environ, GH_PROMPT_DISABLED="1", GH_PAGER="cat", GIT_TERMINAL_PROMPT="0")
     if extra_env:
         env.update(extra_env)
+    if stream and not raw:
+        from collections import deque
+        tail = deque(maxlen=40)
+        with subprocess.Popen(
+            args, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            encoding="utf-8", errors="replace", bufsize=1,
+        ) as proc:
+            for line in proc.stdout:
+                text = line.rstrip("\r\n")
+                tail.append(text)
+                if show:
+                    print(text, flush=True)
+            returncode = proc.wait()
+        if returncode not in allowed:
+            summary = "\n".join(tail).strip() or str(returncode)
+            raise ReleaseError(f"{executable} {' '.join(args[1:4])} 失败：{summary}")
+        return ""
     result = subprocess.run(args, cwd=root, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     if show:

@@ -123,14 +123,19 @@ class ReleaseFlow(unittest.TestCase):
         with self.assertRaises(ReleaseError):
             repo_name("https://github.com/else/FileLane.git")
 
-    def test_local_signing_env_validates_without_reading_secret(self):
+    def test_local_signing_env_loads_key_for_tauri_build_only(self):
         with tempfile.TemporaryDirectory() as td:
             key = Path(td) / "test.key"
-            key.write_text("dummy-not-a-real-key")
+            key.write_text("dummy-not-a-real-key\n")
             with patch.dict(release.os.environ, {}, clear=True):
                 env = release.resolve_signing_env(key)
-                self.assertEqual(env["TAURI_SIGNING_PRIVATE_KEY_PATH"], str(key))
+                self.assertEqual(env["TAURI_SIGNING_PRIVATE_KEY"], "dummy-not-a-real-key")
                 self.assertEqual(env["TAURI_SIGNING_PRIVATE_KEY_PASSWORD"], "")
+            empty = Path(td) / "empty.key"
+            empty.write_text("   \n")
+            with patch.dict(release.os.environ, {}, clear=True):
+                with self.assertRaisesRegex(ReleaseError, "为空"):
+                    release.resolve_signing_env(empty)
             with patch.dict(release.os.environ, {}, clear=True):
                 with self.assertRaisesRegex(ReleaseError, "找不到指定的签名私钥"):
                     release.resolve_signing_env(Path(td) / "missing.key")
@@ -165,6 +170,31 @@ class ReleaseFlow(unittest.TestCase):
         refs = remote_refs(self.root)
         self.assertEqual(refs["refs/heads/main"], old)
         self.assertIsNone(tag_sha(refs, "v0.1.4"))
+
+    def test_streaming_run_flushes_live_and_reports_error_tail(self):
+        import io
+        import sys
+        from release_common import run
+        buf = io.StringIO()
+        with patch.object(sys, "stdout", buf):
+            run(self.root, [sys.executable, "-c", "print('line1'); print('line2')"],
+                show=True, stream=True)
+        self.assertEqual(buf.getvalue().splitlines(), ["line1", "line2"])
+        with self.assertRaisesRegex(ReleaseError, "boom"):
+            run(self.root, [sys.executable, "-c", "import sys; print('boom', file=sys.stderr); sys.exit(2)"],
+                show=False, stream=True)
+
+    def test_format_ci_progress_shows_active_step_and_elapsed(self):
+        view = {"jobs": [{"steps": [
+            {"name": "Checkout", "status": "completed"},
+            {"name": "Build signed Windows installer", "status": "in_progress"},
+            {"name": "Publish", "status": "queued"},
+        ]}]}
+        self.assertEqual(
+            release.format_ci_progress(view, 75),
+            "[1m15s] GitHub 构建中 [2/3] Build signed Windows installer",
+        )
+        self.assertIn("排队", release.format_ci_progress({}, 5))
 
 
 class Verification(unittest.TestCase):

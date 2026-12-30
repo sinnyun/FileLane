@@ -21,26 +21,32 @@ DEFAULT_KEY_PATH = Path.home() / ".tauri" / "filelane-release.key"
 
 
 def resolve_signing_env(key_path=None):
-    """Build subprocess-only signing env without reading or printing private key contents."""
+    """Build subprocess-only signing env; never print or log private key contents."""
     env = {}
+    target_path = None
     if key_path:
-        path = Path(key_path).expanduser()
-        if not path.is_file():
-            raise ReleaseError(f"找不到指定的签名私钥文件：{path}")
-        env["TAURI_SIGNING_PRIVATE_KEY_PATH"] = str(path)
+        target_path = Path(key_path).expanduser()
+        if not target_path.is_file():
+            raise ReleaseError(f"找不到指定的签名私钥文件：{target_path}")
     elif os.environ.get("TAURI_SIGNING_PRIVATE_KEY"):
         pass
     elif os.environ.get("TAURI_SIGNING_PRIVATE_KEY_PATH"):
-        path = Path(os.environ["TAURI_SIGNING_PRIVATE_KEY_PATH"]).expanduser()
-        if not path.is_file():
-            raise ReleaseError(f"环境变量 TAURI_SIGNING_PRIVATE_KEY_PATH 指向的文件不存在：{path}")
+        target_path = Path(os.environ["TAURI_SIGNING_PRIVATE_KEY_PATH"]).expanduser()
+        if not target_path.is_file():
+            raise ReleaseError(f"环境变量 TAURI_SIGNING_PRIVATE_KEY_PATH 指向的文件不存在：{target_path}")
     elif DEFAULT_KEY_PATH.is_file():
-        env["TAURI_SIGNING_PRIVATE_KEY_PATH"] = str(DEFAULT_KEY_PATH)
+        target_path = DEFAULT_KEY_PATH
     else:
         raise ReleaseError(
             f"未找到本地签名私钥（{DEFAULT_KEY_PATH}）。请传入 -KeyPath 或设置 "
             "TAURI_SIGNING_PRIVATE_KEY_PATH / TAURI_SIGNING_PRIVATE_KEY，或改用云端 CI 发布"
         )
+    if target_path is not None:
+        # `tauri build` reads TAURI_SIGNING_PRIVATE_KEY (not *_PATH) when signing updater artifacts.
+        content = target_path.read_text(encoding="utf-8").strip()
+        if not content:
+            raise ReleaseError(f"签名私钥文件为空：{target_path}")
+        env["TAURI_SIGNING_PRIVATE_KEY"] = content
     if "TAURI_SIGNING_PRIVATE_KEY_PASSWORD" not in os.environ:
         env["TAURI_SIGNING_PRIVATE_KEY_PASSWORD"] = ""
     return env
@@ -143,17 +149,28 @@ def local_build_and_publish(root, repo, version, head, resume, remote_has_tag, s
     bun = shutil.which("bun")
     if not bun:
         raise ReleaseError("未找到 bun，无法执行本地构建")
+    total_started = time.monotonic()
+    print(f"[1/4] 准备版本提交与本地标签 {tag} …", flush=True)
     sha = prepare_local(root, version, head, resume)
     started = time.monotonic()
-    print(f"开始本地热构建并签名 {tag} …", flush=True)
-    run(root, [bun, "run", "build:app", "--bundles", "nsis"], show=True, extra_env=signing_env)
-    print(f"本地构建与签名完成，耗时 {time.monotonic() - started:.1f}s", flush=True)
+    print(f"[2/4] 开始本地热构建并签名 {tag} …", flush=True)
+    run(root, [bun, "run", "build:app", "--bundles", "nsis"],
+        show=True, stream=True, extra_env=signing_env)
+    print(f"[2/4] 本地构建与签名完成，耗时 {time.monotonic() - started:.1f}s", flush=True)
     with tempfile.TemporaryDirectory(prefix="filelane-local-release-") as temp:
         stage = Path(temp)
+        verify_started = time.monotonic()
+        print(f"[3/4] 校验本地安装包、.sig 与更新清单 …", flush=True)
         ci_release.prepare_stage(root, repo, tag, version, stage)
+        print(f"[3/4] 本地产物校验通过，耗时 {time.monotonic() - verify_started:.1f}s", flush=True)
         # Only push main + tag after the signed local bundle passes verification.
+        publish_started = time.monotonic()
+        print(f"[4/4] 推送 {tag} 并上传/核验 GitHub Release …", flush=True)
         push_tag(root, version, sha, remote_has_tag)
-        return ci_release.staged_publish(root, repo, tag, version, sha, stage)
+        url = ci_release.staged_publish(root, repo, tag, version, sha, stage)
+        print(f"[4/4] 上传与发布完成，耗时 {time.monotonic() - publish_started:.1f}s"
+              f"（总耗时 {time.monotonic() - total_started:.1f}s）", flush=True)
+        return url
 
 
 def candidate_runs(root, repo, tag, sha):
@@ -167,6 +184,22 @@ def candidate_runs(root, repo, tag, sha):
 def dispatch_ci(root, repo, tag):
     gh(root, "workflow", "run", "release.yml", "--repo", repo, "--ref", tag,
        "--field", "publish=true", show=True)
+
+
+def format_ci_progress(view, elapsed_s):
+    jobs = view.get("jobs") or []
+    steps = (jobs[0].get("steps") or []) if jobs else []
+    mins, secs = divmod(max(0, int(elapsed_s)), 60)
+    clock = f"{mins}m{secs:02d}s" if mins else f"{secs}s"
+    if not steps:
+        return f"[{clock}] GitHub 正在排队或准备构建环境…"
+    total = len(steps)
+    done = sum(1 for s in steps if s.get("status") == "completed")
+    active = next((s for s in steps if s.get("status") == "in_progress"), None)
+    if active:
+        idx = steps.index(active) + 1
+        return f"[{clock}] GitHub 构建中 [{idx}/{total}] {active.get('name', '运行中')}"
+    return f"[{clock}] GitHub 构建中 [{done}/{total}] 等待下一步…"
 
 
 def watch(root, repo, version, sha, retry, timeout_minutes, dispatch_now=False):
@@ -202,10 +235,11 @@ def watch(root, repo, version, sha, retry, timeout_minutes, dispatch_now=False):
             if view["status"] != "completed" or view.get("conclusion") == "success":
                 break
             time.sleep(5)
-    end = time.monotonic() + timeout_minutes * 60
+    watch_started = time.monotonic()
+    end = watch_started + timeout_minutes * 60
     while True:
         view = json_gh(root, "run", "view", run_id, "--repo", repo,
-                       "--json", "status,conclusion,headSha,url")
+                       "--json", "status,conclusion,headSha,url,jobs")
         if view["headSha"] != sha:
             raise ReleaseError("Actions run 的提交 SHA 改变")
         if view["status"] == "completed":
@@ -214,8 +248,8 @@ def watch(root, repo, version, sha, retry, timeout_minutes, dispatch_now=False):
             break
         if time.monotonic() > end:
             raise ReleaseError(f"等待发布超时但 GitHub 可能仍在运行：{view['url']}。重复脚本仅继续等待。")
-        print("GitHub 正在构建签名安装包…", flush=True)
-        time.sleep(20)
+        print(format_ci_progress(view, time.monotonic() - watch_started), flush=True)
+        time.sleep(15)
     # Success alone is insufficient (for example a skipped publication step).
     return verify_published(root, repo, version, sha)
 

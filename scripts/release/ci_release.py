@@ -101,14 +101,19 @@ def staged_publish(root, repo, tag, version, sha, directory):
             drafts.download(root, repo, asset, saved)
             if digest(saved) != digest(directory / name):
                 raise ReleaseError(f"同名未发布草稿内已有不同的 {name}，停止；不会覆盖")
-    for name in sorted(expected - assets.keys()):
-        assets[name] = drafts.upload(root, repo, ident, draft, directory / name)
+    pending = sorted(expected - assets.keys())
+    for idx, name in enumerate(pending, start=1):
+        local_file = directory / name
+        size_mb = local_file.stat().st_size / (1024 * 1024)
+        print(f"上传草稿资产 [{idx}/{len(pending)}]：{name} ({size_mb:.2f} MiB)", flush=True)
+        assets[name] = drafts.upload(root, repo, ident, draft, local_file)
     # read() pins the IDs returned by uploads and waits for the draft resource
     # to expose the complete asset set. Download each asset by that exact ID.
     draft = drafts.read(root, repo, ident, tag, assets)
     validated = drafts.index_assets(draft, expected)
     with tempfile.TemporaryDirectory(prefix="filelane-staged-check-") as temp:
-        for name, asset in validated.items():
+        for idx, (name, asset) in enumerate(sorted(validated.items()), start=1):
+            print(f"回读校验草稿资产 [{idx}/{len(validated)}]：{name}", flush=True)
             saved = Path(temp) / name
             drafts.download(root, repo, asset, saved)
             if digest(saved) != digest(directory / name):
