@@ -177,7 +177,9 @@ it('requires confirmation before launching a pack job and keeps sources by defau
   });
   const kernel = createDesktopKernel();
   const archiveMock = vi.fn();
-  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, archiveMock);
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async req =>
+    req.action === 'status' ? { mode: 'local' } : archiveMock(req),
+  );
   render(<LibraryWorkspace ctx={kernel.ctx} />);
   fireEvent.click(await screen.findByText('项目甲'));
   const overview = screen.getByRole('region', { name: '项目概览' });
@@ -193,6 +195,61 @@ it('requires confirmation before launching a pack job and keeps sources by defau
   expect(screen.getByText(/校验后保留原文件/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '取消' }));
   expect(archiveMock).not.toHaveBeenCalled();
+});
+
+it('excludes detected conflict files from the working set and clears the warning on rescan', () => {
+  const copy = { ...file, relPath: '项目甲_0001（1）.zpaq' };
+  const scan = { files: [file, copy], meta: { tags: [], summary: '', projectType: '', conflicts: [copy.relPath] } };
+  const item = merge(project.path, scan);
+  expect(item.files).toEqual([file]);
+  expect(item.checked).toContain('归档冲突');
+  expect(merge(project.path, { files: [file] }, item, true).conflicts).toEqual([]);
+});
+
+it('compares conflicts explicitly and isolates only selected identical copies outside the library', async () => {
+  const kernel = createDesktopKernel();
+  const path = 'D:/库';
+  vi.mocked(get).mockResolvedValue({ libs: [{ name: '测试', path, projects: [project] }] });
+  const base = { project: '项目甲', original: '项目甲.zpaq', bytes: 42 };
+  const same = { ...base, rel: '项目甲 (1).zpaq', status: 'identical', digest: 'abc' };
+  const other = { ...base, rel: '项目甲 (2).zpaq', status: 'different' };
+  const isolate = vi.fn().mockResolvedValue({ moved: [same], path: 'D:/隔离/001', errors: [] });
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_SCAN, async () => ({ files: [file] }));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.HOST_PICK_DIRECTORY, async () => ({ path: 'D:/隔离' }));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async (req) => {
+    if (req.action === 'status') return { mode: 'local' };
+    if (req.action === 'setSyncMode') return { mode: req.syncMode };
+    if (req.action === 'isolateConflicts') return isolate(req);
+    const rows = req.action === 'scanConflicts' ? [{ ...base, rel: same.rel, status: 'pending' }] : [same, other];
+    return { rows, projects: 1, errors: [] };
+  });
+  render(<LibraryWorkspace ctx={kernel.ctx} />);
+  await screen.findByText('项目甲');
+  fireEvent.click(screen.getByRole('button', { name: '归档冲突与同步' }));
+  const dialog = within(screen.getByRole('dialog', { name: '归档冲突与同步' }));
+  const role = dialog.getByRole('combobox', { name: '本机归档模式' });
+  await waitFor(() => expect(role).toHaveValue('local'));
+  fireEvent.change(role, { target: { value: 'replica' } });
+  await waitFor(() => expect(role).toHaveValue('replica'));
+  fireEvent.click(dialog.getByText('扫描整库冲突'));
+  expect(await dialog.findByRole('checkbox')).toBeDisabled();
+  fireEvent.click(dialog.getByText('比对 SHA-256'));
+  await dialog.findByText(/内容不同，保留核对/);
+  expect(dialog.queryByText('选择全部相同副本')).toBeNull();
+  fireEvent.change(role, { target: { value: 'primary' } });
+  fireEvent.click(await dialog.findByText('选择全部相同副本'));
+  expect(dialog.getAllByRole('checkbox')[1]).toBeDisabled();
+  fireEvent.click(dialog.getByText('选择隔离目录'));
+  const confirm = await dialog.findByText(/确认隔离 1 项/);
+  expect(isolate).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  await dialog.findByText(/已隔离 1 项/);
+  expect(isolate).toHaveBeenCalledWith({
+    action: 'isolateConflicts', path, destination: 'D:/隔离',
+    selection: [{ project: base.project, original: base.original, rel: same.rel, digest: 'abc' }],
+  });
+  expect(dialog.getByText(/内容不同，保留核对/)).toBeTruthy();
+  kernel.dispose();
 });
 
 it('restores portable organization and reuses unchanged file entries', () => {
@@ -233,6 +290,7 @@ it('runs unarchived projects in list order and retries only failures', async () 
   const requests: string[] = [];
   kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_SCAN, async () => ({ files: [file] }));
   kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_ARCHIVE, async (req) => {
+    if (req.action === 'status') return { mode: 'local' };
     requests.push(String(req.path));
     if (requests.length === 1) throw new Error('校验失败');
     return { message: '完成' };

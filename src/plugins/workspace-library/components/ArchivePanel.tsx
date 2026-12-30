@@ -178,6 +178,7 @@ export function useArchive(
   kernel: Context,
   store: ReturnType<typeof useLibrary>,
   onOpenTools?: () => void,
+  modeFor: (project: Project) => 'local' | 'primary' | 'replica' = () => 'local',
 ) {
   const [options, setOptions] = useState(settings);
   const [stats, setStats] = useState<ArchiveResult>();
@@ -260,7 +261,21 @@ export function useArchive(
     }
   }
 
+  function blocked(p: Project, action: ArchiveAction) {
+    const mode = modeFor(p);
+    if (['verify', 'mount', 'history', 'unmount', 'save', 'export', 'unlock'].includes(action)) return false;
+    if (p.conflicts?.length || mode === 'replica') return true;
+    return mode === 'primary' && !['pack', 'append', 'reconcile', 'thumb', 'migrateFolio', 'pruneOrphanThumbs'].includes(action);
+  }
+
   function openConfirm(nextJob: NonNullable<typeof job>) {
+    if (nextJob.items.some(p => blocked(p, nextJob.action))) {
+      reportResult('请在「库管理 → 归档冲突与同步」检查归档冲突及本机模式。');
+      return;
+    }
+    if (['pack', 'append'].includes(nextJob.action) && nextJob.items.some(p => modeFor(p) !== 'local')) {
+      nextJob = { ...nextJob, keep: true };
+    }
     const willReclaim =
       (nextJob.action === 'pack' || nextJob.action === 'append') &&
       !nextJob.keep &&
@@ -568,6 +583,7 @@ export function useArchive(
 
           const result = await archiveRequest(kernel, action, p, file, destination, {
             autoUnmount: chosenAutoUnmount,
+            autoLock: modeFor(p) === 'local' ? options.autoLock : false,
             permanent: isPermanent,
             confirmedPermanent: isPermanent ? chosenConfirmedPermanent : false,
             reclaimAfter:
@@ -811,10 +827,11 @@ export function useArchive(
         running ||
         store.busy ||
         !items.length ||
+        items.some(p => blocked(p, action)) ||
         (items.some((item) => item.delta?.missing) &&
           !['recover', 'save', 'unmount', 'reconcile'].includes(action)) ||
         (items.some((item) => item.catalogOutOfSync) &&
-          !['reconcile', 'verify', 'unmount', 'recover'].includes(action))
+          !['reconcile', 'verify', 'unmount', 'recover', 'unlock'].includes(action))
       }
       onClick={() => openConfirm({ items, action, file })}
     >
@@ -845,6 +862,14 @@ export function useArchive(
           )}
         </div>
 
+        {modeFor(p) !== 'local' && (
+          <small>{modeFor(p) === 'primary' ? '同步主机 · 保留工作文件，不自动上锁' : '同步只读副本 · 可挂载或另存到库外'}</small>
+        )}
+        {!!p.conflicts?.length && (
+          <div className="lib-alert-danger">
+            发现 {p.conflicts.length} 个疑似冲突副本，已暂停归档写入。请打开「库管理 → 归档冲突与同步」。
+          </div>
+        )}
         {/* 1. 状态总览与挂载条 */}
         {p.catalogOutOfSync && (
           <div className="lib-alert-danger">
@@ -1139,7 +1164,7 @@ export function useArchive(
                   checked={options.autoLock}
                   onChange={(e) => change({ autoLock: e.target.checked })}
                 />{' '}
-                归档与增量校验后自动开启 NTFS 防删锁（推荐；允许同步读取，防误删）
+                本地项目库归档与增量校验后自动开启 NTFS 防删锁（同步库关闭此选项）
               </span>
             </label>
             <label>

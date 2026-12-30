@@ -44,7 +44,9 @@ pub(crate) fn scan(path: &Path, root: bool) -> std::io::Result<Value> {
         items.push(item);
     }
 
-    let meta = super::archive::catalog(&base)?;
+    let mut meta = super::archive::catalog(&base)?;
+    let conflicts = super::archive::conflict_names(&base, &meta).map_err(std::io::Error::other)?;
+    if !conflicts.is_empty() { meta["conflicts"] = json!(conflicts); }
     Ok(json!({ "files": items, "meta": meta }))
 }
 

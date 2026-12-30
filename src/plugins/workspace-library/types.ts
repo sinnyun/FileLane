@@ -24,6 +24,7 @@ export interface Search {
 }
 
 export interface Project extends Layer {
+  conflicts?: string[];
   name: string;
   path: string;
   files: Entry[];
@@ -184,6 +185,7 @@ export interface WorkflowPlan {
 }
 
 interface Manifest extends Layer {
+  conflicts?: string[];
   restoredArchive?: ArchiveInfo;
   annotations?: Partial<
     Pick<

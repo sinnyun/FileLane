@@ -143,6 +143,7 @@ export function useLibrary(kernel: Context) {
               checked: item.checked,
               delta: item.delta,
               artifacts: item.artifacts,
+              conflicts: item.conflicts,
             }))
             .concat(missing),
         };

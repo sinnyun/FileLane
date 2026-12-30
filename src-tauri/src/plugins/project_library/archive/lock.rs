@@ -723,7 +723,7 @@ impl Drop for TempUnlockGuard {
 
 /// Lock or unlock a single project explicitly (called from UI action `lock` / `unlock`).
 static USER_LOCK_ACTION: std::sync::Mutex<()> = std::sync::Mutex::new(());
-pub fn execute_project_lock(root: &Path, lock: bool) -> Result<Value> {
+pub fn execute_project_lock(root: &Path, lock: bool, persist: bool) -> Result<Value> {
     let _action = USER_LOCK_ACTION
         .try_lock()
         .map_err(|_| "另一个项目或整库锁操作正在执行，请等待结果")?;
@@ -767,7 +767,7 @@ pub fn execute_project_lock(root: &Path, lock: bool) -> Result<Value> {
             }
         })?;
         activate_step(1, "正在保存已核验的锁状态…");
-        persist_lock_flag(root, status.locked)?;
+        if persist { persist_lock_flag(root, status.locked)?; }
         Ok(json!({
             "message": if lock {
                 format!("已核验：项目目录与 {} 个归档分卷已设置 FileLane 防删锁", status.locked_count)
@@ -797,7 +797,13 @@ pub fn execute_project_lock(root: &Path, lock: bool) -> Result<Value> {
 
 /// Batch lock or unlock EVERY archived project inside a library root (designed for migrating
 /// an entire project library to a new drive/NAS, or re-arming protection after migration).
-pub fn execute_library_batch_lock(library_root: &Path, lock: bool) -> Result<Value> {
+pub fn execute_library_batch_lock(library_root: &Path, lock: bool, persist: bool) -> Result<Value> {
+    let save_flag = |dir: &Path, locked| -> Result<()> {
+        if persist && super::conflicts::names(dir, &super::lock_paths::catalog_for_lock(dir)?)?.is_empty() {
+            persist_lock_flag(dir, locked)?;
+        }
+        Ok(())
+    };
     let _action = USER_LOCK_ACTION
         .try_lock()
         .map_err(|_| "另一个项目或整库锁操作正在执行，请等待结果")?;
@@ -901,6 +907,15 @@ pub fn execute_library_batch_lock(library_root: &Path, lock: bool) -> Result<Val
                     continue;
                 }
             };
+            if lock && let Err(e) = super::conflicts::require_clear(&project_dir, &meta) {
+                skipped_projects += 1;
+                project_lock_statuses.insert(
+                    project_dir.to_string_lossy().into_owned(),
+                    ArchiveLockStatus::unconfirmed(&e),
+                );
+                push_issue("conflict", p_name, e.to_string());
+                continue;
+            }
             let archive_name = meta["archive"]["archiveFileName"]
                 .as_str()
                 .or_else(|| meta["restoredArchive"]["archiveFileName"].as_str())
@@ -982,7 +997,7 @@ pub fn execute_library_batch_lock(library_root: &Path, lock: bool) -> Result<Val
             let actual = inspect_project_lock(&cand.dir, &cand.artifacts);
             let confirmed = res
                 .and_then(|_| actual.clone().verify(lock))
-                .and_then(|_| persist_lock_flag(&cand.dir, actual.locked));
+                .and_then(|_| save_flag(&cand.dir, actual.locked));
             let n = actual.total_count;
             project_lock_statuses.insert(cand.dir.to_string_lossy().into_owned(), actual);
             match confirmed {
@@ -1063,7 +1078,7 @@ pub fn execute_library_batch_lock(library_root: &Path, lock: bool) -> Result<Val
                             Some(o) if o.ok => actual
                                 .clone()
                                 .verify(lock)
-                                .and_then(|_| persist_lock_flag(&cand.dir, actual.locked)),
+                                .and_then(|_| save_flag(&cand.dir, actual.locked)),
                             other => Err(other
                                 .and_then(|o| o.error)
                                 .unwrap_or_else(|| "管理员报告不完整，未能确认此项目".into())
@@ -1474,7 +1489,7 @@ mod tests {
     fn batch_empty_and_partial_unlock_report_only_verified_projects() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let empty = execute_library_batch_lock(root, false).unwrap();
+        let empty = execute_library_batch_lock(root, false, true).unwrap();
         assert_eq!(empty["snapshot"]["status"], "warning");
         assert_eq!(empty["processedProjects"], 0);
         let mut good = None;
@@ -1492,7 +1507,7 @@ mod tests {
                 assert!(out.status.success(), "{out:?}");
             }
         }
-        let report = execute_library_batch_lock(root, false).unwrap();
+        let report = execute_library_batch_lock(root, false, true).unwrap();
         assert_eq!(report["snapshot"]["status"], "warning", "{report}");
         assert_eq!(report["processedProjects"], 1);
         assert_eq!(report["skippedProjects"], 1);
@@ -1527,7 +1542,7 @@ mod tests {
             .share_mode(FILE_SHARE_READ)
             .open(root.join(".filelane/archive.json"))
             .unwrap();
-        let result = execute_library_batch_lock(dir.path(), true).unwrap();
+        let result = execute_library_batch_lock(dir.path(), true, true).unwrap();
         drop(reader);
         assert_eq!(result["snapshot"]["status"], "failed", "{result}");
         assert_eq!(result["processedProjects"], 0);
@@ -1582,7 +1597,7 @@ mod tests {
         fs::write(&f, b"fixture").unwrap();
         let gate = super::super::tx::project_lock(&root);
         let held = gate.try_write().unwrap();
-        let res = execute_library_batch_lock(tmp.path(), true).unwrap();
+        let res = execute_library_batch_lock(tmp.path(), true, true).unwrap();
         assert_eq!(res["snapshot"]["status"], "failed");
         assert_eq!(res["processedProjects"], 0);
         assert_eq!(res["skippedProjects"], 1);

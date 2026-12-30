@@ -5,6 +5,7 @@
 //! plus user-defined custom entries. Lives in `core` so it can serve both the
 //! Settings panel and the title-bar launcher without cross-plugin imports.
 
+mod installed;
 mod github_release;
 mod github_package;
 mod github_web;
@@ -844,6 +845,7 @@ fn find_system_exe(spec: &ManagedAppSpec) -> Option<PathBuf> {
 }
 
 fn detect_app_status(
+    apps: &[installed::Entry],
     spec: &ManagedAppSpec,
     config: &Map<String, Value>,
     overrides: &HashMap<String, AppInstallOverride>,
@@ -951,7 +953,7 @@ fn detect_app_status(
                     .or_else(|| {
                         is_valid_binary(&managed_exe).then_some((managed_exe, "managed"))
                     })
-                    .or_else(|| find_system_exe(spec).map(|p| (p, "system")));
+                    .or_else(|| find_system_exe(spec).or_else(|| installed::resolve(apps, spec)).map(|p| (p, "system")));
                 match resolved {
                     Some((p, src)) => (
                         true,
@@ -984,7 +986,7 @@ fn detect_app_status(
                         )
                         .map(|p| (p, "managed"))
                     })
-                    .or_else(|| find_system_exe(spec).map(|p| (p, "system")));
+                    .or_else(|| find_system_exe(spec).or_else(|| installed::resolve(apps, spec)).map(|p| (p, "system")));
                 match resolved {
                     Some((p, src)) => (
                         true,
@@ -1034,14 +1036,15 @@ fn build_snapshot(
     let config = managed_tools::read_tools_config();
     let overrides = read_overrides_from(&config);
     let specs = all_specs(&config);
+    let apps = installed::read();
     let apps = specs
         .iter()
         .map(|spec| match releases.get(&spec.id) {
-            Some(Ok(info)) => detect_app_status(spec, &config, &overrides, Some(info), None),
+            Some(Ok(info)) => detect_app_status(&apps, spec, &config, &overrides, Some(info), None),
             Some(Err(err)) => {
-                detect_app_status(spec, &config, &overrides, None, Some(err.clone()))
+                detect_app_status(&apps, spec, &config, &overrides, None, Some(err.clone()))
             }
-            None => detect_app_status(spec, &config, &overrides, None, None),
+            None => detect_app_status(&apps, spec, &config, &overrides, None, None),
         })
         .collect();
 
@@ -1980,7 +1983,7 @@ pub async fn handle_apps_manage(
             let config = managed_tools::read_tools_config();
             let overrides = read_overrides_from(&config);
             let spec = find_spec(&config, &app_id)?;
-            let status = detect_app_status(&spec, &config, &overrides, None, None);
+            let status = detect_app_status(&installed::read(), &spec, &config, &overrides, None, None);
             if !status.launchable {
                 return Err(format!("{} 当前不可直接启动", spec.name));
             }
@@ -2132,6 +2135,16 @@ pub async fn handle_apps_manage(
             to_value(snap)
         }
 
+        "clearAppData" => {
+            let id = req.app_id.ok_or("缺少 appId")?;
+            let config = managed_tools::read_tools_config();
+            let spec = find_spec(&config, &id)?;
+            let overrides = read_overrides_from(&config);
+            let package = overrides.get(&id).and_then(|o| o.downloaded.as_ref()).ok_or("没有可清理的下载包")?;
+            github_package::clear_package(&spec, package)?;
+            update_override(&id, |o| o.downloaded = None)?;
+            to_value(build_snapshot(&empty_releases, Some(format!("已清理 {} 的安装包和下载记录", spec.name))))
+        }
         "uninstall" => {
             let app_id = req.app_id.ok_or_else(|| "缺少 appId".to_string())?;
             let config = managed_tools::read_tools_config();
@@ -2186,7 +2199,7 @@ pub async fn handle_apps_manage(
             let config = managed_tools::read_tools_config();
             let overrides = read_overrides_from(&config);
             let spec = find_spec(&config, &app_id)?;
-            let status = detect_app_status(&spec, &config, &overrides, None, None);
+            let status = detect_app_status(&installed::read(), &spec, &config, &overrides, None, None);
             let target = status
                 .path
                 .map(PathBuf::from)

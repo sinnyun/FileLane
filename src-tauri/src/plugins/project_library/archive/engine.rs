@@ -374,8 +374,9 @@ pub fn run_pack_batches(
             .arg(name)
             .args(&batch);
         if force_modified {
-            // Force archiving explicitly verified modified files even if size and 1-second mtime match.
-            c.arg("-f");
+            // The planner already selected changed paths by SHA-256. Use the
+            // full switch: "-f" can silently skip same-size, same-time edits.
+            c.arg("-force");
         }
         if !single {
             c.arg("-chunk")

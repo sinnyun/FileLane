@@ -311,7 +311,7 @@ describe('feature-app-manager plugin', () => {
     await within(picker).findByText('发布版本：v2.1.0');
     fireEvent.click(within(picker).getByRole('radio', { name: /Argus-win-x64-setup.exe/ }));
     fireEvent.click(within(picker).getByRole('button', { name: '下载所选安装包' }));
-    await within(card).findByText('已下载 · 待安装');
+    await within(card).findByText('已下载 · 未检测到程序');
     expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, {
       action: 'downloadReleaseAsset', appId: 'argus', assetId: 100,
       releaseTag: 'v2.1.0', mirrorPrefix: 'https://ghfast.top/',
@@ -325,10 +325,21 @@ describe('feature-app-manager plugin', () => {
     fireEvent.click(within(card).getByRole('button', { name: '运行安装程序' }));
     await screen.findByText('安装程序已启动，请完成安装后刷新');
     expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, { action: 'installDownloaded', appId: 'argus' });
-    expect(within(card).getByText('已下载 · 待安装')).toBeTruthy();
+    expect(within(card).getByText('已下载 · 未检测到程序')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '已下载' }));
     expect(screen.getByText('Argus')).toBeTruthy();
     expect(screen.queryByText('TraceDraw')).toBeNull();
+    Object.assign(base.apps[2], {
+      installed: true, launchable: true, source: 'system', versionOk: true,
+      path: 'C:/Programs/Argus/Argus.exe', downloaded,
+    });
+    fireEvent.focus(window);
+    fireEvent.click(await within(card).findByRole('button', { name: '启动' }));
+    await waitFor(() => expect(calls).toContainEqual({ action: 'launch', appId: 'argus' }));
+    fireEvent.click(within(card).getByRole('button', { name: '清理下载数据' }));
+    expect(calls.some(r => r.action === 'clearAppData')).toBe(false);
+    fireEvent.click(within(card).getByRole('button', { name: '确认删除' }));
+    await waitFor(() => expect(calls).toContainEqual({ action: 'clearAppData', appId: 'argus' }));
   });
 
   it('retains the selected asset after download failure without exposing installation actions', async () => {
@@ -389,10 +400,10 @@ describe('feature-app-manager plugin', () => {
     const system = (await screen.findByText('WinFsp')).closest('article')!;
     const managed = screen.getByText('zpaqfranz').closest('article')!;
     const missing = screen.getByText('Argus').closest('article')!;
-    expect(within(managed).queryByRole('button', { name: 'Windows 卸载设置' })).toBeNull();
-    expect(within(missing).queryByRole('button', { name: 'Windows 卸载设置' })).toBeNull();
-    expect(within(system).queryByRole('button', { name: '移除托管副本' })).toBeNull();
-    const action = within(system).getByRole('button', { name: 'Windows 卸载设置' });
+    expect(within(managed).queryByRole('button', { name: '卸载程序（Windows 设置）' })).toBeNull();
+    expect(within(missing).queryByRole('button', { name: '卸载程序（Windows 设置）' })).toBeNull();
+    expect(within(system).queryByRole('button', { name: '卸载托管程序' })).toBeNull();
+    const action = within(system).getByRole('button', { name: '卸载程序（Windows 设置）' });
     expect(action.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     fireEvent.click(action);
     await screen.findByText('已打开 Windows 已安装的应用');

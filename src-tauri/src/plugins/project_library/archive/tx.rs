@@ -234,6 +234,7 @@ fn preflight_checkout_conflicts(root: &Path, stage: &Path, rels: &[String]) -> R
 
 pub struct PackOptions<'a> {
     pub append: bool,
+    pub sync_primary: bool,
     pub chunk: f64,
     pub method: &'a str,
     pub auto_unmount: bool,
@@ -242,6 +243,16 @@ pub struct PackOptions<'a> {
     pub reclaim_after: bool,
     pub permanent: bool,
     pub confirmed_permanent: bool,
+}
+
+// Other processes can sync a newer catalog while hashing large working files.
+pub(super) fn catalog_revision(root: &Path) -> Result<Option<String>> {
+    let path = root.join(".filelane/archive.json");
+    if !crate::core::fs_walk::existing_library_path(&path)? {
+        return Ok(None);
+    }
+    super::conflicts::local_file(&path)?;
+    Ok(Some(sha256_file_hex(&path)?))
 }
 
 pub fn execute_pack_or_append(root: &Path, name: &str, opts: PackOptions<'_>) -> Result<Value> {
@@ -273,8 +284,10 @@ pub fn execute_pack_or_append(root: &Path, name: &str, opts: PackOptions<'_>) ->
         activate_step(0, "正在检查挂载状态、分卷与文件变更…");
         ensure_not_mounted(root, opts.auto_unmount)?;
 
+        let revision = opts.sync_primary.then(|| catalog_revision(root)).transpose()?;
         let meta = read_catalog(root)?;
         let (target, existing) = volumes(root, name)?;
+        let before = opts.sync_primary.then(|| compute_volumes_digest(&existing));
         if opts.append {
             ensure_not_drifted(&meta)?;
             check_volumes(
@@ -392,9 +405,16 @@ pub fn execute_pack_or_append(root: &Path, name: &str, opts: PackOptions<'_>) ->
             return Err("分卷备份需要 zpaqfranz 65.11 或更高版本".into());
         }
 
+        super::conflicts::require_clear(root, &meta)?;
+        if let (Some(expected), Some(before)) = (&revision, before) {
+            let (_, current) = volumes(root, name)?;
+            if &catalog_revision(root)? != expected || compute_volumes_digest(&current) != before {
+                return Err("准备归档期间同步清单或分卷发生变化，已停止提交，请等待同步完成后重新扫描".into());
+            }
+        }
         // If appending to a locked archive, automatically unlock for this write transaction
         // and guarantee re-lock via RAII guard even if any step fails.
-        let mut unlock_guard = if opts.append {
+        let mut unlock_guard = if opts.append && !opts.sync_primary {
             Some(super::lock::TempUnlockGuard::acquire(root, name, false)?)
         } else {
             None
@@ -464,6 +484,22 @@ pub fn execute_pack_or_append(root: &Path, name: &str, opts: PackOptions<'_>) ->
                 None => {
                     push_issue("skipped", rel.clone(), "归档真实清单中未找到该文件");
                     return Err(format!("核对失败：{rel} 未能写入归档包，已保留所有源文件").into());
+                }
+            }
+        }
+
+        // Listing by size cannot detect a stale equal-size version. Read back
+        // ambiguous updates before publishing the new catalog or reclaiming files.
+        for (rel, rec) in &packed_records {
+            if let Some(old) = records.get(rel)
+                && old["size"] == rec["size"]
+                && entry_mtime_ms(old) / 1000 == entry_mtime_ms(rec) / 1000
+            {
+                let stage = tempfile::tempdir()?;
+                let output = stage.path().join("verified-content");
+                engine::extract_single_file(&target_after, rel, stage.path(), &output)?;
+                if sha256_file_hex(&output)? != rec["sha256"].as_str().unwrap_or_default() {
+                    return Err(format!("归档内 {rel} 与本次提交内容不同，已保留工作文件并停止更新清单").into());
                 }
             }
         }
@@ -564,6 +600,18 @@ pub fn execute_pack_or_append(root: &Path, name: &str, opts: PackOptions<'_>) ->
             "archive": archive,
             "groups": [{ "files": records.into_values().collect::<Vec<_>>() }],
         });
+        if opts.sync_primary {
+            super::conflicts::require_clear(root, &meta)?;
+            if Some(catalog_revision(root)?) != revision {
+                return Err("分卷已写入，但同步清单发生变化。已保留外部清单，请暂停同步并核验归档".into());
+            }
+            // Device-local status is not part of a portable version. The receiving
+            // device derives the worktree from file metadata and inspects its own ACL.
+            if let Some(header) = data["archive"].as_object_mut() {
+                header.remove("protectedLock");
+                header.remove("extractedFiles");
+            }
+        }
         if !removed_set.is_empty() {
             data["removedPaths"] = json!(removed_set.into_iter().collect::<Vec<_>>());
         }

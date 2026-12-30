@@ -964,6 +964,7 @@ export interface ManagedAppsRequest {
     | 'setCustomPath'
     | 'clearCustomPath'
     | 'uninstall'
+    | 'clearAppData'
     | 'openInstalledApps'
     | 'reveal'
     | 'openHomepage'

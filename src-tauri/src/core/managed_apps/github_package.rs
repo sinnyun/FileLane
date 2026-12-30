@@ -151,6 +151,12 @@ fn verify(
     }
     Ok(actual)
 }
+pub(super) fn clear_package(spec: &ManagedAppSpec, package: &DownloadedPackage) -> Result<(), String> {
+    let path = cached_path(spec, package)?;
+    verify(&path, package.kind, package.size, Some(&format!("sha256:{}", package.sha256)))?;
+    fs::remove_file(path).map_err(|e| format!("清理安装包失败：{e}"))
+}
+
 fn mark_download(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {

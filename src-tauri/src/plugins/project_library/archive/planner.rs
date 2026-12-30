@@ -75,6 +75,7 @@ pub fn classify_worktree(
 
     let scanned = scan(root, false)?;
     let live_files = scanned["files"].as_array().ok_or("扫描项目失败")?;
+    let conflicts = scanned["meta"]["conflicts"].as_array();
     let records = if active { listed(meta) } else { BTreeMap::new() };
     let removed_recorded = removed_path_set(meta);
 
@@ -106,6 +107,9 @@ pub fn classify_worktree(
         let Some(rel) = f["relPath"].as_str() else {
             continue;
         };
+        if conflicts.is_some_and(|names| names.iter().any(|n| n.as_str() == Some(rel))) {
+            continue;
+        }
         if !rel.contains('/') && artifact_set.contains(&rel.to_ascii_lowercase()) {
             continue;
         }

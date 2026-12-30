@@ -53,6 +53,11 @@ export function changes(before: Entry[], after: Entry[]) {
   return add || mod || map.size ? '新增 ' + add + ' · 修改 ' + mod + ' · 删除 ' + map.size : '';
 }
 export function merge(path: string, { files, meta }: Scan, old?: Project, check = false): Project {
+  const conflicts = meta?.conflicts ?? [];
+  if (conflicts.length) {
+    const blocked = new Set(conflicts);
+    files = files.filter((f) => !blocked.has(f.relPath));
+  }
   const archive = meta?.archive?.mode === 'archived' ? meta.archive.archiveFileName : undefined;
   const artifacts = files.filter(
     (f) =>
@@ -112,7 +117,7 @@ export function merge(path: string, { files, meta }: Scan, old?: Project, check 
     files = [...merged.values()];
     if (meta?.archive?.sourceDisposal === 'keep') delta.removed = files.filter((f) => f.offline);
   }
-  const warning = meta?.catalogOutOfSync
+  const warning = conflicts.length ? '疑似归档冲突 ' + conflicts.length + ' 项' : meta?.catalogOutOfSync
     ? '归档分卷外部变更，需重建清单'
     : delta?.missing
       ? '归档分卷缺失'
@@ -126,6 +131,7 @@ export function merge(path: string, { files, meta }: Scan, old?: Project, check 
   if (old && check)
     return {
       ...old,
+      conflicts,
       delta,
       artifacts,
       hasFolioMeta: meta?.hasFolioMeta ?? old.hasFolioMeta,
@@ -180,6 +186,7 @@ export function merge(path: string, { files, meta }: Scan, old?: Project, check 
     files,
     archive,
     checked: warning,
+    conflicts,
     restored: !!meta?.restoredArchive,
     archiveInfo:
       archive &&

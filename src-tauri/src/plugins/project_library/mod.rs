@@ -86,11 +86,13 @@ impl Plugin for ProjectLibraryPlugin {
         );
 
         let archive_cache = paths.cache_dir.clone();
+        let archive_config = paths.config_dir.clone();
         let dispose_archive = bridge.register_typed(
             commands::LIBRARY_ARCHIVE,
             move |req: archive::Request| {
                 let cache_dir = archive_cache.clone();
-                async move { archive::handle_archive(cache_dir, req).await }
+                let config_dir = archive_config.clone();
+                async move { archive::handle_archive(cache_dir, config_dir, req).await }
             },
         );
 
@@ -106,12 +108,18 @@ impl Plugin for ProjectLibraryPlugin {
         );
 
         let eagle_cache = paths.cache_dir.clone();
+        let eagle_config = paths.config_dir.clone();
         let dispose_eagle = bridge.register_typed(
             commands::LIBRARY_EAGLE,
             move |req: LibraryEagleRequest| {
                 let cache_dir = eagle_cache.clone();
+                let config = eagle_config.clone();
                 async move {
-                    eagle::handle_eagle(cache_dir, req.action, PathBuf::from(req.root), req.rel)
+                    let root = PathBuf::from(req.root);
+                    if req.action == "generate" {
+                        archive::check_thumbnail_write(&config, &root).map_err(|e| e.to_string())?;
+                    }
+                    eagle::handle_eagle(cache_dir, req.action, root, req.rel)
                         .await
                 }
             },

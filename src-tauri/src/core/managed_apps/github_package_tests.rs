@@ -159,7 +159,7 @@ fn isolated_download_install_reopen_remove_preserves_unrelated_files() {
     update_override("fixture", |o| o.downloaded = Some(p.clone())).unwrap();
     let status = || {
         let cfg = managed_tools::read_tools_config();
-        detect_app_status(&spec, &cfg, &read_overrides_from(&cfg), None, None)
+        detect_app_status(&[], &spec, &cfg, &read_overrides_from(&cfg), None, None)
     };
     assert!(!status().installed);
     assert_eq!(status().downloaded.unwrap().id, 987);
@@ -183,9 +183,15 @@ fn isolated_download_install_reopen_remove_preserves_unrelated_files() {
     remove_owned_portable(&spec, ov.get("fixture").unwrap()).unwrap();
     assert!(!new_path.exists());
     assert!(previous_path.exists() && cache.exists());
-    assert_eq!(fs::read(sentinel).unwrap(), b"keep");
+    assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
+    let original = fs::read(&cache).unwrap();
     fs::write(&cache, b"not a zip").unwrap();
     assert!(install(&spec, &p).is_err());
+    assert!(clear_package(&spec, &p).is_err());
+    fs::write(&cache, original).unwrap();
+    clear_package(&spec, &p).unwrap();
+    assert!(!cache.exists() && previous_path.exists());
+    assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
 }
 #[tokio::test]
 #[ignore = "optional public GitHub smoke, read-only release metadata and plain text hash manifest only"]

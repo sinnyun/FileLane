@@ -20,6 +20,7 @@ import { TaskPanel } from '@core/shell/TaskPanel';
 import { loadProjects, getParentPath, normalizePathKey } from '@core/shell/projectStore';
 import { merge, type Scan } from '../logic/model';
 import { archiveRequest, useArchive } from './ArchivePanel';
+import { ArchiveSync, useArchiveModes } from './ArchiveSync';
 import { WorkflowProgressPanel } from './WorkflowProgressPanel';
 import { useToolsManager } from './ToolsManagerDialog';
 import { useEffect, useMemo, useState, useRef } from 'react';
@@ -51,6 +52,7 @@ import './project-inspector.css';
 
 function libraryModalGlyph(modal: string) {
   const icons = {
+    '归档冲突与同步': ShieldIcon,
     '添加项目库': FolderPlusIcon, '移除项目库': TrashIcon, '任务记录': HistoryIcon,
     '进行中项目归档': ArchiveIcon, '查看缩略图并补图': ImageIcon, '文件操作': FileIcon,
     '项目操作': FolderKanbanIcon, '提取记录': HistoryIcon, 'AI 提取': SparklesIcon,
@@ -65,8 +67,10 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
   const store = useLibrary(kernel);
   const { libs, patch, setStatus } = store;
   const tools = useToolsManager(kernel, setStatus);
-  const archive = useArchive(kernel, store, tools.open);
-  const busy = store.busy || archive.running;
+  const modes = useArchiveModes(kernel, libs);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const archive = useArchive(kernel, store, tools.open, modes.forProject);
+  const busy = store.busy || archive.running || syncBusy;
   const [location] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('filelane.library.location') ?? 'null');
@@ -614,6 +618,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
           e.stopPropagation();
           if (e.defaultPrevented) return;
           if (e.key === 'Escape') {
+            if (syncBusy) return;
             if (modal) setModal('');
             else if (f) setFile(undefined);
             else choose();
@@ -688,6 +693,9 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                       <ArchiveIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 进行中项目归档
                     </button>
                     <button onClick={() => void archive.status()}><SettingsIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 归档策略</button>
+                    <button disabled={busy || !libs.some(l => !l.web)} onClick={() => setModal('归档冲突与同步')}>
+                      <ShieldIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 归档冲突与同步
+                    </button>
                     <button
                       disabled={busy || !libs.some((l) => !l.web)}
                       onClick={() => setModal('防删锁与整库迁移')}
@@ -1211,14 +1219,18 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                 <div
                   className="lib-overlay"
                   onMouseDown={(e) => {
-                    if (e.target === e.currentTarget) setModal('');
+                    if (!syncBusy && e.target === e.currentTarget) setModal('');
                   }}
                 >
                   <div role="dialog" aria-label={modal}>
                     <div className="lib-row">
                       <strong>{libraryModalGlyph(modal)} {modal}</strong>
-                      <button onClick={() => setModal('')}><XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 关闭</button>
+                      <button disabled={syncBusy} onClick={() => setModal('')}><XIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 关闭</button>
                     </div>
+                    {modal === '归档冲突与同步' && (
+                      <ArchiveSync ctx={kernel} store={store} modes={modes} busy={syncBusy} setBusy={setSyncBusy}
+                        initial={current && !current.web ? current.path : libs.find(l => !l.web && p && l.projects.includes(p))?.path} />
+                    )}
                     {modal === '添加项目库' && (
                       <>
                         <label>
@@ -1424,7 +1436,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                                 <div className="lib-row">
                                   <button
                                     className="primary"
-                                    disabled={busy}
+                                    disabled={busy || (!!modes.modes[l.path] && modes.modes[l.path] !== 'local')}
                                     onClick={() => {
                                       setModal('');
                                       archive.lockLibrary(l.path, l.name);

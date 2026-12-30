@@ -134,6 +134,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
   const [filter, setFilter] = useState<FilterId>('all');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<{ id: string; action: 'uninstall' | 'clearAppData' } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [pickerAppId, setPickerAppId] = useState<string | null>(null);
   const [releaseSelection, setReleaseSelection] = useState<ManagedReleaseSelection | null>(null);
@@ -189,6 +190,16 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (busyKey || loading) return;
+    const onFocus = () => {
+      setPending(null);
+      void refresh();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [busyKey, loading, refresh]);
 
   const runAction = useCallback(
     async (
@@ -483,7 +494,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
     });
   }, [filter, query, snapshot]);
 
-  const isBusy = busyKey !== null;
+  const isBusy = loading || busyKey !== null;
 
   return (
     <div className="fl-am">
@@ -870,7 +881,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                 : !item.versionOk
                   ? '版本过低'
                   : '已就绪'
-              : item.downloaded ? '已下载 · 待安装' : '未安装';
+              : item.downloaded ? '已下载 · 未检测到程序' : '未安装';
 
             return (
               <article key={spec.id} className="fl-am-card">
@@ -964,11 +975,11 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
 
                   {item.downloaded && (
                     <>
-                      <button type="button" className="fl-am-btn is-primary" disabled={isBusy}
+                      <button type="button" className={item.installed ? 'fl-am-btn' : 'fl-am-btn is-primary'} disabled={isBusy}
                         onClick={() => void runAction('install-downloaded-' + spec.id,
                           '安装 ' + spec.name, { action: 'installDownloaded', appId: spec.id }, { listenProgress: true })}>
                         <PlayIcon size={14} aria-hidden="true" />
-                        <span>{item.downloaded.kind === 'installerExe' || item.downloaded.kind === 'installerMsi'
+                        <span>{item.installed ? '从下载包重新安装' : item.downloaded.kind === 'installerExe' || item.downloaded.kind === 'installerMsi'
                           ? '运行安装程序' : '安装已下载软件'}</span>
                       </button>
                       <button type="button" className="fl-am-btn" disabled={isBusy}
@@ -1010,7 +1021,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                       }
                     >
                       <FolderOpenIcon size={14} />
-                      <span>关联本地程序</span>
+                      <span>{item.downloaded && !item.installed ? '已安装？关联主程序' : '关联本地程序'}</span>
                     </button>
                   )}
 
@@ -1070,12 +1081,34 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                     </button>
                   )}
 
-                  {item.installed && item.source === 'system' && (
+                  {item.downloaded && (
+                    <button type="button" className="fl-am-btn is-danger" disabled={isBusy}
+                      onClick={() => setPending({ id: spec.id, action: 'clearAppData' })}>
+                      <TrashIcon size={14} aria-hidden="true" /> 清理下载数据
+                    </button>
+                  )}
+                  {pending?.id === spec.id && (
+                    <div role="group" aria-label="确认操作">
+                      <span>{pending.action === 'uninstall'
+                        ? `卸载 ${spec.name} 并删除托管副本及其目录内的数据？`
+                        : `删除 ${item.downloaded?.name} 和下载记录？已安装程序和个人设置会保留。`}</span>
+                      <button type="button" className="fl-am-btn" onClick={() => setPending(null)}>取消</button>
+                      <button type="button" className="fl-am-btn is-danger" disabled={isBusy}
+                        onClick={() => {
+                          setPending(null);
+                          void runAction(`${pending.action}-${spec.id}`, pending.action === 'uninstall'
+                            ? `卸载 ${spec.name}` : `清理 ${spec.name} 下载数据`,
+                          { action: pending.action, appId: spec.id });
+                        }}>确认删除</button>
+                    </div>
+                  )}
+
+                  {item.installed && (item.source === 'system' || item.source === 'custom') && (
                     <button type="button" className="fl-am-btn" disabled={isBusy}
                       onClick={() => void runAction('open-installed-' + spec.id, 'Windows 卸载设置', {
                         action: 'openInstalledApps', appId: spec.id,
                       })}>
-                      <SettingsIcon size={14} aria-hidden="true" /> <span>Windows 卸载设置</span>
+                      <SettingsIcon size={14} aria-hidden="true" /> <span>卸载程序（Windows 设置）</span>
                     </button>
                   )}
 
@@ -1084,15 +1117,10 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                       type="button"
                       className="fl-am-btn is-danger"
                       disabled={isBusy}
-                      onClick={() =>
-                        void runAction(`uninstall-${spec.id}`, `卸载 ${spec.name}`, {
-                          action: 'uninstall',
-                          appId: spec.id,
-                        })
-                      }
+                      onClick={() => setPending({ id: spec.id, action: 'uninstall' })}
                     >
                       <TrashIcon size={14} />
-                      <span>移除托管副本</span>
+                      <span>卸载托管程序</span>
                     </button>
                   )}
 

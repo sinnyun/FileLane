@@ -3,6 +3,10 @@
 //! per-project concurrency locks, and zero-silent-deletion safety guarantees.
 
 pub mod catalog;
+mod conflicts;
+#[cfg(test)]
+mod conflict_tests;
+mod sync_mode;
 pub mod engine;
 pub mod lock;
 pub(crate) mod lock_paths;
@@ -24,6 +28,7 @@ use std::{
 };
 
 pub use catalog::{catalog, safe};
+pub(super) use conflicts::names as conflict_names;
 pub use engine::{active_mounts, shutdown_all_mounts as shutdown};
 pub use thumbs::{
     legacy_flat_thumb_name as thumb_name, make_live_thumb, make_thumb_for_entry,
@@ -52,6 +57,14 @@ pub struct Request {
     pub unpack_mode: String,
     pub remove_paths: Vec<String>,
     pub plan_action: String,
+    pub selection: Vec<conflicts::Selection>,
+    pub sync_mode: sync_mode::Mode,
+}
+
+pub(super) fn check_thumbnail_write(config: &Path, root: &Path) -> Result<()> {
+    let mut req = Request { path: root.into(), action: "thumb".into(), ..Default::default() };
+    sync_mode::enforce(config, &mut req)?;
+    conflicts::require_clear(root, &lock_paths::catalog_for_lock(root)?)
 }
 
 fn preview_path(cache: &Path, target: &Path, rel: &str, entry: &Value) -> Result<PathBuf> {
@@ -61,11 +74,12 @@ fn preview_path(cache: &Path, target: &Path, rel: &str, entry: &Value) -> Result
     let key = format!(
         "{:x}",
         Sha256::digest(format!(
-            "{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}",
             target.display(),
             rel,
             entry["size"],
-            entry["mtimeMs"]
+            entry["mtimeMs"],
+            entry["sha256"]
         ))
     );
     let dir = cache.join(&key);
@@ -239,10 +253,14 @@ fn export_bundle(req: &Request, root: &Path, artifacts: &[PathBuf]) -> Result<Va
     }))
 }
 
-pub fn execute(req: Request, cache: &Path) -> Result<Value> {
+fn execute(mut req: Request, cache: &Path, config: &Path) -> Result<Value> {
     fs::create_dir_all(cache)?;
     ensure_safe_dir(cache)?;
 
+    // A scoped status query reads only this library's device-local policy.
+    if (req.action == "status" && !req.path.as_os_str().is_empty()) || req.action == "setSyncMode" {
+        return sync_mode::settings(config, &req.path, &req);
+    }
     if req.action == "status" || req.action == "clear" {
         let mut stats = cache_stats(
             cache,
@@ -264,6 +282,8 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
     if matches!(
         req.action.as_str(),
         "lock" | "unlock" | "lockLibrary" | "unlockLibrary" | "lockStatus"
+            | "scanConflicts" | "compareConflicts" | "isolateConflicts"
+            | "preview" | "verify" | "mount" | "unmount" | "save" | "export"
     ) {
         lock_paths::check_root(root)?;
     } else {
@@ -272,6 +292,19 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
     #[cfg(not(windows))]
     ensure_safe_dir(root)?;
 
+    if matches!(req.action.as_str(), "scanConflicts" | "compareConflicts") {
+        return conflicts::scan(root, req.action == "compareConflicts");
+    }
+    let policy = sync_mode::guard(config, &req)?;
+    let _settings = policy.try_read().map_err(|_| "正在切换同步盘设置，请重试")?;
+    if req.action == "isolateConflicts" {
+        if sync_mode::read(config, root)? == sync_mode::Mode::Replica {
+            return Err("请在同步主机上隔离副本".into());
+        }
+        return conflicts::isolate(root, &req.destination, &req.selection);
+    }
+    let mode = sync_mode::enforce(config, &mut req)?;
+    let root = &req.path;
     let is_write_action = matches!(
         req.action.as_str(),
         "pack"
@@ -288,6 +321,7 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
             | "leftover"
             | "reconcile"
             | "migrateFolio"
+            | "thumb"
             | "saveAnnotations"
             | "pruneOrphanThumbs"
             | "lock"
@@ -307,6 +341,10 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
         _read_guard = lock
             .try_read()
             .map_err(|_| "该项目正在写入归档，请稍后再试")?;
+    }
+
+    if is_write_action && !matches!(req.action.as_str(), "unlock" | "unlockLibrary" | "lockLibrary") {
+        conflicts::require_clear(root, &lock_paths::catalog_for_lock(root)?)?;
     }
 
     if req.action == "snippet" {
@@ -349,19 +387,20 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
     }
 
     if req.action == "lock" {
-        return lock::execute_project_lock(root, true);
+        return lock::execute_project_lock(root, true, true);
     }
 
     if req.action == "unlock" {
-        return lock::execute_project_lock(root, false);
+        return lock::execute_project_lock(root, false, mode == sync_mode::Mode::Local
+            && conflicts::names(root, &lock_paths::catalog_for_lock(root)?)?.is_empty());
     }
 
     if req.action == "lockLibrary" {
-        return lock::execute_library_batch_lock(root, true);
+        return lock::execute_library_batch_lock(root, true, true);
     }
 
     if req.action == "unlockLibrary" {
-        return lock::execute_library_batch_lock(root, false);
+        return lock::execute_library_batch_lock(root, false, mode == sync_mode::Mode::Local);
     }
 
     if req.action == "exportUnlockScript" {
@@ -429,6 +468,7 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
             &name,
             tx::PackOptions {
                 append: false,
+                sync_primary: mode == sync_mode::Mode::Primary,
                 chunk: req.chunk,
                 method: &req.method,
                 auto_unmount: req.auto_unmount,
@@ -447,6 +487,7 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
             &name,
             tx::PackOptions {
                 append: true,
+                sync_primary: mode == sync_mode::Mode::Primary,
                 chunk: req.chunk,
                 method: &req.method,
                 auto_unmount: req.auto_unmount,
@@ -607,10 +648,11 @@ pub fn execute(req: Request, cache: &Path) -> Result<Value> {
 
 pub async fn handle_archive(
     cache_dir: PathBuf,
+    config_dir: PathBuf,
     request: Request,
 ) -> std::result::Result<Value, String> {
     let cache = cache_dir.join("library-extract");
-    tokio::task::spawn_blocking(move || execute(request, &cache).map_err(|e| e.to_string()))
+    tokio::task::spawn_blocking(move || execute(request, &cache, &config_dir).map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -662,7 +704,7 @@ mod tests {
         fs::create_dir(root.join(".folio-meta"))?;
         fs::write(root.join(".folio-meta/canvas.json"), "{}")?;
 
-        let run_req = |req: Request| execute(req, &cache);
+        let run_req = |req: Request| execute(req, &cache, &dir.path().join("config"));
 
         // 1. Pack with auto_lock enabled (keeps originals by default, builds readable folder thumbs + sha256 + NTFS lock)
         run_req(Request {
