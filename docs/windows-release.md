@@ -31,6 +31,7 @@
 ### 手动 Actions 和故障排查
 
 - 仅验证构建时，可在 Actions → Windows release 选 main，保持默认 `publish=false`；成功后可下载显式标注 Build only 的 Actions artifact，**不会发布版本或更新 latest**。若选择 `publish=true` 却没有匹配的版本 tag，CI 在构建开始前明确报错；一键正式发布不要同时手动触发。
+- 看到草稿链接中的 `untagged-…` 并不表示签名包构建失败。GitHub 对草稿的按标签/列表查询可能暂时不可见。CI 使用创建响应中的数字 Release ID 访问同一个草稿，按资产 ID 下载核验，最后才公开；短暂 404 只重试读取，绝不盲目重复创建或覆盖。正式版本须再次通过公开标签和 latest 检查。
 - 若动作在发布步骤出现 HTTP 403 / Resource not accessible by integration，请检查仓库 Actions 的 Workflow permissions 和本工作流已有的 `permissions: contents: write`。脚本会停在失败运行，不会换用个人 token 绕过权限。若密钥缺失或公钥不匹配，CI 拒绝公开更新。
 - 发布脚本离线回归：`python -m unittest discover -s scripts/release -p test_release.py -v`。测试用临时本地裸 Git 仓库及模拟 GitHub 响应检查版本隔离、原子推送、重复执行、失败恢复、CI 身份与签名清单；不会向真实仓库推送。可独立编译签名验证器：`cargo check --offline --locked --manifest-path scripts/release/verify-signature/Cargo.toml`（已有依赖缓存时）。
 

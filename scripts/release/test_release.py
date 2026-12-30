@@ -180,59 +180,142 @@ class Verification(unittest.TestCase):
             with self.assertRaisesRegex(ReleaseError, "不一致"):
                 manifest_data(p, "0.1.4", "sinnyun/FileLane")
 
-    def test_ci_never_overwrites_published_or_conflicting_draft(self):
+    def test_ci_never_overwrites_conflicting_draft(self):
+        name = asset_names("0.1.4")[0]
+        draft = dict(id=14, tag_name="v0.1.4", draft=True, prerelease=False,
+                     assets=[dict(id=7, name=name, state="uploaded", size=3)])
         with tempfile.TemporaryDirectory() as td:
             path = Path(td)
-            name = asset_names("0.1.4")[0]
-            (path / name).write_bytes(b"new nonexecutable")
-            draft = {"draft": True, "assets": [{"name": name}]}
-            def get_existing(root, *args, **kwargs):
-                self.assertEqual(args[:2], ("release", "download"))
-                folder = Path(args[args.index("--dir") + 1])
-                (folder / name).write_bytes(b"old nonexecutable")
+            (path / name).write_bytes(b"new")
             with patch("ci_release.release_info", return_value=draft), \
-                 patch("ci_release.gh", side_effect=get_existing) as gh:
+                 patch("release_draft.read", return_value=draft), \
+                 patch("release_draft.download", side_effect=lambda r, repo, a, p: p.write_bytes(b"old")), \
+                 patch("release_draft.upload") as upload, patch("release_draft.publish") as publish:
                 with self.assertRaisesRegex(ReleaseError, "不同"):
                     ci_release.staged_publish(path, "r", "v0.1.4", "0.1.4", "sha", path)
-                self.assertEqual(len(gh.call_args_list), 1)
+                upload.assert_not_called()
+                publish.assert_not_called()
 
-    def test_ci_stages_and_verifies_all_assets_before_publication(self):
+    def test_ci_complete_pinned_transaction_when_draft_is_invisible_by_tag(self):
+        """Invisible on tag/list, GET by ID 404s once, and an asset listing lags."""
+        import release_draft
         from types import SimpleNamespace
-        version = "0.1.4"
-        tag = "v" + version
-        sha = "c" * 40
+        version, tag, sha, ident = "0.1.7", "v0.1.7", "c" * 40, 71
         names = asset_names(version)
+        repo = "sinnyun/FileLane"
+        base = f"repos/{repo}/releases"
+        endpoint = f"https://uploads.github.com/{base}/{ident}/assets"
+        draft = dict(id=ident, tag_name=tag, draft=True, prerelease=False,
+                     assets=[], upload_url=endpoint + "{?name,label}", html_url="https://release")
+        state = dict(first_read=True, lag=True, public_lag=True, verified=False, created=0, downloads=[])
+        def response(row=None, code=0):
+            return SimpleNamespace(returncode=code, stdout=json.dumps(row), stderr="HTTP 404" if code else "")
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            for name in names:
-                (root / name).write_bytes(("fixture:" + name).encode())
-            draft = {"tag_name": tag, "draft": True, "assets": []}
-            assets = [{"name": name, "size": (root / name).stat().st_size,
-                       "state": "uploaded", "id": i+1} for i, name in enumerate(names)]
-            sequence = []
-            def fake_gh(path, *args, **kwargs):
-                sequence.append(args[:2])
-                if args[:2] == ("release", "upload"):
-                    draft["assets"] = assets
-                elif args[:2] == ("release", "download"):
-                    folder = Path(args[args.index("--dir") + 1])
-                    for name in names:
-                        (folder / name).write_bytes((root / name).read_bytes())
-                elif args[:2] == ("release", "edit"):
-                    self.assertIn(("verify", "bundle"), sequence)
-                    draft["draft"] = False
-                elif args[0] == "api":
-                    return SimpleNamespace(returncode=0, stdout=json.dumps({"tag_name":"v0.1.3" if draft["draft"] else tag}), stderr="")
-                else:
-                    raise AssertionError(args)
-            with patch("ci_release.release_info", side_effect=lambda *a: dict(draft, html_url="https://release")), \
-                 patch("ci_release.gh", side_effect=fake_gh), \
-                 patch("ci_release.verify_bundle", side_effect=lambda *a: sequence.append(("verify","bundle"))), \
-                 patch("ci_release.remote_refs", return_value={f"refs/tags/{tag}":sha}):
-                ci_release.staged_publish(root, "r", tag, version, sha, root)
-            self.assertEqual(sequence, [("release","upload"),("release","download"),("verify","bundle"),
-                                        ("api","repos/r/releases/latest"),("release","edit"),("api","repos/r/releases/latest")])
+            for n in names:
+                (root / n).write_bytes(b"\x00\xff" + n.encode() + b"\r\n")
+            def mutation(path, *args):
+                self.assertEqual(path, root)
+                _, _, verb, target, *fields = args
+                if verb == "POST" and target == base:
+                    self.assertIn("draft=true", fields)
+                    self.assertIn("target_commitish=" + sha, fields)
+                    state["created"] += 1
+                    return dict(draft)
+                if verb == "POST" and target.startswith(endpoint + "?name="):
+                    n = target.split("=", 1)[1]
+                    file = Path(fields[fields.index("--input") + 1])
+                    self.assertEqual(file, root / n)
+                    self.assertIn("Content-Length: " + str(file.stat().st_size), fields)
+                    a = dict(id=100 + len(draft["assets"]), name=n, size=file.stat().st_size, state="uploaded")
+                    draft["assets"].append(a)
+                    return a
+                self.assertEqual((verb, target), ("PATCH", base + "/" + str(ident)))
+                self.assertEqual(set(fields), {"-F", "draft=false", "-f", "make_latest=true"})
+                self.assertTrue(state["verified"])
+                self.assertCountEqual(state["downloads"], names)
+                draft["draft"] = False
+                return dict(draft)
+            def read_id(path, *args, **kwargs):
+                self.assertEqual(args[0:2], ("api", base + "/" + str(ident)))
+                if state["first_read"]:
+                    state["first_read"] = False
+                    return response(code=1)
+                if state["lag"] and len(draft["assets"]) == 3:
+                    state["lag"] = False
+                    return response(dict(draft, assets=draft["assets"][:1]))
+                return response(draft)
+            def lookup(*args):
+                if draft["draft"]:
+                    return None  # would incorrectly cause an immediate failure on old code
+                if state["public_lag"]:
+                    state["public_lag"] = False
+                    return None
+                return dict(draft)
+            def binary(command, **kwargs):
+                self.assertEqual(command[:2], ["gh", "api"])
+                self.assertIn("Accept: application/octet-stream", command)
+                a = next(a for a in draft["assets"] if command[2] == base + "/assets/" + str(a["id"]))
+                kwargs["stdout"].write((root / a["name"]).read_bytes())
+                state["downloads"].append(a["name"])
+                return SimpleNamespace(returncode=0, stderr=b"")
+            def latest(path, *args, **kwargs):
+                self.assertEqual(args, ("api", base + "/latest"))
+                return response({"tag_name": "v0.1.4" if draft["draft"] else tag})
+            def verify(path, temp, v, r):
+                self.assertEqual((v, r), (version, repo))
+                for n in names:
+                    self.assertEqual((temp / n).read_bytes(), (root / n).read_bytes())
+                state["verified"] = True
+            with patch("ci_release.release_info", side_effect=lookup) as by_tag, \
+                 patch("release_draft.json_gh", side_effect=mutation), \
+                 patch("release_draft.gh", side_effect=read_id), \
+                 patch("release_draft.subprocess.run", side_effect=binary), \
+                 patch("ci_release.gh", side_effect=latest), \
+                 patch("ci_release.verify_bundle", side_effect=verify), \
+                 patch("ci_release.remote_refs", return_value={f"refs/tags/{tag}":sha}), \
+                 patch("release_draft.time.sleep"):
+                ci_release.staged_publish(root, repo, tag, version, sha, root)
+                self.assertEqual(by_tag.call_count, 3)  # initial discovery, delayed public read, public read
+            self.assertEqual(state["created"], 1)
             self.assertFalse(draft["draft"])
+
+    def test_draft_auth_denial_does_not_retry_or_recreate(self):
+        from types import SimpleNamespace
+        import release_draft
+        with patch("release_draft.gh", return_value=SimpleNamespace(returncode=1, stderr="HTTP 403")) as read, \
+             patch("release_draft.time.sleep") as sleep:
+            with self.assertRaisesRegex(ReleaseError, "HTTP 403"):
+                release_draft.read(Path("."), "r", 77, "v1.0.0")
+            read.assert_called_once()
+            sleep.assert_not_called()
+
+    def test_draft_identity_mismatch_and_id_replacement_fail_closed(self):
+        import release_draft
+        from types import SimpleNamespace
+        tag = "v1.0.0"
+        asset = dict(id=2,name="x",size=1,state="uploaded")
+        row = dict(id=77,tag_name=tag,draft=True,prerelease=False,assets=[asset])
+        for changed, pattern in [(dict(row, tag_name="v2.0.0"), "标签"),
+                                 (dict(row, id=78), "身份"), (row, "ID")]:
+            with self.subTest(changed=changed), patch("release_draft.gh", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(changed), stderr="")):
+                with self.assertRaisesRegex(ReleaseError, pattern):
+                    release_draft.read(Path("."), "r", 77, tag, {"x": dict(asset, id=1)})
+
+    def test_draft_create_mutation_is_not_replayed_on_uncertain_result(self):
+        with patch("ci_release.release_info", return_value=None), \
+             patch("release_draft.json_gh", side_effect=ReleaseError("network response lost")) as create:
+            with self.assertRaisesRegex(ReleaseError, "response lost"):
+                ci_release.staged_publish(Path("."), "r", "v1.0.0", "1.0.0", "sha", Path("."))
+            create.assert_called_once()
+
+    def test_draft_unknown_or_duplicate_assets_are_rejected(self):
+        import release_draft
+        a = dict(name="ok", id=1, size=5, state="uploaded")
+        for records in ([dict(a, name="unrelated")], [a, dict(a,id=2)], [dict(a, state="starter")]):
+            with self.subTest(records=records), self.assertRaises(ReleaseError):
+                release_draft.index_assets({"assets": records}, {"ok"})
 
     def test_ci_final_latest_or_asset_change_never_reports_success(self):
         from types import SimpleNamespace

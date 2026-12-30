@@ -11,6 +11,8 @@ import sys
 import tempfile
 import time
 
+import release_draft as drafts
+
 from release_common import (ReleaseError, asset_names, coherent_version, gh, git, release_info,
                             repo_name, remote_refs, tag_sha, verify_bundle)
 
@@ -38,10 +40,19 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").digest()
 
 
-def final_release(root, repo, tag, expected, draft_assets=None):
-    final = release_info(root, repo, tag)
-    if not final or final.get("draft") or final.get("prerelease") or final.get("tag_name") != tag:
-        raise ReleaseError("GitHub 未确认正式 Release")
+def final_release(root, repo, tag, expected, draft_assets=None, release_id=None):
+    # A by-tag public read can lag behind a successful PATCH by release ID.
+    for attempt in range(6):
+        final = release_info(root, repo, tag)
+        if final:
+            if final.get("tag_name") != tag or (release_id and drafts.object_id(final) != release_id):
+                raise ReleaseError("正式 Release 身份与已验证草稿不符")
+            if final.get("draft") is False and not final.get("prerelease"):
+                break
+        if attempt < 5:
+            time.sleep(3)
+    else:
+        raise ReleaseError("GitHub 尚未确认正式 Release；不会重复创建或公开")
     assets = final.get("assets", [])
     if {a["name"] for a in assets} != expected or any(a["state"] != "uploaded" or not a["size"] for a in assets):
         raise ReleaseError("正式 Release 资产不完整")
@@ -77,40 +88,30 @@ def staged_publish(root, repo, tag, version, sha, directory):
         print(f"{tag} already published and validated; no overwrite.")
         return
     if existing is None:
-        # Explicitly verify the tag and create a DRAFT, so partial upload cannot
-        # move releases/latest or expose an incomplete update to clients.
-        gh(root, "release", "create", tag, "--repo", repo, "--verify-tag",
-           "--target", sha, "--title", f"FileLane {version}", "--generate-notes", "--draft", show=True)
-        existing = release_info(root, repo, tag)
-    if not existing or not existing.get("draft"):
-        raise ReleaseError("无法创建/读取草稿，停止发布；检查 Actions contents:write 仓库权限")
-    already = {a["name"] for a in existing.get("assets", [])}
-    if not already.issubset(expected):
-        raise ReleaseError("同名草稿存在未知资源，不会覆盖")
-    # Retry must neither overwrite staged assets nor mix packages from two
-    # nondeterministic builds. If byte differences are detected, require the
-    # owner to explicitly review the existing unpublished draft.
+        existing = drafts.create(root, repo, tag, version, sha)
+    ident = drafts.object_id(existing)
+    drafts.checked(existing, tag, ident, True)
+    draft = drafts.read(root, repo, ident, tag)
+    print(f"Verified draft {tag}: release ID {ident}", flush=True)
+    assets = drafts.index_assets(draft, expected)
+    # No clobber: reuse an existing staged asset only if its actual bytes match.
     with tempfile.TemporaryDirectory(prefix="filelane-draft-check-") as temp:
-        for name in sorted(already):
-            gh(root, "release", "download", tag, "--repo", repo,
-               "--pattern", name, "--dir", temp)
-            if digest(Path(temp) / name) != digest(directory / name):
-                raise ReleaseError(f"同名未发布草稿内已有不同的 {name}，停止；请审阅草稿后再恢复，脚本不会覆盖")
-    missing = sorted(expected - already)
-    if missing:
-        gh(root, "release", "upload", tag, *(str(directory / name) for name in missing),
-           "--repo", repo, show=True)
-    draft = release_info(root, repo, tag)
-    if not draft or not draft.get("draft") or {a["name"] for a in draft["assets"]} != expected or any(
-        a["state"] != "uploaded" or not a["size"] for a in draft["assets"]
-    ):
-        raise ReleaseError("上传后草稿资源检查失败，仍未公开")
-    # Download and validate what the server actually holds BEFORE making it
-    # public. No --clobber at any step.
+        for name, asset in assets.items():
+            saved = Path(temp) / name
+            drafts.download(root, repo, asset, saved)
+            if digest(saved) != digest(directory / name):
+                raise ReleaseError(f"同名未发布草稿内已有不同的 {name}，停止；不会覆盖")
+    for name in sorted(expected - assets.keys()):
+        assets[name] = drafts.upload(root, repo, ident, draft, directory / name)
+    # read() pins the IDs returned by uploads and waits for the draft resource
+    # to expose the complete asset set. Download each asset by that exact ID.
+    draft = drafts.read(root, repo, ident, tag, assets)
+    validated = drafts.index_assets(draft, expected)
     with tempfile.TemporaryDirectory(prefix="filelane-staged-check-") as temp:
-        gh(root, "release", "download", tag, "--repo", repo, "--dir", temp)
-        for name in expected:
-            if digest(Path(temp) / name) != digest(directory / name):
+        for name, asset in validated.items():
+            saved = Path(temp) / name
+            drafts.download(root, repo, asset, saved)
+            if digest(saved) != digest(directory / name):
                 raise ReleaseError("远端草稿资源与本次签名产物不相同，停止正式发布")
         verify_bundle(root, Path(temp), version, repo)
     if tag_sha(remote_refs(root), tag) != sha:
@@ -124,8 +125,9 @@ def staged_publish(root, repo, tag, version, sha, directory):
             raise ReleaseError(f"{current} 已是更新的正式版本，拒绝将旧构建 {tag} 设为 latest")
     elif "HTTP 404" not in latest.stderr:
         raise ReleaseError("无法确认当前正式版本，未公开草稿")
-    gh(root, "release", "edit", tag, "--repo", repo, "--draft=false", "--latest", show=True)
-    final = final_release(root, repo, tag, expected, draft["assets"])
+    before_publish = drafts.read(root, repo, ident, tag, validated)
+    drafts.publish(root, repo, ident, tag)
+    final = final_release(root, repo, tag, expected, before_publish["assets"], ident)
     print(f"Verified published GitHub Release: {final['html_url']}")
 
 
