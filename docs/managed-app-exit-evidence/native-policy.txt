@@ -1,0 +1,9 @@
+
+running 5 tests
+test core::managed_apps::lifecycle::tests::exit_policy_defaults_and_persists_without_replacing_other_config ... ok
+test core::managed_apps::lifecycle::tests::lifecycle_categories_are_declared_by_integration ... ok
+test core::managed_apps::lifecycle::tests::no_policy_for_independent_software_engine_driver_or_unknown_app ... ok
+test core::managed_apps::lifecycle::tests::skip_installation_and_other_maintenance_entries ... ok
+test core::managed_apps::lifecycle::tests::temporary_app_manager_policy_bridge ... ignored, isolated UI acceptance bridge (not actual applications/settings)
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 214 filtered out; finished in 0.03s

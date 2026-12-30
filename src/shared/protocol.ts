@@ -942,6 +942,11 @@ export interface ManagedAppStatus {
   downloaded?: ManagedDownloadedAsset | null;
   hasUpdate: boolean;
   launchable: boolean;
+  /** A normal close request only for directly managed GUI instances of this session. */
+  closeOnExit: boolean;
+  /** Backend-owned lifecycle classification, separate from the catalog category. */
+  lifecycleKind: 'collaborative' | 'independent' | 'internal';
+  closeOnExitSupported: boolean;
   minimumVersion: string | null;
   versionOk: boolean;
   error: string | null;
@@ -977,6 +982,7 @@ export interface ManagedAppsRequest {
     | 'revealDownload'
     | 'install'
     | 'launch'
+    | 'setCloseOnExit'
     | 'pickCustomPath'
     | 'setCustomPath'
     | 'clearCustomPath'
@@ -990,6 +996,7 @@ export interface ManagedAppsRequest {
     | 'resolveGithubUrl'
     | 'addFromGithubUrl';
   appId?: string;
+  closeOnExit?: boolean;
   mirrorPrefix?: string;
   storageDir?: string;
   customPath?: string;

@@ -258,6 +258,7 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
+            crate::core::managed_apps::close_managed_launches_on_exit();
             crate::core::shell_menu::flush_clipboard_on_exit();
             if let Some(kernel) = app_handle.try_state::<Arc<BackendKernel>>() {
                 let k = Arc::clone(kernel.inner());

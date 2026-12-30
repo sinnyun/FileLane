@@ -1,0 +1,47 @@
+
+running 1 test
+test core::managed_apps::lifecycle::win::tests::private_desktop_normal_close_is_owned_opt_in_and_nonblocking ...
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+
+running 1 test
+test core::managed_apps::lifecycle::win::tests::private_desktop_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 0.03s
+
+
+running 1 test
+test core::managed_apps::lifecycle::win::tests::private_desktop_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 0.81s
+
+test core::managed_apps::lifecycle::win::tests::private_desktop_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 8.03s
+
+test core::managed_apps::lifecycle::win::tests::private_desktop_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 8.03s
+
+test core::managed_apps::lifecycle::win::tests::private_desktop_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 8.03s
+
+test core::managed_apps::lifecycle::win::tests::private_desktop_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 8.01s
+
+test core::managed_apps::lifecycle::win::tests::private_desktop_child ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 8.02s
+
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 9.04s

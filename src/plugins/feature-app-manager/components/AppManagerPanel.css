@@ -691,3 +691,49 @@
 .fl-am-release p {
   margin: 0;
 }
+
+/* This policy belongs to the application's own catalog card, not installer actions. */
+.fl-am-exit-policy-note {
+  margin: 0;
+  padding: 7px 10px;
+  border-inline-start: 2px solid var(--fl-border);
+  color: var(--fl-text-muted, var(--fl-muted));
+  line-height: 1.5;
+  font-size: 12px;
+}
+.fl-am-exit-policy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 12px;
+  min-width: 0;
+  color: var(--fl-text);
+  font-size: 12px;
+}
+.fl-am-exit-switch {
+  display: inline-flex;
+  min-height: 28px;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+}
+.fl-am-exit-switch:has(input:disabled) { cursor: default; }
+.fl-am-exit-switch input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--fl-accent);
+  flex: none;
+}
+.fl-am-exit-switch input:focus-visible {
+  outline: 2px solid var(--fl-accent);
+  outline-offset: 3px;
+}
+.fl-am-exit-policy small {
+  color: var(--fl-text-muted, var(--fl-muted));
+  line-height: 1.4;
+}
+.fl-am-exit-policy.is-unavailable {
+  color: var(--fl-text-muted, var(--fl-muted));
+  padding-block: 5px;
+}

@@ -167,11 +167,13 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
     };
   }, []);
 
-  const applySnapshot = useCallback((next: ManagedAppsSnapshot, keepReleases = false) => {
+  const applySnapshot = useCallback((next: ManagedAppsSnapshot, keepReleases = false, keepSettingsDraft = false) => {
     if (!mountedRef.current) return;
     setSnapshot((prev) => mergeReleaseFields(prev, next, keepReleases));
-    setStorageDraft(next.settings.storageDir ?? '');
-    setMirrorDraft(next.settings.mirrorPrefix ?? '');
+    if (!keepSettingsDraft) {
+      setStorageDraft(next.settings.storageDir ?? '');
+      setMirrorDraft(next.settings.mirrorPrefix ?? '');
+    }
   }, []);
 
   const refreshMounts = useCallback(async () => {
@@ -212,7 +214,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
       key: string,
       title: string,
       request: ManagedAppsRequest,
-      options?: { listenProgress?: boolean; keepReleases?: boolean },
+      options?: { listenProgress?: boolean; keepReleases?: boolean; keepSettingsDraft?: boolean },
     ) => {
       if (busyKey) return;
       const listenProgress = options?.listenProgress ?? false;
@@ -236,7 +238,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
 
       try {
         const next = await service.manage(request);
-        applySnapshot(next, keepReleases);
+        applySnapshot(next, keepReleases, options?.keepSettingsDraft);
         if (mountedRef.current && next.message && !next.cancelled) {
           setStatusMessage(next.message);
         }
@@ -260,6 +262,21 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
     },
     [applySnapshot, busyKey, ctx, service],
   );
+
+  const handleCloseOnExit = useCallback(async (appId: string, name: string, closeOnExit: boolean) => {
+    if (busyKey || loading) return;
+    const next = await runAction('close-policy-' + appId, '保存退出策略', {
+      action: 'setCloseOnExit', appId, closeOnExit,
+    }, { keepSettingsDraft: true });
+    if (!mountedRef.current || !next || next.cancelled) return;
+    const saved = next.apps.find(item => item.spec.id === appId);
+    if (saved?.lifecycleKind !== 'collaborative' || !saved.closeOnExitSupported || saved.closeOnExit !== closeOnExit) {
+      setStatusMessage('');
+      setError(`${name} 的退出策略未保存，已显示实际状态，请刷新或重试。`);
+      return;
+    }
+    setStatusMessage(`${name} 已保存退出策略：${closeOnExit ? '请求正常关闭' : '继续独立运行'}`);
+  }, [busyKey, loading, runAction]);
 
   const queryReleases = useCallback(async (id: string, tag?: string) => {
     setPickerAppId(id);
@@ -676,6 +693,9 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
               </div>
             </div>
 
+            {page === 'catalog' && <p className="fl-am-exit-policy-note">
+              普通独立软件（含自定义软件）仅由 FileLane 下载、安装和启动，不管理其退出。只有协作工具可选择「随 FileLane 退出」（默认关闭、独立启动）；开启后仅新受管启动的实例纳入联动，已受管实例可随时关闭此项取消本次退出联动。正常退出仅请求关闭受管窗口，不会强制结束或主动关闭此前独立打开的软件。内部引擎沿用自身生命周期。
+            </p>}
             <div
               className="fl-am-filters"
               role="tablist"
@@ -744,7 +764,7 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                           <div className="fl-am-card-title">
                             <strong>{spec.name}</strong>
                             <span className="fl-am-tag">{CATEGORY_LABELS[spec.category]}</span>
-                            {spec.builtin && <span className="fl-am-tag">核心集成</span>}
+                            {spec.builtin && item.lifecycleKind !== 'independent' && <span className="fl-am-tag">核心集成</span>}
                             {item.minimumVersion && (
                               <span className="fl-am-tag">≥ {item.minimumVersion}</span>
                             )}
@@ -766,6 +786,34 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                           <span className="fl-am-error-note">检测提示：{item.error}</span>
                         )}
                       </div>
+
+                      {page === 'catalog' && (item.lifecycleKind === 'collaborative' && item.closeOnExitSupported ? (
+                        <div className="fl-am-exit-policy">
+                          <span className="fl-am-tag">协作工具</span>
+                          <label className="fl-am-exit-switch" title="开启后下次启动才纳入联动；关闭此项可取消本次已受管实例的退出联动">
+                            <input type="checkbox" role="switch" checked={item.closeOnExit === true}
+                              disabled={isBusy} aria-label={spec.name + ' 随 FileLane 退出'}
+                              aria-describedby={'fl-am-exit-state-' + spec.id}
+                              onChange={event => void handleCloseOnExit(spec.id, spec.name, event.currentTarget.checked)} />
+                            <span>随 FileLane 退出</span>
+                          </label>
+                          <small id={'fl-am-exit-state-' + spec.id}>
+                            {busyKey === 'close-policy-' + spec.id
+                              ? '保存中…'
+                              : item.closeOnExit === true ? '下次受管启动 · 正常退出时请求关闭窗口' : '独立启动 · 不联动退出'}
+                          </small>
+                        </div>
+                      ) : (
+                        <div className="fl-am-exit-policy is-unavailable">
+                          <small>{item.lifecycleKind === 'independent'
+                            ? '独立软件 · 独立启动，关闭 FileLane 不影响'
+                            : item.lifecycleKind === 'internal'
+                              ? '内部工具 · 按 FileLane 内部生命周期管理'
+                              : item.lifecycleKind === 'collaborative'
+                                ? '协作工具 · 当前环境不支持联动退出'
+                                : '暂未取得生命周期分类，关闭 FileLane 不管理此程序'}</small>
+                        </div>
+                      ))}
 
                       <div className="fl-am-actions">
                         {item.installed && item.launchable && (

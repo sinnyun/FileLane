@@ -42,6 +42,9 @@ function makeSnapshot(overrides?: Partial<ManagedAppsSnapshot>): ManagedAppsSnap
         latestReleaseUrl: null,
         hasUpdate: false,
         launchable: true,
+        closeOnExit: false,
+        closeOnExitSupported: false,
+        lifecycleKind: 'internal',
         minimumVersion: '65.11',
         versionOk: true,
         error: null,
@@ -73,6 +76,9 @@ function makeSnapshot(overrides?: Partial<ManagedAppsSnapshot>): ManagedAppsSnap
         latestReleaseUrl: null,
         hasUpdate: true,
         launchable: true,
+        closeOnExit: false,
+        closeOnExitSupported: true,
+        lifecycleKind: 'collaborative',
         minimumVersion: null,
         versionOk: true,
         error: null,
@@ -104,6 +110,9 @@ function makeSnapshot(overrides?: Partial<ManagedAppsSnapshot>): ManagedAppsSnap
         latestReleaseUrl: null,
         hasUpdate: false,
         launchable: false,
+        closeOnExit: false,
+        closeOnExitSupported: false,
+        lifecycleKind: 'independent',
         minimumVersion: null,
         versionOk: false,
         error: null,
@@ -226,6 +235,9 @@ describe('feature-app-manager plugin', () => {
                 latestReleaseUrl: null,
                 hasUpdate: false,
                 launchable: false,
+                closeOnExit: false,
+                closeOnExitSupported: false,
+                lifecycleKind: 'independent',
                 minimumVersion: null,
                 versionOk: false,
                 error: null,
@@ -415,6 +427,72 @@ describe('feature-app-manager plugin', () => {
     });
   });
 
+  it('saves only a collaboration tool exit policy, hides independent switches, and reflects authoritative readback', async () => {
+    const kernel = createKernel(true);
+    kernel.registerPlugin(featureAppManagerPlugin);
+    await kernel.enablePlugin(featureAppManagerPlugin.manifest.id);
+    let base = makeSnapshot();
+    let reject = false;
+    let staleResponse = false;
+    const calls: ManagedAppsRequest[] = [];
+    const invoke = vi.spyOn(kernel.bridge, 'invoke').mockImplementation(async (cmd, payload) => {
+      if (cmd === IPC_COMMANDS.LIBRARY_TOOLS) return { activeMounts: [] };
+      if (cmd !== IPC_COMMANDS.APPS_MANAGE) throw new Error('Unexpected command');
+      const req = payload as ManagedAppsRequest;
+      calls.push(req);
+      if (req.action === 'setCloseOnExit') {
+        if (reject) throw new Error('退出策略写入失败');
+        if (!staleResponse) {
+          base = { ...base, apps: base.apps.map(app => app.spec.id === req.appId
+            ? { ...app, closeOnExit: !!req.closeOnExit } : app) };
+        }
+      }
+      return base;
+    });
+    const view = render(<AppManagerPanel ctx={kernel.ctx} />);
+    const trace = await screen.findByRole('switch', { name: 'TraceDraw 随 FileLane 退出' });
+    const argus = screen.getByText('Argus').closest('article')!;
+    expect(trace).not.toBeChecked();
+    expect(within(argus).queryByRole('switch')).toBeNull();
+    expect(within(argus).getByText('独立软件 · 独立启动，关闭 FileLane 不影响')).toBeVisible();
+    // The CLI remains launchable for legacy workflows but must not claim a close strategy.
+    const cli = screen.getByText('zpaqfranz').closest('article')!;
+    expect(within(cli).queryByRole('switch')).toBeNull();
+    expect(within(cli).getByText('内部工具 · 按 FileLane 内部生命周期管理')).toBeVisible();
+    expect(screen.getByText(/不会强制结束/)).toBeVisible();
+    expect(screen.getByText(/含自定义软件/)).toBeVisible();
+    expect(screen.getByText(/已受管实例可随时关闭此项取消本次退出联动/)).toBeVisible();
+    expect(trace).toHaveAccessibleDescription('独立启动 · 不联动退出');
+    fireEvent.click(trace);
+    expect(await screen.findByText('TraceDraw 已保存退出策略：请求正常关闭')).toBeVisible();
+    expect(trace).toBeChecked();
+    expect(trace).toHaveAccessibleDescription('下次受管启动 · 正常退出时请求关闭窗口');
+    expect(within(argus).queryByRole('switch')).toBeNull();
+    expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, { action: 'setCloseOnExit', appId: 'tracedraw', closeOnExit: true });
+    // Reopen the settings panel: the new snapshot is the authority, not local UI state.
+    view.unmount();
+    render(<AppManagerPanel ctx={kernel.ctx} />);
+    const traceReadback = await screen.findByRole('switch', { name: 'TraceDraw 随 FileLane 退出' });
+    expect(traceReadback).toBeChecked();
+    expect(screen.queryByRole('switch', { name: 'Argus 随 FileLane 退出' })).toBeNull();
+    reject = true;
+    fireEvent.click(traceReadback);
+    expect(await screen.findByRole('alert')).toHaveTextContent('退出策略写入失败');
+    expect(traceReadback).toBeChecked();
+    expect(screen.queryByRole('switch', { name: 'Argus 随 FileLane 退出' })).toBeNull();
+    reject = false;
+    staleResponse = true;
+    fireEvent.click(traceReadback);
+    expect(await screen.findByRole('alert')).toHaveTextContent('TraceDraw 的退出策略未保存');
+    expect(traceReadback).toBeChecked();
+    staleResponse = false;
+    fireEvent.click(traceReadback);
+    expect(await screen.findByText('TraceDraw 已保存退出策略：继续独立运行')).toBeVisible();
+    expect(traceReadback).not.toBeChecked();
+    expect(calls.filter(req => req.action === 'setCloseOnExit').every(req => req.appId === 'tracedraw')).toBe(true);
+    expect(base.apps.find(app => app.spec.id === 'argus')?.closeOnExit).toBe(false);
+  });
+
   it('offers Windows uninstall settings only for detected system apps, never runs uninstall', async () => {
     const kernel = createKernel(true);
     kernel.registerPlugin(featureAppManagerPlugin);
@@ -425,7 +503,7 @@ describe('feature-app-manager plugin', () => {
       spec: {
         ...base.apps[2].spec, id: 'winfsp', name: 'WinFsp', integrationKind: 'winfsp',
       },
-      installed: true, source: 'system', path: 'C:/WinFsp/bin/winfsp-x64.dll', versionOk: true,
+      installed: true, source: 'system', path: 'C:/WinFsp/bin/winfsp-x64.dll', versionOk: true, closeOnExitSupported: false, lifecycleKind: 'internal',
     });
     const invoke = vi.spyOn(kernel.bridge, 'invoke').mockImplementation(async (cmd, payload) => {
       if (cmd === IPC_COMMANDS.LIBRARY_TOOLS) return { activeMounts: [] };

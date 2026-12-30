@@ -1,0 +1,51 @@
+{
+  "sourceSHA256": "9ce4e12b53a9c2fbca4edf2c3399404de6410b76e6c612d89d1a0e8f1ac3efca",
+  "collaborativeSourceSHA256": "0119c02927af2fbdd350b11d1379954b1bc82cbf32588685fd96c8abcfaab50d",
+  "checks": [
+    {
+      "step": "production independent and opt-in collaborative helpers escape actual synthetic KILL_ON_JOB_CLOSE job and recursive process tree",
+      "jobMembership": {
+        "devParent": true,
+        "filelane": true,
+        "directSpawn": true,
+        "ordinary": false,
+        "collaborative-off": false,
+        "collaborative-on": false
+      },
+      "pids": {
+        "devParent": 5820,
+        "filelane": 56364,
+        "directSpawn": 59764,
+        "ordinary": 3344,
+        "collaborative-off": 22380,
+        "collaborative-on": 58856
+      },
+      "parentPids": {
+        "filelane": 5820,
+        "attached": 56364,
+        "ordinary": 14300,
+        "collaborative-off": 14300,
+        "collaborative-on": 14300
+      },
+      "verifiedOwnedPid": 58856
+    },
+    {
+      "step": "when synthetic dev root and FileLane terminate forcibly, direct spawn dies but all three detached applications continue",
+      "heartbeatsBefore": {
+        "ordinary": 1,
+        "collaborative-off": 1,
+        "collaborative-on": 1
+      },
+      "heartbeatsAfter": {
+        "ordinary": 3,
+        "collaborative-off": 2,
+        "collaborative-on": 2
+      },
+      "allIndependentAlive": true
+    },
+    {
+      "step": "all independently launched synthetic apps exited voluntarily via test-owned marker; no force kill or real app operated"
+    }
+  ],
+  "error": null
+}

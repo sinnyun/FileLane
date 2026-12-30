@@ -15,6 +15,10 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 
+// One config transaction at a time: a concurrent app installation, settings
+// change, or bridge update must not overwrite a just-saved exit policy.
+static CONFIG_UPDATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub type ToolResult<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 pub const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
@@ -70,12 +74,21 @@ pub fn update_tools_config_at<F>(path: &Path, mutate: F) -> ToolResult<Map<Strin
 where
     F: FnOnce(&mut Map<String, Value>),
 {
+    try_update_tools_config_at(path, |map| { mutate(map); Ok(()) })
+}
+
+/// Fallible config transaction: on validation failure no new file is published.
+pub(crate) fn try_update_tools_config_at<F>(path: &Path, mutate: F) -> ToolResult<Map<String, Value>>
+where
+    F: FnOnce(&mut Map<String, Value>) -> ToolResult<()>,
+{
+    let _transaction = CONFIG_UPDATE_LOCK.lock().map_err(|_| "工具配置事务不可用")?;
+    let mut map = read_tools_config_at(path);
+    mutate(&mut map)?;
     let dir = path
         .parent()
         .ok_or_else(|| "工具配置文件缺少父目录".to_string())?;
     fs::create_dir_all(dir)?;
-    let mut map = read_tools_config_at(path);
-    mutate(&mut map);
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer_pretty(&mut tmp, &Value::Object(map.clone()))?;
     tmp.flush()?;

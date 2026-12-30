@@ -1,0 +1,85 @@
+{
+  "checks": [
+    {
+      "check": "registration boundary: explicit collaborative opt-in only; ordinary/default-off use independent launch; installer, QuickLook and internal background never register",
+      "sites": [
+        [
+          "src-tauri/src/core/managed_apps.rs",
+          1
+        ]
+      ]
+    },
+    {
+      "check": "native policy defaults: all false, ordinary legacy opt-in ignored; three explicit lifecycle kinds",
+      "defaults": {
+        "tracedraw": false,
+        "argus": false,
+        "zed": false,
+        "zpaqfranz": false,
+        "winfsp": false
+      }
+    },
+    {
+      "check": "settings distinguish collaboration, independent and internal tools; only TraceDraw has a default-off switch"
+    },
+    {
+      "check": "collaborative app opt-in persisted; disabled during saving; no ordinary app setting or launch called",
+      "mutations": [
+        {
+          "action": "setCloseOnExit",
+          "appId": "tracedraw",
+          "closeOnExit": true
+        }
+      ]
+    },
+    {
+      "check": "failed write explicitly shown, switch reflects actual persisted state"
+    },
+    {
+      "check": "unsupported/unknown IDs rejected by actual backend; non-policy config keys preserved; no actual user app/installer launched"
+    },
+    {
+      "check": "compiled synthetic native test",
+      "case": "policy",
+      "summary": "test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 214 filtered out; finished in 0.03s"
+    },
+    {
+      "check": "compiled synthetic native test",
+      "case": "private-window",
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 218 filtered out; finished in 9.04s"
+    }
+  ],
+  "bridgeActions": [
+    {
+      "action": "status"
+    },
+    {
+      "action": "status"
+    },
+    {
+      "action": "setCloseOnExit",
+      "appId": "tracedraw",
+      "closeOnExit": true
+    },
+    {
+      "action": "status"
+    },
+    {
+      "action": "status"
+    },
+    {
+      "action": "setCloseOnExit",
+      "appId": "tracedraw",
+      "closeOnExit": false
+    },
+    {
+      "action": "setCloseOnExit",
+      "appId": "tracedraw",
+      "closeOnExit": false
+    },
+    {
+      "action": "status"
+    }
+  ],
+  "error": null
+}

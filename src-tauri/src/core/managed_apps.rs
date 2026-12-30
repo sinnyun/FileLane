@@ -9,6 +9,12 @@ mod installed;
 mod github_release;
 mod github_package;
 mod github_web;
+mod lifecycle;
+mod independent_launch;
+#[cfg(windows)]
+mod collaborative_launch;
+pub(crate) use lifecycle::close_managed_launches_on_exit;
+pub use lifecycle::LifecycleKind;
 use github_release::{ReleaseAsset, ReleaseSelection};
 use github_package::DownloadedPackage;
 
@@ -131,6 +137,7 @@ pub struct AppInstallOverride {
     pub downloaded: Option<DownloadedPackage>,
     pub portable_entry: Option<String>,
     pub launch_args: Option<Vec<String>>,
+    pub close_on_exit: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -148,6 +155,9 @@ pub struct ManagedAppStatus {
     pub latest_release_url: Option<String>,
     pub has_update: bool,
     pub launchable: bool,
+    pub lifecycle_kind: LifecycleKind,
+    pub close_on_exit: bool,
+    pub close_on_exit_supported: bool,
     pub minimum_version: Option<String>,
     pub version_ok: bool,
     pub error: Option<String>,
@@ -190,6 +200,7 @@ pub struct ManagedAppsRequest {
     pub release_tag: Option<String>,
     pub asset_id: Option<u64>,
     pub app: Option<ManagedAppSpec>,
+    pub close_on_exit: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -1016,8 +1027,12 @@ fn detect_app_status(
         _ => false,
     };
 
+    let close_on_exit_supported = lifecycle::supports_policy(spec);
     ManagedAppStatus {
         spec: spec.clone(),
+        lifecycle_kind: lifecycle::lifecycle_kind(spec),
+        close_on_exit_supported,
+        close_on_exit: lifecycle::configured_policy(config, spec),
         installed,
         source,
         path,
@@ -1984,6 +1999,22 @@ pub async fn handle_apps_manage(
             to_value(snap)
         }
 
+        "setCloseOnExit" => {
+            let app_id = req.app_id.ok_or("缺少 appId")?;
+            let enabled = req.close_on_exit.ok_or("缺少 closeOnExit 设置")?;
+            let config_path = managed_tools::tools_config_path()?;
+            lifecycle::set_close_on_exit_at(&config_path, &app_id, enabled)?;
+            let message = if enabled {
+                "已保存：下一次可验证协作启动将纳入正常联动退出；已独立启动的窗口不追溯"
+            } else {
+                "已保存：FileLane 退出时保持应用独立运行"
+            };
+            let snap = tokio::task::spawn_blocking(move || {
+                build_snapshot(&empty_releases, Some(message.into()))
+            }).await.map_err(|e| e.to_string())?;
+            to_value(snap)
+        }
+
         "launch" => {
             let app_id = req.app_id.ok_or_else(|| "缺少 appId".to_string())?;
             let config = managed_tools::read_tools_config();
@@ -2001,14 +2032,28 @@ pub async fn handle_apps_manage(
                 .get(&app_id)
                 .and_then(|o| o.launch_args.clone())
                 .unwrap_or_else(|| spec.launch_args.clone());
-            let mut cmd = Command::new(&exe);
-            cmd.args(args);
-            if let Some(parent) = exe.parent() {
-                cmd.current_dir(parent);
-            }
-            cmd.spawn()
-                .map_err(|e| format!("启动 {} 失败：{e}", spec.name))?;
-            let msg = format!("已启动 {}", spec.name);
+            // Ordinary and default collaborative apps must start outside the
+            // FileLane / Tauri dev process tree. Only explicit collaborative
+            // opt-in may retain a handle from a verified independent launch.
+            let link_exit = lifecycle::configured_policy(&config, &spec);
+            let msg = tokio::task::spawn_blocking(move || {
+                #[cfg(windows)]
+                if link_exit && lifecycle::managed_entry_allowed(&spec, &exe) {
+                    let (process, pid) = collaborative_launch::launch_owned(&exe, &args)
+                        .map_err(|e| format!("无法安全启动协作工具 {}：{e}。可关闭联动设置后独立启动", spec.name))?;
+                    if lifecycle::record_verified_launch(&spec, &exe, process, pid) {
+                        return Ok(format!("已独立启动 {}（本次支持正常联动退出）",spec.name));
+                    }
+                    return Ok(format!("已独立启动 {}，本次未能登记联动退出",spec.name));
+                }
+                independent_launch::launch(&exe, &args)
+                    .map_err(|e| format!("启动 {} 失败：{e}",spec.name))?;
+                if link_exit {
+                    Ok::<_,String>(format!("已独立启动 {}（本次不是可管理的协作桌面入口，不纳入联动退出）",spec.name))
+                } else {
+                    Ok::<_,String>(format!("已独立启动 {}",spec.name))
+                }
+            }).await.map_err(|e|e.to_string())??;
             let snap =
                 tokio::task::spawn_blocking(move || build_snapshot(&empty_releases, Some(msg)))
                     .await
