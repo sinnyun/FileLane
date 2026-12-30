@@ -266,6 +266,10 @@ impl Plugin for TraceDrawBridgePlugin {
             }
         });
 
+        let dispose_preview = bridge.register_typed(commands::TRACEDRAW_PREVIEW_LAYOUT, {
+            move |req: batch::BatchGenerateRequest| async move { batch::preview_layout(req).await }
+        });
+
         let dispose_batch = bridge.register_typed(commands::TRACEDRAW_BATCH_GENERATE, {
             let events = Arc::clone(&events);
             let manager = Arc::clone(&manager);
@@ -284,6 +288,7 @@ impl Plugin for TraceDrawBridgePlugin {
                 dispose_inspect();
                 dispose_run();
                 dispose_export();
+                dispose_preview();
                 dispose_batch();
                 if let Ok(handle) = tokio::runtime::Handle::try_current() {
                     handle.spawn(async move {

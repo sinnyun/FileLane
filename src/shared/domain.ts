@@ -238,6 +238,22 @@ export interface ProjectIntelligenceConfig {
   plannedMaterials?: string[];
 }
 
+export function createEmptyIntelligenceConfig(): ProjectIntelligenceConfig {
+  return {
+    version: 1,
+    folderRules: [],
+    overrides: {
+      confirmedEdges: [],
+      rejectedEdges: [],
+      materialAliases: {},
+      fileMaterials: {},
+      ignoredMaterials: [],
+      dismissedBranches: [],
+    },
+    deliveries: [],
+  };
+}
+
 export interface AnalyzedFile {
   id: string;
   relPath: string;

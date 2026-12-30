@@ -1,9 +1,6 @@
-import { FileTextIcon, PuzzleIcon } from '@shared/icons';
+import { FileTextIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
-import {
-  ReviewDeckPanel,
-  ReviewDeckToolbarButton,
-} from './components/ReviewDeckPanel';
+import { ReviewDeckPanel } from './components/ReviewDeckPanel';
 import { reviewDeckManifest } from './manifest';
 import type { ReviewDeckService } from './types';
 
@@ -47,23 +44,13 @@ export const featureReviewDeckPlugin: FrontendPluginDefinition = {
 
     ctx.effect(() =>
       ctx.ui.registerWorkspaceContribution({
-        id: 'review-deck.toolbar',
-        icon: FileTextIcon, groupIcon: PuzzleIcon,
-        region: 'toolbar',
-        workspaces: ['project'],
-        group: '工作室工具',
+        id: 'review-deck.tab',
+        icon: FileTextIcon,
+        label: '审阅合 PDF',
+        region: 'studio-tab',
+        workspaces: ['studio'],
         order: 37,
-        component: ({ ctx: innerCtx }) => ReviewDeckToolbarButton({ ctx: innerCtx }),
-      }),
-    );
-
-    ctx.effect(() =>
-      ctx.ui.registerWorkspaceContribution({
-        id: 'review-deck.panel',
-        region: 'dialog',
-        workspaces: ['project'],
-        order: 37,
-        component: ({ ctx: innerCtx }) => ReviewDeckPanel({ ctx: innerCtx }),
+        component: ({ ctx: innerCtx }) => ReviewDeckPanel({ ctx: innerCtx, embedded: true }),
       }),
     );
   },

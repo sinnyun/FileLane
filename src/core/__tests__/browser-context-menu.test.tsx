@@ -142,6 +142,7 @@ describe('BrowserContextMenu (app panel + seamless native shell menu)', () => {
     // App panel appears immediately even before native shell menu resolves
     expect(screen.getByTestId('browser-context-menu')).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /默认程序打开/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '复制创建分支' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /快速预览/ })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /复制到对侧栏/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '剪切' })).toBeInTheDocument();

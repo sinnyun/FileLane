@@ -36,7 +36,7 @@ export function EmbeddedWorkspace({ children }: { children: ReactNode }) {
   return <Scope.Provider value={null}>{children}</Scope.Provider>;
 }
 
-export function WorkspaceOutlet({ region, getSelectedPaths }: { region: WorkspaceContribution['region']; getSelectedPaths?: () => string[] }) {
+export function WorkspaceOutlet({ region, getSelectedPaths }: { region: Exclude<WorkspaceContribution['region'], 'studio-tab'>; getSelectedPaths?: () => string[] }) {
   const scope = useContext(Scope);
   return scope && <Contributions {...scope} region={region} getSelectedPaths={getSelectedPaths} />;
 }

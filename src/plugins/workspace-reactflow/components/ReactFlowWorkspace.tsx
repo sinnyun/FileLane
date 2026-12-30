@@ -101,6 +101,7 @@ import {
   type RenderOverlays,
 } from './workspaceHelpers';
 import { folderFitTarget } from './folderBlankDrag';
+import { FolderPlacementLayer } from './FolderPlacementLayer';
 import { useOpenFolderInBrowser } from '@core/browser-workspace';
 import { FolderBrowserOverlay } from './FolderBrowserOverlay';
 import { isFocusedFolderCurrent, type FocusedFolderRequest } from '../logic/folderBrowserFocus';
@@ -1566,6 +1567,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
           </ReactFlow>
         </WorkspaceActionsContext.Provider>
         </NoteOverviewContext.Provider>
+        <FolderPlacementLayer ctx={ctx} screenToFlowPosition={screenToFlowPosition} />
         {state.items.size === 0 ? (
           <div
             className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6"

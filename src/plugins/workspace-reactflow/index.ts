@@ -1,6 +1,7 @@
 import { LinkIcon, NetworkIcon, EyeIcon, ArchiveIcon } from '@shared/icons';
 import { ProjectCanvasCommandHost } from '@core/shell/ProjectCanvasCommands';
 import {isSystemQuickLookItem,openQuickLook,openSystemQuickLook} from '@core/services/quickLook';
+import { getFolderPlacementService } from '@core/services/folderPlacement.service';
 import { createElement } from 'react';
 import { EdgeAppearanceToolbar } from './components/EdgeAppearanceToolbar';
 import { closeOpenFolderDisplay, hasOpenFolderDisplay } from './components/folderDisplayDisclosure';
@@ -17,6 +18,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
     tasks: { required: true },
     ui: { required: true },
     floatingPanels: { required: true },
+    folderPlacement: { required: false },
     workspace: { required: true },
     projectIntelligence: { required: false },
     folderContainer: { required: false },
@@ -57,6 +59,13 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
         label: '关闭文件夹排列与显示',
         matches: event => event.key === 'Escape' && !event.repeat && hasOpenFolderDisplay(),
         execute: closeOpenFolderDisplay,
+      });
+
+      const disposeFolderPlacementEscape = ctx.ui.registerCommand({
+        id: 'reactflow.folder-placement-escape',
+        label: '取消文件夹放置',
+        matches: event => event.key === 'Escape' && !event.repeat && Boolean(getFolderPlacementService(ctx)?.getPending()),
+        execute: () => getFolderPlacementService(ctx)?.cancel(),
       });
 
       const disposeQuickLook = ctx.ui.registerContextMenuItem({
@@ -105,6 +114,7 @@ export const workspaceReactFlowPlugin: FrontendPluginDefinition = {
 
       return () => {
         disposeExpandArchive();
+        disposeFolderPlacementEscape();
         disposeFolderDisplayEscape();
         disposeQuickLook();
         disposeInternalLook();

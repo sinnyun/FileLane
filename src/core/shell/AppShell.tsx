@@ -22,6 +22,7 @@ import {
 import type { CanvasItem, WorkspaceDocument } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { FrontendKernel } from '../kernel/kernel';
+import type { FolderPlacementTarget } from '../services/folderPlacement.service';
 
 import { AddItemModal, type AddItemMode } from './AddItemModal';
 import { BrowseAddressBar, type ProjectSaveState } from './BrowseAddressBar';
@@ -181,6 +182,14 @@ export function AppShell({
     (listener) => kernel.state.subscribeNonViewport(listener),
     () => kernel.state.getNonViewportState(),
   );
+  const folderPlacement = useSyncExternalStore(
+    kernel.folderPlacement.subscribe,
+    kernel.folderPlacement.getPending,
+    kernel.folderPlacement.getPending,
+  );
+  useEffect(() => {
+    kernel.folderPlacement.cancel();
+  }, [kernel, activeProjectId, showProjectHome]);
   const subscribeHistory = useCallback(
     (listener: () => void) => {
       const unsubscribeState = kernel.state.subscribe(listener);
@@ -710,13 +719,23 @@ export function AppShell({
     [activeProjectId, kernel],
   );
 
-  const handleSelectFolder = useCallback(
+  const handleLocateFolder = useCallback(
     (folderId: string) => {
+      kernel.folderPlacement.cancel();
       kernel.state.setSelection([folderId], false);
       kernel.ctx.emit('intent:fit-view', { padding: 0.28, nodeIds: [folderId] });
     },
     [kernel],
   );
+  const handlePlaceFolder = useCallback(
+    (target: FolderPlacementTarget) => {
+      kernel.folderPlacement.arm(target);
+    },
+    [kernel],
+  );
+  const handleCancelFolderPlacement = useCallback(() => {
+    kernel.folderPlacement.cancel();
+  }, [kernel]);
 
   const handleExpandSubFolder = useCallback(
     (parentFolderId: string, subFolder: CanvasItem, path?: CanvasItem[]) => {
@@ -1053,7 +1072,11 @@ export function AppShell({
                   onTabChange={setLeftTreeTab}
                   extraTabs={uiSnapshot.leftTreeTabs}
                   pluginCtx={kernel.ctx}
-                  onSelectFolder={handleSelectFolder}
+                  placementKey={folderPlacement?.key ?? null}
+                  placementTitle={folderPlacement?.title ?? null}
+                  onPlaceFolder={handlePlaceFolder}
+                  onCancelFolderPlacement={handleCancelFolderPlacement}
+                  onLocateFolder={handleLocateFolder}
                   onExpandSubFolder={handleExpandSubFolder}
                   onCollapseSubFolder={handleCollapseSubFolder}
                 />

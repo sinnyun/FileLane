@@ -1,4 +1,6 @@
 export { AssistService } from './assist.service';
+export { FolderPlacementService, getFolderPlacementService } from './folderPlacement.service';
+export type { FolderPlacementTarget } from './folderPlacement.service';
 export type { AssistGuide, AssistRect, GuideComputer, SnapResult } from './assist.service';
 export { BridgeService } from './bridge.service';
 export type { MockIpcHandler } from './bridge.service';

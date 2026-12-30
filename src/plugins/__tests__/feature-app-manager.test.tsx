@@ -249,9 +249,10 @@ describe('feature-app-manager plugin', () => {
     });
 
     render(<AppManagerPanel ctx={kernel.ctx} />);
-    for (const label of ['检查全部更新', '添加软件', '存放与镜像', '智能识别添加']) {
+    for (const label of ['检查全部更新', '添加软件', '存放与镜像']) {
       expect(screen.getByRole('button', {name: label}).querySelector('svg')).not.toBeNull();
     }
+    expect(screen.getByRole('tab', {name: '应用目录'})).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', {name: '系统与清理'}).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
 
     await waitFor(() => {
@@ -265,8 +266,10 @@ describe('feature-app-manager plugin', () => {
     expect(screen.queryByText('zpaqfranz')).toBeNull();
     expect(screen.getByText('Argus')).toBeTruthy();
 
-    // Switch back to all and import from GitHub URL
+    // Switch back to all, open the add page and import from GitHub URL
     fireEvent.click(screen.getByRole('tab', { name: '全部' }));
+    fireEvent.click(screen.getByRole('tab', { name: '添加软件' }));
+    expect(screen.getByRole('button', { name: '智能识别添加' }).querySelector('svg')).not.toBeNull();
     fireEvent.change(screen.getByLabelText('GitHub 仓库链接'), {
       target: { value: 'https://github.com/example/everything' },
     });
@@ -275,6 +278,7 @@ describe('feature-app-manager plugin', () => {
     await waitFor(() => {
       expect(screen.getByText('Everything')).toBeTruthy();
     });
+    expect(screen.getByRole('tab', { name: '应用目录' })).toHaveAttribute('aria-selected', 'true');
     expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, {
       action: 'addFromGithubUrl',
       githubUrl: 'https://github.com/example/everything',
@@ -283,12 +287,14 @@ describe('feature-app-manager plugin', () => {
 
     // Save storage settings
     fireEvent.click(screen.getByRole('button', { name: '存放与镜像' }));
+    expect(screen.getByRole('tab', { name: '存放与镜像' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
     await waitFor(() => {
       expect(screen.getByText('已保存存放与镜像设置')).toBeTruthy();
     });
 
     // Test TraceDraw MCP ping
+    fireEvent.click(screen.getByRole('tab', { name: '应用目录' }));
     fireEvent.click(screen.getByRole('button', { name: '测试 MCP 连接' }));
     await waitFor(() => {
       expect(screen.getByText('inspect_cdr')).toBeTruthy();

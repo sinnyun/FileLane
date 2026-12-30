@@ -1,0 +1,5 @@
+[target.x86_64-pc-windows-msvc]
+# Bundled with rustc; speeds up linking on Windows compared to MSVC link.exe.
+# Use the stable `linker` option instead of the unstable `-C linker-flavor=msvc-lld`
+# rustflag (rejected by stable rustc 1.100.0 without `-Z unstable-options`).
+linker = "rust-lld"

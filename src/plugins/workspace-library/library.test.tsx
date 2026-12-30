@@ -556,6 +556,7 @@ it('manages zpaqfranz, WinFsp, and mirror prefix lazily via 工具管理 dialog'
   fireEvent.click(screen.getByRole('button', { name: '下载并启动安装器' }));
   await screen.findByText('已安装');
 
+  fireEvent.click(screen.getByRole('tab', { name: '路径与镜像' }));
   fireEvent.change(screen.getByPlaceholderText('例如：https://ghfast.top/，留空直连 GitHub'), {
     target: { value: 'https://ghfast.top/' },
   });

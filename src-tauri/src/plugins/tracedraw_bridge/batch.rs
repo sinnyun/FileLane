@@ -29,6 +29,8 @@ pub struct BatchGenerateRow {
     pub id: String,
     pub enabled: bool,
     pub output_format: String,
+    pub layout: Option<String>,
+    pub save_to_project: bool,
     pub template_path: Option<String>,
     pub output_name: String,
     pub target_subdir: String,
@@ -48,6 +50,7 @@ pub struct BatchGenerateRequest {
     pub project_root: String,
     pub create_dirs: Vec<String>,
     pub rows: Vec<BatchGenerateRow>,
+    pub grid: Option<crate::core::tdraw::Grid>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -203,6 +206,22 @@ fn emit_progress(events: &EventBus, message: impl Into<String>) {
     );
 }
 
+type GridRecords = (crate::core::tdraw::Grid, Vec<BTreeMap<String, Value>>);
+
+fn batch_grid(
+    options: Option<crate::core::tdraw::Grid>, enabled_rows: &[&BatchGenerateRow],
+) -> Result<Option<GridRecords>, String> {
+    Ok(if let Some(options) = options {
+        let first = enabled_rows.first().ok_or("缺少拼版行")?;
+        if first.template_path.is_none() || first.group_name.as_deref().unwrap_or("").is_empty()
+            || enabled_rows.iter().any(|r| r.output_format != "tracedraw" || r.template_path != first.template_path
+                || r.group_name != first.group_name || r.target_subdir != first.target_subdir) {
+            return Err("拼版需使用相同的 TraceDraw 母版、样式组和目标目录".into());
+        }
+        Some((options, enabled_rows.iter().map(|r| r.values.clone()).collect::<Vec<_>>()))
+    } else { None })
+}
+
 pub async fn execute_batch_generate(
     events: &EventBus,
     manager: &McpSessionManager,
@@ -221,6 +240,7 @@ pub async fn execute_batch_generate(
             continue;
         }
         let full = root.join(rel);
+        if full.is_dir() { continue; }
         fs::create_dir_all(&full)
             .map_err(|e| format!("创建目录失败 ({}): {e}", full.display()))?;
         created_dirs.push(full.to_string_lossy().to_string());
@@ -232,19 +252,28 @@ pub async fn execute_batch_generate(
     let mut succeeded = 0usize;
     let mut failed = 0usize;
 
+    let mut grid = batch_grid(req.grid, &enabled_rows)?;
+    let mut combined = None;
     for (idx, row) in enabled_rows.iter().enumerate() {
         emit_progress(
             events,
             format!("正在生成 ({}/{total})：{}", idx + 1, row.output_name),
         );
-        let outcome = generate_single_row(manager, &root, row).await;
+        let outcome = if let Some(ref result) = combined {
+            Result::clone(result)
+        } else {
+            let combine = grid.is_some();
+            let result = generate_single_row(manager, &root, row, grid.take()).await;
+            if combine {combined = Some(result.clone());}
+            result
+        };
         match outcome {
             Ok((output_path, preview_path)) => {
                 succeeded += 1;
                 results.push(BatchGenerateRowResult {
                     row_id: row.id.clone(),
                     ok: true,
-                    output_path: Some(output_path),
+                    output_path,
                     preview_path,
                     error: None,
                 });
@@ -271,11 +300,82 @@ pub async fn execute_batch_generate(
     })
 }
 
+#[path = "preview.rs"]
+mod preview;
+pub use preview::preview_layout;
+
+fn draft_args(row: &BatchGenerateRow) -> Result<Value, String> {
+    let title = row.output_name.trim();
+    let width = row.width_mm.unwrap_or(420.0);
+    let height = row.height_mm.unwrap_or(297.0);
+    if title.is_empty() || !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+        return Err("请填写 TraceDraw 画稿名称和正数尺寸".into());
+    }
+    Ok(json!({ "title": title, "width_mm": width, "height_mm": height }))
+}
+
+fn builtin_layout_script(row: &BatchGenerateRow, args: &Value) -> Result<Option<String>, String> {
+    Ok(match row.layout.as_deref().unwrap_or("blank") {
+        "blank" => None,
+        layout @ ("material" | "poster" | "text") => {
+            let mut params = args.clone();
+            params["layout"] = json!(layout);
+            params["values"] = json!(row.values);
+            Some(scripts::build_script_with_params(include_str!("layout.js"), &params)?)
+        }
+        _ => return Err("未知 TraceDraw 版式".into()),
+    })
+}
+
 async fn generate_single_row(
     manager: &McpSessionManager,
     project_root: &Path,
     row: &BatchGenerateRow,
-) -> Result<(String, Option<String>), String> {
+    grid: Option<(crate::core::tdraw::Grid, Vec<BTreeMap<String, Value>>)>,
+) -> Result<(Option<String>, Option<String>), String> {
+    if row.output_format == "tracedraw" {
+        let args = draft_args(row)?;
+        let (exe, _) = tool::resolve_tracedraw()?;
+        if row.layout.as_deref() == Some("archive") && row.template_path.is_none() {
+            return Err("缺少 TraceDraw 母版".into());
+        }
+        let output = || -> Result<(String, PathBuf), String> {
+            let target = project_root.join(sanitize_relative_subdir(&row.target_subdir)?);
+            fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+            if !target.canonicalize().map_err(|e| e.to_string())?.starts_with(project_root.canonicalize().map_err(|e| e.to_string())?) {
+                return Err("模板输出目录超出项目范围".into());
+            }
+            let mut stem = sanitize_file_stem(&row.output_name, "tdraw");
+            if grid.is_some() {stem.push_str("_拼版");}
+            let out = unique_output_path(&target, &stem, "tdraw");
+            Ok((stem, out))
+        };
+        if let Some(template) = row.template_path.as_deref() {
+            let (stem, out) = output()?;
+            let path = out.to_string_lossy().to_string();
+            let template = PathBuf::from(template);
+            let group = row.group_name.clone().unwrap_or_default();
+            let values = row.values.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::core::tdraw::generate(&template, &group, &stem, &values, &out, grid.as_ref().map(|(g,v)| (g,v.as_slice())))
+            }).await.map_err(|e| e.to_string())??;
+            if !row.save_to_project {
+                manager.window_document(&exe, "open", json!({"path": path}), None).await
+                    .map_err(|e| format!("已生成 {path}，但打开失败：{e}"))?;
+            }
+            return Ok((Some(path), None));
+        }
+        let script = builtin_layout_script(row, &args)?;
+        if row.save_to_project {
+            let (_, path) = output()?;
+            manager.save_project_document(&exe, args, script, &path).await?;
+            return Ok((Some(path.to_string_lossy().into_owned()), None));
+        }
+        manager.window_document(&exe, "new_document", args, script).await.map_err(|e| {
+            format!("TraceDraw 创建失败：{e}")
+        })?;
+        return Ok((None, None));
+    }
     let ext = if row.output_format.eq_ignore_ascii_case("psd") {
         "psd"
     } else {
@@ -296,7 +396,7 @@ async fn generate_single_row(
         tokio::task::spawn_blocking(move || write_blank_psd(&out_clone, w_px, h_px, dpi))
             .await
             .map_err(|e| e.to_string())??;
-        return Ok((out_path.to_string_lossy().to_string(), None));
+        return Ok((Some(out_path.to_string_lossy().to_string()), None));
     }
 
     let (exe_path, _) = tool::resolve_tracedraw()?;
@@ -374,12 +474,201 @@ async fn generate_single_row(
         None
     };
 
-    Ok((out_str, preview_path))
+    Ok((Some(out_str), preview_path))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_drafts_use_exact_dimensions_and_ignore_file_options() {
+        let mut row = BatchGenerateRow {
+            output_name: " 门头 ".into(),
+            width_mm: Some(3000.0),
+            height_mm: Some(900.0),
+            template_path: Some("master.cdr".into()),
+            fit_to_a3: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(draft_args(&row).unwrap(), json!({
+            "title": "门头", "width_mm": 3000.0, "height_mm": 900.0
+        }));
+        row.width_mm = Some(0.0);
+        assert!(draft_args(&row).is_err());
+        row.width_mm = None;
+        row.output_name.clear();
+        assert!(draft_args(&row).is_err());
+    }
+
+    #[test]
+    fn native_template_preserves_styles_and_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("master.tdraw");
+        let out = dir.path().join("copy.tdraw");
+        let data = json!({"pages":[{"layers":[{"shapes":[
+            {"name":"TPL_TEXT_A","kind":{"type":"group","children":[
+                {"name":"$标题","kind":{"type":"text","spans":[{"text":"原文","bold":true}]}}
+            ]}}, {"name":"other"}
+        ]}]}]});
+        fs::write(&src, data.to_string()).unwrap();
+        let slots = crate::core::tdraw::scan(&src).unwrap();
+        assert_eq!(slots[1].key, "主标题");
+        let values = BTreeMap::from([("主标题".into(), json!("新标题"))]);
+        crate::core::tdraw::generate(&src, "TPL_TEXT_A", "输出", &values, &out, None).unwrap();
+        let copy: Value = serde_json::from_reader(flate2::read::GzDecoder::new(File::open(&out).unwrap())).unwrap();
+        let shapes = &copy["pages"][0]["layers"][0]["shapes"];
+        assert_eq!(shapes.as_array().unwrap().len(), 1);
+        assert_eq!(shapes[0]["kind"]["children"][0]["kind"]["spans"][0], json!({"text":"新标题","bold":true}));
+        assert_eq!(fs::read_to_string(&src).unwrap(), data.to_string());
+        assert!(crate::core::tdraw::generate(&src, "TPL_TEXT_A", "输出", &values, &src, None).is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a running TraceDraw window and FILELANE_TEST_TEMPLATE"]
+    async fn live_window_layouts() {
+        let template = std::env::var("FILELANE_TEST_TEMPLATE").unwrap();
+        let root = Path::new(&template).parent().unwrap();
+        let manager = McpSessionManager::default();
+        let mut row = BatchGenerateRow {
+            output_format: "tracedraw".into(),
+            width_mm: Some(420.0), height_mm: Some(297.0),
+            values: BTreeMap::from([
+                ("主标题".into(),json!("春季设计展")),
+                ("副标题".into(),json!("城市与自然")),
+                ("主图".into(),json!(Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/StoreLogo.png"))),
+                ("项目名称".into(),json!("FileLane 联调")),
+                ("规格".into(),json!("420 × 297 mm · 铜版纸 · 10 张")),
+                ("序号".into(),json!("01")),
+            ]),
+            ..Default::default()
+        };
+        for layout in ["text","material","poster"] {
+            row.layout = Some(layout.into());
+            row.output_name = format!("FileLane 联调 {layout}");
+            generate_single_row(&manager, root, &row, None).await.unwrap();
+        }
+        row.template_path = Some(template.clone());
+        row.output_name = "FileLane 母版副本".into();
+        row.group_name = Some("TPL_POSTER_FileLane".into());
+        let (output, _) = generate_single_row(&manager, root, &row, None).await.unwrap();
+        assert!(Path::new(&output.unwrap()).exists());
+    }
+
+    #[tokio::test]
+    #[ignore = "opens a temporary grid in TraceDraw"]
+    async fn live_window_grid() {
+        let template = std::env::var("FILELANE_TEST_TEMPLATE").unwrap();
+        let root = Path::new(&template).parent().unwrap();
+        let manager = McpSessionManager::default();
+        let row = BatchGenerateRow {
+            output_format: "tracedraw".into(),
+            template_path: Some(template.clone()),
+            output_name: "FileLane 展览海报".into(),
+            group_name: Some("TPL_POSTER_FileLane".into()),
+            ..Default::default()
+        };
+        let records = ["春季设计展","夏季音乐节","秋季摄影展","冬季艺术节"].map(|title|
+            BTreeMap::from([("主标题".into(),json!(title))])).to_vec();
+        let grid = crate::core::tdraw::Grid { columns: 2, gap_x: 8., gap_y: 8., margin: 10. };
+        generate_single_row(&manager, root, &row, Some((grid, records))).await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires installed TraceDraw, headless only"]
+    async fn project_poster_can_be_scanned_and_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = McpSessionManager::default();
+        let mut row = BatchGenerateRow {
+            output_format: "tracedraw".into(),
+            save_to_project: true, layout: Some("poster".into()),
+            output_name: "展览".into(),
+            values: BTreeMap::from([("主标题".into(),json!("春季展览"))]),
+            ..Default::default()
+        };
+        let (output, _) = generate_single_row(&manager, dir.path(), &row, None).await.unwrap();
+        let slots = crate::core::tdraw::scan(Path::new(output.as_ref().unwrap())).unwrap();
+        assert!(slots.iter().any(|s| s.key == "主标题" && s.default_value == "春季展览"));
+        row.template_path = output.clone();
+        row.group_name = Some("TPL_POSTER_FileLane".into());
+        row.values.insert("主标题".into(), json!("秋季展览"));
+        let (copy, _) = generate_single_row(&manager, dir.path(), &row, None).await.unwrap();
+        assert_ne!(copy, output);
+        let proof = preview_layout(BatchGenerateRequest {
+            rows: vec![row], ..Default::default()
+        }).await.unwrap();
+        assert!(proof.starts_with("data:image/png;base64,iVBOR"));
+        let slots = crate::core::tdraw::scan(Path::new(copy.as_ref().unwrap())).unwrap();
+        assert!(slots.iter().any(|s| s.default_value == "秋季展览"));
+    }
+
+    // The browser acceptance adapter is compiled only into libtest and only accepts a
+    // freshly named OS-temporary fixture. Never use the user's configured project/archive.
+    #[tokio::test]
+    #[ignore = "fixture adapter for scripts/test-tracedraw-studio-visual.py"]
+    async fn temporary_browser_bridge() {
+        let root = PathBuf::from(std::env::var_os("FL_BROWSER_TMP").expect("isolated fixture path"));
+        let canonical = root.canonicalize().unwrap();
+        assert_eq!(canonical.parent(), Some(std::env::temp_dir().canonicalize().unwrap().as_path()));
+        assert!(canonical.file_name().unwrap().to_string_lossy().starts_with("FileLane-studio-proof-"));
+        let inside = |p: &Path| assert!(p.canonicalize().unwrap().starts_with(&canonical), "path outside synthetic fixture");
+        let input_file = root.join("input.json");
+        inside(&input_file);
+        let input: Value = serde_json::from_reader(File::open(input_file).unwrap()).unwrap();
+        let config = root.join("config");
+        let archive = root.join("archive");
+        for dir in [&config, &archive] {
+            if !dir.exists() { fs::create_dir(dir).unwrap(); }
+            inside(dir);
+        }
+        let locator = config.join("public-archive-location.json");
+        if locator.exists() {
+            inside(&locator);
+            let stored: String = serde_json::from_reader(File::open(locator).unwrap()).unwrap();
+            assert_eq!(Path::new(&stored).canonicalize().unwrap(), archive.canonicalize().unwrap());
+        }
+        let op = input["op"].as_str().unwrap_or(if input["path"].is_string() { "inspect" } else { "batch" });
+        let result = match op {
+            "proof" | "batch" => {
+                let proof = op == "proof";
+                let req: BatchGenerateRequest = serde_json::from_value(input).unwrap();
+                for row in &req.rows {
+                    if let Some(path) = row.template_path.as_deref() { inside(Path::new(path)); }
+                    for value in row.values.values().filter_map(Value::as_str) {
+                        if Path::new(value).is_absolute() { inside(Path::new(value)); }
+                    }
+                }
+                if proof {
+                    json!(preview_layout(req).await.unwrap())
+                } else {
+                    let project = root.join("project");
+                    inside(&project);
+                    assert_eq!(Path::new(&req.project_root).canonicalize().unwrap(), project.canonicalize().unwrap());
+                    assert!(req.rows.iter().filter(|r| r.enabled).all(|r| r.save_to_project && r.output_format == "tracedraw"));
+                    json!(execute_batch_generate(&EventBus::new(), &McpSessionManager::default(), req).await.unwrap())
+                }
+            }
+            "init" => {
+                let (path, store) = crate::core::public_archive::set_directory(&config, archive.to_str().unwrap()).unwrap();
+                json!({"store":store,"filePath":path})
+            }
+            "save" => {
+                assert_eq!(Path::new(input["store"]["storageDir"].as_str().unwrap()).canonicalize().unwrap(),archive.canonicalize().unwrap());
+                let store = serde_json::from_value(input["store"].clone()).unwrap();
+                let (path, store) = crate::core::public_archive::save_store_checked(&config, &store, input["expectedUpdatedAt"].as_str()).unwrap();
+                json!({"saved":true,"store":store,"filePath":path})
+            }
+            "inspect" => {
+                let path = input["path"].as_str().unwrap();
+                inside(Path::new(path));
+                crate::core::public_archive::inspect_file(path, input["scanTemplate"] == true, None).await
+            }
+            _ => panic!("unsupported fixture operation"),
+        };
+        let mut tmp = tempfile::NamedTempFile::new_in(root.as_path()).unwrap();
+        serde_json::to_writer(&mut tmp, &result).unwrap();
+        tmp.persist(root.join("result.json")).unwrap();
+    }
 
     #[test]
     fn sanitize_subdir_blocks_parent_traversal() {
@@ -408,6 +697,7 @@ mod tests {
         let req = BatchGenerateRequest {
             project_root: dir.path().to_string_lossy().to_string(),
             create_dirs: vec!["01_资料".into(), "02_平面设计文件".into()],
+            grid: None,
             rows: vec![
                 BatchGenerateRow {
                     id: "r1".into(),

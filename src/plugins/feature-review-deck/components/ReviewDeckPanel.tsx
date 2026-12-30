@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
-import { FloatingPanel } from '@core/floating-panel';
+import { StudioPanel } from '@core/shell/StudioPanel';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -59,7 +59,7 @@ export function ReviewDeckToolbarButton({ ctx }: { ctx: Context }) {
   );
 }
 
-export function ReviewDeckPanel({ ctx }: { ctx: Context }) {
+export function ReviewDeckPanel({ ctx, embedded = false }: { ctx: Context; embedded?: boolean }) {
   const service = ctx.reviewDeck;
   useSyncExternalStore(
     (cb) => service?.subscribe(cb) ?? (() => {}),
@@ -77,7 +77,7 @@ export function ReviewDeckPanel({ ctx }: { ctx: Context }) {
   const [result, setResult] = useState<ReviewExportPdfResponse | null>(null);
   const [error, setError] = useState('');
 
-  if (!service || !service.isOpen()) return null;
+  if (!service || (!embedded && !service.isOpen())) return null;
 
   const mergePaths = (paths: string[]) => {
     const valid = paths.filter(isReviewablePath);
@@ -187,7 +187,8 @@ export function ReviewDeckPanel({ ctx }: { ctx: Context }) {
   };
 
   return (
-    <FloatingPanel
+    <StudioPanel
+      embedded={embedded}
       ctx={ctx}
       panelId="review-deck"
       mode="modeless"
@@ -369,6 +370,6 @@ export function ReviewDeckPanel({ ctx }: { ctx: Context }) {
           </button>
         </div>
       </div>
-    </FloatingPanel>
+    </StudioPanel>
   );
 }

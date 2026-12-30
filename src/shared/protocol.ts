@@ -91,6 +91,7 @@ export const IPC_COMMANDS = {
   TRACEDRAW_INSPECT: 'tracedraw:inspect',
   TRACEDRAW_RUN_SCRIPT: 'tracedraw:run-script',
   TRACEDRAW_EXPORT: 'tracedraw:export',
+  TRACEDRAW_PREVIEW_LAYOUT: 'tracedraw:preview-layout',
   TRACEDRAW_BATCH_GENERATE: 'tracedraw:batch-generate',
   PUBLIC_ARCHIVE_LOAD: 'public-archive:load',
   PUBLIC_ARCHIVE_SET_DIRECTORY: 'public-archive:set-directory',
@@ -429,6 +430,10 @@ export interface IpcCommandMap {
     };
     response: unknown;
   };
+  [IPC_COMMANDS.TRACEDRAW_PREVIEW_LAYOUT]: {
+    request: Pick<TraceDrawBatchGenerateRequest, 'rows' | 'grid'>;
+    response: string;
+  };
   [IPC_COMMANDS.TRACEDRAW_BATCH_GENERATE]: {
     request: TraceDrawBatchGenerateRequest;
     response: TraceDrawBatchGenerateResponse;
@@ -673,7 +678,7 @@ export interface ShellListOpenWithResponse {
 export type FrontendEventName = keyof FrontendEventMap;
 
 export interface FileToolRequest {
-  op: 'status'|'cancel'|'sequence'|'complete'|'details'|'size'|'locks'|'hash'|'preview'|'ocr'|'compare'|'duplicates'|'usage'|'everything'|'bin'|'restore'|'interrupted'|'resume'|'discard'|'rename'|'applyRename'|'organize'|'applyOrganize'|'transfer'|'createFile'|'zip'|'unzip'|'openTerminal';
+  op: 'status'|'cancel'|'sequence'|'complete'|'details'|'size'|'locks'|'hash'|'preview'|'ocr'|'compare'|'duplicates'|'usage'|'everything'|'bin'|'restore'|'interrupted'|'resume'|'discard'|'rename'|'applyRename'|'organize'|'applyOrganize'|'transfer'|'branchFile'|'createFile'|'zip'|'unzip'|'openTerminal';
   job?: string; paths?: readonly string[]; target?: string; mode?: string; query?: string;
   hidden?: boolean; replace?: string; key?: string; expected?: string[];
 }
@@ -743,7 +748,9 @@ export interface TraceDrawInspectResult {
 export interface TraceDrawBatchGenerateRow {
   id: string;
   enabled: boolean;
-  outputFormat: 'cdr' | 'psd';
+  outputFormat: 'cdr' | 'psd' | 'tracedraw';
+  saveToProject?: boolean;
+  layout?: 'blank' | 'material' | 'poster' | 'text' | 'archive';
   templatePath?: string | null;
   outputName: string;
   targetSubdir: string;
@@ -758,6 +765,7 @@ export interface TraceDrawBatchGenerateRow {
 }
 
 export interface TraceDrawBatchGenerateRequest {
+  grid?: { columns: number; gapX: number; gapY: number; margin: number };
   projectRoot: string;
   createDirs: string[];
   rows: TraceDrawBatchGenerateRow[];

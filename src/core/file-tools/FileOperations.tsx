@@ -9,7 +9,7 @@ import './file-menu.css';
 
 type ScopeProps = { kernel: FrontendKernel; children: ReactNode; showFloatingShelfTrigger?: boolean };
 function FileOperationsHost({ kernel, children, showFloatingShelfTrigger = true }: ScopeProps) {
-  const { actions, transferPanel, dialog, setDialog, submit } = useOperations(kernel);
+  const { actions, transferPanel, archivePreview, setArchivePreview, dialog, setDialog, submit } = useOperations(kernel);
   const title = dialog?.item
     ? '重命名磁盘项目'
     : dialog?.kind === 'file'
@@ -66,6 +66,58 @@ function FileOperationsHost({ kernel, children, showFloatingShelfTrigger = true 
       {children}
       {transferPanel}
       {nameDialog}
+      {archivePreview && (
+        <div
+          className="fl-bw-modal-backdrop"
+          onClick={() => setArchivePreview(null)}
+        >
+          <div
+            className="fl-bw-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`压缩包内容：${archivePreview.name}`}
+            style={{ width: 'min(560px, 90vw)', maxHeight: '72vh', display: 'flex', flexDirection: 'column' }}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setArchivePreview(null);
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <strong>{archivePreview.name}</strong>
+              <button type="button" className="fl-bw-btn" onClick={() => setArchivePreview(null)}>
+                <XIcon size={14} aria-hidden="true" /> 关闭
+              </button>
+            </div>
+            <div style={{ overflow: 'auto', flex: '1 1 auto', fontSize: 12 }}>
+              {archivePreview.loading ? (
+                <p>正在读取压缩包目录…</p>
+              ) : archivePreview.error ? (
+                <p>{archivePreview.error}</p>
+              ) : archivePreview.entries.length === 0 ? (
+                <p>压缩包为空</p>
+              ) : (
+                archivePreview.entries.map((entry, idx) => (
+                  <div
+                    key={`${entry.entryPath}-${idx}`}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '4px 6px',
+                      borderBottom: '1px solid var(--border, rgba(128,128,128,0.12))',
+                    }}
+                  >
+                    <span className="truncate" title={entry.entryPath}>
+                      {entry.entryPath}
+                    </span>
+                    <small style={{ flexShrink: 0, opacity: 0.7 }}>{entry.size} B</small>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       <ShelfDrawer kernel={kernel} showFloatingTrigger={showFloatingShelfTrigger} />
     </Operations.Provider>
   );

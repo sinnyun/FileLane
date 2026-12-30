@@ -7,6 +7,7 @@ import type { StateService } from '../services/state.service';
 import type { TaskService } from '../services/task.service';
 import type { UIService } from '../services/ui.service';
 import type { FloatingPanelService } from '../floating-panel/service';
+import type { FolderPlacementService } from '../services/folderPlacement.service';
 import type { WorkspaceService } from '../services/workspace.service';
 
 export type PluginCategory = 'workspace' | 'feature' | 'ui';
@@ -46,6 +47,7 @@ declare module 'cordis' {
     bridge: BridgeService;
     assist: AssistService;
     canvasState: StateService;
+    folderPlacement: FolderPlacementService;
     tasks: TaskService;
     workspace: WorkspaceService;
     ui: UIService;

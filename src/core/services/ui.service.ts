@@ -34,7 +34,9 @@ export interface WorkspaceContribution {
   icon?: UiIcon;
   groupIcon?: UiIcon;
   id: string;
-  region: 'toolbar' | 'left' | 'right' | 'status' | 'dialog';
+  region: 'toolbar' | 'left' | 'right' | 'status' | 'dialog' | 'studio-tab';
+  /** Display name for a studio tab. */
+  label?: string;
   workspaces?: readonly WorkspaceId[];
   /** Toolbar contributions sharing a group collapse into one CommandMenu when >= 2 are active. */
   group?: string;

@@ -195,6 +195,13 @@ where
     }
 }
 
+fn check_window_reply(reply: &Value) -> Result<(), String> {
+    if reply["isError"] == true {
+        return Err(reply["content"][0]["text"].as_str().unwrap_or("TraceDraw 调用失败").to_owned());
+    }
+    Ok(())
+}
+
 struct LiveMcpSession {
     exe_path: PathBuf,
     child: Child,
@@ -202,9 +209,9 @@ struct LiveMcpSession {
 }
 
 impl LiveMcpSession {
-    async fn spawn(exe_path: &Path, timeout: Duration) -> Result<Self, String> {
+    async fn spawn(exe_path: &Path, timeout: Duration, mode: &str) -> Result<Self, String> {
         let mut cmd = Command::new(exe_path);
-        cmd.arg("--mcp")
+        cmd.arg(mode)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -252,6 +259,20 @@ impl LiveMcpSession {
     }
 }
 
+/// Proofs run only in their own headless process. A built-in proof stays in memory;
+/// an archive proof opens only a derived temporary document, never the source template.
+pub(super) enum ProofSource<'a> {
+    Builtin { args: Value, script: Option<String> },
+    TemporaryDocument(&'a Path),
+}
+
+pub(super) fn proof_dpi(width: f64, height: f64) -> Result<u32, String> {
+    if [width, height].iter().any(|edge| !edge.is_finite() || !(0.01..=50_000.0).contains(edge)) {
+        return Err("页面尺寸超出校样范围（单边 0.01 至 50000 mm）；不会更改原稿".into());
+    }
+    Ok((1500.0 * 25.4 / width.max(height)).floor().clamp(1., 300.) as u32)
+}
+
 /// Manages a lazily-spawned, reusable `tracedraw --mcp` child process.
 pub struct McpSessionManager {
     session: Mutex<Option<LiveMcpSession>>,
@@ -285,10 +306,89 @@ impl McpSessionManager {
             if let Some(old) = guard.take() {
                 old.shutdown().await;
             }
-            let spawned = LiveMcpSession::spawn(exe_path, timeout).await?;
+            let spawned = LiveMcpSession::spawn(exe_path, timeout, "--mcp").await?;
             *guard = Some(spawned);
         }
         Ok(guard.as_mut().expect("session just initialized"))
+    }
+
+    pub(super) async fn export_proof(&self, exe: &Path, source: ProofSource<'_>, png: &Path) -> Result<(), String> {
+        let mut adapter = LiveMcpSession::spawn(exe, self.timeout, "--mcp").await?;
+        let result = async {
+            let client = &mut adapter.transport;
+            match source {
+                ProofSource::TemporaryDocument(path) => {
+                    check_window_reply(&client.call_tool("open", json!({"path":path}), self.timeout).await?)?;
+                }
+                ProofSource::Builtin {args, script} => {
+                    check_window_reply(&client.call_tool("new_document", args, self.timeout).await?)?;
+                    if let Some(source) = script {
+                        check_window_reply(&client.call_tool("run_script", json!({"source":source}), self.timeout).await?)?;
+                    }
+                }
+            }
+            let info = client.call_tool("document_info", json!({}), self.timeout).await?;
+            check_window_reply(&info)?;
+            let doc: Value = serde_json::from_str(info["content"][0]["text"].as_str().unwrap_or(""))
+                .map_err(|_| "无法读取校样页面")?;
+            let size = &doc["pages"][0]["size_mm"];
+            let dpi = proof_dpi(size["width"].as_f64().ok_or("缺少页面宽度")?,
+                size["height"].as_f64().ok_or("缺少页面高度")?)?;
+            let export = client.call_tool("export", json!({"path":png, "dpi":dpi, "page_index":0}), self.timeout).await?;
+            check_window_reply(&export)
+        }.await;
+        adapter.shutdown().await;
+        result
+    }
+
+    // Use an isolated process so concurrent file operations cannot replace the active document.
+    pub async fn save_project_document(
+        &self, exe_path: &Path, args: Value, script: Option<String>, output: &Path,
+    ) -> Result<(), String> {
+        let dir = output.parent().ok_or("缺少输出目录")?;
+        let staging = tempfile::tempdir_in(dir).map_err(|e| e.to_string())?;
+        let temp = staging.path().join("draft.tdraw");
+        let mut adapter = LiveMcpSession::spawn(exe_path, self.timeout, "--mcp").await?;
+        let result = async {
+            let client = &mut adapter.transport;
+            check_window_reply(&client.call_tool("new_document", args, self.timeout).await?)?;
+            if let Some(source) = script {
+                check_window_reply(&client.call_tool("run_script", json!({"source": source}), self.timeout).await?)?;
+            }
+            check_window_reply(&client.call_tool("save", json!({"path": temp}), self.timeout).await?)
+        }.await;
+        adapter.shutdown().await;
+        result?;
+        let mut file = std::fs::File::open(temp).map_err(|e| e.to_string())?;
+        let mut copy = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+        std::io::copy(&mut file, &mut copy).map_err(|e| e.to_string())?;
+        copy.persist_noclobber(output).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    // Keep the desktop adapter separate from the reusable file-editing session.
+    pub async fn window_document(
+        &self, exe_path: &Path, action: &str, args: Value, script: Option<String>,
+    ) -> Result<(), String> {
+        let mut adapter = LiveMcpSession::spawn(exe_path, self.timeout, "--mcp-window").await?;
+        let result = async {
+            let reply = adapter.transport.call_tool(action, args, self.timeout).await?;
+            check_window_reply(&reply)?;
+            if let Some(source) = script {
+                let info = adapter.transport.call_tool("document_info", json!({}), self.timeout).await?;
+                check_window_reply(&info)?;
+                let doc: Value = serde_json::from_str(info["content"][0]["text"].as_str().unwrap_or(""))
+                    .map_err(|_| "无法确认活动图稿")?;
+                if doc.get("file") != Some(&Value::Null) || doc["modified"] != false {
+                    return Err("活动图稿已改变，已停止排版".to_string());
+                }
+                let reply = adapter.transport.call_tool("run_script", json!({ "source": source }), self.timeout).await?;
+                check_window_reply(&reply)?;
+            }
+            Ok(())
+        }.await;
+        adapter.shutdown().await;
+        result
     }
 
     pub async fn ping(&self, exe_path: &Path) -> Result<(Option<String>, Option<String>, Value), String> {

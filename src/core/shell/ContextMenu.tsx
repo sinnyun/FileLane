@@ -372,10 +372,9 @@ function MenuContent(props: ContextMenuProps) {
         viewActions={
           entries.length ? (
             <>
+              <div className="fl-cm-separator" role="separator" />
               <div className="fl-cm-selection-banner">画布操作</div>
               {entries}
-              <div className="fl-cm-separator" role="separator" />
-              <div className="fl-cm-selection-banner">文件操作</div>
             </>
           ) : null
         }

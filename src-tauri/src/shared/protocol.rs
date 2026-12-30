@@ -82,6 +82,7 @@ pub mod commands {
     pub const TRACEDRAW_INSPECT: &str = "tracedraw:inspect";
     pub const TRACEDRAW_RUN_SCRIPT: &str = "tracedraw:run-script";
     pub const TRACEDRAW_EXPORT: &str = "tracedraw:export";
+    pub const TRACEDRAW_PREVIEW_LAYOUT: &str = "tracedraw:preview-layout";
     pub const TRACEDRAW_BATCH_GENERATE: &str = "tracedraw:batch-generate";
 
     pub const PUBLIC_ARCHIVE_LOAD: &str = "public-archive:load";

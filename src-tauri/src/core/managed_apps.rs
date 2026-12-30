@@ -500,6 +500,12 @@ fn read_overrides_from(config: &Map<String, Value>) -> HashMap<String, AppInstal
         .unwrap_or_default()
 }
 
+pub(crate) fn portable_tracedraw() -> Option<PathBuf> {
+    let spec = builtin_catalog().into_iter().find(|app| app.id == "tracedraw")?;
+    let overrides = read_overrides_from(&managed_tools::read_tools_config());
+    github_package::portable_entry(&spec, overrides.get(&spec.id))
+}
+
 fn read_custom_apps_from(config: &Map<String, Value>) -> Vec<ManagedAppSpec> {
     config
         .get(CONFIG_KEY_CUSTOM_APPS)

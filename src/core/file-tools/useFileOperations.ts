@@ -1,3 +1,4 @@
+import type { ArchiveEntry } from '@shared/domain';
 import { confirmDelete, confirmMove, warnExtension } from '../services/filePreferences';
 import { defaultNormalizePath, getFileExtension, getPathLeaf } from '../file-browser/logic/format';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -17,7 +18,47 @@ type NameRequest = {
   kind?: 'folder' | 'file';
 };
 
+export async function branchFile(kernel: FrontendKernel, item: FileBrowserItem, refresh: () => void) {
+  if (item.isDir) return;
+  try {
+    const result = await kernel.bridge.invoke(IPC_COMMANDS.FS_TOOLS, {
+      op: 'branchFile',
+      paths: [item.path],
+    });
+    if (!result.changed) throw new Error('创建分支失败');
+    refresh();
+    kernel.ui.pushToast(`已创建分支「${result.text ?? result.newPath}」`, 'success', 2200);
+  } catch (error) {
+    kernel.ui.pushToast(error instanceof Error ? error.message : String(error), 'error');
+  }
+}
+
 export function useOperations(kernel: FrontendKernel) {
+  const [archivePreview, setArchivePreview] = useState<{
+    name: string;
+    path: string;
+    entries: ArchiveEntry[];
+    loading: boolean;
+    error?: string;
+  } | null>(null);
+  const openArchivePreview = useCallback(
+    (item: FileBrowserItem) => {
+      setArchivePreview({ name: item.name, path: item.path, entries: [], loading: true });
+      void kernel.bridge
+        .invoke(IPC_COMMANDS.ARCHIVE_LIST_ENTRIES, { archivePath: item.path, imagesOnly: false })
+        .then((res) => {
+          setArchivePreview(prev => prev?.path === item.path ? { ...prev, entries: res.entries, loading: false } : prev);
+        })
+        .catch((err) => {
+          setArchivePreview(prev => prev?.path === item.path ? {
+            ...prev,
+            loading: false,
+            error: err instanceof Error ? err.message : String(err),
+          } : prev);
+        });
+    },
+    [kernel.bridge],
+  );
   const [dialog, setDialog] = useState<NameRequest | null>(null);
   const createFolder = useCallback(
     (parentPath: string) => setDialog({ parentPath, name: '新建文件夹', kind: 'folder' }),
@@ -346,6 +387,8 @@ export function useOperations(kernel: FrontendKernel) {
           paths: items.map((it) => it.path),
         });
         if (res.changed) {
+          const parent = getParentPath(items[0]!.path);
+          if (parent) syncDisk(kernel.state, [], [parent]);
           bumpRefresh();
           kernel.ui.pushToast('已压缩为 ZIP', 'success', 1600);
         }
@@ -353,7 +396,7 @@ export function useOperations(kernel: FrontendKernel) {
         kernel.ui.pushToast(err instanceof Error ? err.message : '压缩失败', 'error');
       }
     },
-    [kernel.bridge, kernel.ui, bumpRefresh],
+    [kernel.bridge, kernel.ui, kernel.state, bumpRefresh],
   );
 
   const handleUnzipItem = useCallback(
@@ -364,6 +407,8 @@ export function useOperations(kernel: FrontendKernel) {
           paths: [item.path],
         });
         if (res.changed) {
+          const parent = getParentPath(item.path);
+          if (parent) syncDisk(kernel.state, [], [parent]);
           bumpRefresh();
           kernel.ui.pushToast('已解压到同名文件夹', 'success', 1600);
         }
@@ -371,7 +416,7 @@ export function useOperations(kernel: FrontendKernel) {
         kernel.ui.pushToast(err instanceof Error ? err.message : '解压失败', 'error');
       }
     },
-    [kernel.bridge, kernel.ui, bumpRefresh],
+    [kernel.bridge, kernel.ui, kernel.state, bumpRefresh],
   );
 
   const handleOpenTerminal = useCallback(
@@ -597,6 +642,8 @@ export function useOperations(kernel: FrontendKernel) {
   }, [kernel.bridge, kernel.state, kernel.ui, bumpRefresh, syncUndoMeta]);
   return {
     transferPanel,
+    archivePreview,
+    setArchivePreview,
     dialog,
     setDialog,
     submit,
@@ -619,6 +666,7 @@ export function useOperations(kernel: FrontendKernel) {
       handlePaste,
       createFolder,
       createFile,
+      openArchivePreview,
       handleZipItems,
       handleUnzipItem,
       handleOpenTerminal,

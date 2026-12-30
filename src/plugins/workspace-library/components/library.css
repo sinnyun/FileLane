@@ -455,16 +455,143 @@
   color: var(--fl-text-muted);
 }
 .fl-library .lib-tools-dialog {
-  width: min(560px, 92vw);
+  width: min(760px, 94vw);
+  max-height: min(84vh, 760px);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  background: var(--fl-bg);
+}
+.fl-library .lib-tools-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 12px;
+  padding: 15px 18px 12px;
+  border-bottom: 1px solid var(--fl-border);
+  background: color-mix(in srgb, var(--fl-surface-elevated) 40%, transparent);
+}
+.fl-library .lib-tools-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.fl-library .lib-tools-title-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--fl-accent) 26%, var(--fl-border));
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent);
+}
+.fl-library .lib-tools-title > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.fl-library .lib-tools-title strong {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.fl-library .lib-tools-title small {
+  color: var(--fl-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.fl-library .lib-tools-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  gap: 6px;
+}
+.fl-library .lib-tools-head-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.fl-library .lib-tools-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--fl-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.fl-library .lib-tools-tabs::-webkit-scrollbar {
+  display: none;
+}
+.fl-library .lib-tools-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--fl-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.fl-library .lib-tools-tabs button:hover {
+  background: color-mix(in srgb, var(--fl-surface-elevated) 70%, transparent);
+  color: var(--fl-text);
+}
+.fl-library .lib-tools-tabs button.is-active {
+  border-color: color-mix(in srgb, var(--fl-accent) 36%, transparent);
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent);
+  font-weight: 600;
+}
+.fl-library .lib-tools-tab-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.fl-library .lib-tools-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 18px 18px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fl-border) transparent;
+}
+.fl-library .lib-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  align-items: start;
+  gap: 12px;
 }
 .fl-library .lib-tool-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: 11px;
+  min-width: 0;
+  padding: 14px;
   border: 1px solid var(--fl-border);
-  border-radius: 8px;
-  background: var(--fl-surface-elevated);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--fl-surface-elevated) 50%, transparent);
 }
 .fl-library .lib-tool-header {
   display: flex;
@@ -472,22 +599,80 @@
   justify-content: space-between;
   gap: 10px;
 }
+.fl-library .lib-tool-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+}
+.fl-library .lib-tool-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--fl-accent) 24%, var(--fl-border));
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent);
+}
+.fl-library .lib-tool-heading > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.fl-library .lib-tool-heading b {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
 .fl-library .lib-tool-desc {
   display: block;
-  margin-top: 2px;
-  line-height: 1.4;
+  color: var(--fl-text-muted);
+  line-height: 1.5;
 }
 .fl-library .lib-tool-meta {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--fl-border) 72%, transparent);
+  background: color-mix(in srgb, var(--fl-bg) 55%, transparent);
   font-size: 12px;
   color: var(--fl-text-muted);
+}
+.fl-library .lib-tool-meta-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.fl-library .lib-tool-meta-row > span {
+  flex: 0 0 32px;
+  color: var(--fl-text-muted);
+  font-size: 11px;
+}
+.fl-library .lib-tool-meta-row > b {
+  min-width: 0;
+  color: var(--fl-text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.fl-library .lib-tool-meta-row.is-path {
+  align-items: flex-start;
+}
+.fl-library .lib-tool-meta-row.is-path > .lib-tool-path {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .fl-library .lib-tool-path {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
   word-break: break-all;
+  color: var(--fl-text-muted);
 }
 .fl-library .lib-tool-badge {
   flex: none;
@@ -511,10 +696,92 @@
   color: var(--fl-danger, #dc2626);
   border-color: currentColor;
 }
+.fl-library .lib-tool-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+}
+.fl-library .lib-tool-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+.fl-library .lib-tool-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--fl-text-muted);
+  font-size: 12px;
+}
+.fl-library .lib-tool-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.fl-library .lib-tool-input-row input {
+  flex: 1 1 210px;
+  min-width: 0;
+}
+.fl-library .lib-tool-input-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.fl-library .lib-mount-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fl-library .lib-mount-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--fl-border) 72%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fl-bg) 45%, transparent);
+}
+.fl-library .lib-mount-row > code {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fl-library .lib-tool-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 38px 18px;
+  border: 1px dashed var(--fl-border-strong);
+  border-radius: 11px;
+  text-align: center;
+  color: var(--fl-text-muted);
+}
+.fl-library .lib-tool-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  background: var(--fl-surface-elevated);
+  color: var(--fl-text-muted);
+}
+.fl-library .lib-tool-empty b {
+  color: var(--fl-text);
+  font-size: 13px;
+}
 .fl-library .lib-tool-progress {
   padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--fl-accent);
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--fl-accent) 40%, transparent);
   background: var(--fl-accent-soft);
   color: var(--fl-accent);
   font-size: 12px;

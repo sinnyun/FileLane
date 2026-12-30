@@ -78,7 +78,7 @@ export function archiveItem(entry: PublicArchiveEntry): FileBrowserItem {
       entry.kind === 'palette'
         ? '配色'
         : entry.kind === 'template'
-          ? 'CDR 模板'
+          ? ext === 'tdraw' ? 'TraceDraw 模板' : 'CDR 模板'
           : ext.toUpperCase(),
     folderDisplayPath: entry.collection
       ? relPath.slice(0, relPath.lastIndexOf('/'))

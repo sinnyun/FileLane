@@ -1,10 +1,11 @@
-import { LayersIcon, ChevronDownIcon, ChevronRightIcon, CornerDownRightIcon, FolderIcon, FolderOpenIcon, MinimizeIcon } from '@shared/icons';
+import { LayersIcon, ChevronDownIcon, ChevronRightIcon, CornerDownRightIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, MinimizeIcon, SearchIcon, XIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { BridgeService } from '../services/bridge.service';
+import type { FolderPlacementTarget } from '../services/folderPlacement.service';
 import type { LeftTreeTabSlot } from '../services/ui.service';
 
 export type LeftTreeTab = 'canvas' | (string & {});
@@ -18,7 +19,11 @@ export interface FolderTreeSidebarProps {
   onTabChange?: (tab: LeftTreeTab) => void;
   extraTabs?: readonly LeftTreeTabSlot[];
   pluginCtx?: Context;
-  onSelectFolder: (folderId: string) => void;
+  placementKey?: string | null;
+  placementTitle?: string | null;
+  onPlaceFolder?: (target: FolderPlacementTarget) => void;
+  onCancelFolderPlacement?: () => void;
+  onLocateFolder: (folderId: string) => void;
   onExpandSubFolder: (parentFolderId: string, subFolder: CanvasItem, path?: CanvasItem[]) => void;
   onCollapseSubFolder: (subFolderId: string) => void;
 }
@@ -98,8 +103,9 @@ interface CanvasTreeNode {
 /**
  * Left directory tree sidebar:
  * Displays canvas folders and their internal subfolders (both materialized
- * children and lazy disk subfolders). Clicking a subfolder directly expands
- * it on the canvas. Also hosts plugin-registered `extraTabs`.
+ * children and lazy disk subfolders). Clicking a folder arms quick placement
+ * (canvas click or main workbench drop); the trailing locate button fits the
+ * existing canvas node. Also hosts plugin-registered `extraTabs`.
  */
 export const FolderTreeSidebar = memo(function FolderTreeSidebar({
   bridge,
@@ -110,7 +116,11 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
   onTabChange,
   extraTabs,
   pluginCtx,
-  onSelectFolder,
+  placementKey = null,
+  placementTitle = null,
+  onPlaceFolder,
+  onCancelFolderPlacement,
+  onLocateFolder,
   onExpandSubFolder,
   onCollapseSubFolder,
 }: FolderTreeSidebarProps) {
@@ -466,6 +476,8 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
     const isOpen = !isCollapsed && (defaultOpen ? true : canvasExpandedIds.has(node.id));
     const isSelected = selection.has(node.id) || canvasSelectedKey === node.key;
     const isSubfolder = node.parentFolderId !== null;
+    const isOnCanvas = items.has(node.item.id);
+    const isPlacing = placementKey === node.key;
     const expandOnCanvas = () => {
       if (!node.parentFolderId) return;
       const path = [...ancestors, node.item];
@@ -486,20 +498,35 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
           className={[
             'fl-tree-row',
             isSelected ? 'is-selected' : '',
+            isPlacing ? 'is-placing' : '',
             node.isExpandedOnCanvas ? 'is-expanded-canvas' : '',
           ]
             .filter(Boolean)
             .join(' ')}
           style={{ paddingLeft: `${8 + depth * 14}px` }}
           data-project-folder={node.item.kind === 'folder' && !node.item.archiveSource ? sourcePath ?? undefined : undefined}
+          data-placing={isPlacing ? 'true' : undefined}
           title={node.item.sourcePath ?? node.title}
           onClick={() => {
             setCanvasSelectedKey(node.key);
+            if (sourcePath && onPlaceFolder) {
+              if (placementKey === node.key) {
+                onCancelFolderPlacement?.();
+                return;
+              }
+              onPlaceFolder({
+                key: node.key,
+                title: node.title,
+                sourcePath,
+                canvasItemId: isOnCanvas ? node.item.id : null,
+              });
+              return;
+            }
             if (isSubfolder && node.parentFolderId) {
-              // Selecting a subfolder directly expands it on the canvas (or focuses if already expanded).
+              // Fallback for callers without placement wiring.
               expandOnCanvas();
             } else {
-              onSelectFolder(node.id);
+              onLocateFolder(node.id);
             }
           }}
         >
@@ -520,7 +547,9 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
             <span className="fl-tree-chevron-spacer" />
           )}
           <span className="fl-tree-icon">
-            {isSelected || node.isExpandedOnCanvas ? (
+            {isPlacing ? (
+              <FolderPlusIcon size={13} />
+            ) : isSelected || node.isExpandedOnCanvas ? (
               <FolderOpenIcon size={13} />
             ) : (
               <FolderIcon size={13} />
@@ -528,6 +557,21 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
           </span>
           <MiddleEllipsis className="fl-tree-label truncate" text={node.title} title={node.item.sourcePath??node.title}/>
           {node.childCount > 0 ? <span className="fl-tree-count">{node.childCount}</span> : null}
+          {isOnCanvas ? (
+            <button
+              type="button"
+              className="fl-tree-row-action fl-tree-row-action--locate"
+              title={`定位到画布中的 ${node.title}`}
+              aria-label={`定位 ${node.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setCanvasSelectedKey(node.key);
+                onLocateFolder(node.item.id);
+              }}
+            >
+              <SearchIcon size={11} />
+            </button>
+          ) : null}
           {isSubfolder && node.parentFolderId ? (
             node.isExpandedOnCanvas ? (
               <button
@@ -610,6 +654,25 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
       </div>
 
       <div className="fl-left-sidebar-body" role="tabpanel">
+        {activeTab === 'canvas' && placementKey ? (
+          <div className="fl-tree-placement-hint" role="status" data-testid="folder-placement-hint">
+            <FolderPlusIcon size={12} aria-hidden="true" />
+            <span className="fl-tree-placement-hint-text" title={placementTitle ?? undefined}>
+              {placementTitle
+                ? `放置「${placementTitle}」：点击画布或主容器`
+                : '点击画布或主容器放置文件夹'}
+            </span>
+            <button
+              type="button"
+              className="fl-tree-row-action is-visible fl-tree-placement-cancel"
+              title="取消放置 (Esc)"
+              aria-label="取消放置文件夹"
+              onClick={() => onCancelFolderPlacement?.()}
+            >
+              <XIcon size={11} />
+            </button>
+          </div>
+        ) : null}
         {(() => {
           const matchedExtra = extraTabs?.find((t) => t.id === activeTab);
           if (matchedExtra && pluginCtx) {

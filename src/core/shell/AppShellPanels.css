@@ -536,9 +536,56 @@
   opacity: 1;
 }
 
+.fl-tree-row-action--locate {
+  opacity: 0.52;
+}
+
 .fl-tree-row-action:hover {
   background: color-mix(in srgb, var(--fl-accent, #5b8cff) 20%, transparent);
   color: var(--foreground, #e6e9ef);
+}
+
+.fl-tree-row.is-placing {
+  background: color-mix(in srgb, var(--fl-accent, #5b8cff) 24%, transparent);
+  color: var(--foreground, #e6e9ef);
+  box-shadow: inset 2px 0 0 var(--fl-accent, #5b8cff);
+  cursor: copy;
+}
+
+.fl-tree-row.is-placing .fl-tree-icon {
+  color: var(--fl-accent, #5b8cff);
+  opacity: 1;
+}
+
+.fl-tree-placement-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 2px 5px;
+  padding: 6px 7px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--fl-accent, #5b8cff) 38%, transparent);
+  background: color-mix(in srgb, var(--fl-accent, #5b8cff) 12%, transparent);
+  color: var(--foreground, #e6e9ef);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.fl-tree-placement-hint > svg {
+  flex-shrink: 0;
+  color: var(--fl-accent, #5b8cff);
+}
+
+.fl-tree-placement-hint-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fl-tree-placement-cancel {
+  opacity: 1;
 }
 
 .fl-tree-row.is-expanded-canvas .fl-tree-icon {

@@ -1,6 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
-import { FloatingPanel } from '@core/floating-panel';
+import { StudioPanel } from '@core/shell/StudioPanel';
 import {
   CheckIcon,
   CopyIcon,
@@ -57,7 +57,7 @@ export function OrderPackToolbarButton({ ctx }: { ctx: Context }) {
   );
 }
 
-export function OrderPackPanel({ ctx }: { ctx: Context }) {
+export function OrderPackPanel({ ctx, embedded = false }: { ctx: Context; embedded?: boolean }) {
   const service = ctx.orderPack;
   useSyncExternalStore(
     (cb) => service?.subscribe(cb) ?? (() => {}),
@@ -76,7 +76,7 @@ export function OrderPackPanel({ ctx }: { ctx: Context }) {
   const [error, setError] = useState('');
   const [mcpConfig, setMcpConfig] = useState<OrderMcpConfigResponse | null>(null);
 
-  if (!service || !service.isOpen()) return null;
+  if (!service || (!embedded && !service.isOpen())) return null;
 
   const updateRow = (id: string, patch: Partial<OrderItemRow>) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
@@ -211,7 +211,8 @@ export function OrderPackPanel({ ctx }: { ctx: Context }) {
   };
 
   return (
-    <FloatingPanel
+    <StudioPanel
+      embedded={embedded}
       ctx={ctx}
       panelId="order-pack"
       mode="modeless"
@@ -471,6 +472,6 @@ export function OrderPackPanel({ ctx }: { ctx: Context }) {
           </div>
         </div>
       </div>
-    </FloatingPanel>
+    </StudioPanel>
   );
 }

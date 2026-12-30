@@ -164,8 +164,12 @@ def local_build_and_publish(root, repo, version, head, resume, remote_has_tag, s
     started = time.monotonic()
     print(f"[2/4] 开始本地热构建并签名 {tag} …", flush=True)
     clean_nsis_bundle(root)
+    build_env = dict(signing_env)
+    # Cargo disables incremental builds for release by default; enabling it locally
+    # avoids recompiling all of `filelane_lib` on version bumps or small edits.
+    build_env.setdefault("CARGO_INCREMENTAL", "1")
     run(root, [bun, "run", "build:app", "--bundles", "nsis"],
-        show=True, stream=True, extra_env=signing_env)
+        show=True, stream=True, extra_env=build_env)
     print(f"[2/4] 本地构建与签名完成，耗时 {time.monotonic() - started:.1f}s", flush=True)
     with tempfile.TemporaryDirectory(prefix="filelane-local-release-") as temp:
         stage = Path(temp)

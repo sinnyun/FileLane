@@ -154,8 +154,12 @@ class ReleaseFlow(unittest.TestCase):
         stale_exe.write_bytes(b"old")
         stale_sig.write_text("old")
         order = []
+        seen_env = {}
+        def fake_run(*args, **kwargs):
+            seen_env.update(kwargs.get("extra_env") or {})
+            order.append("build")
         with patch("release.shutil.which", return_value="bun"), \
-             patch("release.run", side_effect=lambda *a, **k: order.append("build")), \
+             patch("release.run", side_effect=fake_run), \
              patch("ci_release.prepare_stage", side_effect=lambda *a: order.append("verify")), \
              patch("release.push_tag", wraps=release.push_tag) as push, \
              patch("ci_release.staged_publish", side_effect=lambda *a: (order.append("publish"), "https://release")[1]):
@@ -165,6 +169,7 @@ class ReleaseFlow(unittest.TestCase):
             )
         self.assertEqual(url, "https://release")
         self.assertEqual(order, ["build", "verify", "publish"])
+        self.assertEqual(seen_env.get("CARGO_INCREMENTAL"), "1")
         self.assertFalse(stale_exe.exists())
         self.assertFalse(stale_sig.exists())
         push.assert_called_once()

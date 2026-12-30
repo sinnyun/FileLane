@@ -1932,9 +1932,11 @@ dependencies = [
 name = "filelane"
 version = "0.1.12"
 dependencies = [
+ "base64 0.21.7",
  "chrono",
  "cordis-rs",
  "crc32fast",
+ "flate2",
  "ignore",
  "image",
  "notify 8.2.2",
@@ -1958,6 +1960,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
  "windows",
  "windows-core",
  "windows-sys 0.61.2",

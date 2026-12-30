@@ -27,7 +27,7 @@ import './PublicArchivePanel.css';
 const TABS: readonly { id: PublicArchiveTab; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'asset', label: '素材' },
-  { id: 'template', label: 'CDR 模板' },
+  { id: 'template', label: 'CDR / TraceDraw 模板' },
   { id: 'palette', label: '配色方案' },
 ];
 
@@ -177,7 +177,7 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
       scanTemplate: kind === 'template',
     });
     if (!inspected.exists) throw new Error('无法读取所选文件');
-    if (kind === 'template' && !/\.cdr$/i.test(picked.path)) throw new Error('请选择 CDR 文件');
+    if (kind === 'template' && !/\.(cdr|tdraw)$/i.test(picked.path)) throw new Error('请选择 CDR 或 TraceDraw 文件');
     setDraft({
       kind,
       title: baseName.replace(/\.[^.]+$/, '') || baseName,
@@ -361,7 +361,7 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
                         onClick={() => void run(() => handlePickFile('template'))}
                       >
                         <LayersIcon size={13} />
-                        添加 CDR 模板
+                        添加 CDR / TraceDraw 模板
                       </button>
                     </>
                   )}
@@ -491,8 +491,8 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
                         扫描槽位
                       </button>
                     )}
-                    {single.templateSlots?.map((slot) => (
-                      <span className="fl-pa-slot-chip" key={slot.kind + slot.key}>
+                    {single.templateSlots?.map((slot, index) => (
+                      <span className="fl-pa-slot-chip" key={slot.layerName + slot.kind + slot.key + index}>
                         @{slot.kind}:{slot.key}
                       </span>
                     ))}

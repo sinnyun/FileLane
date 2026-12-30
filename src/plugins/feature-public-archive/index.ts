@@ -63,7 +63,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
       ctx.ui.registerWorkspaceContribution({
         id: 'public-archive.panel',
         region: 'dialog',
-        workspaces: ['browse', 'project'],
+        workspaces: ['browse', 'project', 'studio'],
         order: 35,
         component: ({ ctx: innerCtx }) => PublicArchivePanel({ ctx: innerCtx }),
       }),
@@ -89,7 +89,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerContextMenuItem({
         id: 'public-archive.add-template',
-        label: '加入公共档案（CDR 模板）',
+        label: '加入公共档案（CDR / TraceDraw 模板）',
         icon: LayersIcon,
         group: 'public-archive',
         scope: 'node',
@@ -97,7 +97,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
         when: (menuCtx) =>
           menuCtx.items.length === 1 &&
           menuCtx.items[0]?.kind !== 'folder' &&
-          extractFileExtension(menuCtx.items[0]?.sourcePath) === 'cdr',
+          ['cdr', 'tdraw'].includes(extractFileExtension(menuCtx.items[0]?.sourcePath) ?? ''),
         onSelect: (_targetIds, menuCtx) => {
           const item = menuCtx?.items[0];
           if (item) add(item, 'template');

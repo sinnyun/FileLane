@@ -9,6 +9,7 @@
 | 前端内核 | [src/core/kernel](../src/core/kernel/) · [插件发现](../src/plugins/registry.ts) | Cordis 生命周期、服务与事件、可选插件启停，无直接跨插件导入 |
 | 前端壳 | [App](../src/App.tsx) · [WorkspaceScope](../src/core/shell/WorkspaceScope.tsx) · [WorkspaceFrame](../src/core/shell/WorkspaceFrame.tsx) | 工作空间切换与保活、扩展作用域、共享布局与全局弹窗 |
 | 项目视图 | [AppShell](../src/core/shell/AppShell.tsx) · [服务](../src/core/services/) | 项目状态、保存、任务与画布引擎 |
+| 工作室 | [StudioWorkspace](../src/core/shell/StudioWorkspace.tsx) · [StudioPanel](../src/core/shell/StudioPanel.tsx) | 按插件注册显示模板建项、审阅合 PDF 和下单整理分页，复用项目画布状态与现有工具内容 |
 | 图标与外观 | [Kubai 图标表](../src/shared/icons.ts) · [主题提供器](../src/shared/iconTheme.ts) · [外观插件](../src/plugins/ui-theme/) | 统一图标来源、样式切换、设置备份和还原 |
 | 浏览核心 | [browser-workspace](../src/core/browser-workspace/) · [file-browser](../src/core/file-browser/) · [file-tools](../src/core/file-tools/) | 共享真实文件浏览组件、目录导航、选择、文件操作、系统菜单 |
 | 后端宿主 | [main.rs](../src-tauri/src/main.rs) · [lib.rs](../src-tauri/src/lib.rs) · [kernel.rs](../src-tauri/src/core/kernel.rs) | CLI 辅助入口和 Tauri 生命周期、后端插件、异步桥接及退出清理 |

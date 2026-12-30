@@ -10,6 +10,7 @@ pub mod managed_tools;
 pub mod preview;
 pub(crate) mod thumb_revision;
 pub mod public_archive;
+pub mod tdraw;
 pub mod services;
 pub mod shell_menu;
 mod system_quicklook;

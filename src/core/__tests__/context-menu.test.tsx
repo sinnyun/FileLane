@@ -86,7 +86,8 @@ describe('ContextMenu context-awareness and node actions', () => {
     expect(imgLabels).toContain('快速预览');
     expect(imgLabels).toContain('复制路径');
     expect(imgLabels).not.toContain('推进到下一阶段');
-    expect(imgLabels).toContain('复制创建分支');
+    expect(imgLabels.filter(label => label === '复制创建分支')).toHaveLength(1);
+    expect(imgLabels).toContain('复制节点并连线');
     expect(imgLabels).toContain('锁定');
     expect(imgLabels).toContain('从画布移除');
     expect(imgLabels).toContain('修改节点标题');
@@ -241,7 +242,10 @@ describe('ContextMenu context-awareness and node actions', () => {
     expect(document.activeElement?.textContent).toContain('打开方式');
 
     fireEvent.keyDown(window, { key: 'ArrowDown' });
-    expect((document.activeElement as HTMLButtonElement)?.textContent).toContain('展开压缩包');
+    expect(document.activeElement?.textContent).toContain('复制创建分支');
+    const archiveAction = screen.getByRole('menuitem', { name: /展开压缩包/ });
+    expect(screen.getByRole('menuitem', { name: /压缩为 ZIP/ }).compareDocumentPosition(archiveAction)
+      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(screen.getByRole('menuitem', { name: /展开压缩包/ }));
     expect(expandListener).toHaveBeenCalledWith({ itemId: 'arc', archivePath: '/a/arc.zip' });

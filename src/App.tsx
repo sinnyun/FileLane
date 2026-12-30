@@ -9,6 +9,7 @@ import type { BrowserFolderReferenceTarget } from '@core/shell/folderReference';
 import { projectTree, projectSidebar, showDevMetrics } from '@core/shell/projectSettings';
 import { PluginManagerModal } from '@core/shell/PluginManagerModal';
 import { TitleBar } from '@core/shell/TitleBar';
+import { StudioWorkspace } from '@core/shell/StudioWorkspace';
 import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
 
 function createBootedKernel(): FrontendKernel {
@@ -160,6 +161,12 @@ export function App() {
         matches: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '4',
         execute: () => switchWorkspace('archive'),
       }),
+      kernel.ui.registerCommand({
+        id: 'workspace.switch-studio',
+        label: '切换到工作室工作空间',
+        matches: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '5',
+        execute: () => switchWorkspace('studio'),
+      }),
     ];
     return () => {
       offBrowse();
@@ -199,6 +206,7 @@ export function App() {
     ) : (
       <p>请在插件管理中启用全局档案。</p>
     ),
+    studio: <StudioWorkspace kernel={kernel} onOpenProject={() => switchWorkspace('project')} />,
   };
   return (
     <FileOperationsScope kernel={kernel} showFloatingShelfTrigger={activeWorkspace !== 'browse'}>

@@ -63,6 +63,34 @@ function quick(name: string) {
   return within(screen.getByTestId('browser-context-menu')).getByRole('button', { name });
 }
 
+it('shares disk commands across canvas nodes and embedded folder cards without plugins', async () => {
+  await boot();
+  const tools = vi.fn().mockResolvedValue({ changed: true, text: 'draft_v001.txt' });
+  kernel.bridge.setMockHandler(IPC_COMMANDS.FS_TOOLS, tools);
+  render(<ContextMenu kernel={kernel} />);
+  const openFolder = (items: CanvasItem[]) => act(() => kernel.ui.openContextMenu({
+    x: 0, y: 0, targetKind: 'node', targetIds: [],
+    folderTarget: {
+      ownerId: folder.id, path: folder.sourcePath!, epoch: kernel.state.getDocumentEpoch(), items,
+    },
+  }));
+  open(file.id);
+  const commands = () => Array.from(document.querySelectorAll('[data-file-action]'),
+    button => button.getAttribute('data-file-action'));
+  const nodeCommands = commands();
+  expect(nodeCommands).toContain('branch');
+  openFolder([{ ...file, id: 'ephemeral' }]);
+  expect(commands()).toEqual(nodeCommands);
+  expect(screen.getByRole('menuitem', { name: /压缩为 ZIP/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('menuitem', { name: '复制创建分支' }));
+  await waitFor(() => expect(tools).toHaveBeenCalledWith({ op: 'branchFile', paths: [file.sourcePath] }));
+  openFolder([{ ...file, metadata: { locked: true } }]);
+  expect(commands()).not.toContain('branch');
+  openFolder([]);
+  expect(screen.getByRole('menuitem', { name: '新建文件' })).toBeInTheDocument();
+  expect(commands()).not.toContain('branch');
+});
+
 it('shares clipboard, destination and refresh between a browser pane and canvas even with no feature plugins', async () => {
   await boot();
   const ws = createInitialWorkspaceState('C:/work');
@@ -100,6 +128,12 @@ it('shares clipboard, destination and refresh between a browser pane and canvas 
   );
   const pane = await screen.findByTestId('bw-pane-left');
   fireEvent.contextMenu(await within(pane).findByText('src.txt'));
+  const diskLabels = () => Array.from(
+    screen.getByTestId('browser-context-menu').querySelectorAll('.fl-cm-label'),
+    element => element.textContent,
+  );
+  const browserLabels = diskLabels();
+  expect(browserLabels).toContain('复制创建分支');
   fireEvent.click(quick('复制'));
   const before = list.mock.calls.length;
   open(folder.id);
@@ -114,6 +148,7 @@ it('shares clipboard, destination and refresh between a browser pane and canvas 
   await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(before));
   expect(kernel.state.getState().items.get(folder.id)?.metadata.scanRevision).toBe(1);
   open(file.id);
+  expect(diskLabels()).toEqual(browserLabels);
   fireEvent.click(quick('复制'));
   fireEvent.contextMenu(await within(pane).findByText('src.txt'));
   fireEvent.click(quick('粘贴'));

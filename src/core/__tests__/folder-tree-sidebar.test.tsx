@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CanvasItem, CanvasRelation, IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -77,7 +77,7 @@ describe('FolderTreeSidebar', () => {
         items={new Map([[root.id, root]])}
         relations={new Map()}
         selection={new Set()}
-        onSelectFolder={vi.fn()}
+        onLocateFolder={vi.fn()}
         onExpandSubFolder={onExpandSubFolder}
         onCollapseSubFolder={vi.fn()}
       />,
@@ -119,7 +119,8 @@ describe('FolderTreeSidebar', () => {
       ],
     });
 
-    const onSelectFolder = vi.fn();
+    const onLocateFolder = vi.fn();
+    const onPlaceFolder = vi.fn();
     const onExpandSubFolder = vi.fn();
 
     render(
@@ -128,7 +129,8 @@ describe('FolderTreeSidebar', () => {
         items={items}
         relations={relations}
         selection={new Set()}
-        onSelectFolder={onSelectFolder}
+        onPlaceFolder={onPlaceFolder}
+        onLocateFolder={onLocateFolder}
         onExpandSubFolder={onExpandSubFolder}
         onCollapseSubFolder={vi.fn()}
       />,
@@ -142,18 +144,74 @@ describe('FolderTreeSidebar', () => {
     expect(screen.getByText('设计稿')).toBeInTheDocument();
     expect(screen.getByText('海报')).toBeInTheDocument();
 
-    // Clicking root folder selects it.
+    // Clicking a folder arms quick placement instead of locating or expanding.
     fireEvent.click(screen.getByText('设计稿'));
-    expect(onSelectFolder).toHaveBeenCalledWith('root-1');
-
-    // Clicking materialized subfolder directly expands it on canvas.
-    fireEvent.click(screen.getByText('海报'));
-    await waitFor(() => {
-      expect(onExpandSubFolder).toHaveBeenCalledWith(
-        'root-1',
-        expect.objectContaining({ id: 'child-1', title: '海报' }),
-      );
+    expect(onPlaceFolder).toHaveBeenLastCalledWith({
+      key: 'node:root-1',
+      title: '设计稿',
+      sourcePath: 'D:\\Designs',
+      canvasItemId: 'root-1',
     });
+    expect(onLocateFolder).not.toHaveBeenCalled();
+
+    // Materialized subfolder also arms placement with its existing canvas item.
+    fireEvent.click(screen.getByText('海报'));
+    expect(onPlaceFolder).toHaveBeenLastCalledWith({
+      key: 'node:child-1',
+      title: '海报',
+      sourcePath: 'D:\\Designs\\Posters',
+      canvasItemId: 'child-1',
+    });
+    expect(onExpandSubFolder).not.toHaveBeenCalled();
+
+    // The explicit subfolder action still expands it on canvas.
+    fireEvent.click(screen.getByRole('button', { name: '展开 海报' }));
+    expect(onExpandSubFolder).toHaveBeenCalledWith(
+      'root-1',
+      expect.objectContaining({ id: 'child-1', title: '海报' }),
+    );
+
+    // On-canvas folders have a locate action; lazy disk subfolders do not.
+    fireEvent.click(screen.getByRole('button', { name: '定位 设计稿' }));
+    expect(onLocateFolder).toHaveBeenCalledWith('root-1');
+    expect(onPlaceFolder).toHaveBeenCalledTimes(2);
+    await screen.findByText('图标');
+    expect(screen.queryByRole('button', { name: '定位 图标' })).not.toBeInTheDocument();
+
+    // Clicking a lazy disk subfolder arms placement without an existing canvas id.
+    fireEvent.click(screen.getByText('图标'));
+    expect(onPlaceFolder).toHaveBeenLastCalledWith({
+      key: expect.stringContaining('lazy:root-1:'),
+      title: '图标',
+      sourcePath: 'D:\\Designs\\Icons',
+      canvasItemId: null,
+    });
+  });
+
+  it('highlights the armed folder and exposes a cancel action', () => {
+    const root = makeFolder('root', '项目', 'D:\\Proj');
+    const onCancel = vi.fn();
+    render(
+      <FolderTreeSidebar
+        bridge={createMockBridge({})}
+        items={new Map([[root.id, root]])}
+        relations={new Map()}
+        selection={new Set()}
+        placementKey="node:root"
+        placementTitle="项目"
+        onPlaceFolder={vi.fn()}
+        onCancelFolderPlacement={onCancel}
+        onLocateFolder={vi.fn()}
+        onExpandSubFolder={vi.fn()}
+        onCollapseSubFolder={vi.fn()}
+      />,
+    );
+    const row = screen.getByText('项目').closest('.fl-tree-row') as HTMLElement;
+    expect(row).toHaveClass('is-placing');
+    expect(row).toHaveAttribute('data-placing', 'true');
+    expect(screen.getByTestId('folder-placement-hint')).toHaveTextContent('放置「项目」');
+    fireEvent.click(screen.getByRole('button', { name: '取消放置文件夹' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it('nests multi-level subfolders by sourcePath and lazy directory expansion', async () => {
@@ -196,7 +254,7 @@ describe('FolderTreeSidebar', () => {
         relations={new Map()}
         selection={new Set()}
         activeTab="canvas"
-        onSelectFolder={vi.fn()}
+        onLocateFolder={vi.fn()}
         onExpandSubFolder={vi.fn()}
         onCollapseSubFolder={vi.fn()}
       />,

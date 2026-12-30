@@ -138,6 +138,7 @@ pub fn register(kernel: &Arc<BackendKernel>) {
                             | "resume"
                             | "restore"
                             | "discard"
+                            | "branchFile"
                             | "createFile"
                             | "zip"
                             | "unzip"
@@ -381,7 +382,7 @@ fn run(host: &BackendKernel, r: &Request, j: &Arc<Job>) -> Result<Value> {
             Ok(rows(jobs))
         }
         "resume" | "discard" | "rename" | "applyRename" | "organize" | "applyOrganize"
-        | "transfer" | "createFile" | "zip" | "unzip" | "openTerminal" => {
+        | "transfer" | "branchFile" | "createFile" | "zip" | "unzip" | "openTerminal" => {
             mutations::run(host, r, j)
         }
         _ => analysis::run(r, j),

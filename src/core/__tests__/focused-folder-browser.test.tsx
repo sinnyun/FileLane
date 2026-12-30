@@ -135,6 +135,18 @@ it('the reverse link uses new-tab navigation in the real browser, preserves old 
   expect(k.state.getState()).toBe(oldCanvas);
 });
 
+it('branches a focused folder file using its original disk path',async()=>{
+  const k=await boot();
+  const branch=vi.fn().mockResolvedValue({changed:true,text:'focus_v001.txt'});
+  k.bridge.setMockHandler(IPC_COMMANDS.FS_TOOLS,branch);
+  const view=render(<FileOperationsScope kernel={k}>
+    <FocusedFolderBrowserProvider kernel={k}><FocusedFolderBrowser initialPath="D:/focus"/></FocusedFolderBrowserProvider>
+  </FileOperationsScope>);
+  fireEvent.contextMenu(await view.findByText('focus.txt'));
+  fireEvent.click(await view.findByRole('menuitem',{name:'复制创建分支'}));
+  await waitFor(()=>expect(branch).toHaveBeenCalledWith({op:'branchFile',paths:['D:/focus/focus.txt']}));
+});
+
 it('normal and focused browser single-file QuickLook goes through the system command; controls, multi, directory and repeat do not',async()=>{
   const k=await boot();
   const normal=createInitialWorkspaceState('D:/normal');normal.layoutMode='single';saveBrowserWorkspaceState(normal);

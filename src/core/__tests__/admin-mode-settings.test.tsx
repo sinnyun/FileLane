@@ -29,7 +29,7 @@ it('registers a searchable program setting and saves startup intent without misr
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     const panel = within(screen.getByRole('dialog', { name: '设置' }));
     fireEvent.change(panel.getByRole('searchbox'), { target: { value: '管理员权限' } });
-    fireEvent.click(panel.getByRole('button', { name: '程序' }));
+    expect(panel.getByRole('article', { name: '程序' })).toBeTruthy();
     expect(await screen.findByText('当前进程：普通权限')).toBeTruthy();
     expect(control()).not.toBeChecked();
     fireEvent.click(control());

@@ -4,6 +4,7 @@ import { IPC_COMMANDS } from '@shared/protocol';
 import { AssistService } from '../services/assist.service';
 import { BridgeService } from '../services/bridge.service';
 import { StateService } from '../services/state.service';
+import { FolderPlacementService } from '../services/folderPlacement.service';
 import { TaskService } from '../services/task.service';
 import { UIService } from '../services/ui.service';
 import { FloatingPanelService } from '../floating-panel/service';
@@ -29,6 +30,7 @@ function createHost() {
     bridge: new BridgeService(ctx),
     assist: new AssistService(ctx),
     canvasState: new StateService(ctx),
+    folderPlacement: new FolderPlacementService(ctx),
     tasks: new TaskService(ctx),
     workspace: new WorkspaceService(ctx),
     ui: new UIService(ctx),
@@ -51,6 +53,9 @@ export class FrontendKernel {
   }
   get state() {
     return this.host.canvasState;
+  }
+  get folderPlacement() {
+    return this.host.folderPlacement;
   }
   get assist() {
     return this.host.assist;

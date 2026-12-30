@@ -341,6 +341,13 @@ pub async fn inspect_file(
     let mut template_slots: Option<Vec<TemplateSlotDescriptor>> = None;
     let mut scan_warning: Option<String> = None;
 
+    if scan_template && ext == "tdraw" {
+        match tokio::task::spawn_blocking(move || super::tdraw::scan(&path)).await {
+            Ok(Ok(slots)) => template_slots = Some(slots),
+            Ok(Err(err)) => scan_warning = Some(err),
+            Err(err) => scan_warning = Some(err.to_string()),
+        }
+    }
     if scan_template && ext == "cdr" {
         if let Some(service) = tracedraw {
             match service
@@ -395,8 +402,8 @@ pub async fn inspect_file(
 pub fn pick_file(kind: Option<&str>) -> Value {
     let dialog = match kind {
         Some("template") => rfd::FileDialog::new()
-            .set_title("选择 CDR 模板文件")
-            .add_filter("CDR 模板", &["cdr"]),
+            .set_title("选择 CDR 或 TraceDraw 模板文件")
+            .add_filter("CDR / TraceDraw 模板", &["cdr", "tdraw"]),
         _ => rfd::FileDialog::new().set_title("选择公共档案素材文件"),
     };
     match dialog.pick_file() {

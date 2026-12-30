@@ -66,6 +66,8 @@ describe('feature-public-archive plugin', () => {
     const contribIds = kernel.ui.getSnapshot().workspaceContributions.map((c) => c.id);
     expect(contribIds).toContain('public-archive.toolbar');
     expect(contribIds).toContain('public-archive.panel');
+    expect(kernel.ui.getSnapshot().workspaceContributions
+      .find(c => c.id === 'public-archive.panel')?.workspaces).toContain('studio');
 
     await kernel.disablePlugin(featurePublicArchivePlugin.manifest.id);
     expect(kernel.ctx.get('publicArchive')).toBeUndefined();
@@ -210,7 +212,7 @@ describe('feature-public-archive plugin', () => {
     service.openPanel('all');
 
     render(<PublicArchivePanel ctx={kernel.ctx} />);
-    for (const label of ['全部', '素材', 'CDR 模板', '配色方案']) {
+    for (const label of ['全部', '素材', 'CDR / TraceDraw 模板', '配色方案']) {
       expect(
         screen.getByRole('tab', { name: label }).querySelector('svg[aria-hidden="true"]'),
       ).not.toBeNull();

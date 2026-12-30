@@ -328,7 +328,46 @@ fn plan(r: &Request) -> Result<Vec<PathBuf>> {
         })
         .collect()
 }
+fn branch_file(src: &Path) -> Result<PathBuf> {
+    if !src.is_absolute() || !src.is_file() {
+        return Err("请选择一个有效文件".into());
+    }
+    let stem = src.file_stem().and_then(|s| s.to_str()).ok_or("文件名无效")?;
+    let ext = src.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+    let prefix = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = &stem[prefix.len()..];
+    let (base, width, mut version) = if !digits.is_empty() && prefix.ends_with(['v', 'V']) {
+        (prefix.to_owned(), digits.len(), digits.parse::<u64>().map_err(err)?)
+    } else {
+        (format!("{stem}_v"), 3, 0)
+    };
+    let mut input = fs::File::open(src).map_err(err)?;
+    loop {
+        version = version.checked_add(1).ok_or("版本号超出范围")?;
+        let dst = src.with_file_name(format!("{base}{version:0width$}{ext}"));
+        let mut output = match fs::File::create_new(&dst) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(err(e)),
+        };
+        if let Err(e) = std::io::copy(&mut input, &mut output) {
+            drop(output);
+            let _ = fs::remove_file(&dst);
+            return Err(err(e));
+        }
+        return Ok(dst);
+    }
+}
+
 pub(super) fn run(host: &BackendKernel, r: &Request, j: &Arc<Job>) -> Result<Value> {
+    if r.op == "branchFile" {
+        let [src] = r.paths.as_slice() else {
+            return Err("请选择单个文件".into());
+        };
+        let dst = branch_file(src)?;
+        created(host, &dst);
+        return Ok(json!({"changed":true,"newPath":dst,"text":dst.file_name().and_then(|s| s.to_str())}));
+    }
     if r.op == "createFile" {
         let dir = &r.target;
         if !dir.is_absolute() || !dir.is_dir() {
@@ -610,6 +649,24 @@ mod tests {
         ));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn branch_file_preserves_source_and_skips_existing_versions() {
+        let dir = temp_dir("branch");
+        for (name, expected) in [("稿件.a.psd", "稿件.a_v001.psd"), ("demoV09", "demoV10")] {
+            let src = dir.join(name);
+            fs::write(&src, b"original").unwrap();
+            assert_eq!(branch_file(&src).unwrap(), dir.join(expected));
+            assert_eq!(fs::read(&src).unwrap(), b"original");
+        }
+        fs::write(dir.join("稿件.a_v002.psd"), b"keep").unwrap();
+        let dst = branch_file(&dir.join("稿件.a_v001.psd")).unwrap();
+        assert_eq!(dst, dir.join("稿件.a_v003.psd"));
+        assert_eq!(fs::read(dst).unwrap(), b"original");
+        assert_eq!(fs::read(dir.join("稿件.a_v002.psd")).unwrap(), b"keep");
+        assert!(branch_file(&dir).is_err());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

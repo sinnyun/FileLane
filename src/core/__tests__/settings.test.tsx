@@ -43,10 +43,23 @@ it('collects live plugin settings beside the title before opening workspaces', a
       </>,
     );
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    const panel = within(screen.getByRole('dialog', { name: '设置' }));
-    expect(panel.getByTestId('theme-settings-panel')).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: '设置' });
+    const panel = within(dialog);
+    const card = (id: string) =>
+      within(dialog.querySelector<HTMLElement>(`[data-section-id="${id}"]`)!);
     const choose = (name: string) => fireEvent.click(panel.getByRole('button', { name }));
-    choose('文件浏览');
+    const tab = (name: string) => fireEvent.click(panel.getByRole('tab', { name }));
+    const resetCard = (id: string, confirm: boolean) => {
+      fireEvent.click(card(id).getByRole('button', { name: '恢复默认值' }));
+      fireEvent.click(card(id).getByRole('button', { name: confirm ? '确认恢复' : '取消' }));
+    };
+    expect(panel.getByTestId('theme-settings-panel')).toBeTruthy();
+    expect(panel.getByRole('tab', { name: '界面与启动' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    tab('文件与浏览');
     const hidden = panel.getByLabelText('显示隐藏文件') as HTMLInputElement;
     const initial = hidden.checked;
     fireEvent.click(hidden);
@@ -54,27 +67,23 @@ it('collects live plugin settings beside the title before opening workspaces', a
     const search = (value: string) =>
       fireEvent.change(panel.getByRole('searchbox'), { target: { value } });
     search('瀑布流');
-    choose('标签页');
+    expect(card('browser-tabs').getByLabelText('默认视图')).toBeTruthy();
     expect(panel.queryByLabelText('标签显示完整路径')).toBeNull();
     fireEvent.change(panel.getByLabelText('默认视图'), { target: { value: 'masonry' } });
     expect(createInitialWorkspaceState().panes.left.tabs[0]?.viewMode).toBe('masonry');
     search('不存在的配置');
+    expect(panel.getByText('未找到匹配的设置')).toBeTruthy();
     choose('清除搜索');
-    choose('恢复本页默认值');
-    choose('取消');
+    resetCard('browser-tabs', false);
     expect(defaultView.value).toBe('masonry');
-    choose('恢复本页默认值');
-    choose('确认恢复');
+    resetCard('browser-tabs', true);
     expect(defaultView.value).toBe('details');
-    choose('文件浏览');
     expect((panel.getByLabelText('显示隐藏文件') as HTMLInputElement).checked).toBe(!initial);
-    choose('工具栏');
     const bar = document.querySelector('.fl-bw-commandbar')!;
     expect(bar.textContent).toContain('新建文件夹');
-    fireEvent.click(panel.getByLabelText('新建文件夹'));
+    fireEvent.click(card('file-bar').getByLabelText('新建文件夹'));
     expect(bar.textContent).not.toContain('新建文件夹');
-    choose('恢复本页默认值');
-    choose('确认恢复');
+    resetCard('file-bar', true);
     expect(toolbar.create.value).toBe(true);
     expect(bar.textContent).toContain('新建文件夹');
     const sections = kernel.ui.getSnapshot().settings;
@@ -82,19 +91,23 @@ it('collects live plugin settings beside the title before opening workspaces', a
     expect(backup).toContain('ui-theme');
     expect(backup).not.toContain('recents');
     expect(prepareImport(backup, sections).names).toContain('外观');
-    choose('项目画布');
+
+    tab('项目与画布');
     fireEvent.change(panel.getByLabelText('交互预设'), { target: { value: 'mindmap' } });
     expect(localStorage.getItem('filelane.canvas.profile')).toBe('mindmap');
     expect((panel.getByLabelText('智能布线') as HTMLInputElement).checked).toBe(false);
-    choose('项目库');
     fireEvent.change(panel.getByLabelText('缩略图大小', { exact: false }), {
       target: { value: '255' },
     });
     expect(localStorage.getItem('filelane.library.zoom')).toBe('255');
+
+    tab('界面与启动');
+    expect(panel.getByTestId('theme-settings-panel')).toBeTruthy();
     await act(async () => {
       await kernel.disablePlugin('ui-theme');
     });
-    expect(panel.queryByRole('button', { name: '外观' })).toBeNull();
+    expect(panel.queryByTestId('theme-settings-panel')).toBeNull();
+    expect(dialog.querySelector('[data-section-id="ui-theme"]')).toBeNull();
     choose('关闭设置');
     expect(screen.queryByRole('dialog', { name: '设置' })).toBeNull();
   } finally {

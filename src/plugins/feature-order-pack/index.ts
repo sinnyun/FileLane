@@ -1,6 +1,6 @@
-import { CopyIcon, PuzzleIcon } from '@shared/icons';
+import { CopyIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
-import { OrderPackPanel, OrderPackToolbarButton } from './components/OrderPackPanel';
+import { OrderPackPanel } from './components/OrderPackPanel';
 import { orderPackManifest } from './manifest';
 import type { OrderPackService } from './types';
 
@@ -44,23 +44,13 @@ export const featureOrderPackPlugin: FrontendPluginDefinition = {
 
     ctx.effect(() =>
       ctx.ui.registerWorkspaceContribution({
-        id: 'order-pack.toolbar',
-        icon: CopyIcon, groupIcon: PuzzleIcon,
-        region: 'toolbar',
-        workspaces: ['project'],
-        group: '工作室工具',
+        id: 'order-pack.tab',
+        icon: CopyIcon,
+        label: '下单整理',
+        region: 'studio-tab',
+        workspaces: ['studio'],
         order: 38,
-        component: ({ ctx: innerCtx }) => OrderPackToolbarButton({ ctx: innerCtx }),
-      }),
-    );
-
-    ctx.effect(() =>
-      ctx.ui.registerWorkspaceContribution({
-        id: 'order-pack.panel',
-        region: 'dialog',
-        workspaces: ['project'],
-        order: 38,
-        component: ({ ctx: innerCtx }) => OrderPackPanel({ ctx: innerCtx }),
+        component: ({ ctx: innerCtx }) => OrderPackPanel({ ctx: innerCtx, embedded: true }),
       }),
     );
   },

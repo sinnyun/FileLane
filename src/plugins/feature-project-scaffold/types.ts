@@ -3,7 +3,8 @@ import type { TraceDrawBatchGenerateRowResult } from '@shared/protocol';
 export interface ScaffoldRow {
   id: string;
   enabled: boolean;
-  outputFormat: 'cdr' | 'psd';
+  outputFormat: 'cdr' | 'psd' | 'tracedraw';
+  layout?: 'blank' | 'material' | 'poster' | 'text' | 'archive';
   templateId: string;
   outputName: string;
   targetSubdir: string;

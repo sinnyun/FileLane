@@ -1,11 +1,73 @@
 .fl-td-settings {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
   padding: 12px;
-  border: 1px solid var(--border, var(--fl-border, #333842));
-  border-radius: var(--radius, 10px);
-  background: var(--card, var(--fl-surface, #1f2329));
+  border: 1px solid var(--fl-border, var(--border, #333842));
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--fl-surface-elevated, var(--card, #1f2329)) 42%, transparent);
+  color: var(--fl-text, var(--foreground, #e6e9ef));
+  font-size: 13px;
+}
+
+.fl-td-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.fl-td-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.fl-td-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--fl-text-muted, var(--muted-foreground, #98a2b3));
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fl-td-tabs button:hover {
+  background: color-mix(in srgb, var(--fl-surface-elevated, var(--card, #1f2329)) 70%, transparent);
+  color: var(--fl-text, var(--foreground, #e6e9ef));
+}
+
+.fl-td-tabs button.is-active {
+  border-color: color-mix(in srgb, var(--fl-accent, var(--primary, #5b8cff)) 36%, transparent);
+  background: var(--fl-accent-soft, rgba(91, 140, 255, 0.16));
+  color: var(--fl-accent, var(--primary, #5b8cff));
+  font-weight: 600;
+}
+
+.fl-td-tabs button > svg {
+  flex-shrink: 0;
+}
+
+.fl-td-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fl-td-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--fl-border, var(--border, #333842));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fl-surface, var(--card, #1f2329)) 62%, transparent);
 }
 
 .fl-td-header {
@@ -15,22 +77,52 @@
   gap: 12px;
 }
 
-.fl-td-header > div {
+.fl-td-heading {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
 }
 
-.fl-td-header small {
-  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+.fl-td-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--fl-accent, var(--primary, #5b8cff)) 24%, var(--fl-border, #333842));
+  background: var(--fl-accent-soft, rgba(91, 140, 255, 0.16));
+  color: var(--fl-accent, var(--primary, #5b8cff));
+}
+
+.fl-td-heading > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fl-td-heading strong {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.fl-td-heading small {
+  color: var(--fl-text-muted, var(--muted-foreground, #98a2b3));
+  line-height: 1.5;
 }
 
 .fl-td-badge {
   flex-shrink: 0;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 600;
   border: 1px solid transparent;
+  white-space: nowrap;
 }
 
 .fl-td-badge.is-ok {
@@ -49,26 +141,83 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--fl-border, #333842) 72%, transparent);
+  background: color-mix(in srgb, var(--fl-bg, var(--background, #16191e)) 55%, transparent);
   font-size: 12px;
-  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+  color: var(--fl-text-muted, var(--muted-foreground, #98a2b3));
+}
+
+.fl-td-meta-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fl-td-meta-row > span {
+  flex: 0 0 32px;
+  font-size: 11px;
+  color: var(--fl-text-muted, var(--muted-foreground, #98a2b3));
+}
+
+.fl-td-meta-row > b {
+  min-width: 0;
+  color: var(--fl-text, var(--foreground, #e6e9ef));
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.fl-td-meta-row.is-path {
+  align-items: flex-start;
+}
+
+.fl-td-meta-row.is-path > .fl-td-path {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .fl-td-path {
   word-break: break-all;
-  font-size: 12px;
-  color: var(--foreground, var(--fl-text, #e6e9ef));
+  font-size: 11px;
+  color: var(--fl-text-muted, var(--muted-foreground, #98a2b3));
 }
 
 .fl-td-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
 }
 
 .fl-td-actions button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid var(--fl-border, var(--border, #333842));
+  border-radius: 7px;
+  background: var(--fl-surface-elevated, var(--popover, #1f242e));
+  color: var(--fl-text, inherit);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fl-td-actions button:hover:not(:disabled) {
+  border-color: var(--fl-border-strong, var(--fl-border, #333842));
+  background: var(--fl-accent-soft, rgba(91, 140, 255, 0.16));
+}
+
+.fl-td-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.fl-td-actions button.primary {
+  border-color: var(--fl-accent, var(--primary, #5b8cff));
+  background: var(--fl-accent, var(--primary, #5b8cff));
+  color: var(--primary-foreground, #fff);
+  font-weight: 600;
 }
 
 .fl-td-form {
@@ -80,28 +229,78 @@
 .fl-td-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   font-size: 12px;
+  color: var(--fl-text-muted, var(--muted-foreground, #98a2b3));
+}
+
+.fl-td-field input {
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--fl-border, var(--border, #333842));
+  background: var(--fl-bg, var(--background, #16191e));
+  color: var(--fl-text, var(--foreground, #e6e9ef));
+  font-size: 12px;
+  outline: none;
+}
+
+.fl-td-field input:focus {
+  border-color: var(--fl-accent, var(--primary, #5b8cff));
+  box-shadow: 0 0 0 3px var(--fl-accent-soft, rgba(91, 140, 255, 0.16));
 }
 
 .fl-td-inline {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
 }
 
 .fl-td-inline input {
-  flex: 1 1 auto;
+  flex: 1 1 220px;
   min-width: 0;
+}
+
+.fl-td-inline button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border: 1px solid var(--fl-border, var(--border, #333842));
+  border-radius: 7px;
+  background: var(--fl-surface-elevated, var(--popover, #1f242e));
+  color: var(--fl-text, inherit);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fl-td-inline button:hover:not(:disabled) {
+  border-color: var(--fl-border-strong, var(--fl-border, #333842));
+  background: var(--fl-accent-soft, rgba(91, 140, 255, 0.16));
+}
+
+.fl-td-inline button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .fl-td-progress {
   margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--fl-accent, var(--primary, #5b8cff)) 36%, transparent);
+  background: var(--fl-accent-soft, rgba(91, 140, 255, 0.16));
   font-size: 12px;
-  color: var(--foreground, var(--fl-text, #e6e9ef));
+  color: var(--fl-accent, var(--primary, #5b8cff));
 }
 
 .fl-td-ok {
   margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #22ab79 26%, transparent);
+  background: color-mix(in srgb, #22ab79 12%, transparent);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -111,6 +310,10 @@
 
 .fl-td-error {
   margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #eb5869 26%, transparent);
+  background: color-mix(in srgb, #eb5869 12%, transparent);
   font-size: 12px;
   color: #eb5869;
 }
@@ -119,15 +322,17 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
-  border-radius: var(--radius-sm, 8px);
-  border: 1px solid var(--border, var(--fl-border, #333842));
-  background: var(--background, var(--fl-bg, #16191e));
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--fl-border, var(--border, #333842));
+  background: color-mix(in srgb, var(--fl-surface, var(--card, #1f2329)) 62%, transparent);
 }
 
 .fl-td-ping-title {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
 }
@@ -148,5 +353,6 @@
 }
 
 .fl-td-tool-list span {
-  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+  color: var(--fl-text-muted, var(--muted-foreground, #98a2b3));
+  font-size: 11px;
 }

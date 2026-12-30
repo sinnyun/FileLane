@@ -126,11 +126,15 @@ pub fn resolve_tracedraw_with_candidates(
     None
 }
 
+fn installed_tracedraw() -> Option<PathBuf> {
+    crate::core::managed_apps::portable_tracedraw().or_else(|| managed_tracedraw_exe().ok())
+}
+
 pub fn resolve_tracedraw() -> Result<(PathBuf, &'static str), String> {
     let custom = read_custom_path().map(PathBuf::from);
-    let managed = managed_tracedraw_exe().ok();
+    let managed = installed_tracedraw();
     let system = system_candidates();
-    resolve_tracedraw_with_candidates(custom.as_deref(), managed.as_deref(), &system).ok_or_else(
+    resolve_tracedraw_with_candidates(custom.as_deref().filter(|p| Some(*p) != managed.as_deref()), managed.as_deref(), &system).ok_or_else(
         || {
             "尚未安装 TraceDraw，请在「设置 → CDR / TraceDraw 工具」中一键下载安装或指定本地 tracedraw.exe"
                 .to_string()
@@ -165,7 +169,7 @@ pub fn probe_version(_path: &Path) -> Option<String> {
 
 pub fn detect_status() -> Value {
     let custom_path = read_custom_path();
-    let managed_path = managed_tracedraw_exe().ok();
+    let managed_path = installed_tracedraw();
     let mirror_prefix = managed_tools::read_shared_mirror_prefix();
     let tracedraw = match resolve_tracedraw() {
         Ok((path, source)) => {

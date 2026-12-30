@@ -12,8 +12,10 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 20px;
+    gap: 14px;
+    padding: 12px 18px;
     border-bottom: 1px solid var(--fl-border);
+    background: color-mix(in srgb, var(--fl-surface-elevated) 42%, transparent);
     font-size: 16px;
     font-weight: 600;
   }
@@ -24,63 +26,16 @@
   & button {
     cursor: pointer;
   }
-  & > .fl-floating-panel-header button:hover,
-  & nav button:hover {
-    background: var(--fl-surface-elevated);
-  }
-  & nav {
-    padding: 9px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--fl-border) transparent;
-    overflow: auto;
-    border-right: 1px solid var(--fl-border);
-  }
-  & nav button {
-    width: 100%;
-    padding: 7px 12px;
-    text-align: left;
-    border-radius: 7px;
-    color: var(--fl-text-muted);
-  }
-  & nav button[aria-current='true'] {
-    background: var(--fl-surface-elevated);
-    color: var(--fl-text);
-    font-weight: 600;
-  }
-  & .fl-settings-body {
-    display: grid;
-    grid-template-columns: min(162px, 32%) minmax(0, 1fr);
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-    width: 100%;
-  }
-  & .fl-settings-body > section {
-    min-width: 0;
-    min-height: 0;
-    padding: 22px;
-    overflow: auto;
-    scrollbar-width: thin;
-  }
-  & h2 {
-    font-size: 15px;
-    font-weight: 600;
-    margin-bottom: 14px;
-  }
-  & .fl-setting {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--fl-border);
-    flex-wrap: wrap;
+  & button:disabled {
+    opacity: 0.55;
+    cursor: default;
   }
   & select {
     background: var(--fl-surface-elevated);
     border: 1px solid var(--fl-border);
+    border-radius: 7px;
     padding: 5px 10px;
-    border-radius: 6px;
+    color: var(--fl-text);
   }
   & input {
     vertical-align: middle;
@@ -89,77 +44,466 @@
   & input[type='checkbox'] {
     width: 17px;
     height: 17px;
+    accent-color: var(--fl-accent);
+  }
+  & input[type='range'] {
+    accent-color: var(--fl-accent);
   }
 }
+
 .fl-settings .fl-modal-body {
   padding: 0;
 }
+
+.fl-settings-head-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fl-settings-head-label > svg {
+  flex-shrink: 0;
+  color: var(--fl-accent);
+}
+
+.fl-settings-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 340px;
+  min-width: 0;
+  width: min(58%, 340px);
+}
+
+.fl-settings-search > svg {
+  position: absolute;
+  left: 10px;
+  color: var(--fl-text-muted);
+  pointer-events: none;
+}
+
+.fl-settings > .fl-floating-panel-header input[type='search'] {
+  width: 100%;
+  padding: 7px 12px 7px 30px;
+  border-radius: 9px;
+  background: var(--fl-bg);
+  border: 1px solid var(--fl-border);
+  color: var(--fl-text);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: text;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.fl-settings > .fl-floating-panel-header input[type='search']:focus {
+  border-color: var(--fl-accent);
+  box-shadow: 0 0 0 3px var(--fl-accent-soft);
+}
+
+.fl-settings-body {
+  display: grid;
+  grid-template-columns: minmax(154px, 190px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.fl-settings-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fl-border) transparent;
+  border-right: 1px solid var(--fl-border);
+  background: color-mix(in srgb, var(--fl-surface) 72%, transparent);
+}
+
+.fl-settings-pages button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--fl-text-muted);
+  text-align: left;
+  font-size: 13px;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.fl-settings-pages button:hover {
+  background: var(--fl-surface-elevated);
+  color: var(--fl-text);
+}
+
+.fl-settings-pages button.is-active {
+  background: var(--fl-accent-soft);
+  border-color: color-mix(in srgb, var(--fl-accent) 34%, transparent);
+  color: var(--fl-accent);
+  font-weight: 600;
+}
+
+.fl-settings-page-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fl-settings-page-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.fl-settings-page-count {
+  flex-shrink: 0;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fl-border) 50%, transparent);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.fl-settings-content {
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 20px 22px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fl-border) transparent;
+}
+
+.fl-settings-content-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.fl-settings-content-head h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--fl-text);
+}
+
+.fl-settings-content-head .fl-settings-note {
+  margin: 0;
+}
+
+.fl-settings-section-count {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border: 1px solid var(--fl-border);
+  border-radius: 999px;
+  color: var(--fl-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.fl-settings-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fl-settings-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--fl-border);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--fl-surface-elevated) 46%, transparent);
+  overflow: hidden;
+}
+
+.fl-settings-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 16px 10px;
+}
+
+.fl-settings-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--fl-accent) 24%, var(--fl-border));
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent);
+}
+
+.fl-settings-card-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fl-settings-card-heading h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--fl-text);
+}
+
+.fl-settings-card-heading .fl-settings-note {
+  margin: 0;
+}
+
+.fl-settings-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 16px 14px;
+  min-width: 0;
+}
+
+.fl-settings-card-body > :only-child:first-child:not(.fl-settings-fields) {
+  margin-top: 2px;
+}
+
+.fl-settings-fields {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -2px;
+}
+
+.fl-settings .fl-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fl-border) 78%, transparent);
+  flex-wrap: wrap;
+}
+
+.fl-settings .fl-setting:last-child {
+  border-bottom: none;
+}
+
+.fl-settings-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--fl-text);
+  line-height: 1.45;
+}
+
+.fl-settings-field-label > svg {
+  flex-shrink: 0;
+  color: var(--fl-text-muted);
+}
+
+.fl-setting-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.fl-setting-value {
+  min-width: 50px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--fl-surface-elevated);
+  border: 1px solid var(--fl-border);
+  color: var(--fl-text-muted);
+  font-size: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.fl-settings-card-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 9px 16px;
+  border-top: 1px solid var(--fl-border);
+  background: color-mix(in srgb, var(--fl-bg) 45%, transparent);
+}
+
+.fl-settings-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  color: var(--fl-text-muted);
+  font-size: 12px;
+}
+
+.fl-settings-confirm > span {
+  margin-right: auto;
+}
+
+.fl-settings .fl-setting-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--fl-border);
+  border-radius: 7px;
+  background: var(--fl-surface-elevated);
+  color: var(--fl-text);
+  font-size: 12px;
+}
+
+.fl-settings .fl-setting-action:hover:not(:disabled) {
+  border-color: var(--fl-border-strong);
+  background: var(--fl-surface);
+}
+
+.fl-settings .fl-setting-action.is-primary {
+  border-color: var(--fl-accent);
+  background: var(--fl-accent);
+  color: var(--primary-foreground, #fff);
+  font-weight: 600;
+}
+
+.fl-settings .fl-setting-action > svg {
+  flex-shrink: 0;
+}
+
+.fl-settings-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 42px 20px;
+  border: 1px dashed var(--fl-border-strong);
+  border-radius: 11px;
+  text-align: center;
+  color: var(--fl-text-muted);
+}
+
+.fl-settings-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  background: var(--fl-surface-elevated);
+  color: var(--fl-text-muted);
+}
+
+.fl-settings-empty strong {
+  color: var(--fl-text);
+  font-size: 14px;
+}
+
+.fl-settings-empty p {
+  margin: 0;
+}
+
+.fl-settings-card-body :is(strong, span, label, h3):has(> svg:first-child) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fl-settings-card-body svg {
+  flex-shrink: 0;
+}
+
+.fl-settings-note {
+  color: var(--fl-text-muted);
+  line-height: 1.65;
+  font-size: 12px;
+}
+
+.fl-settings-tools-panel {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.fl-settings-tools-panel h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fl-settings-tools-panel p {
+  margin: 0;
+}
+
+.fl-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .fl-settings .fl-settings-tools {
   display: block;
   height: auto;
   padding: 0;
 }
+
 .fl-settings .fl-settings-tools .lib-overlay {
   display: block;
   position: static;
   background: none;
 }
+
 .fl-settings .fl-settings-tools .lib-tools-dialog {
   width: 100%;
   max-height: none;
   padding: 0;
   border: none;
   box-shadow: none;
+  background: transparent;
+  overflow: visible;
 }
 
-.fl-settings > .fl-floating-panel-header input[type='search'] {
-  width: min(60%, 320px);
-  padding: 7px 12px;
-  border-radius: 8px;
-  background: var(--fl-surface-elevated);
-  border: 1px solid var(--fl-border);
-  font-size: 13px;
-  font-weight: 400;
-  cursor: text;
+@media (max-width: 620px) {
+  .fl-settings-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .fl-settings-pages {
+    flex-direction: row;
+    padding: 8px;
+    border-right: none;
+    border-bottom: 1px solid var(--fl-border);
+    overflow-x: auto;
+  }
+
+  .fl-settings-pages button {
+    width: auto;
+    flex-shrink: 0;
+  }
+
+  .fl-settings-page-count {
+    display: none;
+  }
+
+  .fl-settings-content {
+    padding: 14px;
+  }
 }
-.fl-settings-note {
-  color: var(--fl-text-muted);
-  line-height: 1.65;
-  font-size: 12px;
-}
-.fl-settings-reset {
-  margin-top: 20px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.fl-settings .fl-setting-action {
-  border: 1px solid var(--fl-border);
-  border-radius: 7px;
-  padding: 6px 10px;
-}
-.fl-settings .fl-setting-action:hover {
-  background: var(--fl-surface-elevated);
-}
-.fl-settings-tools-panel {
-  margin-top: 20px;
-  display: grid;
-  gap: 12px;
-  overflow-wrap: anywhere;
-}
-.fl-settings-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 12px;
-}
-.fl-settings button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.fl-settings :is(nav button, h2, .fl-setting-action, .fl-settings-head-label, .fl-settings-field-label) {
-  display: inline-flex; align-items: center; gap: 6px;
-}
-.fl-settings nav button { display: flex; width: 100%; }
-.fl-settings :is(nav button, h2, .fl-setting-action, .fl-settings-head-label, .fl-settings-field-label) > svg { flex-shrink: 0; }

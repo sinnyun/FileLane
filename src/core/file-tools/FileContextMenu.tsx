@@ -1,3 +1,4 @@
+import { branchFile, Operations } from './useFileOperations';
 import { ArchiveIcon, FileTextIcon, FolderInputIcon, SettingsIcon, ArrowRightIcon, CheckIcon, ChevronRightIcon, ClipboardIcon, Columns2Icon, CopyIcon, ExternalLinkIcon, EyeIcon, FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, InfoIcon, LayoutGridIcon, MoreHorizontalIcon, PencilIcon, PlusIcon, QuoteIcon, RotateCwIcon, ScissorsIcon, StarIcon, TrashIcon } from '@shared/icons';
 import { menu, shortcuts } from '../services/filePreferences';
 import { syncDisk } from './sync';
@@ -7,6 +8,7 @@ import './file-menu.css';
 import { openClassicNativeMenu } from './nativeMenu';
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -58,13 +60,6 @@ export interface FileContextMenuProps {
   onCutItems: (items: FileBrowserItem[]) => void;
   onPaste: (targetDir: string) => void;
   onCreateFolder: (parentPath: string) => void;
-  onCreateFile?: (parentPath: string) => void;
-  onZipItems?: (items: FileBrowserItem[]) => void;
-  onUnzipItem?: (item: FileBrowserItem) => void;
-  onOpenTerminal?: (dirPath: string) => void;
-  onGroupIntoFolder?: (items: FileBrowserItem[], parentPath: string) => void;
-  onUnwrapFolder?: (folderItem: FileBrowserItem) => void;
-  onBrowseArchive?: (item: FileBrowserItem) => void;
   onDeleteItems: (items: FileBrowserItem[], permanent: boolean) => void;
   onRevealPath: (path: string) => void;
   onOpenLocation?: (targetPath: string) => void;
@@ -503,6 +498,15 @@ function menuShortcut(event: KeyboardEvent) {
 }
 
 function MenuSession(props: FileContextMenuProps) {
+  // Disk commands belong to the shared scope. Views contribute navigation and local actions.
+  const operations = useContext(Operations);
+  const onCreateFile = operations?.createFile;
+  const onZipItems = operations?.handleZipItems;
+  const onUnzipItem = operations?.handleUnzipItem;
+  const onOpenTerminal = operations?.handleOpenTerminal;
+  const onGroupIntoFolder = operations?.handleGroupIntoFolder;
+  const onUnwrapFolder = operations?.handleUnwrapFolder;
+  const onBrowseArchive = operations?.openArchivePreview;
   const {
     kernel,
     request,
@@ -524,13 +528,6 @@ function MenuSession(props: FileContextMenuProps) {
     onCutItems,
     onPaste,
     onCreateFolder,
-    onCreateFile,
-    onZipItems,
-    onUnzipItem,
-    onOpenTerminal,
-    onGroupIntoFolder,
-    onUnwrapFolder,
-    onBrowseArchive,
     onDeleteItems,
     onRevealPath,
     onOpenLocation,
@@ -1380,7 +1377,25 @@ function MenuSession(props: FileContextMenuProps) {
 
           <div className="fl-cm-separator" role="separator" />
 
-          {viewActions}
+          {singleItem && singleFile && !readOnly && !protectTarget && (
+            <button
+              type="button"
+              role="menuitem"
+              className="fl-cm-item"
+              data-file-action="branch"
+              title="在同一文件夹复制文件并递增版本号"
+              onClick={() => {
+                onClose();
+                void branchFile(kernel, singleItem, onRefresh);
+              }}
+            >
+              <span className="fl-cm-item-main">
+                <span className="fl-cm-icon-slot"><CopyIcon size={14} /></span>
+                <span className="fl-cm-label">复制创建分支</span>
+              </span>
+            </button>
+          )}
+
           {/* Copy path with inline quoted-copy side button */}
           <div className="fl-cm-row-split">
             <button
@@ -1516,7 +1531,7 @@ function MenuSession(props: FileContextMenuProps) {
               </span>
             </button>
           ) : null}
-          {!readOnly && !isSidebarOne && onGroupIntoFolder && request.items.length > 0 && request.currentPath ? (
+          {!readOnly && !protectTarget && !isSidebarOne && onGroupIntoFolder && request.items.length > 0 && request.currentPath ? (
             <button
               type="button"
               role="menuitem"
@@ -1537,7 +1552,7 @@ function MenuSession(props: FileContextMenuProps) {
               </span>
             </button>
           ) : null}
-          {!readOnly && !isSidebarOne && singleDir && onUnwrapFolder ? (
+          {!readOnly && !protectTarget && !isSidebarOne && singleDir && onUnwrapFolder ? (
             <button
               type="button"
               role="menuitem"
@@ -1584,7 +1599,7 @@ function MenuSession(props: FileContextMenuProps) {
               </span>
             </button>
           ) : null}
-          {!readOnly && !isSidebarOne && onZipItems && request.items.length > 0 ? (
+          {!readOnly && !protectTarget && !isSidebarOne && onZipItems && request.items.length > 0 ? (
             <button
               type="button"
               role="menuitem"
@@ -1621,7 +1636,7 @@ function MenuSession(props: FileContextMenuProps) {
                   </span>
                 </button>
               ) : null}
-              {!readOnly && onUnzipItem && /\.zip$/i.test(singleItem!.name) ? (
+              {!readOnly && !protectTarget && onUnzipItem && /\.zip$/i.test(singleItem!.name) ? (
                 <button
                   type="button"
                   role="menuitem"
@@ -1845,6 +1860,8 @@ function MenuSession(props: FileContextMenuProps) {
           ) : null}
         </>
       )}
+
+      {viewActions}
 
       {!readOnly && !protectTarget && (
         <>

@@ -4,9 +4,7 @@ import { FolderIcon, ArrowRightIcon, Columns2Icon, CopyIcon, MoreHorizontalIcon,
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { fullPath, newTabFolders } from '../logic/tabSettings';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
-import { Operations } from '../../file-tools/useFileOperations';
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import type { ArchiveEntry } from '@shared/domain';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { IPC_COMMANDS } from '@shared/protocol';
 import {
   FileBrowserView,
@@ -213,40 +211,6 @@ export const BrowserPane = memo(function BrowserPane({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<BrowserContextMenuRequest | null>(null);
-  const fileOps = useContext(Operations);
-  const createFile = fileOps?.createFile;
-  const handleZipItems = fileOps?.handleZipItems;
-  const handleUnzipItem = fileOps?.handleUnzipItem;
-  const handleOpenTerminal = fileOps?.handleOpenTerminal;
-  const handleGroupIntoFolder = fileOps?.handleGroupIntoFolder;
-  const handleUnwrapFolder = fileOps?.handleUnwrapFolder;
-  const [archivePreview, setArchivePreview] = useState<{
-    name: string;
-    path: string;
-    entries: ArchiveEntry[];
-    loading: boolean;
-    error?: string;
-  } | null>(null);
-  const openArchivePreview = useCallback(
-    (item: FileBrowserItem) => {
-      setArchivePreview({ name: item.name, path: item.path, entries: [], loading: true });
-      void kernel.bridge
-        .invoke(IPC_COMMANDS.ARCHIVE_LIST_ENTRIES, { archivePath: item.path, imagesOnly: false })
-        .then((res) => {
-          setArchivePreview({ name: item.name, path: item.path, entries: res.entries, loading: false });
-        })
-        .catch((err) => {
-          setArchivePreview({
-            name: item.name,
-            path: item.path,
-            entries: [],
-            loading: false,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        });
-    },
-    [kernel.bridge],
-  );
   const [tabMenu, setTabMenu] = useState<{ tabId: string; path: string; x: number; y: number } | null>(null);
   const draggingTabRef = useRef<string | null>(null);
 
@@ -651,15 +615,6 @@ export const BrowserPane = memo(function BrowserPane({
         onCutItems={onCutItems}
         onPaste={onPaste}
         onCreateFolder={onCreateFolder}
-        onCreateFile={createFile}
-        onZipItems={handleZipItems ? (list) => void handleZipItems(list) : undefined}
-        onUnzipItem={handleUnzipItem ? (item) => void handleUnzipItem(item) : undefined}
-        onOpenTerminal={handleOpenTerminal ? (dir) => void handleOpenTerminal(dir) : undefined}
-        onGroupIntoFolder={
-          handleGroupIntoFolder ? (list, dir) => void handleGroupIntoFolder(list, dir) : undefined
-        }
-        onUnwrapFolder={handleUnwrapFolder ? (item) => void handleUnwrapFolder(item) : undefined}
-        onBrowseArchive={openArchivePreview}
         onDeleteItems={onDeleteItems}
         onRevealPath={onRevealPath}
         onOpenLocation={onOpenLocation}
@@ -668,58 +623,6 @@ export const BrowserPane = memo(function BrowserPane({
         onTransferToOpposite={onTransferToOpposite}
         onPromoteToProject={onPromoteToProject}
       />
-      {archivePreview && (
-        <div
-          className="fl-bw-modal-backdrop"
-          onClick={() => setArchivePreview(null)}
-        >
-          <div
-            className="fl-bw-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`压缩包内容：${archivePreview.name}`}
-            style={{ width: 'min(560px, 90vw)', maxHeight: '72vh', display: 'flex', flexDirection: 'column' }}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setArchivePreview(null);
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <strong>{archivePreview.name}</strong>
-              <button type="button" className="fl-bw-btn" onClick={() => setArchivePreview(null)}>
-                <XIcon size={14} aria-hidden="true" /> 关闭
-              </button>
-            </div>
-            <div style={{ overflow: 'auto', flex: '1 1 auto', fontSize: 12 }}>
-              {archivePreview.loading ? (
-                <p>正在读取压缩包目录…</p>
-              ) : archivePreview.error ? (
-                <p>{archivePreview.error}</p>
-              ) : archivePreview.entries.length === 0 ? (
-                <p>压缩包为空</p>
-              ) : (
-                archivePreview.entries.map((entry, idx) => (
-                  <div
-                    key={`${entry.entryPath}-${idx}`}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                      padding: '4px 6px',
-                      borderBottom: '1px solid var(--border, rgba(128,128,128,0.12))',
-                    }}
-                  >
-                    <span className="truncate" title={entry.entryPath}>
-                      {entry.entryPath}
-                    </span>
-                    <small style={{ flexShrink: 0, opacity: 0.7 }}>{entry.size} B</small>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
       {tabMenu && (
         <div
           className="fl-context-menu"

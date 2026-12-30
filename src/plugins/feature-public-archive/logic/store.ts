@@ -258,7 +258,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     const target = store.entries.find((e) => e.id === id);
     if (!target || !target.sourcePath) return null;
     if (!ctx.bridge.isTauri()) {
-      ctx.ui.pushToast('扫描 .cdr 模板图层需要桌面端 TraceDraw 支持', 'warning');
+      ctx.ui.pushToast('扫描模板图层需要桌面端支持', 'warning');
       return target;
     }
     const inspected = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_INSPECT_FILE, {
@@ -313,7 +313,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     if (
       saved.kind === 'template' &&
       saved.sourcePath &&
-      extractFileExtension(saved.sourcePath) === 'cdr' &&
+      ['cdr', 'tdraw'].includes(extractFileExtension(saved.sourcePath) ?? '') &&
       ctx.bridge.isTauri()
     ) {
       const scanned = await scanTemplateSlots(saved.id);

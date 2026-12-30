@@ -1,3 +1,5 @@
+import { createEmptyIntelligenceConfig } from '@shared/domain';
+export { createEmptyIntelligenceConfig } from '@shared/domain';
 import type {
   FolderRule,
   IntelligenceSnapshot,
@@ -13,22 +15,6 @@ import {
   type RuleModalTarget,
   type VersionPeekTarget,
 } from '../types';
-
-export function createEmptyIntelligenceConfig(): ProjectIntelligenceConfig {
-  return {
-    version: 1,
-    folderRules: [],
-    overrides: {
-      confirmedEdges: [],
-      rejectedEdges: [],
-      materialAliases: {},
-      fileMaterials: {},
-      ignoredMaterials: [],
-      dismissedBranches: [],
-    },
-    deliveries: [],
-  };
-}
 
 export function normalizePath(raw: string): string {
   return raw.replace(/\\/g, '/').replace(/\/+$/, '');

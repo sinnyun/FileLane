@@ -44,6 +44,49 @@ export function placeFolderReference(viewport:Viewport,size:Size2D,occupied:read
   }
   return {x:Math.ceil(usable.reduce((right,b)=>Math.max(right,b.position.x+b.size.width+gap),center.x)),y:Math.round(center.y)};
 }
+export interface FolderReferenceItemOptions {
+  id?: string;
+  title?: string;
+  size?: Size2D;
+  zIndex?: number;
+  isRef?: boolean;
+  externalFolderReference?: boolean;
+  metadata?: CanvasItem['metadata'];
+}
+/** Creates the standard canvas folder node pointing at a real directory.
+ * Shared by browser references and the canvas tree quick-placement flow. */
+export function createFolderReferenceItem(
+  path: string,
+  position: Point2D,
+  options: FolderReferenceItemOptions = {},
+): CanvasItem {
+  const size = options.size ?? { width: 320, height: 210 };
+  return {
+    id: options.id ?? 'folder-ref-' + crypto.randomUUID(),
+    kind: 'folder',
+    title: options.title ?? getPathBaseName(path),
+    sourcePath: path,
+    archiveSource: null,
+    mimeType: null,
+    position: { x: Math.round(position.x), y: Math.round(position.y) },
+    size: { ...size },
+    rotation: 0,
+    zIndex: options.zIndex ?? 1,
+    parentGroupId: null,
+    displayUrl: null,
+    loadedLod: 'lod0',
+    metadata: {
+      manual: true,
+      ...(options.isRef ? { isRef: true } : {}),
+      ...(options.externalFolderReference ? { externalFolderReference: true } : {}),
+      lazyDirectory: true,
+      collapsed: false,
+      sizePolicy: 'manual',
+      scanRevision: 0,
+      ...options.metadata,
+    },
+  };
+}
 type FolderReferenceHost = Pick<FrontendKernel, 'ctx' | 'state' | 'bridge'>;
 function workbench(kernel:FolderReferenceHost) {
   try{return kernel.ctx.get('folderWorkbench') as FolderWorkbenchService|undefined;}catch{return undefined;}
@@ -81,13 +124,15 @@ export async function addBrowserFolderReference(kernel:FolderReferenceHost,proje
   const size={width:450,height:390};
   const occupied=[...state.items.values()].filter(i=>!i.parentGroupId&&!hidden.has(i.id));
   const position=placeFolderReference(state.viewport,size,[...occupied,...kernel.state.getLayoutExclusions()]);
-  const id='folder-ref-'+crypto.randomUUID();
-  const item:CanvasItem={id,kind:'folder',title:getPathBaseName(path),sourcePath:path,archiveSource:null,mimeType:null,
-    position,size,rotation:0,zIndex:occupied.reduce((z,i)=>Math.max(z,i.zIndex),0)+1,parentGroupId:null,
-    displayUrl:null,loadedLod:'lod0',metadata:{manual:true,...(source==='reference'?{isRef:true,externalFolderReference:true}:{}),lazyDirectory:true,
-      collapsed:false,sizePolicy:'manual',scanRevision:0}};
+  const item=createFolderReferenceItem(path,position,{
+    id:'folder-ref-'+crypto.randomUUID(),
+    size,
+    zIndex:occupied.reduce((z,i)=>Math.max(z,i.zIndex),0)+1,
+    isRef:source==='reference',
+    externalFolderReference:source==='reference',
+  });
   kernel.state.commitGraph({upserts:[item],layoutApplied:true});
   kernel.state.setSelection([item.id],false);
-  return {status:'added',id,message:'已添加到项目「'+project.name+'」：'+path+(source==='reference'?'（仅引用）':'（项目本地副本）')};
+  return {status:'added',id:item.id,message:'已添加到项目「'+project.name+'」：'+path+(source==='reference'?'（仅引用）':'（项目本地副本）')};
 }
 

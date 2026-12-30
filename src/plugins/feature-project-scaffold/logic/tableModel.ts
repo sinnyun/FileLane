@@ -32,6 +32,41 @@ export function createEmptyScaffoldRow(overrides: Partial<ScaffoldRow> = {}): Sc
  * Merge all unique scripted template slots referenced by the currently active rows.
  * Slots with the same `kind:key` share a single table column so users fill once per row.
  */
+export const isNativeTemplate = (entry: PublicArchiveEntry) => /\.tdraw$/i.test(entry.sourcePath ?? '');
+export const usesArchive = (row: ScaffoldRow) => row.outputFormat === 'tracedraw' && row.layout === 'archive';
+
+const fields = {
+  material: ['主标题', '主图', '几何配图', '主题色', '材质', '工艺', '数量', '备注', '项目名称', '序号'],
+  poster: ['主标题', '副标题', '主图', '几何配图', '主题色', '备注', '项目名称'],
+  text: ['主标题', '副标题', '主题色'],
+};
+
+export function rowSlots(row: ScaffoldRow, template?: PublicArchiveEntry): TemplateSlotDescriptor[] {
+  if (row.outputFormat === 'cdr') return template?.templateSlots ?? [];
+  if (row.outputFormat !== 'tracedraw' || !row.layout || row.layout === 'blank') return [];
+  if (row.layout === 'archive') {
+    return (template?.templateSlots ?? []).filter(s => s.kind !== 'frame' && s.layerName === row.groupName);
+  }
+  return fields[row.layout].map(key => ({
+    kind: key === '几何配图' ? 'toggle' : key === '主图' ? 'image' : key === '主题色' ? 'color' : 'text',
+    key, label: key, pageIndex: 1, layerName: '', defaultValue: '',
+  }));
+}
+
+export function layoutValues(row: ScaffoldRow, project: string, index: number) {
+  const v = row.values;
+  const size = v['尺寸'] || `${row.widthMm} × ${row.heightMm} mm`;
+  const title = v['主标题'] || row.outputName;
+  return {
+    ...v,
+    主标题: title, 文本: v['文本'] || title,
+    项目名称: v['项目名称'] || project,
+    序号: v['序号'] || String(index + 1).padStart(2, '0'),
+    尺寸: size,
+    规格: v['规格'] || [v['材质'], v['工艺'], size, v['数量'], v['备注']].filter(Boolean).join(' · '),
+  };
+}
+
 export function collectDynamicSlots(
   rows: readonly ScaffoldRow[],
   templates: readonly PublicArchiveEntry[],
@@ -41,10 +76,7 @@ export function collectDynamicSlots(
   const out: TemplateSlotDescriptor[] = [];
 
   for (const row of rows) {
-    if (row.outputFormat !== 'cdr' || !row.templateId) continue;
-    const tpl = byId.get(row.templateId);
-    if (!tpl?.templateSlots) continue;
-    for (const slot of tpl.templateSlots) {
+    for (const slot of rowSlots(row, byId.get(row.templateId))) {
       const id = `${slot.kind}:${slot.key}`;
       if (seen.has(id)) continue;
       seen.add(id);
@@ -68,7 +100,7 @@ export function applyGlobalValuesToRows(
     for (const k of keys) {
       nextValues[k] = globalValues[k]!;
     }
-    return { ...row, values: nextValues };
+    return { ...row, values: nextValues, lastResult: undefined };
   });
 }
 

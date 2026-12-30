@@ -183,7 +183,7 @@ export function ArchiveInspector({
               <PencilIcon size={14} />
               编辑档案
             </button>
-            {item?.ext === 'cdr' && (
+            {(item?.ext === 'cdr' || item?.ext === 'tdraw') && (
               <button
                 onClick={() =>
                   run(async () => {
@@ -200,7 +200,7 @@ export function ArchiveInspector({
                 }
               >
                 <LayersIcon size={14} />
-                {entry.kind === 'template' ? '扫描槽位' : '设为 CDR 模板'}
+                {entry.kind === 'template' ? '扫描槽位' : item.ext === 'tdraw' ? '设为 TraceDraw 模板' : '设为 CDR 模板'}
               </button>
             )}
           </>

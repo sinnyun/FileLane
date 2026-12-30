@@ -1,9 +1,6 @@
-import { FolderPlusIcon, PuzzleIcon } from '@shared/icons';
+import { FolderPlusIcon } from '@shared/icons';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
-import {
-  ProjectScaffoldPanel,
-  ProjectScaffoldToolbarButton,
-} from './components/ProjectScaffoldPanel';
+import { ProjectScaffoldPanel } from './components/ProjectScaffoldPanel';
 import { projectScaffoldManifest } from './manifest';
 import type { ProjectScaffoldService } from './types';
 
@@ -53,23 +50,13 @@ export const featureProjectScaffoldPlugin: FrontendPluginDefinition = {
 
     ctx.effect(() =>
       ctx.ui.registerWorkspaceContribution({
-        id: 'project-scaffold.toolbar',
-        icon: FolderPlusIcon, groupIcon: PuzzleIcon,
-        region: 'toolbar',
-        workspaces: ['project'],
-        group: '工作室工具',
+        id: 'project-scaffold.tab',
+        icon: FolderPlusIcon,
+        label: '模板建项',
+        region: 'studio-tab',
+        workspaces: ['studio'],
         order: 36,
-        component: ({ ctx: innerCtx }) => ProjectScaffoldToolbarButton({ ctx: innerCtx }),
-      }),
-    );
-
-    ctx.effect(() =>
-      ctx.ui.registerWorkspaceContribution({
-        id: 'project-scaffold.panel',
-        region: 'dialog',
-        workspaces: ['project'],
-        order: 36,
-        component: ({ ctx: innerCtx }) => ProjectScaffoldPanel({ ctx: innerCtx }),
+        component: ({ ctx: innerCtx }) => ProjectScaffoldPanel({ ctx: innerCtx, embedded: true }),
       }),
     );
   },
