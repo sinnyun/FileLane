@@ -136,7 +136,8 @@ export function useOperations(kernel: FrontendKernel) {
         kernel.ui.pushToast(`已重命名为「${newName}」`, 'success', 1400);
         bumpRefresh();
       } catch (err) {
-        kernel.ui.pushToast(err instanceof Error ? err.message : '重命名失败', 'error');
+        const detail = typeof err === 'string' ? err : err instanceof Error ? err.message : '';
+        kernel.ui.pushToast(detail ? `重命名失败：${detail}` : '重命名失败', 'error');
       }
     },
     [kernel.bridge, kernel.ui, kernel.state, bumpRefresh, pushUndo],

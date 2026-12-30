@@ -1,0 +1,55 @@
+[
+  {
+    "case": "grid-f2-stem",
+    "passed": false,
+    "error": "Locator expected to be visible\nActual value: <element(s) not found> \nCall log:\n  - LocatorAssertions.to_be_visible with timeout 10000ms\n  -   - waiting for get_by_test_id(\"browser-workspace\").locator(\".fl-bw-pane\").first.locator(\"[data-item-id$=\\\"01-新名称.终版.jpg\\\"]\").first\n"
+  },
+  {
+    "case": "grid-context-enter",
+    "passed": false,
+    "error": "Locator expected to be visible\nActual value: <element(s) not found> \nCall log:\n  - LocatorAssertions.to_be_visible with timeout 10000ms\n  -   - waiting for get_by_test_id(\"browser-workspace\").locator(\".fl-bw-pane\").first.locator(\"[data-item-id$=\\\"02-右键改名.txt\\\"]\").first\n"
+  },
+  {
+    "case": "escape",
+    "passed": true,
+    "source": "03-取消.txt",
+    "target": "03-不应生成.txt",
+    "method": "F2",
+    "action": "cancel",
+    "sourceSha256": "1c95c1ded0758aaf52ee26757b4317053f5d7bb1d1688dca561ad5baa5bad472"
+  },
+  {
+    "case": "conflict-no-overwrite",
+    "passed": true,
+    "source": "04-碰撞.txt",
+    "target": "05-已存在.txt",
+    "method": "F2",
+    "action": "collision",
+    "sourceSha256": "464e0a35c23570b9df3dd175fde70162b22e36010b9538c6c2e6c8d7b538e535"
+  },
+  {
+    "case": "folder-toolbar",
+    "passed": false,
+    "error": "Locator expected to be visible\nActual value: <element(s) not found> \nCall log:\n  - LocatorAssertions.to_be_visible with timeout 10000ms\n  -   - waiting for get_by_test_id(\"browser-workspace\").locator(\".fl-bw-pane\").first.locator(\"[data-item-id$=\\\"09-文件夹.定稿\\\"]\").first\n"
+  },
+  {
+    "case": "real-watch-mid-edit",
+    "passed": false,
+    "error": "Locator expected to be visible\nActual value: <element(s) not found> \nCall log:\n  - LocatorAssertions.to_be_visible with timeout 8000ms\n  -   - waiting for get_by_test_id(\"browser-workspace\").locator(\".fl-bw-pane\").first.locator(\"[data-item-id$=\\\"10-输入不断行.txt\\\"]\").first\n"
+  },
+  {
+    "case": "details-f2",
+    "passed": false,
+    "error": "Locator expected to be visible\nActual value: <element(s) not found> \nCall log:\n  - LocatorAssertions.to_be_visible with timeout 10000ms\n  -   - waiting for get_by_test_id(\"browser-workspace\").locator(\".fl-bw-pane\").first.locator(\"[data-item-id$=\\\"08-详情改名.txt\\\"]\").first\n"
+  },
+  {
+    "case": "dual-right-f2",
+    "passed": false,
+    "error": "Locator expected to be visible\nActual value: <element(s) not found> \nCall log:\n  - LocatorAssertions.to_be_visible with timeout 10000ms\n  -   - waiting for get_by_test_id(\"browser-workspace\").locator(\".fl-bw-pane\").nth(1).locator(\"[data-item-id$=\\\"06-右侧新名.txt\\\"]\").first\n"
+  },
+  {
+    "case": "miller-f2",
+    "passed": false,
+    "error": "Locator expected to be visible\nActual value: <element(s) not found> \nCall log:\n  - LocatorAssertions.to_be_visible with timeout 10000ms\n  -   - waiting for get_by_test_id(\"browser-workspace\").get_by_test_id(\"bw-miller-columns\").locator(\"button.fl-bw-col-item\").filter(has=locator(\"[title=\\\"07-列式新名.txt\\\"],[aria-label=\\\"07-列式新名.txt\\\"]\")).or_(get_by_test_id(\"browser-workspace\").get_by_test_id(\"bw-miller-columns\").locator(\"button.fl-bw-col-item[title$=\\\"\\\\\\\\07-列式新名.txt\\\"]\")).first\n"
+  }
+]

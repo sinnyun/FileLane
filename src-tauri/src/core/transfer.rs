@@ -399,11 +399,17 @@ fn validate_name(name: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn rename_os(src: &Path, _dest: &Path, new_name: &str) -> Result<(), String> {
-    if !rf_win::fileops::rename(src, new_name).map_err(|e| e.to_string())? {
-        return Err("重命名已取消".into());
+fn rename_os(src: &Path, dest: &Path, new_name: &str) -> Result<(), String> {
+    match rf_win::fileops::rename(src, new_name) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("重命名已取消".into()),
+        // Some shells reject IFileOperation::RenameItem on ordinary, valid paths (E_INVALIDARG).
+        // Keep shell undo/UI when supported. Do not retry a cancellation, ACL or sharing error.
+        Err(err) if err.downcast_ref::<windows_core::Error>().is_some_and(|e|
+            e.code().0 == windows_sys::Win32::Foundation::E_INVALIDARG
+        ) => rf_win::fileops::rename_no_replace(src, dest).map_err(|e| e.to_string()),
+        Err(err) => Err(err.to_string()),
     }
-    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -686,6 +692,30 @@ mod tests {
         assert!(!a.exists());
         assert!(Path::new(&new_path).exists());
         assert_eq!(std::fs::read(&new_path).unwrap(), b"a");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rename_keeps_unicode_content_and_refuses_racing_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("素材原稿.txt");
+        let dst = dir.path().join("定稿 Final.txt");
+        let kernel = BackendKernel::new(dir.path().to_owned(), dir.path().to_owned()).unwrap();
+        std::fs::write(&src, b"unchanged bytes").unwrap();
+        let request = RenameEntryRequest {
+            source_path: src.to_string_lossy().into_owned(),
+            new_name: "定稿 Final.txt".into(),
+        };
+        assert_eq!(Path::new(&rename(&kernel, &request).unwrap()), dst);
+        assert!(!src.exists());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"unchanged bytes");
+
+        // A second process may create the target after the preflight. The exact fallback
+        // primitive must refuse this, not silently replace it as std::fs::rename can.
+        std::fs::write(&src, b"second file").unwrap();
+        assert!(rf_win::fileops::rename_no_replace(&src, &dst).is_err());
+        assert_eq!(std::fs::read(&src).unwrap(), b"second file");
+        assert_eq!(std::fs::read(&dst).unwrap(), b"unchanged bytes");
     }
 
     #[test]

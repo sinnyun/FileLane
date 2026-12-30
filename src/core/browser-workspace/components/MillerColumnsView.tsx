@@ -3,7 +3,8 @@ import { parentFsPath } from '../logic/folderIncremental';
 import { archiveCollection } from '../../file-tools/externalDrop';
 import { FolderPlusIcon, MoreHorizontalIcon, ChevronRightIcon, FileIcon, FolderIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
-import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
+import { InlineFileRename } from '../../file-browser/components/InlineFileRename';
+import { extensions, shortcuts } from '../../services/filePreferences';
 import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
 import { useBrowserDrag } from '../../file-browser/components/useBrowserDrag';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
@@ -142,8 +143,6 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   const [loadingCols, setLoadingCols] = useState<Set<string>>(() => new Set());
   const [filterText, setFilterText] = useState('');
   const [menu, setMenu] = useState<BrowserContextMenuRequest | null>(null);
-  const [renameDraft, setRenameDraft] = useState<string|null>(null);
-  const renameInputRef = useRef<HTMLInputElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [multiSelectedIds, setMultiSelectedIds] = useState<Set<string>>(() => new Set());
   const anchorRef = useRef<string | null>(null);
@@ -220,27 +219,6 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     return allLoadedItems.find((it) => defaultNormalizePath(it.path) === norm) ?? null;
   }, [allLoadedItems, selectedPath]);
 
-  const [editingId,setEditingId]=useState(renamingItemId);
-  if(editingId!==renamingItemId){
-    setEditingId(renamingItemId);
-    setRenameDraft(null);
-  }
-  // Focus & select stem when inline rename starts in Miller columns
-  useEffect(() => {
-    if (!renamingItemId) return;
-    const norm = defaultNormalizePath(renamingItemId);
-    const target = allLoadedItems.find((it) => defaultNormalizePath(it.path) === norm);
-    if (!target) return;
-
-    window.setTimeout(() => {
-      const input = renameInputRef.current;
-      if (!input) return;
-      input.focus();
-      const stem = selectExtension.value ? target.name : getFileStem(target.name, target.isDir);
-      input.setSelectionRange(0, stem.length);
-    }, 0);
-  }, [renamingItemId, allLoadedItems]);
-
   // Select / rename once a newly created or located target loads in any column
   useEffect(() => {
     if (!pendingSelectPath) return;
@@ -253,15 +231,6 @@ export const MillerColumnsView = memo(function MillerColumnsView({
     }
     onPendingSelectConsumed?.();
   }, [pendingSelectPath, allLoadedItems, onSelectItem, onRenamingChange, onPendingSelectConsumed]);
-
-  const commitRename = async (item: FileBrowserItem) => {
-    const trimmed = (renameDraft??item.name).trim();
-    onRenamingChange?.(null);
-    if (!trimmed || trimmed === item.name || !onRenameItem) {
-      return;
-    }
-    await onRenameItem(item, trimmed);
-  };
 
   const handleContainerKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
@@ -519,27 +488,9 @@ export const MillerColumnsView = memo(function MillerColumnsView({
                             title={entry.path}
                           >
                             {isDir ? <FolderIcon size={13} /> : <FileIcon size={13} />}
-                            <input
-                              ref={renameInputRef}
-                              type="text"
-                              className="fl-fb-rename-input"
-                              aria-label="重命名"
-                              value={renameDraft??item.name}
-                              onClick={(e) => e.stopPropagation()}
-                              onDoubleClick={(e) => e.stopPropagation()}
-                              onChange={(e) => setRenameDraft(e.target.value)}
-                              onBlur={() => void commitRename(item)}
-                              onKeyDown={(e) => {
-                                e.stopPropagation();
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  void commitRename(item);
-                                } else if (e.key === 'Escape') {
-                                  e.preventDefault();
-                                  onRenamingChange?.(null);
-                                }
-                              }}
-                            />
+                            <InlineFileRename name={item.name} isDir={isDir}
+                              onCancel={() => onRenamingChange?.(null)}
+                              onCommit={value => onRenameItem?.(item, value)} />
                           </div>
                         );
                       }

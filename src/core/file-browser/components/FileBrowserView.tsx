@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import { FileBrowserSearchField } from './FileBrowserSearchField';
 import { CommandMenu } from '../../shell/WorkspaceControls';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
-import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
+import { InlineFileRename } from './InlineFileRename';
+import { extensions, shortcuts } from '../../services/filePreferences';
 import {
   useCallback,
   useEffect,
@@ -201,7 +202,6 @@ export function FileBrowserView({
   const [innerZoom, setInnerZoom] = useState(150);
   const [innerSelected, setInnerSelected] = useState<Set<string>>(() => new Set());
   const [innerRenamingId, setInnerRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState<string|null>(null);
   const [closedGroups, setClosedGroups] = useState<string[]>([]);
   const [limit, setLimit] = useState(180);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
@@ -210,7 +210,6 @@ export function FileBrowserView({
   const addressBarRef = useRef<AddressBreadcrumbBarHandle | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const renameInputRef = useRef<HTMLInputElement | null>(null);
   const anchorIdRef = useRef<string | null>(null);
   const typeAheadRef = useRef<{ text: string; timer: number | null }>({ text: '', timer: null });
 
@@ -374,37 +373,6 @@ export function FileBrowserView({
       if(next.size!==selectedIds.size||[...next].some(key=>!selectedIds.has(key)))updateSelection(next);
     },
   });
-
-  const [editingId,setEditingId]=useState(renamingId);
-  if(editingId!==renamingId){
-    setEditingId(renamingId);
-    setRenameDraft(null);
-  }
-  // Focus & select stem when inline rename starts
-  useEffect(() => {
-    if (!renamingId) {
-      return;
-    }
-    const target = items.find((it) => it.id === renamingId);
-    if (!target) return;
-
-    window.setTimeout(() => {
-      const input = renameInputRef.current;
-      if (!input) return;
-      input.focus();
-      const stem = selectExtension.value ? target.name : getFileStem(target.name, target.isDir);
-      input.setSelectionRange(0, stem.length);
-    }, 0);
-  }, [renamingId, items]);
-
-  const commitRename = async (item: FileBrowserItem) => {
-    const trimmed = (renameDraft??item.name).trim();
-    setRenamingId(null);
-    if (!trimmed || trimmed === item.name || !onRenameItem) {
-      return;
-    }
-    await onRenameItem(item, trimmed);
-  };
 
   const scrollItemIntoView = useCallback((itemId: string) => {
     const container = scrollRef.current;
@@ -838,41 +806,18 @@ export function FileBrowserView({
 
   const renderRenameOrTitle = (item: FileBrowserItem, titleClassName: string) => {
     if (renamingId === item.id) {
-      return (
-        <input
-          ref={renameInputRef}
-          type="text"
-          className="fl-fb-rename-input"
-          value={renameDraft??item.name}
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-          onChange={(e) => setRenameDraft(e.target.value)}
-          onBlur={() => void commitRename(item)}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              void commitRename(item);
-            } else if (e.key === 'Tab') {
-              e.preventDefault();
-              const idx = flatVisibleOrder.findIndex((it) => it.id === item.id);
-              const nextIdx = idx + (e.shiftKey ? -1 : 1);
-              const nextItem = flatVisibleOrder[nextIdx];
-              void commitRename(item).then(() => {
-                if (nextItem) {
-                  anchorIdRef.current = nextItem.id;
-                  updateSelection(new Set([nextItem.id]));
-                  setRenamingId(nextItem.id);
-                  scrollItemIntoView(nextItem.id);
-                }
-              });
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              setRenamingId(null);
-            }
-          }}
-        />
-      );
+      return <InlineFileRename key={item.id} name={item.name} isDir={item.isDir}
+        onCancel={() => setRenamingId(null)}
+        onCommit={value => onRenameItem?.(item, value)}
+        onStep={backward => {
+          const idx = flatVisibleOrder.findIndex(it => it.id === item.id);
+          const nextItem = flatVisibleOrder[idx + (backward ? -1 : 1)];
+          if (!nextItem) return;
+          anchorIdRef.current = nextItem.id;
+          updateSelection(new Set([nextItem.id]));
+          setRenamingId(nextItem.id);
+          scrollItemIntoView(nextItem.id);
+        }} />;
     }
     const name=showExtensions ? item.name : getFileStem(item.name, item.isDir);
     return middleFileNames ? <MiddleEllipsis text={name} className={titleClassName} title={item.name} aria-label={item.name}/>

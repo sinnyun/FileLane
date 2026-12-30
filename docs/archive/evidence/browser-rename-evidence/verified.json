@@ -1,0 +1,99 @@
+[
+  {
+    "case": "grid-f2-stem",
+    "passed": true,
+    "source": "01-华为火花奖 KV-修改时间-修改文字间隙-川大.最终版.jpg",
+    "target": "01-新名称.终版.jpg",
+    "method": "F2",
+    "action": "enter",
+    "sourceSha256": "f8873eeaf4fea399fb889db0fdbcea81c12c96160eb83b39954e9b74377e36fc"
+  },
+  {
+    "case": "grid-context-enter",
+    "passed": true,
+    "source": "02-普通.txt",
+    "target": "02-右键改名.txt",
+    "method": "context",
+    "action": "enter",
+    "sourceSha256": "dcc8c8fd8e6392f59b8483126eefa309cf5359b57073690aa07528c26e06063b"
+  },
+  {
+    "case": "escape",
+    "passed": true,
+    "source": "03-取消.txt",
+    "target": "03-不应生成.txt",
+    "method": "F2",
+    "action": "cancel",
+    "sourceSha256": "1c95c1ded0758aaf52ee26757b4317053f5d7bb1d1688dca561ad5baa5bad472"
+  },
+  {
+    "case": "conflict-no-overwrite",
+    "passed": true,
+    "source": "04-碰撞.txt",
+    "target": "05-已存在.txt",
+    "method": "F2",
+    "action": "collision",
+    "sourceSha256": "464e0a35c23570b9df3dd175fde70162b22e36010b9538c6c2e6c8d7b538e535"
+  },
+  {
+    "case": "folder-toolbar",
+    "passed": true,
+    "source": "09-文件夹.初稿",
+    "target": "09-文件夹.定稿",
+    "method": "toolbar",
+    "action": "enter",
+    "sourceSha256": "8a61895b423d6e870b09eb6c3fe385d5228d88c276398bddf1d076dd3d929f5e"
+  },
+  {
+    "case": "real-watch-mid-edit",
+    "passed": true,
+    "source": "10-编辑中.txt",
+    "target": "10-输入不断行.txt",
+    "caretAfterRealWatcher": [
+      5,
+      5
+    ],
+    "sha256": "4965bd8b5c3cfc6026e07f5d933bc0d84e7c7961c360d4ef402968a77529dd70"
+  },
+  {
+    "case": "ime-accept-then-enter",
+    "passed": true,
+    "composition": "WebView2 CDP",
+    "sha256": "537372e6f0d44c7cf8c26b6ce6634f81ffc8c46b4b19754be7be81dfeb543f42"
+  },
+  {
+    "case": "click-away-commit",
+    "passed": true,
+    "source": "13-失焦.txt",
+    "target": "13-点击空白保存.txt",
+    "sha256": "341f4363f5876cb635873f89ab6a76d30f01d9f791b1b202574d2cdda3674e76"
+  },
+  {
+    "case": "details-f2",
+    "passed": true,
+    "source": "08-详情.txt",
+    "target": "08-详情改名.txt",
+    "method": "F2",
+    "action": "enter",
+    "sourceSha256": "6fd5de13c7c9da2313e7e2606c6a31ee8de95690e5ed2f06e850cfadd3a4db86"
+  },
+  {
+    "case": "dual-right-f2",
+    "passed": true,
+    "source": "06-双栏.txt",
+    "target": "06-右侧新名.txt",
+    "method": "F2",
+    "action": "enter",
+    "sourceSha256": "ce91499c533605bbedf86be34ddf689dcbb642a5cdadecbc36e653adebe0b0ce",
+    "otherPaneUpdated": true
+  },
+  {
+    "case": "miller-f2",
+    "passed": true,
+    "source": "07-分栏列.txt",
+    "target": "07-列式新名.txt",
+    "method": "F2",
+    "action": "enter",
+    "sourceSha256": "afa13f7b38afd145608f384aaae4ed9b7d4828de85132e3b5f65a870e16609d5"
+  }
+]
