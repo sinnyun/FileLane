@@ -21,6 +21,10 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 tempfile = "3"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+# Already used by rf-archive; read ZIP entries individually into private staging.
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
 tauri = { version = "2.13.1", features = ["protocol-asset"] }
 cordis-rs = "0.11.1"

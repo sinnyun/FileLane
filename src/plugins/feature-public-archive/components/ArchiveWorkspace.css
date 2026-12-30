@@ -1,0 +1,105 @@
+.fl-archive .fl-bw-sidebar {
+  gap: 3px;
+}
+.fl-archive .fl-bw-sidebar > * {
+  flex-shrink: 0;
+}
+.fl-archive .fl-bw-sidebar-title {
+  margin: 12px 6px 3px;
+}
+.fl-archive-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 5px 9px;
+  border-radius: var(--fl-radius-sm, 6px);
+  background: transparent;
+  color: var(--fl-text);
+  text-align: left;
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fl-archive-link small {
+  margin-left: auto;
+  color: var(--fl-text-muted);
+}
+.fl-archive-link.is-child {
+  padding-left: 23px;
+}
+.fl-archive-link svg {
+  flex-shrink: 0;
+}
+.fl-archive-link:hover {
+  background: var(--fl-surface-elevated);
+}
+.fl-archive-link[aria-pressed='true'] {
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent);
+}
+.fl-archive-status,
+.fl-archive-link span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fl-archive-status {
+  flex: 1;
+  min-width: 0;
+}
+.fl-archive-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fl-archive :is(.fl-archive-row, .fl-bw-preview-body) :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-sm, 6px);
+  background: var(--fl-bg);
+  color: var(--fl-text);
+}
+.fl-archive-row input {
+  flex: 1 1 96px;
+}
+.fl-archive .fl-bw-preview-body {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.fl-archive .fl-bw-preview-body p {
+  line-height: 1.7;
+  margin: 0;
+  color: var(--fl-text-muted);
+}
+.fl-archive .fl-pa-form label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.fl-archive .fl-pa-form button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  background: var(--fl-surface-elevated);
+  border-radius: var(--fl-radius-sm, 6px);
+}
+.fl-archive .fl-pa-form :is(button[aria-pressed='true'], button.primary) {
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent);
+}
+.fl-archive .fl-pa-swatch {
+  width: 18px;
+  height: 18px;
+}
+[data-project-folder][data-drag-hover='true'],
+[data-drop-canvas][data-drag-hover='true'],
+[data-drop-archive][data-drag-hover='true'] {
+  outline: 2px solid var(--fl-accent);
+  outline-offset: -3px;
+}

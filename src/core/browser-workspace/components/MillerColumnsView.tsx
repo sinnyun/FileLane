@@ -1,3 +1,4 @@
+import { archiveCollection } from '../../file-tools/externalDrop';
 import { FolderPlusIcon, MoreHorizontalIcon, ChevronRightIcon, FileIcon, FolderIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { extensions, shortcuts, selectExtension } from '../../services/filePreferences';
@@ -154,6 +155,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
         }
       : undefined,
     canDragToWindows(kernel.bridge) ? (items) => dragPaths(kernel.ctx, items.map((it) => it.path)) : undefined,
+    (target, paths) => kernel.ctx.emit('archive:collect', archiveCollection(target, paths)),
   );
 
   const openColumnMenu = (

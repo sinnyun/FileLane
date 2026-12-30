@@ -26,28 +26,22 @@ function createEmptyStore(): PublicArchiveStoreFile {
 }
 
 function readWebStore(): PublicArchiveStoreFile {
-  try {
-    const raw = localStorage.getItem(WEB_STORAGE_KEY);
-    if (!raw) return createEmptyStore();
-    const parsed = JSON.parse(raw) as Partial<PublicArchiveStoreFile>;
-    if (!Array.isArray(parsed.entries)) return createEmptyStore();
-    return {
-      version: typeof parsed.version === 'number' ? parsed.version : 1,
-      storageDir: typeof parsed.storageDir === 'string' ? parsed.storageDir : null,
-      entries: parsed.entries,
-      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
-    };
-  } catch {
-    return createEmptyStore();
-  }
+  const raw = localStorage.getItem(WEB_STORAGE_KEY);
+  return raw ? JSON.parse(raw) : createEmptyStore();
 }
 
-function writeWebStore(store: PublicArchiveStoreFile): void {
-  try {
-    localStorage.setItem(WEB_STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // Ignore storage quota errors in debug web mode.
-  }
+function unique(values: string[]) {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+function normalize(store: PublicArchiveStoreFile): PublicArchiveStoreFile {
+  if (!store || ![1, 2].includes(store.version)) throw new Error('不支持的公共档案版本');
+  if (!Array.isArray(store.entries)) throw new Error('公共档案清单无效');
+  return {
+    ...store,
+    groups: unique([...(store.groups ?? []), ...store.entries.map((entry) => entry.category)]),
+    tags: unique([...(store.tags ?? []), ...store.entries.flatMap((entry) => entry.tags)]),
+  };
 }
 
 function projectBaseName(rootPath: string | null): string | null {
@@ -58,70 +52,209 @@ function projectBaseName(rootPath: string | null): string | null {
 }
 
 export function createPublicArchiveService(ctx: Context): PublicArchiveService {
-  let store: PublicArchiveStoreFile = ctx.bridge.isTauri() ? createEmptyStore() : readWebStore();
+  let store = createEmptyStore();
+  let loadError = '';
   let open = false;
   let activeTab: PublicArchiveTab = 'all';
   const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach((listener) => listener());
 
-  const notify = () => {
-    listeners.forEach((listener) => listener());
+  // Every edit reads the last successful write, including the paths returned by the desktop.
+  let pending = Promise.resolve();
+  function enqueue<T>(operation: () => Promise<T>) {
+    const job = pending.then(operation);
+    pending = job.then(
+      () => {},
+      () => {},
+    );
+    return job;
+  }
+
+  // Actions queued behind a directory picker still belong to the library the person saw.
+  function enqueueHere<T>(operation: () => Promise<T>) {
+    const directory = store.storageDir ?? null;
+    return enqueue(async () => {
+      if (directory !== (store.storageDir ?? null))
+        throw new Error('档案文件夹已切换，请重新选择项目');
+      return operation();
+    });
+  }
+
+  const publish = (next: PublicArchiveStoreFile) => {
+    store = normalize(next);
+    loadError = '';
+    notify();
   };
+
+  const reload = () =>
+    enqueue(async () => {
+      try {
+        publish(
+          ctx.bridge.isTauri()
+            ? (await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_LOAD, {})).store
+            : readWebStore(),
+        );
+        return store.entries;
+      } catch (error) {
+        loadError = String(error);
+        notify();
+        throw error;
+      }
+    });
+
+  const selectDirectory = () =>
+    enqueue(async () => {
+      if (!ctx.bridge.isTauri()) return false;
+      const { path } = await ctx.bridge.invoke(IPC_COMMANDS.HOST_PICK_DIRECTORY, {
+        title: '选择公共档案文件夹（已有档案将直接打开，否则复制当前档案）',
+      });
+      if (!path) return false;
+      const result = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_SET_DIRECTORY, {
+        directory: path,
+      });
+      publish(result.store);
+      return true;
+    });
 
   const persist = async (next: PublicArchiveStoreFile) => {
-    store = { ...next, updatedAt: new Date().toISOString() };
-    notify();
+    if (loadError) throw new Error('公共档案未能加载，请先重试或选择已有档案文件夹');
+    const updated = normalize({ ...next, updatedAt: new Date().toISOString() });
     if (ctx.bridge.isTauri()) {
-      await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_SAVE, { store });
+      const result = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_SAVE, {
+        store: updated,
+        expectedUpdatedAt: store.updatedAt,
+      });
+      if (!result.saved) throw new Error('公共档案保存失败');
+      publish(result.store);
     } else {
-      writeWebStore(store);
+      localStorage.setItem(WEB_STORAGE_KEY, JSON.stringify(updated));
+      publish(updated);
     }
   };
 
-  const reload = async (): Promise<PublicArchiveEntry[]> => {
-    if (ctx.bridge.isTauri()) {
-      const res = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_LOAD, {});
-      if (res?.store && Array.isArray(res.store.entries)) {
-        store = res.store;
-      }
-    } else {
-      store = readWebStore();
-    }
-    notify();
-    return store.entries;
-  };
+  const changeLabel: PublicArchiveService['changeLabel'] = (type, previous, name) =>
+    enqueueHere(async () => {
+      const next = name.trim();
+      const labels = store[type] ?? [];
+      if (previous === next) return;
+      if (previous && !labels.includes(previous)) throw new Error('该名称已不存在');
+      if (next && labels.includes(next)) throw new Error('该名称已存在');
+      const entries = store.entries.map((entry) => {
+        if (!previous) return entry;
+        const updatedAt = new Date().toISOString();
+        if (type === 'groups' && entry.category === previous) {
+          return { ...entry, category: next, updatedAt };
+        }
+        if (type === 'tags' && entry.tags.includes(previous)) {
+          return {
+            ...entry,
+            tags: entry.tags.map((tag) => (tag === previous ? next : tag)).filter(Boolean),
+            updatedAt,
+          };
+        }
+        return entry;
+      });
+      await persist({
+        ...store,
+        [type]: [...labels.filter((item) => item !== previous), next].filter(Boolean),
+        entries,
+      });
+    });
 
-  const upsertEntry: PublicArchiveService['upsertEntry'] = async (draft) => {
+  const saveEntry: PublicArchiveService['upsertEntry'] = async (draft, editor) => {
+    if (editor && editor.storageDir !== (store.storageDir ?? null))
+      throw new Error('档案文件夹已切换，请重新打开编辑器');
     const now = new Date().toISOString();
     const existing = draft.id ? store.entries.find((e) => e.id === draft.id) : undefined;
-    const entry: PublicArchiveEntry = existing
-      ? {
-          ...existing,
-          ...draft,
-          id: existing.id,
-          createdAt: existing.createdAt,
-          updatedAt: now,
-        }
-      : {
-          ...draft,
-          id: draft.id ?? `pub-${crypto.randomUUID()}`,
-          createdAt: now,
-          updatedAt: now,
-        };
-
-    const nextEntries = existing
+    if (draft.id && !existing) throw new Error('档案已移除，请刷新后重试');
+    if (existing && editor?.original) {
+      // Preserve non-form changes (e.g. template scanning or a concurrent group rename).
+      const original = editor.original;
+      const patch: Partial<PublicArchiveEntry> = {};
+      for (const field of ['kind', 'title', 'category', 'tags', 'note', 'paletteColors'] as const) {
+        const value = draft[field];
+        const same = (other: unknown) =>
+          JSON.stringify(value ?? null) === JSON.stringify(other ?? null);
+        if (same(original[field]) || same(existing[field])) continue;
+        if (JSON.stringify(original[field] ?? null) !== JSON.stringify(existing[field] ?? null))
+          throw new Error(
+            '同一项内容已被其他编辑修改，草稿已保留。请复制所需内容，再重新打开最新档案。',
+          );
+        Object.assign(patch, { [field]: value });
+      }
+      draft = { ...existing, ...patch };
+    }
+    if (!draft.title.trim()) throw new Error('请填写档案名称');
+    if (!existing && ctx.bridge.isTauri() && !store.storageDir)
+      throw new Error('请先选择档案文件夹');
+    const entry: PublicArchiveEntry = {
+      ...existing,
+      ...draft,
+      title: draft.title.trim(),
+      category: draft.category.trim(),
+      tags: unique(draft.tags),
+      id: existing?.id ?? `pub-${crypto.randomUUID()}`,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    const entries = existing
       ? store.entries.map((e) => (e.id === existing.id ? entry : e))
       : [entry, ...store.entries];
-    await persist({ ...store, entries: nextEntries });
-    return entry;
+    await persist({ ...store, entries });
+    return store.entries.find((e) => e.id === entry.id)!;
   };
+  const upsertEntry: PublicArchiveService['upsertEntry'] = (draft, editor) =>
+    enqueueHere(() => saveEntry(draft, editor));
 
-  const removeEntry = async (id: string) => {
-    const nextEntries = store.entries.filter((e) => e.id !== id);
-    if (nextEntries.length === store.entries.length) return;
-    await persist({ ...store, entries: nextEntries });
-  };
+  const importFiles: PublicArchiveService['importFiles'] = (paths, group, tags) =>
+    enqueueHere(async () => {
+      if (loadError || !store.storageDir || !ctx.bridge.isTauri())
+        throw new Error('请先选择档案文件夹');
+      const result = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_IMPORT, {
+        directory: store.storageDir,
+        paths,
+        group,
+        tags,
+        batchId: crypto.randomUUID(),
+        timestamp: new Date().toISOString(),
+      });
+      if (result.count) publish(result.store);
+      return result.count;
+    });
+
+  const updateSelection: PublicArchiveService['updateSelection'] = (ids, change) =>
+    enqueueHere(async () => {
+      const selected = new Set(ids);
+      if (!store.entries.some((entry) => selected.has(entry.id))) return;
+      if (change !== 'remove' && change.collection !== undefined) {
+        const name = change.collection;
+        if (!name.trim() || /[\\/]/.test(name) || name === '.' || name === '..')
+          throw new Error('资料名称无效');
+        if (store.entries.some((entry) => !selected.has(entry.id) && entry.collection === name))
+          throw new Error('资料库已存在同名资料');
+      }
+      const updatedAt = new Date().toISOString();
+      const entries =
+        change === 'remove'
+          ? store.entries.filter((entry) => !selected.has(entry.id))
+          : store.entries.map((entry) =>
+              !selected.has(entry.id)
+                ? entry
+                : {
+                    ...entry,
+                    updatedAt,
+                    category: change.group ?? entry.category,
+                    collection: change.collection ?? entry.collection,
+                    tags: unique([...entry.tags, ...(change.addTags ?? [])]).filter(
+                      (tag) => !change.removeTags?.includes(tag),
+                    ),
+                  },
+            );
+      await persist({ ...store, entries });
+    });
 
   const scanTemplateSlots = async (id: string): Promise<PublicArchiveEntry | null> => {
+    const scanDirectory = store.storageDir;
     const target = store.entries.find((e) => e.id === id);
     if (!target || !target.sourcePath) return null;
     if (!ctx.bridge.isTauri()) {
@@ -136,14 +269,24 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
       ctx.ui.pushToast(`模板文件不存在：${target.sourcePath}`, 'error');
       return target;
     }
-    const updated = await upsertEntry({
-      ...target,
-      fileMeta: inspected.fileMeta ?? target.fileMeta,
-      templateSlots: inspected.templateSlots ?? target.templateSlots,
-      templateScannedAt: inspected.templateSlots
-        ? new Date().toISOString()
-        : target.templateScannedAt,
+    const updated = await enqueue(async () => {
+      const current = store.entries.find((entry) => entry.id === id);
+      if (
+        store.storageDir !== scanDirectory ||
+        !current ||
+        current.sourcePath !== target.sourcePath
+      )
+        return null;
+      return saveEntry({
+        ...current,
+        fileMeta: inspected.fileMeta ?? current.fileMeta,
+        templateSlots: inspected.templateSlots ?? current.templateSlots,
+        templateScannedAt: inspected.templateSlots
+          ? new Date().toISOString()
+          : current.templateScannedAt,
+      });
     });
+    if (!updated) return null;
     if (inspected.scanWarning) {
       ctx.ui.pushToast(inspected.scanWarning, 'warning');
     } else if (inspected.templateSlots) {
@@ -162,6 +305,10 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
       projectBaseName(rootPath),
       explicitKind,
     );
+    await pending;
+    if (ctx.bridge.isTauri() && !store.storageDir && !(await selectDirectory())) {
+      throw new Error('未选择档案文件夹，未添加文件');
+    }
     const saved = await upsertEntry(draft);
     if (
       saved.kind === 'template' &&
@@ -177,7 +324,8 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
   };
 
   const addToCurrentProject: PublicArchiveService['addToCurrentProject'] = async (entry, mode) => {
-    const state = ctx.canvasState.getState();
+    let state = ctx.canvasState.getState();
+    const epoch = ctx.canvasState.getDocumentEpoch();
     if (!state.rootPath) {
       const message = '请先打开一个项目画布，再添加公共档案内容';
       ctx.ui.pushToast(message, 'warning');
@@ -185,13 +333,28 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     }
 
     let resolvedPath = entry.sourcePath;
-    if (mode === 'copy' && entry.sourcePath && ctx.bridge.isTauri()) {
+    if (mode === 'copy') {
+      if (!entry.sourcePath || !ctx.bridge.isTauri()) {
+        const message = '请在桌面端复制档案文件';
+        ctx.ui.pushToast(message, 'warning');
+        return { ok: false, message };
+      }
       try {
         const res = await ctx.bridge.invoke(IPC_COMMANDS.FS_COPY_ENTRY, {
           sourcePath: entry.sourcePath,
           targetDir: state.rootPath,
+          targetRoot: state.rootPath,
         });
         resolvedPath = res.newPath;
+        if (
+          ctx.canvasState.getDocumentEpoch() !== epoch ||
+          ctx.canvasState.getState().rootPath !== state.rootPath
+        ) {
+          const message = `文件已复制到 ${resolvedPath}，项目已切换，未添加画布节点`;
+          ctx.ui.pushToast(message, 'warning');
+          return { ok: false, message };
+        }
+        state = ctx.canvasState.getState();
       } catch (err) {
         const message = `复制到当前项目失败：${String(err)}`;
         ctx.ui.pushToast(message, 'error');
@@ -223,9 +386,15 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
   };
 
   return {
+    getStore: () => store,
+    getLoadError: () => loadError,
+    selectDirectory,
+    importFiles,
+    updateSelection,
+    changeLabel,
     getEntries: () => store.entries,
     getTemplates: () => store.entries.filter((e) => e.kind === 'template'),
-    getAssets: () => store.entries.filter((e) => e.kind === 'asset'),
+    getAssets: () => store.entries.filter((e) => e.kind === 'asset' && !e.fileMeta?.isDirectory),
     getPalettes: () => store.entries.filter((e) => e.kind === 'palette'),
     subscribe: (listener) => {
       listeners.add(listener);
@@ -235,7 +404,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     },
     reload,
     upsertEntry,
-    removeEntry,
+    removeEntry: (id) => updateSelection([id], 'remove'),
     scanTemplateSlots,
     addFromCanvasItem,
     addToCurrentProject,

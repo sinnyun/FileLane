@@ -77,6 +77,23 @@ it('creates a connected file on drop and undoes the entire placement together', 
     fireEvent.pointerDown(button, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
   const point = { pointerId: 1, clientX: 600, clientY: 400 };
   try {
+    const panel = document.createElement('div');
+    panel.dataset.dropArchive = '';
+    const original = document.elementFromPoint;
+    const collect = vi.fn();
+    const off = kernel.ctx.on('archive:collect', collect);
+    try {
+      document.elementFromPoint = () => panel;
+      down();
+      fireEvent.pointerMove(window, point);
+      fireEvent.pointerUp(window, point);
+      expect(collect).toHaveBeenCalledWith({ paths: [child.sourcePath] });
+      expect(kernel.state.getState().items.size).toBe(0);
+      expect(placed).not.toHaveBeenCalled();
+    } finally {
+      off();
+      document.elementFromPoint = original;
+    }
     down();
     fireEvent.pointerUp(window, point);
     down();

@@ -1,0 +1,19 @@
+{
+  "empty native profile and unset-storage UI": true,
+  "activate real isolated vault and refresh desktop UI (picker not automated)": true,
+  "both group and tag create/rename/delete/recreate using controls": true,
+  "native drop-notification routing, nested import, group routing and file SHA-256": true,
+  "nested folder navigation; global search matches correct file only": {
+    "images": 0,
+    "icons": 0,
+    "label": "OPAQUE\nFLOOR_SAMPLE.opaque\nOPAQUE · 示例酒店 · 活动资料组\n33 B · 2026/12/30"
+  },
+  "copy out to selected project preserves existing collision and both source hashes": true,
+  "two real in-window drag gestures: shared quick panel to browser folder and browser file to quick panel; real copies preserve sources": true,
+  "shared quick panel in Browse and Project; query and real asset survive workspace switch": true,
+  "archive quick panel dragged to exposed active project canvas: actual local file plus real node": true,
+  "real project file node dragged to quick panel: copied bytes, node ID and position unchanged": true,
+  "real file from folder node grid dragged to quick panel: copied bytes, original folder position and child file unchanged": true,
+  "reload retains archive IDs, groups, tags, location and all original/archive bytes": true,
+  "Settings app manager: repository input, release package picker affordance visible; no network or execution": true
+}

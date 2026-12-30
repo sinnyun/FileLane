@@ -36,18 +36,21 @@ import {
   type TraceDrawPingResponse,
 } from '@shared/protocol';
 import { createAppManagerClientService } from '../logic/service';
+import { ReleaseAssetPicker } from './ReleaseAssetPicker';
+import type { ManagedReleaseSelection } from '@shared/protocol';
 import './AppManagerPanel.css';
 
-type FilterId = 'all' | 'installed' | AppCategory;
+type FilterId = 'all' | 'installed' | 'downloaded' | AppCategory;
 
 const FILTER_ICONS = {
-  all: LayoutGridIcon, installed: CheckIcon, builtin: PuzzleIcon, system: SettingsIcon,
+  all: LayoutGridIcon, installed: CheckIcon, downloaded: DownloadIcon, builtin: PuzzleIcon, system: SettingsIcon,
   dev: SearchIcon, productivity: DesktopIcon, custom: PencilIcon,
 } satisfies Record<FilterId, typeof SettingsIcon>;
 
 const FILTER_OPTIONS: readonly { id: FilterId; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'installed', label: '已安装' },
+  { id: 'downloaded', label: '已下载' },
   { id: 'builtin', label: '内置工具' },
   { id: 'system', label: '系统与清理' },
   { id: 'dev', label: '开发与检索' },
@@ -78,6 +81,8 @@ interface CustomFormState {
   description: string;
   sourceKind: 'githubRelease' | 'directUrl' | 'manualPage';
   repo: string;
+  releaseTag: string;
+  includePrerelease: boolean;
   url: string;
   installKind: AppInstallKind;
   assetPatterns: string;
@@ -91,6 +96,8 @@ const EMPTY_FORM: CustomFormState = {
   description: '',
   sourceKind: 'githubRelease',
   repo: '',
+  releaseTag: '',
+  includePrerelease: false,
   url: '',
   installKind: 'auto',
   assetPatterns: '',
@@ -128,6 +135,8 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [pickerAppId, setPickerAppId] = useState<string | null>(null);
+  const [releaseSelection, setReleaseSelection] = useState<ManagedReleaseSelection | null>(null);
   const [progressText, setProgressText] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [error, setError] = useState('');
@@ -201,7 +210,8 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
         : null;
       const dispose = listenProgress
         ? ctx.on(IPC_EVENTS.APPS_PROGRESS, (payload) => {
-            if (!mountedRef.current || !payload?.message) return;
+            if (!mountedRef.current || !payload?.message ||
+              (request.appId && payload.appId !== request.appId)) return;
             setProgressText(payload.message);
             if (taskId) ctx.tasks.updateTask(taskId, { detail: payload.message });
           })
@@ -217,10 +227,12 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
           if (next.cancelled) ctx.tasks.cancelTask(taskId);
           else ctx.tasks.completeTask(taskId);
         }
+        return next;
       } catch (err) {
         const msg = String(err);
         if (mountedRef.current) setError(msg);
         if (taskId) ctx.tasks.failTask(taskId, msg);
+        return null;
       } finally {
         dispose?.();
         if (mountedRef.current) {
@@ -231,6 +243,17 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
     },
     [applySnapshot, busyKey, ctx, service],
   );
+
+  const queryReleases = useCallback(async (id: string, tag?: string) => {
+    setPickerAppId(id);
+    setReleaseSelection(null);
+    const next = await runAction('release-' + id, '查询发布版本', {
+      action: 'listReleaseAssets', appId: id, releaseTag: tag, mirrorPrefix: mirrorDraft,
+    });
+    if (mountedRef.current && next?.releaseSelection?.appId === id) {
+      setReleaseSelection(next.releaseSelection);
+    }
+  }, [runAction, mirrorDraft]);
 
   const handlePingTraceDraw = useCallback(async () => {
     if (busyKey) return;
@@ -277,6 +300,8 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
       description: spec.description,
       sourceKind: src.kind,
       repo: src.kind === 'githubRelease' ? `${src.owner}/${src.repo}` : '',
+      releaseTag: src.kind === 'githubRelease' ? src.releaseTag ?? '' : '',
+      includePrerelease: src.kind === 'githubRelease' ? src.includePrerelease : false,
       url:
         src.kind === 'directUrl'
           ? src.downloadUrl
@@ -344,6 +369,8 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
           category: resolved.category,
           description: resolved.description,
           repo: src.kind === 'githubRelease' ? `${src.owner}/${src.repo}` : prev.repo,
+          releaseTag: src.kind === 'githubRelease' ? src.releaseTag ?? '' : prev.releaseTag,
+          includePrerelease: src.kind === 'githubRelease' ? src.includePrerelease : prev.includePrerelease,
           assetPatterns:
             src.kind === 'githubRelease' ? src.assetPatterns.join(', ') : prev.assetPatterns,
           installKind: resolved.installKind ?? 'auto',
@@ -367,15 +394,23 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
     let source: AppDownloadSource;
     let homepageUrl = form.url.trim();
     if (form.sourceKind === 'githubRelease') {
-      const cleaned = form.repo
-        .trim()
+      const cleaned = form.repo.trim().split(/[?#]/)[0]
         .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
         .replace(/^github\.com\//i, '')
-        .replace(/\.git$/i, '');
-      const [owner, repo] = cleaned.split('/').map((s) => s.trim());
-      if (!owner || !repo) {
+        .replace(/\/+$/, '');
+      const [owner, rawRepo, ...suffix] = cleaned.split('/').map((s) => s.trim());
+      const repo = rawRepo?.replace(/\.git$/i, '');
+      if (!owner || !repo || !/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo) ||
+          ['.', '..'].includes(owner) || ['.', '..'].includes(repo)) {
         setError('请按 owner/repo 或 GitHub 仓库链接格式填写');
         return;
+      }
+      let tag = form.releaseTag.trim();
+      if (suffix[0] === 'releases' && ['tag', 'download'].includes(suffix[1]) && suffix[2]) {
+        const rawTag = suffix[1] === 'tag' ? suffix.slice(2).join('/') : suffix[2];
+        try { tag = decodeURIComponent(rawTag); } catch {
+          setError('Release 链接中的版本格式不正确'); return;
+        }
       }
       source = {
         kind: 'githubRelease',
@@ -385,7 +420,8 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean),
-        includePrerelease: false,
+        includePrerelease: form.includePrerelease,
+        releaseTag: tag || null,
       };
       homepageUrl = `https://github.com/${owner}/${repo}`;
     } else if (form.sourceKind === 'directUrl') {
@@ -416,8 +452,8 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
     void runAction('custom-save', `保存自定义软件 ${name}`, {
       action: 'upsertCustomApp',
       app: spec,
-    }).then(() => {
-      if (mountedRef.current) {
+    }).then((result) => {
+      if (result && mountedRef.current) {
         setShowForm(false);
         setForm(EMPTY_FORM);
       }
@@ -429,7 +465,8 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
     const term = query.trim().toLowerCase();
     return list.filter((item) => {
       if (filter === 'installed' && !item.installed) return false;
-      if (filter !== 'all' && filter !== 'installed' && item.spec.category !== filter) {
+      if (filter === 'downloaded' && !item.downloaded) return false;
+      if (filter !== 'all' && filter !== 'installed' && filter !== 'downloaded' && item.spec.category !== filter) {
         return false;
       }
       if (!term) return true;
@@ -518,9 +555,9 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
 
       <div className="fl-am-inline fl-am-quick-import">
         <input
-          type="url"
+          type="text"
           aria-label="GitHub 仓库链接"
-          placeholder="粘贴 GitHub 仓库或 Release 链接，自动识别并生成下载、安装与管理配置…"
+          placeholder="GitHub 仓库链接、owner/repo 或 Release 链接"
           value={githubUrlDraft}
           onChange={(e) => setGithubUrlDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -739,6 +776,15 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                 </div>
               </label>
               <label className="fl-am-field">
+                <span>固定发布版本（可选）</span>
+                <input type="text" value={form.releaseTag} placeholder="留空自动跟随最新稳定版"
+                  onChange={(e) => setForm((f) => ({ ...f, releaseTag: e.target.value }))} />
+              </label>
+              <label className="fl-am-field">
+                <span><input type="checkbox" checked={form.includePrerelease}
+                  onChange={(e) => setForm((f) => ({ ...f, includePrerelease: e.target.checked }))} /> 包含预发布版本</span>
+              </label>
+              <label className="fl-am-field">
                 <span>安装包匹配规则（逗号分隔，可选）</span>
                 <input
                   type="text"
@@ -817,14 +863,14 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                 : !item.versionOk
                   ? 'is-warn'
                   : 'is-ok'
-              : 'is-missing';
+              : item.downloaded ? 'is-warn' : 'is-missing';
             const badgeLabel = item.installed
               ? item.hasUpdate
                 ? '有更新'
                 : !item.versionOk
                   ? '版本过低'
                   : '已就绪'
-              : '未安装';
+              : item.downloaded ? '已下载 · 待安装' : '未安装';
 
             return (
               <article key={spec.id} className="fl-am-card">
@@ -874,6 +920,17 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                     </button>
                   )}
 
+                  {isGithub ? (
+                    <button type="button" className={'fl-am-btn ' + (!item.installed || item.hasUpdate ? 'is-primary' : '')}
+                      disabled={isBusy} aria-expanded={pickerAppId === spec.id}
+                      onClick={() => {
+                        if (pickerAppId === spec.id) { setPickerAppId(null); setReleaseSelection(null); }
+                        else void queryReleases(spec.id);
+                      }}>
+                      <DownloadIcon size={14} aria-hidden="true" />
+                      <span>{busyKey === 'release-' + spec.id ? '查询中…' : '选择发布安装包'}</span>
+                    </button>
+                  ) : (
                   <button
                     type="button"
                     className={`fl-am-btn ${!item.installed || item.hasUpdate ? 'is-primary' : ''}`}
@@ -902,6 +959,25 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                           : '一键下载安装'}
                     </span>
                   </button>
+
+                  )}
+
+                  {item.downloaded && (
+                    <>
+                      <button type="button" className="fl-am-btn is-primary" disabled={isBusy}
+                        onClick={() => void runAction('install-downloaded-' + spec.id,
+                          '安装 ' + spec.name, { action: 'installDownloaded', appId: spec.id }, { listenProgress: true })}>
+                        <PlayIcon size={14} aria-hidden="true" />
+                        <span>{item.downloaded.kind === 'installerExe' || item.downloaded.kind === 'installerMsi'
+                          ? '运行安装程序' : '安装已下载软件'}</span>
+                      </button>
+                      <button type="button" className="fl-am-btn" disabled={isBusy}
+                        onClick={() => void runAction('reveal-download-' + spec.id, '打开下载位置',
+                          { action: 'revealDownload', appId: spec.id })}>
+                        <FolderOpenIcon size={14} aria-hidden="true" /> <span>打开下载位置</span>
+                      </button>
+                    </>
+                  )}
 
                   {isGithub && (
                     <button
@@ -994,6 +1070,15 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                     </button>
                   )}
 
+                  {item.installed && item.source === 'system' && (
+                    <button type="button" className="fl-am-btn" disabled={isBusy}
+                      onClick={() => void runAction('open-installed-' + spec.id, 'Windows 卸载设置', {
+                        action: 'openInstalledApps', appId: spec.id,
+                      })}>
+                      <SettingsIcon size={14} aria-hidden="true" /> <span>Windows 卸载设置</span>
+                    </button>
+                  )}
+
                   {item.installed && item.source === 'managed' && !isWinFsp && (
                     <button
                       type="button"
@@ -1038,6 +1123,26 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
                     </>
                   )}
                 </div>
+
+                {item.downloaded && (
+                  <div className="fl-am-extra">
+                    <strong>已下载：{item.downloaded.name}</strong>
+                    <div>发布版本：{item.downloaded.tag} · {item.downloaded.digest ? '已核验发布摘要' : '发布方未提供摘要'}</div>
+                    <code className="fl-am-path">{item.downloaded.path}</code>
+                  </div>
+                )}
+                {isGithub && pickerAppId === spec.id && (
+                  <ReleaseAssetPicker key={spec.id} selection={releaseSelection}
+                    initialTag={spec.source.kind === 'githubRelease' ? spec.source.releaseTag ?? '' : ''}
+                    busy={isBusy}
+                    onQuery={(tag) => void queryReleases(spec.id, tag)}
+                    onClose={() => { setPickerAppId(null); setReleaseSelection(null); }}
+                    onDownload={(tag, assetId) => {
+                      void runAction('download-' + spec.id, '下载 ' + spec.name,
+                        {action: 'downloadReleaseAsset', appId: spec.id, releaseTag: tag, assetId, mirrorPrefix: mirrorDraft},
+                        {listenProgress: true});
+                    }} />
+                )}
 
                 {isTraceDraw && pingResult && (
                   <div className="fl-am-extra">

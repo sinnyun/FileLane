@@ -300,6 +300,7 @@ describe('shared workspace and icon boundaries', () => {
       'core/browser-workspace/components/BrowserWorkspace.tsx',
       'core/shell/AppShell.tsx',
       'plugins/workspace-library/components/LibraryWorkspace.tsx',
+      'plugins/feature-public-archive/components/ArchiveWorkspace.tsx',
     ];
     for (const view of views) {
       const source = fs.readFileSync(path.join(SRC_ROOT, view), 'utf8');

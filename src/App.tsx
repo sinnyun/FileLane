@@ -77,6 +77,10 @@ export function App() {
     (cb) => kernel.workspace.subscribe(cb),
     () => kernel.workspace.listEngines().find((e) => e.id === 'workspace-library')?.component,
   );
+  const ArchiveWorkspace = useSyncExternalStore(
+    (cb) => kernel.workspace.subscribe(cb),
+    () => kernel.workspace.listEngines().find((e) => e.id === 'feature-public-archive')?.component,
+  );
   const [browserSearchHost, setBrowserSearchHost] = useState<HTMLDivElement | null>(null);
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('browse');
   const [folderReferenceTarget, setFolderReferenceTarget] =
@@ -148,6 +152,12 @@ export function App() {
         matches: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '3',
         execute: () => switchWorkspace('library'),
       }),
+      kernel.ui.registerCommand({
+        id: 'workspace.switch-archive',
+        label: '切换到全局档案工作空间',
+        matches: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '4',
+        execute: () => switchWorkspace('archive'),
+      }),
     ];
     return () => {
       offBrowse();
@@ -181,6 +191,11 @@ export function App() {
       createElement(LibraryWorkspace, { ctx: kernel.ctx, searchHost: activeWorkspace === 'library' ? browserSearchHost : null })
     ) : (
       <p>请在插件管理中启用项目库。</p>
+    ),
+    archive: ArchiveWorkspace ? (
+      createElement(ArchiveWorkspace, { ctx: kernel.ctx, searchHost: activeWorkspace === 'archive' ? browserSearchHost : null })
+    ) : (
+      <p>请在插件管理中启用全局档案。</p>
     ),
   };
   return (

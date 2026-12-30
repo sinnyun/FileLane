@@ -1,6 +1,12 @@
 import { useEffect, useRef } from 'react';
 
+export function archiveCollection(target: HTMLElement, paths: string[]) {
+  const { group, tag } = target.dataset;
+  return { paths, group, tag };
+}
+
 export type ExternalDropTarget =
+  | { kind: 'archive'; element: HTMLElement }
   | { kind: 'dir'; path: string; element: HTMLElement }
   | { kind: 'favorite'; groupId: string | null; element: HTMLElement }
   | { kind: 'canvas'; element: HTMLElement }
@@ -10,6 +16,9 @@ export function resolveExternalDropTarget(x: number, y: number): ExternalDropTar
   if (typeof document === 'undefined' || !document.elementFromPoint) return null;
   const el = document.elementFromPoint(x, y);
   if (!el) return null;
+
+  const archive = el.closest<HTMLElement>('[data-drop-archive]');
+  if (archive) return { kind: 'archive', element: archive };
 
   const dirEl = el.closest<HTMLElement>('[data-drop-dir]');
   if (dirEl?.dataset.dropDir) {

@@ -1,3 +1,4 @@
+import { archiveCollection } from '../../file-tools/externalDrop';
 import { Columns2Icon, FileTextIcon, ImageIcon, LayersIcon, MoreHorizontalIcon, ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LayoutDashboardIcon, LayoutGridIcon } from '@shared/icons';
 import { createPortal } from 'react-dom';
 import { FileBrowserSearchField } from './FileBrowserSearchField';
@@ -180,6 +181,7 @@ export function FileBrowserView({
   onCopyPaths,
   onShowProperties,
   onNativeFileDrag,
+  resolveCopyTarget,
   onItemDragStart,
   onDropPaths,
   renderItemMeta,
@@ -784,7 +786,8 @@ export function FileBrowserView({
   const nativeStart = canDragToWindows(bridge) && ctx
     ? onNativeFileDrag ?? ((entries: FileBrowserItem[]) => dragPaths(ctx, entries.map(it => it.path)))
     : undefined;
-  const startPointerDrag = useBrowserDrag(scrollRef, resetKey, onDropPaths, nativeStart);
+  const startPointerDrag = useBrowserDrag(scrollRef, resetKey, onDropPaths, nativeStart,
+    ctx && onDropPaths ? (target, paths) => ctx.emit('archive:collect', archiveCollection(target, paths)) : undefined, resolveCopyTarget);
   const dragProps = (item: FileBrowserItem) => ({
     'data-drop-dir': item.isDir ? item.path : undefined,
     draggable: !nativeStart && renamingId !== item.id,

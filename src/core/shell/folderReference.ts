@@ -44,7 +44,8 @@ export function placeFolderReference(viewport:Viewport,size:Size2D,occupied:read
   }
   return {x:Math.ceil(usable.reduce((right,b)=>Math.max(right,b.position.x+b.size.width+gap),center.x)),y:Math.round(center.y)};
 }
-function workbench(kernel:FrontendKernel) {
+type FolderReferenceHost = Pick<FrontendKernel, 'ctx' | 'state' | 'bridge'>;
+function workbench(kernel:FolderReferenceHost) {
   try{return kernel.ctx.get('folderWorkbench') as FolderWorkbenchService|undefined;}catch{return undefined;}
 }
 function matchingFolder(items:ReadonlyMap<string,CanvasItem>,path:string,hidden:ReadonlySet<string>) {
@@ -53,8 +54,8 @@ function matchingFolder(items:ReadonlyMap<string,CanvasItem>,path:string,hidden:
 }
 /** The caller binds isCurrent to its active editor and document epoch.
  * Validation is read-only and late responses can never mutate another project. */
-export async function addBrowserFolderReference(kernel:FrontendKernel,project:Pick<ProjectRecord,'id'|'name'|'rootPath'>,
-    path:string,isCurrent:()=>boolean):Promise<BrowserFolderReferenceResult> {
+export async function addBrowserFolderReference(kernel:FolderReferenceHost,project:Pick<ProjectRecord,'id'|'name'|'rootPath'>,
+    path:string,isCurrent:()=>boolean, source:'reference'|'local-copy'='reference'):Promise<BrowserFolderReferenceResult> {
   const stillCurrent=()=>isCurrent()&&kernel.state.getState().rootPath!==null&&key(kernel.state.getState().rootPath!)===key(project.rootPath);
   if(!stillCurrent())return {status:'stale',message:'当前编辑项目已切换，请重新操作'};
   if(!kernel.bridge.isTauri())return {status:'invalid',message:'添加真实文件夹引用需使用 Windows 桌面程序'};
@@ -83,10 +84,10 @@ export async function addBrowserFolderReference(kernel:FrontendKernel,project:Pi
   const id='folder-ref-'+crypto.randomUUID();
   const item:CanvasItem={id,kind:'folder',title:getPathBaseName(path),sourcePath:path,archiveSource:null,mimeType:null,
     position,size,rotation:0,zIndex:occupied.reduce((z,i)=>Math.max(z,i.zIndex),0)+1,parentGroupId:null,
-    displayUrl:null,loadedLod:'lod0',metadata:{manual:true,isRef:true,externalFolderReference:true,lazyDirectory:true,
+    displayUrl:null,loadedLod:'lod0',metadata:{manual:true,...(source==='reference'?{isRef:true,externalFolderReference:true}:{}),lazyDirectory:true,
       collapsed:false,sizePolicy:'manual',scanRevision:0}};
   kernel.state.commitGraph({upserts:[item],layoutApplied:true});
   kernel.state.setSelection([item.id],false);
-  return {status:'added',id,message:'已添加到项目「'+project.name+'」：'+path+'（仅引用）'};
+  return {status:'added',id,message:'已添加到项目「'+project.name+'」：'+path+(source==='reference'?'（仅引用）':'（项目本地副本）')};
 }
 

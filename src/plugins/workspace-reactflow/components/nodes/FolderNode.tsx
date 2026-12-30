@@ -1067,6 +1067,7 @@ export const FolderNode = memo(function FolderNode({
         key={child.id}
         className={tileClass}
         data-child-kind={child.kind}
+        data-project-folder={child.kind === 'folder' ? child.sourcePath ?? '' : undefined}
         data-expanded={expanded ? 'true' : undefined}
         data-linked={highlighted || undefined}
         data-stacked={isStacked ? 'true' : undefined}
@@ -1136,6 +1137,7 @@ export const FolderNode = memo(function FolderNode({
         data-linked={highlighted || undefined}
         className={expanded ? 'fl-rf-folder-list-row nodrag nopan is-expanded' : 'fl-rf-folder-list-row nodrag nopan'}
         data-child-kind={child.kind}
+        data-project-folder={child.kind === 'folder' ? child.sourcePath ?? '' : undefined}
         data-expanded={expanded ? 'true' : undefined}
         title={
           isSubFolder
@@ -1747,6 +1749,7 @@ export const FolderNode = memo(function FolderNode({
       >
         <div ref={wheelRoot} className="fl-rf-folder-split"
           data-folder-blank-marquee={!folderUnavailable?true:undefined}
+          data-project-folder={folderUnavailable ? '' : workbenchPane?.path ?? item.sourcePath ?? ''}
           tabIndex={-1}
           onKeyDown={event=>{
             if(!(event.target instanceof HTMLElement)||!event.target.matches('.fl-rf-folder-split,.fl-rf-folder-content,.fl-rf-folder-empty,[data-grid-key]'))return;

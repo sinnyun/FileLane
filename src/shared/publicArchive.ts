@@ -1,8 +1,23 @@
-import type { CanvasItem, PublicArchiveEntry, PublicArchiveKind } from '@shared/domain';
+import type {
+  CanvasItem,
+  PublicArchiveEntry,
+  PublicArchiveKind,
+  PublicArchiveStoreFile,
+} from '@shared/domain';
 
 export type PublicArchiveTab = PublicArchiveKind | 'all';
 
 export interface PublicArchiveService {
+  getStore(): PublicArchiveStoreFile;
+  getLoadError(): string;
+  selectDirectory(): Promise<boolean>;
+  importFiles(paths: string[] | undefined, group: string, tags: string[]): Promise<number>;
+  updateSelection(
+    ids: string[],
+    change:
+      { group?: string; addTags?: string[]; removeTags?: string[]; collection?: string } | 'remove',
+  ): Promise<void>;
+  changeLabel(type: 'groups' | 'tags', previous: string, next: string): Promise<void>;
   getEntries(): PublicArchiveEntry[];
   getTemplates(): PublicArchiveEntry[];
   getAssets(): PublicArchiveEntry[];
@@ -11,6 +26,7 @@ export interface PublicArchiveService {
   reload(): Promise<PublicArchiveEntry[]>;
   upsertEntry(
     entry: Omit<PublicArchiveEntry, 'id' | 'createdAt' | 'updatedAt'> & { id?: string },
+    editor?: { storageDir: string | null; original?: PublicArchiveEntry },
   ): Promise<PublicArchiveEntry>;
   removeEntry(id: string): Promise<void>;
   scanTemplateSlots(id: string): Promise<PublicArchiveEntry | null>;

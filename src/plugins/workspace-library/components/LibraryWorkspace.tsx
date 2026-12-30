@@ -131,6 +131,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
     archive.fromCanvas(item);
   }
   const browser = useRef<HTMLInputElement>(null);
+  const fileSelection = useRef<(() => string[]) | null>(null);
   const projects = useMemo(() => libs.flatMap((l) => l.projects), [libs]);
   const p = projects.find((item) => item.path === selected);
   const f = p?.files.find((item) => item.relPath === file?.relPath);
@@ -639,6 +640,10 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
         />
         <WorkspaceFrame
           layout="catalog"
+          getSelectedPaths={() => {
+            // A selected project card is not a file selection. Never recursively import its root.
+            return detail ? fileSelection.current?.() ?? [] : [];
+          }}
 
           toolbar={
             <>
@@ -860,6 +865,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
               {detail && p ? (
                 <Files
                   key={p.path}
+                  fileSelection={fileSelection}
                   p={p}
                   searchHost={searchHost}
                   selected={f}

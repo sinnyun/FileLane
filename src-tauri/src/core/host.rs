@@ -806,6 +806,41 @@ pub fn register_host_commands(
         );
     }
 
+    {
+        let paths = Arc::clone(kernel.paths());
+        let _ = bridge.register_typed(
+            commands::PUBLIC_ARCHIVE_SET_DIRECTORY,
+            move |req: super::public_archive::SetDirectoryRequest| {
+                let config_dir = paths.config_dir.clone();
+                async move {
+                    let (file_path, store) = tokio::task::spawn_blocking(move || {
+                        super::public_archive::set_directory(&config_dir, &req.directory)
+                    })
+                    .await
+                    .map_err(|err| err.to_string())??;
+                    Ok::<_, String>(serde_json::json!({ "filePath": file_path, "store": store }))
+                }
+            },
+        );
+    }
+
+    {
+        let paths = Arc::clone(kernel.paths());
+        let _ = bridge.register_typed(
+            commands::PUBLIC_ARCHIVE_IMPORT,
+            move |req: super::public_archive::ImportRequest| {
+                let config_dir = paths.config_dir.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        super::public_archive::import_files(&config_dir, req)
+                    })
+                    .await
+                    .map_err(|err| err.to_string())?
+                }
+            },
+        );
+    }
+
     // public-archive:save
     {
         let paths = Arc::clone(kernel.paths());
@@ -817,14 +852,15 @@ pub fn register_host_commands(
                     let store = req
                         .store
                         .ok_or_else(|| "缺少公共档案数据 store".to_string())?;
-                    let saved_path = tokio::task::spawn_blocking(move || {
-                        super::public_archive::save_store(&config_dir, &store)
+                    let (saved_path, saved_store) = tokio::task::spawn_blocking(move || {
+                        super::public_archive::save_store_checked(&config_dir, &store, req.expected_updated_at.as_deref())
                     })
                     .await
                     .map_err(|err| err.to_string())??;
                     Ok::<serde_json::Value, String>(serde_json::json!({
                         "saved": true,
                         "filePath": saved_path,
+                        "store": saved_store,
                     }))
                 }
             },

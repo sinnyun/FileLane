@@ -491,6 +491,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
             .filter(Boolean)
             .join(' ')}
           style={{ paddingLeft: `${8 + depth * 14}px` }}
+          data-project-folder={node.item.kind === 'folder' && !node.item.archiveSource ? sourcePath ?? undefined : undefined}
           title={node.item.sourcePath ?? node.title}
           onClick={() => {
             setCanvasSelectedKey(node.key);

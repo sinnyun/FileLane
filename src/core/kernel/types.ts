@@ -74,6 +74,7 @@ declare module 'cordis' {
     'viewport:changed': (payload: FrontendEventMap['viewport:changed']) => void;
     'workspace:switched': (payload: FrontendEventMap['workspace:switched']) => void;
     'nav:open-browse': (payload: FrontendEventMap['nav:open-browse']) => void;
+    'archive:collect': (payload: FrontendEventMap['archive:collect']) => void;
     'nav:open-project': (payload: FrontendEventMap['nav:open-project']) => void;
     'intent:move-items': (payload: FrontendEventMap['intent:move-items']) => void;
     'intent:resize-items': (payload: FrontendEventMap['intent:resize-items']) => void;

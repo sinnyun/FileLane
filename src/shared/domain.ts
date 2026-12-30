@@ -382,6 +382,8 @@ export interface TemplateSlotDescriptor {
 
 export interface PublicArchiveFileMeta {
   ext: string;
+  /** An indexed empty directory, not a material file. Absent on legacy files. */
+  isDirectory?: boolean;
   sizeBytes?: number;
   mtimeMs?: number;
   widthMm?: number;
@@ -391,6 +393,8 @@ export interface PublicArchiveFileMeta {
 
 export interface PublicArchiveEntry {
   id: string;
+  collection?: string;
+  collectionPath?: string;
   kind: PublicArchiveKind;
   title: string;
   category: string;
@@ -409,6 +413,8 @@ export interface PublicArchiveEntry {
 export interface PublicArchiveStoreFile {
   version: number;
   storageDir?: string | null;
+  groups?: string[];
+  tags?: string[];
   entries: PublicArchiveEntry[];
   updatedAt: string;
 }

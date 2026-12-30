@@ -4,6 +4,8 @@ import { FrontendKernel } from '@core/kernel';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { PublicArchiveService } from '@shared/publicArchive';
 import { featureProjectScaffoldPlugin } from '../feature-project-scaffold';
+import { featurePublicArchivePlugin } from '../feature-public-archive';
+import type { PublicArchiveEntry } from '@shared/domain';
 import { ProjectScaffoldPanel } from '../feature-project-scaffold/components/ProjectScaffoldPanel';
 import {
   applyGlobalValuesToRows,
@@ -31,7 +33,10 @@ afterEach(async () => {
 
 describe('feature-project-scaffold table model', () => {
   it('parses pasted manifest rows with dimensions and merges unique template slots', () => {
-    const parsed = parsePastedManifestRows('门头拱门\t3000x1200\t开幕仪式\n签到墙,4000×2400,欢迎光临', 'tpl-1');
+    const parsed = parsePastedManifestRows(
+      '门头拱门\t3000x1200\t开幕仪式\n签到墙,4000×2400,欢迎光临',
+      'tpl-1',
+    );
     expect(parsed).toHaveLength(2);
     expect(parsed[0]?.outputName).toBe('门头拱门');
     expect(parsed[0]?.widthMm).toBe(3000);
@@ -48,9 +53,30 @@ describe('feature-project-scaffold table model', () => {
         tags: [],
         sourcePath: 'D:/Templates/board.cdr',
         templateSlots: [
-          { key: '主标题', kind: 'text' as const, label: '主标题', pageIndex: 1, layerName: '@text:主标题', defaultValue: '' },
-          { key: '客户Logo', kind: 'image' as const, label: '客户Logo', pageIndex: 1, layerName: '@image:客户Logo', defaultValue: '' },
-          { key: '主标题', kind: 'text' as const, label: '主标题', pageIndex: 2, layerName: '@text:主标题', defaultValue: '' },
+          {
+            key: '主标题',
+            kind: 'text' as const,
+            label: '主标题',
+            pageIndex: 1,
+            layerName: '@text:主标题',
+            defaultValue: '',
+          },
+          {
+            key: '客户Logo',
+            kind: 'image' as const,
+            label: '客户Logo',
+            pageIndex: 1,
+            layerName: '@image:客户Logo',
+            defaultValue: '',
+          },
+          {
+            key: '主标题',
+            kind: 'text' as const,
+            label: '主标题',
+            pageIndex: 2,
+            layerName: '@text:主标题',
+            defaultValue: '',
+          },
         ],
         createdAt: '2026-12-30',
         updatedAt: '2026-12-30',
@@ -59,7 +85,9 @@ describe('feature-project-scaffold table model', () => {
     const slots = collectDynamicSlots(parsed, templates);
     expect(slots).toHaveLength(2);
 
-    const filled = applyGlobalValuesToRows([createEmptyScaffoldRow()], { 客户Logo: 'D:/Assets/logo.png' });
+    const filled = applyGlobalValuesToRows([createEmptyScaffoldRow()], {
+      客户Logo: 'D:/Assets/logo.png',
+    });
     expect(filled[0]?.values['客户Logo']).toBe('D:/Assets/logo.png');
   });
 });
@@ -68,6 +96,12 @@ describe('feature-project-scaffold UI', () => {
   it('expands dynamic columns from a public archive CDR template and dispatches batch generation', async () => {
     const kernel = createKernel();
     const fakeArchive: PublicArchiveService = {
+      getStore: () => ({ version: 1, entries: [], updatedAt: '' }),
+      getLoadError: () => '',
+      selectDirectory: async () => false,
+      importFiles: async () => 0,
+      updateSelection: async () => {},
+      changeLabel: async () => {},
       getEntries: () => [],
       getTemplates: () => [
         {
@@ -78,10 +112,38 @@ describe('feature-project-scaffold UI', () => {
           tags: [],
           sourcePath: 'D:/Templates/arch.cdr',
           templateSlots: [
-            { key: '主标题', kind: 'text', label: '主标题', pageIndex: 1, layerName: '@text:主标题', defaultValue: '默认标题' },
-            { key: '客户Logo', kind: 'image', label: '客户Logo', pageIndex: 1, layerName: '@image:客户Logo', defaultValue: '' },
-            { key: '主色调', kind: 'color', label: '主色调', pageIndex: 1, layerName: '@color:主色调', defaultValue: '#1d4ed8' },
-            { key: '二维码', kind: 'toggle', label: '二维码', pageIndex: 1, layerName: '@toggle:二维码', defaultValue: 'true' },
+            {
+              key: '主标题',
+              kind: 'text',
+              label: '主标题',
+              pageIndex: 1,
+              layerName: '@text:主标题',
+              defaultValue: '默认标题',
+            },
+            {
+              key: '客户Logo',
+              kind: 'image',
+              label: '客户Logo',
+              pageIndex: 1,
+              layerName: '@image:客户Logo',
+              defaultValue: '',
+            },
+            {
+              key: '主色调',
+              kind: 'color',
+              label: '主色调',
+              pageIndex: 1,
+              layerName: '@color:主色调',
+              defaultValue: '#1d4ed8',
+            },
+            {
+              key: '二维码',
+              kind: 'toggle',
+              label: '二维码',
+              pageIndex: 1,
+              layerName: '@toggle:二维码',
+              defaultValue: 'true',
+            },
           ],
           createdAt: '2026-12-30',
           updatedAt: '2026-12-30',
@@ -142,7 +204,15 @@ describe('feature-project-scaffold UI', () => {
 
     const invoke = vi.spyOn(kernel.bridge, 'invoke').mockResolvedValue({
       createdDirs: ['D:/Projects/Demo/01_资料'],
-      results: [{ rowId: 'r1', ok: true, outputPath: 'D:/Projects/Demo/02_平面设计文件/新物料.cdr', previewPath: null, error: null }],
+      results: [
+        {
+          rowId: 'r1',
+          ok: true,
+          outputPath: 'D:/Projects/Demo/02_平面设计文件/新物料.cdr',
+          previewPath: null,
+          error: null,
+        },
+      ],
       succeeded: 1,
       failed: 0,
     });
@@ -179,4 +249,71 @@ describe('feature-project-scaffold UI', () => {
       );
     });
   });
+});
+
+it('excludes indexed empty folders from the real public archive material selector', async () => {
+  const kernel = createKernel();
+  const base = {
+    createdAt: '2026-12-30',
+    updatedAt: '2026-12-30',
+    category: '',
+    tags: [],
+  };
+  const entries: PublicArchiveEntry[] = [
+    {
+      ...base,
+      id: 'tpl',
+      kind: 'template',
+      title: '母版',
+      sourcePath: 'D:/Archive/files/template/母版.cdr',
+      templateSlots: [
+        {
+          key: '图片',
+          kind: 'image',
+          label: '图片',
+          pageIndex: 1,
+          layerName: '@image:图片',
+          defaultValue: '',
+        },
+      ],
+    },
+    {
+      ...base,
+      id: 'pic',
+      kind: 'asset',
+      title: '可用图片',
+      sourcePath: 'D:/Archive/files/picture/图片.png',
+    },
+    {
+      ...base,
+      id: 'empty',
+      kind: 'asset',
+      title: '待收录的空目录',
+      sourcePath: 'D:/Archive/files/hotel/酒店/空目录',
+      collection: '酒店',
+      collectionPath: '空目录',
+      fileMeta: { ext: '', isDirectory: true },
+    },
+  ];
+  kernel.bridge.setMockHandler('public-archive:load', () => ({
+    filePath: 'D:/Archive/public-archive.json',
+    store: { version: 2, storageDir: 'D:/Archive', entries, updatedAt: '2026-12-30' },
+  }));
+  kernel.registerPlugin(featurePublicArchivePlugin);
+  await kernel.enablePlugin(featurePublicArchivePlugin.manifest.id);
+  const service = kernel.ctx.publicArchive!;
+  await service.reload();
+  expect(service.getEntries().map((item) => item.id)).toContain('empty');
+  expect(service.getAssets().map((item) => item.id)).toEqual(['pic']);
+
+  kernel.registerPlugin(featureProjectScaffoldPlugin);
+  await kernel.enablePlugin(featureProjectScaffoldPlugin.manifest.id);
+  kernel.state.setWorkspaceMeta('Demo', 'D:/Projects/Demo');
+  kernel.ctx.projectScaffold!.openPanel();
+  render(<ProjectScaffoldPanel ctx={kernel.ctx} />);
+  fireEvent.change(screen.getByLabelText('CDR 模板'), { target: { value: 'tpl' } });
+  await waitFor(() =>
+    expect(screen.getAllByRole('option', { name: '可用图片' }).length).toBeGreaterThan(0),
+  );
+  expect(screen.queryByRole('option', { name: '待收录的空目录' })).toBeNull();
 });

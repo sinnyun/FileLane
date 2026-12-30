@@ -15,6 +15,11 @@
 }
 
 .fl-pa-root {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -59,73 +64,67 @@
   font-size: 12px;
 }
 
-.fl-pa-palette-form {
+.fl-pa-folder,
+.fl-pa-tags,
+.fl-pa-root button:not(.fl-fb-root *) {
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+.fl-pa-folder small {
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.fl-pa-folder button {
+  flex-shrink: 0;
+}
+.fl-pa-error {
+  color: var(--danger, #e0655c);
+  overflow-wrap: anywhere;
+}
+.fl-pa-tags {
   flex-wrap: wrap;
 }
-
-.fl-pa-palette-form input {
-  flex: 1 1 140px;
-  min-width: 120px;
-}
-
-.fl-pa-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-}
-
-.fl-pa-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 36px 16px;
-  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
-  font-size: 12px;
-  text-align: center;
-}
-
-.fl-pa-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--border, var(--fl-border, #333842));
-  border-radius: var(--radius-sm, 8px);
-  background: var(--background, var(--fl-bg, #181b21));
-}
-
-.fl-pa-card-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.fl-pa-card-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: var(--accent, var(--fl-surface-elevated, #2a2f38));
-}
-
-.fl-pa-card-title {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.fl-pa-card-title small {
-  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
+.fl-pa-tags button {
+  border-radius: 12px;
+  padding: 2px 8px;
   font-size: 11px;
+}
+.fl-pa-root .fl-pa-form button[aria-pressed='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.fl-pa-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+  padding: 4px;
+  min-height: 0;
+}
+.fl-pa-form label {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.fl-pa-form :is(input, select),
+.fl-pa-toolbar :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 5px);
+  background: var(--background);
+  color: inherit;
+}
+.fl-pa-toolbar select {
+  flex: 1 1 100px;
+}
+.fl-pa-root .fl-pa-tabs {
+  flex-wrap: wrap;
 }
 
 .fl-pa-card-path {
@@ -147,19 +146,6 @@
   border: 1px solid rgb(255 255 255 / 18%);
 }
 
-.fl-pa-slots {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-}
-
-.fl-pa-slot-summary {
-  color: var(--muted-foreground, var(--fl-muted, #98a2b3));
-  margin-right: 4px;
-}
-
 .fl-pa-slot-chip {
   padding: 1px 6px;
   border-radius: 4px;
@@ -173,5 +159,55 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.fl-pa-tabs button { display: inline-flex; align-items: center; gap: 5px; }
-.fl-pa-tabs button > svg { flex-shrink: 0; }
+.fl-pa-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.fl-pa-tabs button > svg {
+  flex-shrink: 0;
+}
+
+.fl-pa-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fl-pa-target select {
+  flex: 1 1 128px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid var(--fl-border);
+  background: var(--fl-bg);
+  color: var(--fl-text);
+  border-radius: var(--fl-radius-sm);
+}
+.fl-pa-root .fl-fb-root {
+  min-height: 160px;
+}
+.fl-pa-root .fl-pa-card-actions {
+  align-items: center;
+  max-height: 90px;
+  overflow: auto;
+}
+.fl-pa-root button {
+  cursor: pointer;
+}
+.fl-pa-root
+  :is(.fl-pa-quick-add, .fl-pa-toolbar, .fl-pa-card-actions, .fl-pa-folder, .fl-pa-form)
+  button {
+  padding: 5px 8px;
+  border-radius: var(--fl-radius-sm);
+  background: var(--fl-surface-elevated);
+  color: var(--fl-text);
+}
+.fl-pa-root .fl-pa-toolbar button.is-active,
+.fl-pa-root .fl-pa-form button.primary {
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent);
+}
+.fl-pa-root :disabled {
+  opacity: 0.65;
+}

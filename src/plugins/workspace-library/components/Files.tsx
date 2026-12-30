@@ -1,6 +1,6 @@
 import { ArchiveIcon, CopyIcon, EyeIcon, FileIcon, FolderInputIcon, FolderOpenIcon, ImageIcon, LayersIcon, MinusIcon, PlusIcon, SaveIcon, TagIcon, TrashIcon, UndoIcon, XIcon } from '@shared/icons';
 import { CommandMenu } from '@core/shell/WorkspaceControls';
-import { useCallback, useContext, useMemo, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import {
   FileBrowserView,
   useNavigationHistory,
@@ -50,6 +50,7 @@ function isDirItemRaw(raw: unknown): raw is DirItemRaw {
 
 export function Files({
   p,
+  fileSelection,
   searchHost,
   select,
   selected,
@@ -60,6 +61,7 @@ export function Files({
   onCheckoutFolder,
 }: {
   p: Project;
+  fileSelection?: { current: (() => string[]) | null };
   searchHost?: HTMLElement | null;
   selected?: Entry;
   select: (f?: Entry) => void;
@@ -213,6 +215,23 @@ export function Files({
   const selectedIds = selection.scope !== scope ? new Set<string>()
     : selection.primary === selected?.relPath ? selection.ids
     : new Set(selected ? [selected.relPath] : []);
+  useLayoutEffect(() => {
+    if (!fileSelection) return;
+    fileSelection.current = () => {
+      const picked = browserItems.filter(item => selectedIds.has(item.id));
+      // A cross-library search can select a nested file before its folder is open.
+      if (!picked.length && selected && selectedIds.has(selected.relPath)) {
+        if (selected.offline) throw new Error('请先提取为本地文件，再加入全局档案');
+        return [join(p.path, selected.relPath)];
+      }
+      if (picked.some(item => item.offline || (item.isDir && p.files.some(f =>
+        f.offline && f.relPath.startsWith(item.relPath!.replace(/\/$/, '') + '/'))))) {
+        throw new Error('所选项目含仅在归档中的文件；请先提取为本地文件，再加入全局档案');
+      }
+      return picked.map(item => item.path);
+    };
+    return () => { fileSelection.current = null; };
+  }, [fileSelection, browserItems, selectedIds, selected, p.path, p.files]);
 
   const breadcrumbs = useMemo<BreadcrumbSegment[]>(() => {
     const segs: BreadcrumbSegment[] = [

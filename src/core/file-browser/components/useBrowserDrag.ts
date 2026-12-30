@@ -17,6 +17,8 @@ export function useBrowserDrag(
   resetKey: FileBrowserViewProps['resetKey'],
   drop: Drop | undefined,
   start: ((items: FileBrowserItem[]) => void) | undefined,
+  collect?: (target: HTMLElement, paths: string[]) => void,
+  resolveCopyTarget?: FileBrowserViewProps['resolveCopyTarget'],
 ) {
   const pending = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
@@ -70,7 +72,16 @@ export function useBrowserDrag(
 
     const hit = (e: PointerEvent) => {
       const el = document.elementFromPoint?.(e.clientX, e.clientY);
-      if (!el) return;
+      if (resolveCopyTarget) {
+        if (!el || !items || pane?.contains(el)) return;
+        const dest = resolveCopyTarget(el, items);
+        return dest && { element: dest.element, receive: dest.copy, path: null, label: dest.label };
+      }
+      const archive = el?.closest<HTMLElement>('[data-drop-archive]');
+      if (archive && collect && !archive.contains(pane) && !items?.some(item => item.offline)) {
+        return { receive: (paths: string[]) => collect(archive, paths), element: archive, path: null, collect: true };
+      }
+      if (!el || archive) return;
       // 1. Any explicit [data-drop-dir] anywhere in the window (breadcrumbs,
       //    sidebar quick-access/favorites/drives/tree, tabs, Miller columns, rows).
       const dir = el.closest<HTMLElement>('[data-drop-dir]');
@@ -137,7 +148,7 @@ export function useBrowserDrag(
         items = selection();
       }
       e.preventDefault();
-      if (!drop || wantsWindowsDrag(e)) {
+      if ((!drop && !resolveCopyTarget) || wantsWindowsDrag(e)) {
         cleanup();
         start(items);
         return;
@@ -185,7 +196,7 @@ export function useBrowserDrag(
         hover = target?.element;
         if (hover) hover.dataset.dragHover = 'true';
       }
-      const action = target ? (e.ctrlKey ? '复制' : '移动') : '拖到窗口外或按 Alt';
+      const action = target?.label ?? (target?.collect ? '加入全局档案' : target ? (e.ctrlKey ? '复制' : '移动') : '拖到窗口外或按 Alt');
       const label = (items.length > 1 ? items.length + ' 项' : items[0]?.name) + ' · ' + action;
       if (ghost.textContent !== label) ghost.textContent = label;
       ghost.style.left =

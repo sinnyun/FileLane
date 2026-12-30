@@ -37,18 +37,22 @@ it('drags a mixed local and archive selection without collapsing it to the inspe
   kernel.bridge.setMockHandler(IPC_COMMANDS.LIBRARY_DRAG, drag);
   const report = vi.fn();
   const p = { ...project, files: [file, { ...file, relPath: '资料/归档.txt', offline: true }] };
+  const selectionForArchive: {current:(()=>string[])|null} = {current:null};
   function View() {
     const [selected, select] = useState<Entry>();
     return <Host.Provider value={kernel.ctx}>
-      <Files p={p} selected={selected} select={select} save={vi.fn()} action={vi.fn()}
+      <Files p={p} fileSelection={selectionForArchive} selected={selected} select={select} save={vi.fn()} action={vi.fn()}
         back={vi.fn()} report={report} />
     </Host.Provider>;
   }
   try {
     render(<View />);
     const first = screen.getByText('样本.txt');
+    expect(selectionForArchive.current?.()).toEqual([]);
     fireEvent.click(first);
+    expect(selectionForArchive.current?.()).toEqual([join(p.path,file.relPath)]);
     fireEvent.click(screen.getByText('归档.txt'), { ctrlKey: true });
+    expect(selectionForArchive.current!).toThrow('提取为本地文件');
     expect(screen.getByTestId('fb-statusbar')).toHaveTextContent('已选 2 项');
     fireEvent.pointerDown(first, { button: 0, pointerId: 3, clientX: 50, clientY: 60 });
     fireEvent.pointerMove(window, { buttons: 1, pointerId: 3, clientX: 80, clientY: 60 });

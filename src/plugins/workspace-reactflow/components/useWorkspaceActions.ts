@@ -1,3 +1,4 @@
+import { archiveCollection } from '@core/file-tools/externalDrop';
 import {
   useCallback,
   useMemo,
@@ -516,6 +517,7 @@ export function useWorkspaceActions({
             return;
           }
           const target = paneTarget(moveEvent);
+          const collecting = document.elementFromPoint?.(moveEvent.clientX,moveEvent.clientY)?.closest('[data-drop-archive]');
           const world=screenToFlowPosition({x:moveEvent.clientX,y:moveEvent.clientY});
           const wb=getFolderWorkbench(ctx);
           const withinCanvas=isInsideRect(moveEvent.clientX,moveEvent.clientY,containerRef.current?.getBoundingClientRect()??null);
@@ -546,8 +548,8 @@ export function useWorkspaceActions({
             x: moveEvent.clientX,
             y: moveEvent.clientY,
             materialTarget:materialTarget(moveEvent),
-            paneHint: target?.hint ?? g?.hint ?? (workbenchRegion?(workbenchTarget?'松开加入主容器':'此落点不可分割'):undefined),
-            canDrop,
+            paneHint: collecting ? '松开复制到全局档案' : target?.hint ?? g?.hint ?? (workbenchRegion?(workbenchTarget?'松开加入主容器':'此落点不可分割'):undefined),
+            canDrop: !!collecting || canDrop,
           });
         };
 
@@ -563,6 +565,15 @@ export function useWorkspaceActions({
             window.setTimeout(() => window.removeEventListener('click', suppress, true), 0);
           }
           if(dragging&&grid&&!grid.isCurrent()){cleanup();return;}
+          const archiveTarget = dragging && document.elementFromPoint?.(upEvent.clientX, upEvent.clientY)?.closest<HTMLElement>('[data-drop-archive]');
+          if (archiveTarget) {
+            cleanup();
+            if (epoch !== ctx.canvasState.getDocumentEpoch()) return;
+            const entries = grid?.items ?? [childItem];
+            if(entries.every(isDiskEntry)) ctx.emit('archive:collect', archiveCollection(archiveTarget, entries.map(item => item.sourcePath)));
+            else ctx.ui.pushToast('只能收录真实的项目文件或文件夹','warning');
+            return;
+          }
           const material = dragging && materialTarget(upEvent);
           if(material){
             cleanup();

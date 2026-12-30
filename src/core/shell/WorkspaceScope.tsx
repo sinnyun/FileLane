@@ -7,6 +7,10 @@ import { CommandMenu } from './WorkspaceControls';
 
 const Scope = createContext<{ kernel: FrontendKernel; workspace: WorkspaceId } | null>(null);
 
+export function useActiveWorkspaceId() {
+  return useContext(Scope)?.workspace;
+}
+
 export function WorkspaceScope({
   kernel,
   workspace,
@@ -32,19 +36,21 @@ export function EmbeddedWorkspace({ children }: { children: ReactNode }) {
   return <Scope.Provider value={null}>{children}</Scope.Provider>;
 }
 
-export function WorkspaceOutlet({ region }: { region: WorkspaceContribution['region'] }) {
+export function WorkspaceOutlet({ region, getSelectedPaths }: { region: WorkspaceContribution['region']; getSelectedPaths?: () => string[] }) {
   const scope = useContext(Scope);
-  return scope && <Contributions {...scope} region={region} />;
+  return scope && <Contributions {...scope} region={region} getSelectedPaths={getSelectedPaths} />;
 }
 
 function Contributions({
   kernel,
   workspace,
   region,
+  getSelectedPaths,
 }: {
   kernel: FrontendKernel;
   workspace: WorkspaceId;
   region: WorkspaceContribution['region'];
+  getSelectedPaths?: () => string[];
 }) {
   const slots = useSyncExternalStore(
     (listener) => kernel.ui.subscribe(listener),
@@ -68,7 +74,7 @@ function Contributions({
   return matching.map((slot) => {
     const Component = slot.component;
     if (!slot.group) {
-      return <Component key={slot.id} ctx={kernel.ctx} workspace={workspace} />;
+      return <Component key={slot.id} ctx={kernel.ctx} workspace={workspace} getSelectedPaths={getSelectedPaths} />;
     }
     const entries = groups.get(slot.group)!;
     if (entries.length === 1) {
@@ -78,7 +84,7 @@ function Contributions({
     return (
       <CommandMenu key={`group:${slot.group}`} label={slot.group} icon={slot.groupIcon ? <slot.groupIcon size={14} /> : slot.icon ? <slot.icon size={14} /> : undefined} align="end">
         {entries.map(({ id, component: Entry }) => (
-          <Entry key={id} ctx={kernel.ctx} workspace={workspace} />
+          <Entry key={id} ctx={kernel.ctx} workspace={workspace} getSelectedPaths={getSelectedPaths} />
         ))}
       </CommandMenu>
     );

@@ -39,7 +39,7 @@ export interface WorkspaceContribution {
   /** Toolbar contributions sharing a group collapse into one CommandMenu when >= 2 are active. */
   group?: string;
   order?: number;
-  component: ComponentType<{ ctx: Context; workspace: WorkspaceId }>;
+  component: ComponentType<{ ctx: Context; workspace: WorkspaceId; getSelectedPaths?: () => string[] }>;
 }
 
 export interface ToolbarActionSlot {

@@ -92,6 +92,8 @@ export const IPC_COMMANDS = {
   TRACEDRAW_EXPORT: 'tracedraw:export',
   TRACEDRAW_BATCH_GENERATE: 'tracedraw:batch-generate',
   PUBLIC_ARCHIVE_LOAD: 'public-archive:load',
+  PUBLIC_ARCHIVE_SET_DIRECTORY: 'public-archive:set-directory',
+  PUBLIC_ARCHIVE_IMPORT: 'public-archive:import',
   PUBLIC_ARCHIVE_SAVE: 'public-archive:save',
   PUBLIC_ARCHIVE_INSPECT_FILE: 'public-archive:inspect-file',
   PUBLIC_ARCHIVE_PICK_FILE: 'public-archive:pick-file',
@@ -248,7 +250,7 @@ export interface IpcCommandMap {
     response: FileToolResult;
   };
   [IPC_COMMANDS.FS_COPY_ENTRY]: {
-    request: { sourcePath: string; targetDir: string };
+    request: { sourcePath: string; targetDir: string; targetRoot?: string };
     response: { newPath: string };
   };
   [IPC_COMMANDS.FS_MOVE_ENTRY]: {
@@ -431,8 +433,16 @@ export interface IpcCommandMap {
     response: { filePath: string; store: PublicArchiveStoreFile };
   };
   [IPC_COMMANDS.PUBLIC_ARCHIVE_SAVE]: {
-    request: { store: PublicArchiveStoreFile };
-    response: { saved: boolean; filePath: string };
+    request: { store: PublicArchiveStoreFile; expectedUpdatedAt?: string };
+    response: { saved: boolean; filePath: string; store: PublicArchiveStoreFile };
+  };
+  [IPC_COMMANDS.PUBLIC_ARCHIVE_SET_DIRECTORY]: {
+    request: { directory: string };
+    response: { filePath: string; store: PublicArchiveStoreFile };
+  };
+  [IPC_COMMANDS.PUBLIC_ARCHIVE_IMPORT]: {
+    request: { directory: string; paths?: string[]; group: string; tags: string[]; batchId: string; timestamp: string };
+    response: { store: PublicArchiveStoreFile; count: number };
   };
   [IPC_COMMANDS.PUBLIC_ARCHIVE_INSPECT_FILE]: {
     request: { path: string; scanTemplate?: boolean };
@@ -532,6 +542,7 @@ export interface TypedIpcPushEnvelope<K extends keyof IpcEventMap = keyof IpcEve
 }
 
 export interface FrontendEventMap {
+  'archive:collect': { paths: string[]; group?: string; tag?: string };
   'canvas:items-added': { items: CanvasItem[] };
   'canvas:items-updated': { items: CanvasItem[] };
   'canvas:items-removed': { ids: string[] };
@@ -843,6 +854,7 @@ export type AppDownloadSource =
       repo: string;
       assetPatterns: string[];
       includePrerelease: boolean;
+      releaseTag?: string | null;
     }
   | {
       kind: 'directUrl';
@@ -880,6 +892,26 @@ export interface ManagedAppSpec {
   notes?: string | null;
 }
 
+export interface ManagedReleaseAsset {
+  id: number;
+  name: string;
+  size: number;
+  digest?: string | null;
+  recommended: boolean;
+}
+export interface ManagedReleaseSelection {
+  appId: string;
+  tag: string;
+  assets: ManagedReleaseAsset[];
+}
+export interface ManagedDownloadedAsset {
+  name: string;
+  tag: string;
+  size: number;
+  kind: AppInstallKind;
+  path: string;
+  digest?: string | null;
+}
 export interface ManagedAppStatus {
   spec: ManagedAppSpec;
   installed: boolean;
@@ -890,6 +922,7 @@ export interface ManagedAppStatus {
   installedVersion: string | null;
   latestVersion: string | null;
   latestReleaseUrl: string | null;
+  downloaded?: ManagedDownloadedAsset | null;
   hasUpdate: boolean;
   launchable: boolean;
   minimumVersion: string | null;
@@ -910,6 +943,7 @@ export interface ManagedAppsSnapshot {
   cancelled?: boolean;
   openedUrl?: string;
   resolvedApp?: ManagedAppSpec;
+  releaseSelection?: ManagedReleaseSelection;
 }
 
 export interface ManagedAppsRequest {
@@ -920,12 +954,17 @@ export interface ManagedAppsRequest {
     | 'openStorageDir'
     | 'checkUpdate'
     | 'checkAllUpdates'
+    | 'listReleaseAssets'
+    | 'downloadReleaseAsset'
+    | 'installDownloaded'
+    | 'revealDownload'
     | 'install'
     | 'launch'
     | 'pickCustomPath'
     | 'setCustomPath'
     | 'clearCustomPath'
     | 'uninstall'
+    | 'openInstalledApps'
     | 'reveal'
     | 'openHomepage'
     | 'upsertCustomApp'
@@ -937,5 +976,7 @@ export interface ManagedAppsRequest {
   storageDir?: string;
   customPath?: string;
   githubUrl?: string;
+  releaseTag?: string;
+  assetId?: number;
   app?: ManagedAppSpec;
 }

@@ -1,3 +1,4 @@
+import { archiveCollection } from '@core/file-tools/externalDrop';
 import { getFolderWorkbench } from './useFolderWorkbench';
 import { canvasTransfer } from '@core/file-tools/transfer';
 import { syncDisk } from '../../../core/file-tools/sync';
@@ -72,6 +73,7 @@ export function useCanvasDragSync({
   const localPreview = useRef<DragPreview | null>(null);
   const previewRef = dragPreviewRef ?? localPreview;
   const stopEchoGeneration = useRef(0);
+  const dragDocument = useRef(-1);
   const previewRelations = useRef<ReadonlyMap<string, CanvasRelation> | null>(null);
   const clearPreview = useCallback(() => {
     previewRef.current?.clear();
@@ -357,6 +359,7 @@ export function useCanvasDragSync({
 
   const handleNodeDragStart: OnNodeDrag<CanvasFlowNode> = useCallback(
     (_event, startNode, draggedNodes) => {
+      dragDocument.current = ctx.canvasState.getDocumentEpoch();
       const started = draggedNodes.length > 0 ? draggedNodes : startNode ? [startNode] : [];
       const ids = new Set<string>();
       for (const node of started) {
@@ -434,6 +437,25 @@ export function useCanvasDragSync({
       }
       const service=getFolderWorkbench(ctx);
       const stopPoint='changedTouches' in _event?_event.changedTouches[0]:_event;
+      const archiveTarget = stopPoint && document.elementFromPoint?.(stopPoint.clientX, stopPoint.clientY)?.closest<HTMLElement>('[data-drop-archive]');
+      if (archiveTarget) {
+        service?.cancelDrag();
+        if (dragDocument.current !== ctx.canvasState.getDocumentEpoch()) {
+          ctx.emit('canvas:drag-positions', {positions: []});
+          return;
+        }
+        const stable = ctx.canvasState.getState().items;
+        const ids = new Set(rawList.map(n => n.id));
+        commitNodes(nodesRef.current.map(n => {
+          const item = stable.get(n.id);
+          return item && ids.has(n.id) ? {...n,position:item.position,dragging:false} : n;
+        }));
+        ctx.emit('canvas:drag-positions',{positions:[]});
+        const files = rawList.map(n=>stable.get(n.id)).filter((item):item is CanvasItem=>!!item).filter(isDiskEntry);
+        if(files.length===rawList.length) ctx.emit('archive:collect', archiveCollection(archiveTarget, files.map(item => item.sourcePath)));
+        else ctx.ui.pushToast('只能收录真实的项目文件或文件夹','warning');
+        return;
+      }
       if(rawList.length===1&&stopPoint&&screenToFlowPosition&&service&&rawList[0]?.data.item.kind==='folder'){
         const point=screenToFlowPosition({x:stopPoint.clientX,y:stopPoint.clientY});
         const b=containerRef?.current?.getBoundingClientRect();

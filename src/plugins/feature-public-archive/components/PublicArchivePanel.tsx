@@ -1,27 +1,32 @@
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { FileBrowserView, useNavigationHistory } from '@core/file-browser';
+import { Operations } from '@core/file-tools/useFileOperations';
+import { dragPaths } from '@core/file-tools/nativeDrag';
+import { openSystemQuickLook } from '@core/services/quickLook';
+import { archiveItem, archiveListing, LIBRARY } from '../logic/archiveBrowser';
+import { quickDropTarget } from '../logic/quickDrop';
+import { ArchiveProjectActions, applyArchiveItems } from './ArchiveProjectActions';
+import { useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import { FloatingPanel } from '@core/floating-panel';
 import {
-  CopyIcon,
-  FileIcon,
   GridIcon,
   ImageIcon,
   LayersIcon,
-  LinkIcon,
   PlusIcon,
   RotateCwIcon,
-  SaveIcon,
+  PencilIcon,
+  FolderOpenIcon,
   SparklesIcon,
-  TrashIcon,
 } from '@shared/icons';
-import type { PublicArchiveEntry, PublicArchiveKind } from '@shared/domain';
+import type { PublicArchiveKind, PublicArchiveEntry } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
-import type { PublicArchiveTab } from '../types';
+import { EntryForm, type ArchiveDraft } from './ArchiveForms';
+import type { PublicArchiveTab, PublicArchiveService } from '../types';
 import './PublicArchivePanel.css';
 
 const TABS: readonly { id: PublicArchiveTab; label: string }[] = [
   { id: 'all', label: '全部' },
-  { id: 'asset', label: '素材 Logo' },
+  { id: 'asset', label: '素材' },
   { id: 'template', label: 'CDR 模板' },
   { id: 'palette', label: '配色方案' },
 ];
@@ -45,132 +50,160 @@ export function PublicArchiveToolbarButton({ ctx }: { ctx: Context }) {
       type="button"
       className={open ? 'fl-btn is-active' : 'fl-btn'}
       aria-pressed={open}
-      title="打开或关闭跨项目公共档案"
+      title="打开或关闭快捷档案"
       onClick={() => service.togglePanel()}
     >
       <LayersIcon size={14} />
-      <span>公共档案</span>
+      <span>快捷档案</span>
     </button>
   );
 }
 
 export function PublicArchivePanel({ ctx }: { ctx: Context }) {
   const service = ctx.publicArchive;
-  useSyncExternalStore(
+  const isOpen = useSyncExternalStore(
     (cb) => service?.subscribe(cb) ?? (() => {}),
+    () => service?.isOpen() ?? false,
+  );
+  const storageDir = useSyncExternalStore(
+    (cb) => service?.subscribe(cb) ?? (() => {}),
+    () => service?.getStore().storageDir ?? null,
+  );
+  if (!service || !isOpen) return null;
+  return <ArchiveContent key={storageDir ?? ''} ctx={ctx} service={service} />;
+}
+
+// Workspace outlets remount on a switch. Keep the current search and selection per library session.
+const quickViews = new WeakMap<
+  PublicArchiveService,
+  {
+    storageDir?: string | null;
+    activeTab: PublicArchiveTab;
+    directory: string;
+    query: string;
+    group: string;
+    tag: string;
+    selection: Set<string>;
+  }
+>();
+
+function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchiveService }) {
+  const store = useSyncExternalStore(service.subscribe, service.getStore);
+  const loadError = useSyncExternalStore(service.subscribe, service.getLoadError);
+  const activeTab = useSyncExternalStore(service.subscribe, service.getActiveTab);
+  const { entries, storageDir, groups, tags } = store;
+  const desktop = ctx.bridge.isTauri();
+  const saved = quickViews.get(service);
+  const previous =
+    saved?.storageDir === storageDir && saved?.activeTab === activeTab ? saved : undefined;
+  const [query, setQuery] = useState(previous?.query ?? '');
+  const [group, setGroup] = useState(
+    previous && groups?.includes(previous.group) ? previous.group : '',
+  );
+  const [tag, setTag] = useState(previous && tags?.includes(previous.tag) ? previous.tag : '');
+  const [draft, setDraft] = useState<ArchiveDraft | null>(null);
+  const ops = useContext(Operations);
+  const nav = useNavigationHistory(previous?.directory ?? '');
+  const [selection, setSelection] = useState(previous?.selection ?? new Set<string>());
+  const epoch = useSyncExternalStore(
+    (cb) => ctx.canvasState.subscribe(cb),
+    () => ctx.canvasState.getDocumentEpoch(),
+  );
+  const directory = nav.currentPath;
+  useLayoutEffect(() => {
+    quickViews.set(service, { storageDir, activeTab, directory, query, group, tag, selection });
+  }, [service, storageDir, activeTab, directory, query, group, tag, selection]);
+  const parts = directory.split('/').filter(Boolean);
+  const clearSelection = () => setSelection(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async (action: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reset = () => {
+    setDraft(null);
+    clearSelection();
+    setError('');
+    setQuery('');
+    setGroup('');
+    setTag('');
+  };
+  const files = useMemo(
     () =>
-      service
-        ? `${service.isOpen()}|${service.getActiveTab()}|${service.getEntries().length}|${service
-            .getEntries()
-            .map((e) => `${e.id}:${e.updatedAt}:${e.templateSlots?.length ?? 0}`)
-            .join(',')}`
-        : '',
-    () => '',
+      entries.filter((entry) => activeTab === 'all' || entry.kind === activeTab).map(archiveItem),
+    [entries, activeTab],
+  );
+  const { items, error: queryError } = useMemo(
+    () => archiveListing(files, { directory, group: group || null, tag, query, type: '', ext: '' }),
+    [files, directory, group, tag, query],
+  );
+  const picked = items.filter((item) => selection.has(item.id));
+  const single =
+    picked.length === 1 ? (picked[0]?.raw as PublicArchiveEntry | undefined) : undefined;
+  const navigate = (path: string) => {
+    reset();
+    service.setActiveTab('all');
+    nav.navigate(path);
+  };
+  const copyTarget = quickDropTarget(
+    ctx,
+    epoch,
+    (items, path, projectRoot) =>
+      void run(async () => {
+        // A quick drop never opens the general replace/merge dialog.
+        try {
+          await applyArchiveItems(ctx, items, 'copy', path, projectRoot);
+        } finally {
+          if (path) ops?.bumpRefresh();
+        }
+      }),
   );
 
-  const [query, setQuery] = useState('');
-  const [showPaletteForm, setShowPaletteForm] = useState(false);
-  const [paletteTitle, setPaletteTitle] = useState('');
-  const [paletteColorsText, setPaletteColorsText] = useState('#1d4ed8, #f59e0b, #111827');
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  if (!service || !service.isOpen()) return null;
-
-  const activeTab = service.getActiveTab();
-  const entries = service.getEntries();
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return entries.filter((entry) => {
-      if (activeTab !== 'all' && entry.kind !== activeTab) return false;
-      if (!q) return true;
-      const haystack = [
-        entry.title,
-        entry.category,
-        entry.sourcePath ?? '',
-        entry.note ?? '',
-        ...entry.tags,
-        ...(entry.templateSlots?.map((s) => `${s.kind}:${s.key}`) ?? []),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [activeTab, entries, query]);
-
   const handlePickFile = async (kind: 'asset' | 'template') => {
-    if (!ctx.bridge.isTauri()) {
-      ctx.ui.pushToast('桌面端支持直接选取本地素材或 CDR 模板文件', 'warning');
-      return;
-    }
     const picked = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_PICK_FILE, { kind });
     if (picked.cancelled || !picked.path) return;
-    const baseName = picked.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? picked.path;
-    const title = baseName.replace(/\.[^.]+$/, '') || baseName;
+    const baseName = picked.path.split(/[\\/]/).pop() ?? picked.path;
     const inspected = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_INSPECT_FILE, {
       path: picked.path,
       scanTemplate: kind === 'template',
     });
-    await service.upsertEntry({
+    if (!inspected.exists) throw new Error('无法读取所选文件');
+    if (kind === 'template' && !/\.cdr$/i.test(picked.path)) throw new Error('请选择 CDR 文件');
+    setDraft({
       kind,
-      title,
-      category: kind === 'template' ? 'CDR 模板' : '常用素材',
-      tags: kind === 'template' ? ['模板'] : ['素材'],
+      title: baseName.replace(/\.[^.]+$/, '') || baseName,
+      category: group,
+      tags: tag ? [tag] : [],
       sourcePath: picked.path,
       fileMeta: inspected.fileMeta,
       templateSlots: inspected.templateSlots,
       templateScannedAt: inspected.templateSlots ? new Date().toISOString() : undefined,
-      originProject: null,
     });
-    if (inspected.scanWarning) {
-      ctx.ui.pushToast(inspected.scanWarning, 'warning');
-    } else {
-      ctx.ui.pushToast(`已添加到公共档案：${title}`, 'success');
-    }
-  };
-
-  const handleCreatePalette = async () => {
-    const title = paletteTitle.trim() || '新配色方案';
-    const colors = paletteColorsText
-      .split(/[\s,，]+/)
-      .map((c) => c.trim())
-      .filter(Boolean);
-    if (colors.length === 0) return;
-    await service.upsertEntry({
-      kind: 'palette',
-      title,
-      category: '配色方案',
-      tags: ['配色'],
-      sourcePath: null,
-      paletteColors: colors,
-      originProject: null,
-    });
-    setPaletteTitle('');
-    setShowPaletteForm(false);
-    service.setActiveTab('palette');
-  };
-
-  const handleScan = async (entry: PublicArchiveEntry) => {
-    setBusyId(entry.id);
-    try {
-      await service.scanTemplateSlots(entry.id);
-    } finally {
-      setBusyId(null);
-    }
+    if (inspected.scanWarning) ctx.ui.pushToast(inspected.scanWarning, 'warning');
   };
 
   return (
     <FloatingPanel
       ctx={ctx}
       panelId="public-archive"
+      panelData={{ 'data-drop-archive': '', 'data-group': group, 'data-tag': tag }}
       mode="modeless"
       scope="window"
       collapsible
-      ariaLabel="公共档案"
+      ariaLabel="快捷档案"
       header={
         <div className="fl-pa-header-title">
           <LayersIcon size={15} aria-hidden="true" />
-          <strong>项目公共档案</strong>
+          <strong>快捷档案</strong>
           <span className="fl-pa-count">{entries.length}</span>
         </div>
       }
@@ -178,162 +211,307 @@ export function PublicArchivePanel({ ctx }: { ctx: Context }) {
       minSize={{ width: 380, height: 300 }}
       onClose={() => service.closePanel()}
     >
-      <div className="fl-pa-root">
-        <div className="fl-pa-toolbar">
-          <div className="fl-pa-tabs" role="tablist" aria-label="公共档案分类">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                className={activeTab === tab.id ? 'is-active' : undefined}
-                onClick={() => service.setActiveTab(tab.id)}
-              >
-                {tab.id === "all" ? <GridIcon size={14} aria-hidden="true" /> : <KindIcon kind={tab.id} />} {tab.label}
-              </button>
-            ))}
+      <fieldset
+        data-drop-archive=""
+        data-group={group}
+        data-tag={tag}
+        className="fl-pa-root"
+        disabled={busy}
+        aria-busy={busy}
+      >
+        {desktop && !draft && (!storageDir || !!loadError) && (
+          <div className="fl-pa-folder">
+            <button
+              type="button"
+              onClick={() =>
+                void run(async () => {
+                  if (await service.selectDirectory()) {
+                    reset();
+                    service.setActiveTab('all');
+                  }
+                })
+              }
+            >
+              <FolderOpenIcon size={15} />
+              {storageDir ? '更换文件夹' : '选择档案文件夹'}
+            </button>
+            <small title={storageDir ?? undefined}>
+              {storageDir || '选定后，素材、模板、配色和清单都保存在这里。'}
+            </small>
           </div>
-
-          <input
-            type="search"
-            className="fl-pa-search"
-            placeholder="搜索名称、标签、槽位…"
-            aria-label="搜索公共档案"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-
-        <div className="fl-pa-quick-add">
-          <button type="button" onClick={() => void handlePickFile('asset')}>
-            <PlusIcon size={13} />
-            <span>添加素材/Logo</span>
-          </button>
-          <button type="button" onClick={() => void handlePickFile('template')}>
-            <LayersIcon size={13} />
-            <span>添加 CDR 模板</span>
-          </button>
-          <button type="button" onClick={() => setShowPaletteForm((v) => !v)}>
-            <SparklesIcon size={13} />
-            <span>新建配色方案</span>
-          </button>
-        </div>
-
-        {showPaletteForm && (
-          <div className="fl-pa-palette-form">
-            <input
-              type="text"
-              placeholder="配色方案名称"
-              aria-label="配色方案名称"
-              value={paletteTitle}
-              onChange={(e) => setPaletteTitle(e.target.value)}
-            />
-            <input
-              type="text"
-              placeholder="#1d4ed8, #f59e0b, #111827"
-              aria-label="色值列表"
-              value={paletteColorsText}
-              onChange={(e) => setPaletteColorsText(e.target.value)}
-            />
-            <button type="button" className="primary" onClick={() => void handleCreatePalette()}>
-              <SaveIcon size={14} aria-hidden="true" /> 保存
+        )}
+        {busy && <small role="status">正在处理…</small>}
+        {(error || loadError) && (
+          <div className="fl-pa-error" role="alert">
+            {error || loadError}
+            <button type="button" onClick={() => void run(service.reload)}>
+              <RotateCwIcon size={13} /> 刷新档案
             </button>
           </div>
         )}
-
-        <div className="fl-pa-list">
-          {filtered.length === 0 ? (
-            <div className="fl-pa-empty">
-              <FileIcon size={24} />
-              <span>暂无匹配的公共档案项。可从上方添加，或在画布节点右键「加入公共档案」。</span>
-            </div>
+        {!loadError &&
+          (draft ? (
+            <EntryForm
+              service={service}
+              draft={draft}
+              run={run}
+              onCancel={() => {
+                setError('');
+                setDraft(null);
+              }}
+              onSaved={() => {
+                reset();
+                nav.reset();
+                service.setActiveTab(draft.kind);
+              }}
+            />
           ) : (
-            filtered.map((entry) => (
-              <article key={entry.id} className="fl-pa-card">
-                <div className="fl-pa-card-head">
-                  <span className="fl-pa-card-icon">
-                    <KindIcon kind={entry.kind} />
-                  </span>
-                  <div className="fl-pa-card-title">
-                    <strong>{entry.title}</strong>
-                    <small>
-                      {entry.category}
-                      {entry.fileMeta?.ext ? ` · .${entry.fileMeta.ext.toUpperCase()}` : ''}
-                      {entry.originProject ? ` · 来源：${entry.originProject}` : ''}
-                    </small>
-                  </div>
+            <>
+              <div className="fl-pa-toolbar">
+                <div className="fl-pa-tabs" role="tablist" aria-label="公共档案分类">
+                  {TABS.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={!directory && activeTab === tab.id}
+                      className={!directory && activeTab === tab.id ? 'is-active' : undefined}
+                      onClick={() => {
+                        clearSelection();
+                        nav.reset();
+                        service.setActiveTab(tab.id);
+                      }}
+                    >
+                      {tab.id === 'all' ? (
+                        <GridIcon size={14} aria-hidden="true" />
+                      ) : (
+                        <KindIcon kind={tab.id} />
+                      )}{' '}
+                      {tab.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={!!directory}
+                    title="拖出资料文件夹会复制完整磁盘目录，不受当前筛选或索引移除影响"
+                    className={directory ? 'is-active' : undefined}
+                    onClick={() => navigate(LIBRARY)}
+                  >
+                    <FolderOpenIcon size={14} />
+                    资料库
+                  </button>
                 </div>
+                <input
+                  type="search"
+                  className="fl-pa-search"
+                  placeholder="搜索档案、标签、备注…"
+                  aria-label="搜索公共档案"
+                  value={query}
+                  onChange={(event) => {
+                    clearSelection();
+                    setQuery(event.target.value);
+                  }}
+                />
+              </div>
+              <div className="fl-pa-toolbar">
+                <select
+                  aria-label="筛选分组"
+                  value={group}
+                  onChange={(event) => {
+                    clearSelection();
+                    setGroup(event.target.value);
+                  }}
+                >
+                  <option value="">全部分组</option>
+                  {groups?.map((g) => (
+                    <option key={g}>{g}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="筛选标签"
+                  value={tag}
+                  onChange={(event) => {
+                    clearSelection();
+                    setTag(event.target.value);
+                  }}
+                >
+                  <option value="">全部标签</option>
+                  {tags?.map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </select>
 
-                {entry.sourcePath && <code className="fl-pa-card-path">{entry.sourcePath}</code>}
-
-                {entry.kind === 'palette' && entry.paletteColors && (
-                  <div className="fl-pa-swatches">
-                    {entry.paletteColors.map((color, idx) => (
-                      <span
-                        key={`${color}-${idx}`}
-                        className="fl-pa-swatch"
-                        style={{ backgroundColor: color }}
-                        title={color}
-                      />
-                    ))}
-                  </div>
+                {(query || tag || group) && (
+                  <button type="button" onClick={reset}>
+                    清除筛选
+                  </button>
                 )}
+              </div>
+              {(!desktop || storageDir) && (
+                <div className="fl-pa-quick-add">
+                  {desktop && (
+                    <>
+                      <button type="button" onClick={() => void run(() => handlePickFile('asset'))}>
+                        <PlusIcon size={13} />
+                        添加素材
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void run(() => handlePickFile('template'))}
+                      >
+                        <LayersIcon size={13} />
+                        添加 CDR 模板
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({
+                        kind: 'palette',
+                        title: '',
+                        sourcePath: null,
+                        category: group,
+                        tags: tag ? [tag] : [],
+                        paletteColors: ['#1d4ed8', '#f59e0b', '#111827'],
+                      })
+                    }
+                  >
+                    <SparklesIcon size={13} />
+                    新建配色方案
+                  </button>
+                </div>
+              )}
 
-                {entry.kind === 'template' && (
-                  <div className="fl-pa-slots">
-                    <span className="fl-pa-slot-summary">
-                      脚本槽位：{entry.templateSlots?.length ?? 0}
+              <FileBrowserView
+                ctx={ctx}
+                bridge={ctx.bridge}
+                items={items}
+                marqueeEnabled
+                availableViews={['grid', 'list', 'details', 'masonry', 'justified']}
+                showStatusBar={false}
+                showSearchInput={false}
+                disableInternalQueryFilter
+                error={queryError?.message}
+                emptyTitle={
+                  desktop && !storageDir
+                    ? '请选择档案文件夹'
+                    : parts.length > 1 && !query && !group && !tag
+                      ? '此目录为空'
+                      : '暂无匹配的档案'
+                }
+                emptyDescription="将项目文件或文件夹拖到面板中即可收录"
+                selectedIds={selection}
+                onSelectionChange={setSelection}
+                resetKey={JSON.stringify([storageDir, directory, query, group, tag, activeTab])}
+                navigation={
+                  directory
+                    ? {
+                        currentPath: directory,
+                        editable: false,
+                        breadcrumbs: parts.map((label, i) => ({
+                          label,
+                          path: parts.slice(0, i + 1).join('/'),
+                        })),
+                        canGoBack: nav.canGoBack,
+                        canGoForward: nav.canGoForward,
+                        canGoUp: true,
+                        onGoBack: () => {
+                          reset();
+                          nav.goBack();
+                        },
+                        onGoForward: () => {
+                          reset();
+                          nav.goForward();
+                        },
+                        onGoUp: () => navigate(parts.slice(0, -1).join('/')),
+                        onNavigate: navigate,
+                      }
+                    : undefined
+                }
+                onOpenFolder={(item) => navigate(item.relPath!)}
+                onOpenItem={(item) =>
+                  item.path
+                    ? void run(() =>
+                        ctx.bridge.invoke(IPC_COMMANDS.FS_OPEN_ENTRY, { path: item.path }),
+                      )
+                    : setDraft(item.raw as PublicArchiveEntry)
+                }
+                onQuickLook={(item) => {
+                  if (item.path) void openSystemQuickLook(ctx, item.path);
+                }}
+                systemQuickLook
+                onCopyItems={(items) => ops?.handleCopyItems(items.filter((i) => i.path))}
+                onNativeFileDrag={(chosen) => {
+                  if (chosen.some((item) => !item.path)) {
+                    ctx.ui.pushToast(
+                      '配色等无本地文件的条目不能拖到其他程序，请仅选本地文件或目录',
+                      'warning',
+                    );
+                    return;
+                  }
+                  dragPaths(
+                    ctx,
+                    chosen.map((item) => item.path),
+                  );
+                }}
+                resolveCopyTarget={copyTarget}
+                renderItemMeta={(item) => {
+                  const entry = item.raw as PublicArchiveEntry | undefined;
+                  if (!entry) return null;
+                  return entry.paletteColors ? (
+                    <span className="fl-pa-swatches">
+                      {entry.paletteColors.map((color, i) => (
+                        <span key={i} className="fl-pa-swatch" style={{ backgroundColor: color }} />
+                      ))}
                     </span>
-                    {entry.templateSlots?.map((slot) => (
-                      <span key={`${slot.kind}:${slot.key}`} className="fl-pa-slot-chip">
+                  ) : (
+                    <span className="fl-fb-card-sub">
+                      {[item.ext.toUpperCase(), entry.collection, ...entry.tags]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  );
+                }}
+              />
+              <div className="fl-pa-card-actions">
+                {single ? (
+                  <>
+                    <button type="button" onClick={() => setDraft(single)}>
+                      <PencilIcon size={13} />
+                      编辑
+                    </button>
+                    {desktop && single.kind === 'template' && (
+                      <button
+                        type="button"
+                        onClick={() => void run(() => service.scanTemplateSlots(single.id))}
+                      >
+                        <RotateCwIcon size={13} />
+                        扫描槽位
+                      </button>
+                    )}
+                    {single.templateSlots?.map((slot) => (
+                      <span className="fl-pa-slot-chip" key={slot.kind + slot.key}>
                         @{slot.kind}:{slot.key}
                       </span>
                     ))}
-                  </div>
+                  </>
+                ) : (
+                  <small>
+                    {picked.length
+                      ? `已选 ${picked.length} 项`
+                      : '拖入收藏，拖出至项目文件夹或画布复制'}
+                  </small>
                 )}
-
-                <div className="fl-pa-card-actions">
-                  <button
-                    type="button"
-                    onClick={() => void service.addToCurrentProject(entry, 'reference')}
-                  >
-                    <LinkIcon size={13} />
-                    <span>引用到画布</span>
-                  </button>
-                  {entry.sourcePath && (
-                    <button
-                      type="button"
-                      onClick={() => void service.addToCurrentProject(entry, 'copy')}
-                    >
-                      <CopyIcon size={13} />
-                      <span>复制到项目</span>
-                    </button>
-                  )}
-                  {entry.kind === 'template' && entry.sourcePath && (
-                    <button
-                      type="button"
-                      disabled={busyId === entry.id}
-                      onClick={() => void handleScan(entry)}
-                    >
-                      <RotateCwIcon size={13} />
-                      <span>{busyId === entry.id ? '扫描中…' : '扫描槽位'}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    aria-label={`删除 ${entry.title}`}
-                    title="从公共档案移除"
-                    onClick={() => void service.removeEntry(entry.id)}
-                  >
-                    <TrashIcon size={13} />
-                  </button>
-                </div>
-              </article>
-            ))
-          )}
-        </div>
-      </div>
+              </div>
+              {picked.some((pickedItem) => pickedItem.isDir) && (
+                <small>复制资料夹会包含实际目录中的全部内容，不受档案筛选或条目移除影响。</small>
+              )}
+              <ArchiveProjectActions ctx={ctx} items={picked} run={run} />
+            </>
+          ))}
+      </fieldset>
     </FloatingPanel>
   );
 }

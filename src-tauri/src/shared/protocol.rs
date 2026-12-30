@@ -84,6 +84,8 @@ pub mod commands {
     pub const TRACEDRAW_BATCH_GENERATE: &str = "tracedraw:batch-generate";
 
     pub const PUBLIC_ARCHIVE_LOAD: &str = "public-archive:load";
+    pub const PUBLIC_ARCHIVE_SET_DIRECTORY: &str = "public-archive:set-directory";
+    pub const PUBLIC_ARCHIVE_IMPORT: &str = "public-archive:import";
     pub const PUBLIC_ARCHIVE_SAVE: &str = "public-archive:save";
     pub const PUBLIC_ARCHIVE_INSPECT_FILE: &str = "public-archive:inspect-file";
     pub const PUBLIC_ARCHIVE_PICK_FILE: &str = "public-archive:pick-file";
@@ -210,6 +212,9 @@ pub struct PickDirectoryResponse {
 pub struct MoveEntryRequest {
     pub source_path: String,
     pub target_dir: String,
+    /// For project-scoped archive copies only; normal file operations omit this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_root: Option<String>,
     pub entry_name: Option<String>,
 }
 

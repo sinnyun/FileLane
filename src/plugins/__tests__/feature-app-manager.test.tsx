@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FrontendKernel } from '@core/kernel';
-import { IPC_COMMANDS, type ManagedAppsSnapshot } from '@shared/protocol';
+import { IPC_COMMANDS, type ManagedAppsSnapshot, type ManagedAppsRequest } from '@shared/protocol';
 import { featureAppManagerPlugin } from '../feature-app-manager';
 import { AppManagerPanel } from '../feature-app-manager/components/AppManagerPanel';
 
@@ -262,4 +262,142 @@ describe('feature-app-manager plugin', () => {
       expect(screen.getByText('inspect_cdr')).toBeTruthy();
     });
   });
+  it('queries exact release assets, downloads without executing, and requires explicit install', async () => {
+    const kernel = createKernel(true);
+    kernel.registerPlugin(featureAppManagerPlugin);
+    await kernel.enablePlugin(featureAppManagerPlugin.manifest.id);
+    const calls: ManagedAppsRequest[] = [];
+    const base = makeSnapshot();
+    const downloaded = {
+      name: 'Argus-win-x64-setup.exe', tag: 'v2.1.0',
+      size: 2048, kind: 'installerExe' as const,
+      path: 'D:/Apps/_installers/argus/Argus-win-x64-setup.exe',
+      digest: 'sha256:' + 'a'.repeat(64),
+    };
+    const invoke = vi.spyOn(kernel.bridge, 'invoke').mockImplementation(async (cmd, payload) => {
+      if (cmd === IPC_COMMANDS.LIBRARY_TOOLS) return { activeMounts: [] };
+      if (cmd !== IPC_COMMANDS.APPS_MANAGE) throw new Error('Unexpected command');
+      const request = payload as ManagedAppsRequest;
+      calls.push(request);
+      if (request.action === 'listReleaseAssets') {
+        return makeSnapshot({
+          releaseSelection: {
+            appId: 'argus', tag: request.releaseTag ?? 'v2.0.0',
+            assets: [
+              { id: 99, name: 'Argus-win-x64.zip', size: 1024, recommended: true },
+              { id: 100, name: downloaded.name, size: 2048, digest: downloaded.digest, recommended: false },
+            ],
+          },
+        });
+      }
+      if (['downloadReleaseAsset', 'installDownloaded', 'revealDownload'].includes(request.action)) {
+        return makeSnapshot({
+          apps: base.apps.map((app) => app.spec.id === 'argus' ? { ...app, downloaded } : app),
+          message: request.action === 'installDownloaded' ? '安装程序已启动，请完成安装后刷新' : '下载完成',
+        });
+      }
+      return base;
+    });
+    render(<AppManagerPanel ctx={kernel.ctx} />);
+    const card = (await screen.findByText('Argus')).closest('article')!;
+    fireEvent.click(within(card).getByRole('button', { name: '选择发布安装包' }));
+    const picker = await within(card).findByRole('region', { name: '发布安装包' });
+    await within(picker).findByText('发布版本：v2.0.0');
+    expect((within(picker).getByRole('button', { name: '下载所选安装包' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(picker).getByRole('radio', { name: /Argus-win-x64.zip/ }));
+    fireEvent.change(within(picker).getByLabelText('发布标签（可选）'), { target: { value: 'v2.1.0' } });
+    expect(within(picker).queryByRole('button', { name: '下载所选安装包' })).toBeNull();
+    fireEvent.click(within(picker).getByRole('button', { name: '查询版本' }));
+    await within(picker).findByText('发布版本：v2.1.0');
+    fireEvent.click(within(picker).getByRole('radio', { name: /Argus-win-x64-setup.exe/ }));
+    fireEvent.click(within(picker).getByRole('button', { name: '下载所选安装包' }));
+    await within(card).findByText('已下载 · 待安装');
+    expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, {
+      action: 'downloadReleaseAsset', appId: 'argus', assetId: 100,
+      releaseTag: 'v2.1.0', mirrorPrefix: 'https://ghfast.top/',
+    });
+    expect(calls.some((c) => ['install', 'installDownloaded', 'launch'].includes(c.action))).toBe(false);
+    expect(within(card).queryByRole('button', { name: '启动' })).toBeNull();
+
+    fireEvent.click(within(card).getByRole('button', { name: '打开下载位置' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, { action: 'revealDownload', appId: 'argus' }));
+    await waitFor(() => expect((within(card).getByRole('button', { name: '运行安装程序' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(card).getByRole('button', { name: '运行安装程序' }));
+    await screen.findByText('安装程序已启动，请完成安装后刷新');
+    expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, { action: 'installDownloaded', appId: 'argus' });
+    expect(within(card).getByText('已下载 · 待安装')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '已下载' }));
+    expect(screen.getByText('Argus')).toBeTruthy();
+    expect(screen.queryByText('TraceDraw')).toBeNull();
+  });
+
+  it('retains the selected asset after download failure without exposing installation actions', async () => {
+    const kernel = createKernel(true);
+    kernel.registerPlugin(featureAppManagerPlugin);
+    await kernel.enablePlugin(featureAppManagerPlugin.manifest.id);
+    const requestSpy = vi.spyOn(kernel.bridge, 'invoke').mockImplementation(async (cmd, payload) => {
+      if (cmd === IPC_COMMANDS.LIBRARY_TOOLS) return { activeMounts: [] };
+      if (cmd !== IPC_COMMANDS.APPS_MANAGE) throw new Error('Unexpected command');
+      const request = payload as ManagedAppsRequest;
+      if (request.action === 'listReleaseAssets') return makeSnapshot({
+        releaseSelection: {
+          appId: 'argus', tag: 'v2.0.0',
+          assets: [{ id: 99, name: 'Argus-win-x64.zip', size: 0, recommended: true }],
+        },
+      });
+      if (request.action === 'downloadReleaseAsset') throw new Error('发布摘要校验失败');
+      return makeSnapshot();
+    });
+    render(<AppManagerPanel ctx={kernel.ctx} />);
+    const card = (await screen.findByText('Argus')).closest('article')!;
+    fireEvent.click(within(card).getByRole('button', { name: '选择发布安装包' }));
+    const picker = await within(card).findByRole('region', { name: '发布安装包' });
+    const radio = await within(picker).findByRole('radio', { name: /Argus-win-x64.zip/ });
+    expect(within(picker).getByText('下载时确认大小 · 未提供摘要')).toBeTruthy();
+    expect(within(picker).queryByText(/0 B ·/)).toBeNull();
+    fireEvent.click(radio);
+    fireEvent.click(within(picker).getByRole('button', { name: '下载所选安装包' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('发布摘要校验失败');
+    expect((radio as HTMLInputElement).checked).toBe(true);
+    expect(within(card).queryByRole('button', { name: '运行安装程序' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: '安装已下载软件' })).toBeNull();
+    expect(requestSpy).toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, {
+      action: 'downloadReleaseAsset', appId: 'argus', releaseTag: 'v2.0.0', assetId: 99, mirrorPrefix: 'https://ghfast.top/',
+    });
+  });
+
+  it('offers Windows uninstall settings only for detected system apps, never runs uninstall', async () => {
+    const kernel = createKernel(true);
+    kernel.registerPlugin(featureAppManagerPlugin);
+    await kernel.enablePlugin(featureAppManagerPlugin.manifest.id);
+    const base = makeSnapshot();
+    base.apps.push({
+      ...base.apps[2],
+      spec: {
+        ...base.apps[2].spec, id: 'winfsp', name: 'WinFsp', integrationKind: 'winfsp',
+      },
+      installed: true, source: 'system', path: 'C:/WinFsp/bin/winfsp-x64.dll', versionOk: true,
+    });
+    const invoke = vi.spyOn(kernel.bridge, 'invoke').mockImplementation(async (cmd, payload) => {
+      if (cmd === IPC_COMMANDS.LIBRARY_TOOLS) return { activeMounts: [] };
+      if (cmd !== IPC_COMMANDS.APPS_MANAGE) throw new Error('Unexpected command');
+      const request = payload as ManagedAppsRequest;
+      if (request.action === 'openInstalledApps') return { ...base, message: '已打开 Windows 已安装的应用' };
+      return base;
+    });
+    render(<AppManagerPanel ctx={kernel.ctx} />);
+    const system = (await screen.findByText('WinFsp')).closest('article')!;
+    const managed = screen.getByText('zpaqfranz').closest('article')!;
+    const missing = screen.getByText('Argus').closest('article')!;
+    expect(within(managed).queryByRole('button', { name: 'Windows 卸载设置' })).toBeNull();
+    expect(within(missing).queryByRole('button', { name: 'Windows 卸载设置' })).toBeNull();
+    expect(within(system).queryByRole('button', { name: '移除托管副本' })).toBeNull();
+    const action = within(system).getByRole('button', { name: 'Windows 卸载设置' });
+    expect(action.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    fireEvent.click(action);
+    await screen.findByText('已打开 Windows 已安装的应用');
+    expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, { action: 'openInstalledApps', appId: 'winfsp' });
+    expect(invoke).not.toHaveBeenCalledWith(IPC_COMMANDS.APPS_MANAGE, expect.objectContaining({ action: 'uninstall' }));
+  });
+
 });

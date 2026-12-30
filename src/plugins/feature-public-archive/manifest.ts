@@ -2,10 +2,9 @@ import type { PluginManifest } from '@core/kernel/types';
 
 export const publicArchiveManifest: PluginManifest = {
   id: 'feature-public-archive',
-  name: '项目公共档案',
+  name: '全局档案',
   version: '0.1.0',
   category: 'feature',
-  description:
-    '应用级跨项目快捷档案（Logo/素材、脚本化 CDR 模板母版、配色方案），支持一键引用或复制到当前项目并自动补齐节点元数据。',
+  description: '将素材、CDR 模板和配色保存在指定文件夹，按分组和标签管理，跨项目引用或复制。',
   defaultEnabled: true,
 };

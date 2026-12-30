@@ -314,3 +314,27 @@
   display: inline-flex; align-items: center; gap: 5px;
 }
 .fl-am :is(.fl-am-pill, .fl-am-drawer-title > span, .fl-am-field > span) > svg { flex-shrink: 0; }
+
+.fl-am-release { gap: 10px; }
+.fl-am-release-tag { flex: 1 1 210px; min-width: 0; }
+.fl-am-release-tag input { flex: none; }
+.fl-am-release-assets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.fl-am-release-asset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  border-radius: 6px;
+  cursor: pointer;
+}
+.fl-am-release-asset:has(input:checked) { border-color: var(--accent); }
+.fl-am-release-name { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 3px; }
+.fl-am-release-name small { opacity: 0.75; }
+.fl-am-release p { margin: 0; }

@@ -1,4 +1,4 @@
-//! Core application-level Public Archive storage (`config_dir/public-archive.json`)
+//! Portable Public Archive storage (with legacy config directory support)
 //! and file/template inspection utilities.
 //!
 //! Lives in `core` so it compiles cleanly in `--no-default-features` zero-plugin
@@ -6,11 +6,17 @@
 //! template slots are scanned opportunistically via that service.
 
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::PathBuf;
 
+mod storage;
+#[cfg(test)]
+mod storage_tests;
+use std::sync::Arc;
+use std::time::UNIX_EPOCH;
+pub use storage::{ImportRequest, import_files, load_store, save_store_checked, set_directory};
+
+#[cfg(test)]
+use storage::save_store;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -80,7 +86,14 @@ const SCAN_TEMPLATE_SLOTS_SCRIPT: &str = r#"
 
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
+pub struct SetDirectoryRequest {
+    pub directory: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct SavePublicArchiveRequest {
+    pub expected_updated_at: Option<String>,
     pub store: Option<PublicArchiveStoreFile>,
 }
 
@@ -97,84 +110,15 @@ pub struct PickPublicArchiveFileRequest {
     pub kind: Option<String>,
 }
 
-fn now_iso_fallback() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    format!("{secs}")
-}
-
 pub fn default_store() -> PublicArchiveStoreFile {
     PublicArchiveStoreFile {
         version: 1,
         storage_dir: None,
+        groups: Vec::new(),
+        tags: Vec::new(),
         entries: Vec::new(),
-        updated_at: now_iso_fallback(),
+        updated_at: String::new(),
     }
-}
-
-pub fn archive_file_path(config_dir: &Path) -> PathBuf {
-    let default_path = config_dir.join(PUBLIC_ARCHIVE_FILENAME);
-    if let Ok(bytes) = fs::read(&default_path)
-        && let Ok(store) = serde_json::from_slice::<PublicArchiveStoreFile>(&bytes)
-        && let Some(custom_dir) = store
-            .storage_dir
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-    {
-        let dir = PathBuf::from(custom_dir);
-        if dir.is_dir() {
-            return dir.join(PUBLIC_ARCHIVE_FILENAME);
-        }
-    }
-    default_path
-}
-
-pub fn load_store(config_dir: &Path) -> Result<(PathBuf, PublicArchiveStoreFile), String> {
-    let path = archive_file_path(config_dir);
-    if !path.exists() {
-        return Ok((path, default_store()));
-    }
-    let bytes = fs::read(&path).map_err(|e| format!("读取公共档案失败 ({}): {e}", path.display()))?;
-    let store: PublicArchiveStoreFile = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("解析公共档案 JSON 失败 ({}): {e}", path.display()))?;
-    Ok((path, store))
-}
-
-pub fn save_store(config_dir: &Path, store: &PublicArchiveStoreFile) -> Result<PathBuf, String> {
-    let target = if let Some(custom_dir) = store
-        .storage_dir
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let dir = PathBuf::from(custom_dir);
-        fs::create_dir_all(&dir)
-            .map_err(|e| format!("无法创建公共档案自定义目录 ({}): {e}", dir.display()))?;
-        dir.join(PUBLIC_ARCHIVE_FILENAME)
-    } else {
-        fs::create_dir_all(config_dir)
-            .map_err(|e| format!("无法创建配置目录 ({}): {e}", config_dir.display()))?;
-        config_dir.join(PUBLIC_ARCHIVE_FILENAME)
-    };
-
-    let dir = target
-        .parent()
-        .ok_or_else(|| "公共档案路径缺少父目录".to_string())?;
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)
-        .map_err(|e| format!("创建公共档案临时文件失败：{e}"))?;
-    serde_json::to_writer_pretty(&mut tmp, store)
-        .map_err(|e| format!("序列化公共档案失败：{e}"))?;
-    tmp.flush()
-        .map_err(|e| format!("写入公共档案临时文件失败：{e}"))?;
-    tmp.as_file()
-        .sync_all()
-        .map_err(|e| format!("同步公共档案临时文件失败：{e}"))?;
-    tmp.persist(&target)
-        .map_err(|e| format!("保存公共档案失败 ({}): {}", target.display(), e.error))?;
-    Ok(target)
 }
 
 fn parse_slot_kind(raw: &str) -> TemplateSlotKind {
@@ -331,7 +275,10 @@ pub fn parse_slots_from_document_info(raw: &Value) -> Vec<TemplateSlotDescriptor
             continue;
         };
         for layer in layers {
-            let layer_name = layer.get("name").and_then(Value::as_str).unwrap_or_default();
+            let layer_name = layer
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             push_parsed_slots(layer_name, "", page_index, layer_name, &mut seen, &mut out);
             let Some(objects) = layer.get("objects").and_then(Value::as_array) else {
                 continue;
@@ -339,9 +286,13 @@ pub fn parse_slots_from_document_info(raw: &Value) -> Vec<TemplateSlotDescriptor
             for obj in objects {
                 let obj_name = obj.get("name").and_then(Value::as_str).unwrap_or_default();
                 let obj_text = obj.get("text").and_then(Value::as_str).unwrap_or_default();
-                push_parsed_slots(obj_name, obj_text, page_index, layer_name, &mut seen, &mut out);
+                push_parsed_slots(
+                    obj_name, obj_text, page_index, layer_name, &mut seen, &mut out,
+                );
                 if !obj_text.is_empty() {
-                    push_parsed_slots(obj_text, obj_text, page_index, layer_name, &mut seen, &mut out);
+                    push_parsed_slots(
+                        obj_text, obj_text, page_index, layer_name, &mut seen, &mut out,
+                    );
                 }
             }
         }
@@ -368,6 +319,9 @@ pub async fn inspect_file(
         });
     };
 
+    if !meta.is_file() {
+        return json!({ "path": raw_path, "exists": false });
+    }
     let mtime_ms = meta
         .modified()
         .ok()
@@ -376,6 +330,7 @@ pub async fn inspect_file(
 
     let mut file_meta = PublicArchiveFileMeta {
         ext: ext.clone(),
+        is_directory: None,
         size_bytes: Some(meta.len()),
         mtime_ms,
         width_mm: None,
@@ -388,7 +343,11 @@ pub async fn inspect_file(
 
     if scan_template && ext == "cdr" {
         if let Some(service) = tracedraw {
-            match service.0.call_tool("open", json!({ "path": raw_path })).await {
+            match service
+                .0
+                .call_tool("open", json!({ "path": raw_path }))
+                .await
+            {
                 Ok(_) => match service.0.call_tool("document_info", json!({})).await {
                     Ok(raw) => {
                         let doc = extract_document_info_json(&raw);
@@ -419,7 +378,8 @@ pub async fn inspect_file(
                 }
             }
         } else {
-            scan_warning = Some("尚未启用或安装 TraceDraw 桥接插件，无法自动扫描 .cdr 模板图层".to_string());
+            scan_warning =
+                Some("尚未启用或安装 TraceDraw 桥接插件，无法自动扫描 .cdr 模板图层".to_string());
         }
     }
 
@@ -436,7 +396,7 @@ pub fn pick_file(kind: Option<&str>) -> Value {
     let dialog = match kind {
         Some("template") => rfd::FileDialog::new()
             .set_title("选择 CDR 模板文件")
-            .add_filter("CDR / 矢量模板", &["cdr", "svg", "pdf", "ai"]),
+            .add_filter("CDR 模板", &["cdr"]),
         _ => rfd::FileDialog::new().set_title("选择公共档案素材文件"),
     };
     match dialog.pick_file() {
@@ -467,8 +427,12 @@ mod tests {
         let store = PublicArchiveStoreFile {
             version: 1,
             storage_dir: None,
+            groups: Vec::new(),
+            tags: Vec::new(),
             entries: vec![PublicArchiveEntry {
                 id: "pub-1".into(),
+                collection: None,
+                collection_path: None,
                 kind: PublicArchiveKind::Template,
                 title: "门头母版".into(),
                 category: "展陈".into(),
@@ -477,6 +441,7 @@ mod tests {
                 note: Some("常用母版".into()),
                 file_meta: Some(PublicArchiveFileMeta {
                     ext: "cdr".into(),
+                    is_directory: None,
                     size_bytes: Some(4096),
                     mtime_ms: None,
                     width_mm: Some(297.0),
@@ -503,6 +468,143 @@ mod tests {
         save_store(dir.path(), &store).unwrap();
         let (_, loaded) = load_store(dir.path()).unwrap();
         assert_eq!(loaded, store);
+    }
+
+    #[test]
+    fn folder_keeps_copies_and_labels_after_move_and_switch() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        let dir = root.path().join("archive");
+        fs::create_dir(&dir).unwrap();
+        let (_, mut store) = set_directory(&config, dir.to_str().unwrap()).unwrap();
+        store.groups = vec!["客户".into(), "空分组".into()];
+        store.tags = vec!["常用".into()];
+        for id in ["a", "b"] {
+            let source = root.path().join(id);
+            fs::create_dir(&source).unwrap();
+            let logo = source.join("logo.png");
+            fs::write(&logo, id).unwrap();
+            store.entries.push(
+                serde_json::from_value(json!({
+                    "id": id, "kind": "asset", "title": "Logo", "category": "客户",
+                    "tags": ["常用"], "sourcePath": logo, "createdAt": "1", "updatedAt": "1"
+                }))
+                .unwrap(),
+            );
+        }
+        let (index, saved) = save_store(&config, &store).unwrap();
+        let portable = fs::read_to_string(index).unwrap();
+        assert!(!portable.contains("archive"));
+        assert_eq!(saved, load_store(&config).unwrap().1);
+        assert_eq!(saved, save_store(&config, &saved).unwrap().1);
+        for entry in &store.entries {
+            let source = entry.source_path.as_ref().unwrap();
+            assert_eq!(fs::read_to_string(source).unwrap(), entry.id);
+            fs::remove_file(source).unwrap();
+        }
+        let moved = root.path().join("moved");
+        fs::rename(&dir, &moved).unwrap();
+        assert!(load_store(&config).is_err());
+        assert!(save_store(&config, &saved).is_err());
+        let (_, reopened) = set_directory(&config, moved.to_str().unwrap()).unwrap();
+        assert_eq!(reopened.groups, store.groups);
+        assert_eq!(reopened.tags, store.tags);
+        for entry in &reopened.entries {
+            let file = PathBuf::from(entry.source_path.as_ref().unwrap());
+            assert!(file.starts_with(&moved));
+            assert_eq!(fs::read_to_string(file).unwrap(), entry.id);
+        }
+        fs::create_dir(&dir).unwrap();
+        let (_, copied) = set_directory(&config, dir.to_str().unwrap()).unwrap();
+        assert!(
+            copied
+                .entries
+                .iter()
+                .all(|e| PathBuf::from(e.source_path.as_ref().unwrap()).starts_with(&dir))
+        );
+        assert!(save_store(&config, &reopened).is_err());
+        assert_eq!(
+            reopened,
+            set_directory(&config, moved.to_str().unwrap()).unwrap().1
+        );
+    }
+
+    #[test]
+    fn failed_import_and_invalid_indexes_never_replace_active_archive() {
+        let config = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let (_, original) = set_directory(config.path(), dir.path().to_str().unwrap()).unwrap();
+        let mut store = original.clone();
+        let ok = config.path().join("asset.png");
+        fs::write(&ok, "logo").unwrap();
+        for (i, src) in [ok, config.path().join("missing.png")].into_iter().enumerate() {
+            store.entries.push(
+                serde_json::from_value(json!({
+                    "id": i.to_string(), "kind": "asset", "title": "Logo",
+                    "sourcePath": src, "createdAt": "1", "updatedAt": "1"
+                }))
+                .unwrap(),
+            );
+        }
+        assert!(save_store(config.path(), &store).is_err());
+        assert_eq!(fs::read_dir(dir.path().join("files")).unwrap().count(), 0);
+        let path = other.path().join(PUBLIC_ARCHIVE_FILENAME);
+        fs::write(&path, "bad json").unwrap();
+        assert!(set_directory(config.path(), other.path().to_str().unwrap()).is_err());
+        store.entries[0].source_path = Some("files/../escape".into());
+        fs::write(&path, serde_json::to_vec(&store).unwrap()).unwrap();
+        assert!(set_directory(config.path(), other.path().to_str().unwrap()).is_err());
+        assert_eq!(original, load_store(config.path()).unwrap().1);
+    }
+
+    #[test]
+    fn imports_hotel_with_nested_assets_twice_and_keeps_relative_links() {
+        let config = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        let hotel = source.path().join("海景酒店");
+        fs::create_dir_all(hotel.join("会场/照片")).unwrap();
+        fs::write(hotel.join("会场/照片/a.jpg"), "photo").unwrap();
+        fs::write(hotel.join("会场/平面图.pdf"), "plan").unwrap();
+        fs::write(hotel.join("会场/会场.blend"), "3D").unwrap();
+        set_directory(config.path(), dir.path().to_str().unwrap()).unwrap();
+        let request = |path: PathBuf, id: &str| ImportRequest {
+            directory: dir.path().to_string_lossy().into_owned(),
+            paths: Some(vec![path]),
+            batch_id: id.into(),
+            timestamp: "2030".into(),
+            group: "活动".into(),
+            tags: vec!["场地".into()],
+        };
+        for id in ["one", "two"] {
+            let result = import_files(config.path(), request(hotel.clone(), id)).unwrap();
+            assert_eq!(result["count"], 3);
+        }
+        assert!(import_files(config.path(), request(dir.path().to_path_buf(), "three")).is_err());
+        let other = tempfile::tempdir().unwrap();
+        let (_, saved) = set_directory(config.path(), other.path().to_str().unwrap()).unwrap();
+        assert_eq!(saved.entries.len(), 6);
+        let mut malformed = saved.clone();
+        malformed.entries[0].collection_path = Some("../other/plan.pdf".into());
+        assert!(save_store(config.path(), &malformed).is_err());
+        assert_eq!(load_store(config.path()).unwrap().1, saved);
+        for name in ["海景酒店", "海景酒店 (2)"] {
+            let entry = saved
+                .entries
+                .iter()
+                .find(|e| {
+                    e.collection.as_deref() == Some(name)
+                        && e.collection_path.as_deref() == Some("会场/会场.blend")
+                })
+                .unwrap();
+            let file = PathBuf::from(entry.source_path.as_ref().unwrap());
+            assert_eq!(
+                fs::read_to_string(file.parent().unwrap().join("照片/a.jpg")).unwrap(),
+                "photo"
+            );
+            assert_eq!(entry.tags, ["场地"]);
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import {
   ArchiveIcon,
+  LayersIcon,
   FolderOpenIcon,
   LayoutDashboardIcon,
   CopyIcon,
@@ -17,14 +18,14 @@ import './TitleBar.css';
 
 import { workspaceLabels } from '../services/workspaceIds';
 const workspaces = Object.values(workspaceLabels);
-const workspaceIcons = { 浏览: FolderOpenIcon, 项目: LayoutDashboardIcon, 项目库: ArchiveIcon };
+const workspaceIcons = { 浏览: FolderOpenIcon, 项目: LayoutDashboardIcon, 项目库: ArchiveIcon, 全局档案: LayersIcon };
 const appWindow = isTauri() ? getCurrentWindow() : null;
 
 const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray<[string, string]> }> = [
   {
     title: '全局与工作空间',
     rows: [
-      ['Ctrl + 1 / 2 / 3', '在「浏览 / 项目 / 项目库」之间切换'],
+      ['Ctrl + 1 / 2 / 3 / 4', '在「浏览 / 项目 / 项目库 / 全局档案」之间切换'],
       ['Ctrl + /', '打开或关闭本快捷键速查'],
       ['Space', '调用系统 Quick Look 快速预览选中文件'],
       ['Alt + 拖拽', '将文件拖出到外部软件（保留原文件）'],
@@ -157,6 +158,7 @@ export function TitleBar({
             return (
               <button
                 key={name}
+                data-drop-archive={name === workspaceLabels.archive ? '' : undefined}
                 aria-label={name}
                 title={name}
                 type="button"

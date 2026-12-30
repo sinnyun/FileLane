@@ -7,6 +7,26 @@ use crate::shared::protocol::{
     RevealEntryRequest,
 };
 
+/// Only requests explicitly bound to a project root use this preflight. In
+/// particular, never follow a project junction out into another directory.
+fn scoped_copy_destination(root: &Path, dir: &Path) -> Result<(), String> {
+    use super::fs_walk::check_library_ancestors;
+    check_library_ancestors(root).map_err(|e| e.to_string())?;
+    check_library_ancestors(dir).map_err(|e| e.to_string())?;
+    let base = root.canonicalize().map_err(|e| e.to_string())?;
+    let dest = dir.canonicalize().map_err(|e| e.to_string())?;
+    if !dest.starts_with(&base) {
+        return Err("不能复制到项目范围以外".into());
+    }
+    if dest.components().any(|c| {
+        let name = c.as_os_str();
+        name.eq_ignore_ascii_case(".filelane") || name.eq_ignore_ascii_case(".lane")
+    }) {
+        return Err("不能复制到项目内部元数据目录".into());
+    }
+    Ok(())
+}
+
 /// Blocking filesystem work. Canvas labels never determine a disk filename.
 pub(super) fn run(
     host: &BackendKernel,
@@ -16,6 +36,15 @@ pub(super) fn run(
     let src = Path::new(&req.source_path);
     let dir = Path::new(&req.target_dir);
     let name = src.file_name().ok_or("无效的源文件名")?;
+    if let Some(root) = req.target_root.as_deref() {
+        if !copy {
+            return Err("项目范围限定只适用于复制".into());
+        }
+        if name.eq_ignore_ascii_case(".filelane") || name.eq_ignore_ascii_case(".lane") {
+            return Err("不能复制项目内部元数据".into());
+        }
+        scoped_copy_destination(Path::new(root), dir)?;
+    }
     if !src.is_absolute() || !dir.is_absolute() || !dir.is_dir() {
         return Err("需要绝对路径和已存在的目标目录".into());
     }
@@ -575,6 +604,44 @@ fn open_entry_os(path: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::core::BackendKernel;
+
+    #[test]
+    fn archive_copy_only_inside_the_selected_project_without_overwrite() {
+        let t = tempfile::tempdir().unwrap();
+        let project = t.path().join("项目");
+        let child = project.join("资料");
+        let adjacent = t.path().join("项目B");
+        let managed = project.join(".filelane");
+        for dir in [&project, &child, &adjacent, &managed] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        assert!(scoped_copy_destination(&project, &child).is_ok());
+        assert!(scoped_copy_destination(&project, &adjacent).is_err());
+        assert!(scoped_copy_destination(&project, &managed).is_err());
+        assert!(scoped_copy_destination(&managed, &managed).is_err());
+        assert!(scoped_copy_destination(&project, &project.join("../项目B")).is_err());
+        let file = t.path().join("平面图.pdf");
+        let collision = child.join("平面图.pdf");
+        std::fs::write(&file, b"source").unwrap();
+        std::fs::write(&collision, b"keep").unwrap();
+        let host = BackendKernel::new(t.path().to_path_buf(), t.path().to_path_buf()).unwrap();
+        let req = MoveEntryRequest {
+            source_path: file.display().to_string(),
+            target_dir: child.display().to_string(),
+            target_root: Some(project.display().to_string()),
+            entry_name: None,
+        };
+        assert!(run(&host, &req, true).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"source");
+        assert_eq!(std::fs::read(&collision).unwrap(), b"keep");
+        // A distinct source is physically copied, and remains readable at the source.
+        let source = t.path().join("素材.txt");
+        std::fs::write(&source, b"original").unwrap();
+        let req = MoveEntryRequest { source_path: source.display().to_string(), ..req };
+        run(&host, &req, true).unwrap();
+        assert_eq!(std::fs::read(source).unwrap(), b"original");
+        assert_eq!(std::fs::read(child.join("素材.txt")).unwrap(), b"original");
+    }
 
     #[test]
     fn validates_rename_and_rejects_collision() {

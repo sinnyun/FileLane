@@ -5,6 +5,12 @@
 //! plus user-defined custom entries. Lives in `core` so it can serve both the
 //! Settings panel and the title-bar launcher without cross-plugin imports.
 
+mod github_release;
+mod github_package;
+mod github_web;
+use github_release::{ReleaseAsset, ReleaseSelection};
+use github_package::DownloadedPackage;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
@@ -54,6 +60,8 @@ pub enum AppDownloadSource {
         asset_patterns: Vec<String>,
         #[serde(default)]
         include_prerelease: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        release_tag: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     DirectUrl {
@@ -119,6 +127,8 @@ pub struct AppInstallOverride {
     pub installed_version: Option<String>,
     pub installed_asset: Option<String>,
     pub installed_at: Option<u64>,
+    pub downloaded: Option<DownloadedPackage>,
+    pub portable_entry: Option<String>,
     pub launch_args: Option<Vec<String>>,
 }
 
@@ -130,6 +140,7 @@ pub struct ManagedAppStatus {
     pub source: String,
     pub path: Option<String>,
     pub managed_dir: String,
+    pub downloaded: Option<DownloadedPackage>,
     pub custom_path: Option<String>,
     pub installed_version: Option<String>,
     pub latest_version: Option<String>,
@@ -162,6 +173,8 @@ pub struct ManagedAppsSnapshot {
     pub opened_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolved_app: Option<ManagedAppSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_selection: Option<ReleaseSelection>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -173,6 +186,8 @@ pub struct ManagedAppsRequest {
     pub storage_dir: Option<String>,
     pub custom_path: Option<String>,
     pub github_url: Option<String>,
+    pub release_tag: Option<String>,
+    pub asset_id: Option<u64>,
     pub app: Option<ManagedAppSpec>,
 }
 
@@ -181,6 +196,7 @@ struct ReleaseInfo {
     tag_name: String,
     html_url: Option<String>,
     assets: Vec<(String, String)>,
+    packages: Vec<ReleaseAsset>,
 }
 
 fn gh_spec(
@@ -208,6 +224,7 @@ fn gh_spec(
             repo: repo.to_string(),
             asset_patterns: asset_patterns.iter().map(|s| s.to_string()).collect(),
             include_prerelease: false,
+            release_tag: None,
         },
         install_kind: AppInstallKind::Auto,
         executable_name: executable_name.map(ToOwned::to_owned),
@@ -253,6 +270,7 @@ pub fn builtin_catalog() -> Vec<ManagedAppSpec> {
                 repo: "winfsp".into(),
                 asset_patterns: vec!["winfsp-*.msi".into()],
                 include_prerelease: false,
+            release_tag: None,
             },
             install_kind: AppInstallKind::InstallerMsi,
             executable_name: None,
@@ -273,6 +291,7 @@ pub fn builtin_catalog() -> Vec<ManagedAppSpec> {
                 repo: "tracedraw".into(),
                 asset_patterns: vec!["*win*x64*.zip".into(), "*windows*.zip".into()],
                 include_prerelease: false,
+            release_tag: None,
             },
             install_kind: AppInstallKind::PortableZip,
             executable_name: Some("tracedraw.exe".into()),
@@ -927,7 +946,8 @@ fn detect_app_status(
                     .as_deref()
                     .map(PathBuf::from)
                     .filter(|p| is_valid_binary(p))
-                    .map(|p| (p, "custom"))
+                    .map(|p| {let owned=github_package::portable_entry(spec,ov).as_ref()==Some(&p); (p, if owned{"managed"}else{"custom"})})
+                    .or_else(||github_package::portable_entry(spec,ov).map(|p|(p,"managed")))
                     .or_else(|| {
                         is_valid_binary(&managed_exe).then_some((managed_exe, "managed"))
                     })
@@ -955,6 +975,7 @@ fn detect_app_status(
                     .map(PathBuf::from)
                     .filter(|p| is_valid_binary(p))
                     .map(|p| (p, "custom"))
+                    .or_else(|| github_package::portable_entry(spec, ov).map(|p| (p, "managed")))
                     .or_else(|| {
                         find_best_exe_in_dir(
                             Path::new(&managed_dir),
@@ -992,6 +1013,7 @@ fn detect_app_status(
         installed,
         source,
         path,
+        downloaded: ov.and_then(|o| o.downloaded.as_ref()).filter(|d| github_package::cached_path(spec, d).is_ok()).cloned(),
         managed_dir,
         custom_path,
         installed_version,
@@ -1042,6 +1064,7 @@ fn build_snapshot(
         cancelled: None,
         opened_url: None,
         resolved_app: None,
+        release_selection: None,
     }
 }
 
@@ -1277,7 +1300,7 @@ async fn fetch_github_repo_meta(
 
 async fn resolve_github_app_spec(
     raw_url: &str,
-    mirror_prefix: &str,
+    _mirror_prefix: &str,
 ) -> Result<(ManagedAppSpec, Option<ReleaseInfo>, String), String> {
     let (owner, repo) = parse_github_url(raw_url)
         .ok_or_else(|| "无法识别的 GitHub 仓库链接，请输入如 https://github.com/owner/repo".to_string())?;
@@ -1290,18 +1313,23 @@ async fn resolve_github_app_spec(
                 repo: br,
                 ..
             } => bo.eq_ignore_ascii_case(&owner) && br.eq_ignore_ascii_case(&repo),
-            _ => b.homepage_url.to_lowercase().starts_with(&target_homepage),
+            _ => b.homepage_url.to_lowercase().trim_end_matches("/releases") == target_homepage,
         }
     }) {
         return Err(format!("该 GitHub 仓库已在内置列表中：{}", existing.name));
     }
 
+    let requested_tag = github_release::tag_from_url(raw_url)?;
     let (meta_opt, release_res) = tokio::join!(
-        fetch_github_repo_meta(&owner, &repo, mirror_prefix),
-        fetch_github_release(&owner, &repo, false, mirror_prefix),
+        fetch_github_repo_meta(&owner, &repo, ""),
+        github_release::fetch(&owner, &repo, false, requested_tag.as_deref()),
     );
 
-    let release_opt = release_res.ok();
+    let release_opt = match release_res {
+        Ok(release) => Some(release),
+        Err(err) if meta_opt.is_some() && requested_tag.is_none() && err.starts_with("无正式发布") => None,
+        Err(err) => return Err(err),
+    };
     let display_name = meta_opt
         .as_ref()
         .map(|m| m.name.clone())
@@ -1320,16 +1348,12 @@ async fn resolve_github_app_spec(
 
     let category = infer_category(&topics, &description);
 
-    let mut id = slugify_id(&repo);
-    if builtin_catalog().iter().any(|b| b.id == id) {
-        id = slugify_id(&format!("{repo}-{owner}"));
-    }
-
+    let id = github_release::import_id(&owner, &repo, &all_specs(&managed_tools::read_tools_config()))?;
     let matched_asset = release_opt
         .as_ref()
         .and_then(|r| select_windows_asset(&r.assets, &[]));
 
-    let (asset_patterns, install_kind, executable_name, notes) = match (&release_opt, &matched_asset) {
+    let (asset_patterns, _inferred_kind, executable_name, notes) = match (&release_opt, &matched_asset) {
         (Some(rel), Some((asset_name, _))) => {
             let pattern = derive_asset_pattern(asset_name);
             let dummy = ManagedAppSpec {
@@ -1345,6 +1369,7 @@ async fn resolve_github_app_spec(
                     repo: repo.clone(),
                     asset_patterns: vec![pattern.clone()],
                     include_prerelease: false,
+            release_tag: None,
                 },
                 install_kind: AppInstallKind::Auto,
                 executable_name: None,
@@ -1394,8 +1419,9 @@ async fn resolve_github_app_spec(
             repo,
             asset_patterns,
             include_prerelease: false,
+            release_tag: requested_tag,
         },
-        install_kind,
+        install_kind: AppInstallKind::Auto,
         executable_name,
         system_paths: Vec::new(),
         launch_args: Vec::new(),
@@ -1481,158 +1507,8 @@ pub fn select_windows_asset(
     assets: &[(String, String)],
     patterns: &[String],
 ) -> Option<(String, String)> {
-    for pattern in patterns {
-        if let Some(hit) = assets
-            .iter()
-            .find(|(name, _)| wildcard_match(pattern, name))
-        {
-            return Some(hit.clone());
-        }
-    }
-
-    let mut scored: Vec<(i32, &(String, String))> = Vec::new();
-    for asset in assets {
-        let lower = asset.0.to_lowercase();
-        let is_supported_ext =
-            lower.ends_with(".zip") || lower.ends_with(".msi") || lower.ends_with(".exe");
-        if !is_supported_ext {
-            continue;
-        }
-        if lower.contains("mac")
-            || lower.contains("darwin")
-            || lower.contains("osx")
-            || lower.contains("linux")
-            || lower.contains("appimage")
-            || lower.contains(".deb")
-            || lower.contains(".rpm")
-            || lower.contains("arm64")
-            || lower.contains("aarch64")
-            || lower.contains(".pdb")
-            || lower.contains(".sha256")
-            || lower.contains(".sig")
-            || lower.contains(".asc")
-        {
-            continue;
-        }
-        let mut score = 0;
-        if lower.contains("win") || lower.contains("windows") {
-            score += 40;
-        }
-        if lower.contains("x64") || lower.contains("amd64") || lower.contains("x86_64") {
-            score += 30;
-        }
-        if lower.contains("portable") {
-            score += 10;
-        }
-        if lower.ends_with(".zip") {
-            score += 15;
-        } else if lower.ends_with(".msi") {
-            score += 10;
-        } else if lower.ends_with(".exe") {
-            score += 8;
-        }
-        if lower.contains("x86") && !lower.contains("x86_64") {
-            score -= 10;
-        }
-        scored.push((score, asset));
-    }
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
-    scored.into_iter().next().map(|(_, a)| a.clone())
-}
-
-fn parse_release_json(json: &Value) -> Option<ReleaseInfo> {
-    let tag = json.get("tag_name").and_then(Value::as_str)?.to_string();
-    let html_url = json
-        .get("html_url")
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned);
-    let assets = json
-        .get("assets")
-        .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|a| {
-                    let name = a.get("name").and_then(Value::as_str)?;
-                    let url = a.get("browser_download_url").and_then(Value::as_str)?;
-                    Some((name.to_string(), url.to_string()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    Some(ReleaseInfo {
-        tag_name: tag,
-        html_url,
-        assets,
-    })
-}
-
-async fn fetch_github_release(
-    owner: &str,
-    repo: &str,
-    include_prerelease: bool,
-    mirror_prefix: &str,
-) -> Result<ReleaseInfo, String> {
-    let client = reqwest::Client::builder()
-        .user_agent(managed_tools::TOOLS_USER_AGENT)
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let latest_url = format!("https://api.github.com/repos/{owner}/{repo}/releases/latest");
-    let list_url = format!("https://api.github.com/repos/{owner}/{repo}/releases?per_page=5");
-
-    let try_urls = |url: &str| -> Vec<String> {
-        let mut urls = vec![url.to_string()];
-        let trimmed = mirror_prefix.trim();
-        if !trimmed.is_empty() {
-            urls.push(managed_tools::apply_mirror_prefix(url, trimmed));
-        }
-        urls
-    };
-
-    if !include_prerelease {
-        for url in try_urls(&latest_url) {
-            if let Ok(resp) = client
-                .get(&url)
-                .header("Accept", "application/vnd.github+json")
-                .send()
-                .await
-            {
-                if resp.status().is_success() {
-                    let body: Value = resp.json().await.map_err(|e| e.to_string())?;
-                    if let Some(info) = parse_release_json(&body) {
-                        return Ok(info);
-                    }
-                } else if resp.status().as_u16() == 404 {
-                    break;
-                }
-            }
-        }
-    }
-
-    for url in try_urls(&list_url) {
-        if let Ok(resp) = client
-            .get(&url)
-            .header("Accept", "application/vnd.github+json")
-            .send()
-            .await
-            && resp.status().is_success()
-        {
-            let body: Value = resp.json().await.map_err(|e| e.to_string())?;
-            if let Some(items) = body.as_array() {
-                for item in items {
-                    if item.get("draft").and_then(Value::as_bool).unwrap_or(false) {
-                        continue;
-                    }
-                    if let Some(info) = parse_release_json(item) {
-                        return Ok(info);
-                    }
-                }
-            }
-        }
-    }
-
-    Err(format!("未在 {owner}/{repo} 找到可用的 Release"))
+    assets.iter().filter_map(|a| github_release::score(&a.0, patterns, std::env::consts::ARCH).map(|v| (v, a)))
+        .max_by(|(a,x),(b,y)| a.cmp(b).then_with(|| y.0.cmp(&x.0))).map(|(_, a)| a.clone())
 }
 
 fn emit_progress(events: &EventBus, app_id: &str, message: impl Into<String>) {
@@ -1719,22 +1595,7 @@ async fn install_app(
             });
             (name, download_url.clone(), None)
         }
-        AppDownloadSource::GithubRelease {
-            owner,
-            repo,
-            asset_patterns,
-            include_prerelease,
-        } => {
-            emit_progress(events, &spec.id, format!("正在获取 {} 最新 Release…", spec.name));
-            let release = fetch_github_release(owner, repo, *include_prerelease, &mirror).await?;
-            let (name, url) = select_windows_asset(&release.assets, asset_patterns).ok_or_else(|| {
-                format!(
-                    "{} 最新版本（{}）未找到匹配的 Windows 安装包，请前往官方仓库手动下载",
-                    spec.name, release.tag_name
-                )
-            })?;
-            (name, url, Some(normalize_version(&release.tag_name)))
-        }
+        AppDownloadSource::GithubRelease { .. } => return Err("请先选择并下载 GitHub 发布包，再执行安装".into()),
         AppDownloadSource::ManualPage { .. } => unreachable!(),
     };
 
@@ -2034,19 +1895,17 @@ pub async fn handle_apps_manage(
             let app_id = req.app_id.ok_or_else(|| "缺少 appId".to_string())?;
             let config = managed_tools::read_tools_config();
             let spec = find_spec(&config, &app_id)?;
-            let mirror = req
-                .mirror_prefix
-                .unwrap_or_else(managed_tools::read_shared_mirror_prefix);
             let mut map = HashMap::new();
             let message = match &spec.source {
                 AppDownloadSource::GithubRelease {
                     owner,
                     repo,
                     include_prerelease,
+                    release_tag,
                     ..
                 } => {
                     let res =
-                        fetch_github_release(owner, repo, *include_prerelease, &mirror).await;
+                        github_release::fetch(owner, repo, *include_prerelease, release_tag.as_deref()).await;
                     let msg = match &res {
                         Ok(info) => format!("{} 最新版本：{}", spec.name, info.tag_name),
                         Err(e) => format!("{} 检查更新失败：{e}", spec.name),
@@ -2065,22 +1924,19 @@ pub async fn handle_apps_manage(
         "checkAllUpdates" => {
             let config = managed_tools::read_tools_config();
             let specs = all_specs(&config);
-            let mirror = req
-                .mirror_prefix
-                .unwrap_or_else(managed_tools::read_shared_mirror_prefix);
             let mut handles = Vec::new();
             for spec in specs {
                 if let AppDownloadSource::GithubRelease {
                     owner,
                     repo,
                     include_prerelease,
+                    release_tag,
                     ..
                 } = spec.source
                 {
                     let id = spec.id.clone();
-                    let m = mirror.clone();
                     handles.push(tokio::spawn(async move {
-                        let res = fetch_github_release(&owner, &repo, include_prerelease, &m).await;
+                        let res = github_release::fetch(&owner, &repo, include_prerelease, release_tag.as_deref()).await;
                         (id, res)
                     }));
                 }
@@ -2101,6 +1957,8 @@ pub async fn handle_apps_manage(
                 .map_err(|e| e.to_string())?;
             to_value(snap)
         }
+
+        "listReleaseAssets" | "downloadReleaseAsset" | "installDownloaded" | "revealDownload" => github_package::handle(events, req).await,
 
         "install" => {
             let _guard = APP_OP_LOCK
@@ -2278,6 +2136,13 @@ pub async fn handle_apps_manage(
             let app_id = req.app_id.ok_or_else(|| "缺少 appId".to_string())?;
             let config = managed_tools::read_tools_config();
             let spec = find_spec(&config, &app_id)?;
+            let ov = read_overrides_from(&config);
+            if let Some(ov) = ov.get(&app_id).filter(|o| o.portable_entry.is_some()) {
+                github_package::remove_owned_portable(&spec, ov)?;
+            } else {
+            if spec.integration_kind==AppIntegrationKind::None && ov.get(&app_id).and_then(|o|o.installed_asset.as_ref()).is_none() {
+                return Err("没有此旧版目录的托管安装记录，未删除任何文件；请从打开目录查看".into())
+            }
             match spec.integration_kind {
                 AppIntegrationKind::Zpaq => {
                     let exe = managed_tools::managed_tools_dir()?.join("zpaqfranz.exe");
@@ -2301,7 +2166,9 @@ pub async fn handle_apps_manage(
                     }
                 }
             }
+            }
             update_override(&spec.id, |ov| {
+                ov.portable_entry = None;
                 ov.installed_version = None;
                 ov.installed_asset = None;
                 ov.installed_at = None;
@@ -2336,6 +2203,12 @@ pub async fn handle_apps_manage(
                 .await
                 .map_err(|e| e.to_string())?;
             to_value(snap)
+        }
+
+        "openInstalledApps" => {
+            let spec = find_spec(&managed_tools::read_tools_config(),req.app_id.as_deref().ok_or("缺少 appId")?)?;
+            github_package::open_installed_apps()?;
+            to_value(build_snapshot(&empty_releases,Some(format!("已打开 Windows 已安装的应用，请在系统中管理 {}",spec.name))))
         }
 
         "openHomepage" => {

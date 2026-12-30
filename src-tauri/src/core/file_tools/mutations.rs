@@ -505,6 +505,7 @@ pub(super) fn run(host: &BackendKernel, r: &Request, j: &Arc<Job>) -> Result<Val
                     &MoveEntryRequest {
                         source_path: r.paths[i].display().to_string(),
                         target_dir: dir.display().to_string(),
+                        target_root: None,
                         entry_name: None,
                     },
                     false,

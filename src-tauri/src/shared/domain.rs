@@ -567,6 +567,9 @@ pub struct TemplateSlotDescriptor {
 #[serde(rename_all = "camelCase")]
 pub struct PublicArchiveFileMeta {
     pub ext: String,
+    /// True only for real, empty archive directory entries (legacy files omit this).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_directory: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -583,6 +586,10 @@ pub struct PublicArchiveFileMeta {
 #[serde(rename_all = "camelCase")]
 pub struct PublicArchiveEntry {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection_path: Option<String>,
     pub kind: PublicArchiveKind,
     pub title: String,
     #[serde(default)]
@@ -614,6 +621,10 @@ pub struct PublicArchiveStoreFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_dir: Option<String>,
     #[serde(default)]
+    pub groups: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    // A truncated/malformed on-disk catalogue is not an empty library.
     pub entries: Vec<PublicArchiveEntry>,
     pub updated_at: String,
 }

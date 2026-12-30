@@ -6,6 +6,7 @@ type Rail = { label: string; content: ReactNode };
 export interface WorkspaceSlots {
   tabs?: ReactNode;
   toolbar: ReactNode;
+  getSelectedPaths?: () => string[];
   /** Controls pinned to the far right edge of the command bar (after plugin toolbar contributions). */
   toolbarEnd?: ReactNode;
   left?: Rail | false;
@@ -13,7 +14,7 @@ export interface WorkspaceSlots {
   right?: Rail | false;
   status: ReactNode;
   dialogs?: ReactNode;
-  /** All three workspaces share a full-width top command bar, three-column body, and status bar. */
+  /** Workspaces share a full-width top command bar, three-column body, and status bar. */
   layout: 'browser' | 'canvas' | 'catalog';
 }
 
@@ -21,6 +22,7 @@ export function WorkspaceFrame({
   layout,
   tabs,
   toolbar,
+  getSelectedPaths,
   toolbarEnd,
   left,
   center,
@@ -59,7 +61,7 @@ export function WorkspaceFrame({
       <header className={headerClass}>
         {toolbar}
         <div className="fl-toolbar-trailing">
-          <WorkspaceOutlet region="toolbar" />
+          <WorkspaceOutlet region="toolbar" getSelectedPaths={getSelectedPaths} />
           {toolbarEnd}
         </div>
       </header>
