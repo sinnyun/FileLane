@@ -245,6 +245,7 @@ def run(page, session, url):
     page.wait_for_function(f"!!{state}.rootPath")
     assert Path(page.evaluate(state+".rootPath"))==s.project
     click("工作室")
+    if btn("普通画稿").count(): click("普通画稿")
     dims_ok((1440,900),True)
     dims_ok((960,720),False)
     dims_ok((760,640),False)
@@ -362,6 +363,7 @@ def run(page, session, url):
     page.wait_for_function(f"{state}.intelligence?.plannedMaterials?.length===3",timeout=8000)
     assert set(plans())==set(names)
     click("工作室")
+    if btn("普通画稿").count(): click("普通画稿")
     field("输出格式").select_option("tracedraw")
     click("档案母版")
     expect(field("TraceDraw 母版")).to_contain_text("TPL_POSTER_")

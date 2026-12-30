@@ -1,0 +1,188 @@
+{
+  "checks": [
+    {
+      "check": "browser workbook reader supports actual inline/shared XLSX and numeric cells, quoted UTF-8 CSV, UTF-16 TSV; malformed XLSX and old XLS safely rejected"
+    },
+    {
+      "check": "real template switched and variables are dynamically scoped",
+      "group": "TPL_荣誉证书_A4",
+      "fields": {
+        "获奖人": "text",
+        "奖项名称": "text",
+        "颁奖单位": "text",
+        "颁奖日期": "text",
+        "颁奖印章": "image"
+      }
+    },
+    {
+      "check": "template library search, favorite filter, and real automatically rendered native selected-template thumbnail"
+    },
+    {
+      "check": "real Excel .xlsx imported text and number cells through input",
+      "rows": 3
+    },
+    {
+      "check": "corrupt Excel rejected by the actual import dialog without replacing existing rows"
+    },
+    {
+      "check": "real template switched and variables are dynamically scoped",
+      "group": "TPL_会议邀请函_A5",
+      "fields": {
+        "活动Logo": "image",
+        "活动主题": "text",
+        "主视觉图片": "image",
+        "嘉宾姓名": "text",
+        "会期": "text",
+        "会场": "text"
+      }
+    },
+    {
+      "check": "real template switched and variables are dynamically scoped",
+      "group": "TPL_荣誉证书_A4",
+      "fields": {
+        "获奖人": "text",
+        "奖项名称": "text",
+        "颁奖单位": "text",
+        "颁奖日期": "text",
+        "颁奖印章": "image"
+      }
+    },
+    {
+      "check": "switching back restores the certificate table's actual imported rows"
+    },
+    {
+      "check": "real template switched and variables are dynamically scoped",
+      "group": "TPL_三角桌卡_A4",
+      "fields": {
+        "Logo": "image",
+        "会议名称": "text",
+        "人物姓名": "text",
+        "人物公司": "text"
+      }
+    },
+    {
+      "check": "manual paste mapping produces exactly four data rows, without mock source or orphan duplicates"
+    },
+    {
+      "check": "shared/per-row toggle projects one common value to every row and back"
+    },
+    {
+      "check": "bulk edit changes only two selected rows and does not toggle generation",
+      "changed": [
+        1,
+        3
+      ]
+    },
+    {
+      "check": "per-row record title is descriptive and does not change the template's name field"
+    },
+    {
+      "check": "workbench left splitter responds to real pointer drag",
+      "widthBefore": 220,
+      "widthAfter": 330
+    },
+    {
+      "check": "workbench right splitter responds to actual drag and double-click reset",
+      "widthBefore": 691.1875,
+      "widthAfter": 616
+    },
+    {
+      "check": "variable column width drag",
+      "before": 155,
+      "after": 220
+    },
+    {
+      "check": "library search fills usable resized sidebar width",
+      "searchWidth": 279,
+      "sidebarWidth": 330
+    },
+    {
+      "check": "narrow layout retains all three accessible regions, at least two visible data rows and no page overflow",
+      "visibleRows": 4
+    },
+    {
+      "check": "automatic portrait template thumbnail fits fully without clipping at 1280",
+      "geometry": {
+        "x": 9,
+        "y": 507.140625,
+        "width": 225.1875,
+        "height": 80,
+        "frameX": 8,
+        "frameY": 506.140625,
+        "frameWidth": 227.1875,
+        "frameHeight": 82,
+        "fits": true,
+        "loaded": true,
+        "objectFit": "contain"
+      }
+    },
+    {
+      "check": "real single-row and four-row whole-page preview received by DOM",
+      "singlePixels": [
+        1059,
+        1497
+      ],
+      "wholePixels": [
+        1069,
+        1487
+      ]
+    },
+    {
+      "check": "one physical page; all editable card frames fit without overlap; every substitution verified on both faces",
+      "people": 4,
+      "size_mm": [
+        445,
+        619
+      ],
+      "grid": [
+        2,
+        2
+      ],
+      "name_texts": 8,
+      "company_texts": 8,
+      "shared_meeting_texts": 8,
+      "shared_logo_images": 8,
+      "unique_shape_ids": 728,
+      "bytes": 59095
+    },
+    {
+      "check": "one independent-name .tdraw file, one physical page, four editable desk cards; shared and bulk edits verified",
+      "output": "独立文件名_四人桌卡.tdraw",
+      "sizeMm": [
+        445,
+        619
+      ]
+    },
+    {
+      "check": "second identical independent batch filename creates a new suffixed file, preserving old output bytes"
+    },
+    {
+      "check": "legacy ordinary CDR/PSD workbench and return to batch mode available"
+    }
+  ],
+  "bridgeOperations": [
+    "init",
+    "inspect",
+    "save",
+    "inspect",
+    "save",
+    "inspect",
+    "save",
+    "inspect",
+    "save",
+    "proof",
+    "proof",
+    "proof",
+    "proof",
+    "proof",
+    "proof",
+    "proof",
+    "proof",
+    "proof",
+    "proof",
+    "proof",
+    "batch",
+    "batch"
+  ],
+  "error": null
+}

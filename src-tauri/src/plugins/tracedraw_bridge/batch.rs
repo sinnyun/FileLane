@@ -50,6 +50,8 @@ pub struct BatchGenerateRow {
 pub struct BatchGenerateRequest {
     pub project_root: String,
     pub standalone_output_dir: Option<String>,
+    /// Explicit output filename for one combined grid; omitted = legacy row name.
+    pub batch_file_name: Option<String>,
     pub create_dirs: Vec<String>,
     pub rows: Vec<BatchGenerateRow>,
     pub grid: Option<crate::core::tdraw::Grid>,
@@ -115,6 +117,32 @@ fn sanitize_file_stem(raw: &str, ext: &str) -> String {
     } else {
         final_stem.to_string()
     }
+}
+
+/// A batch name is an actual filename, not a path or a material's row label.
+fn batch_file_stem(input: &str) -> Result<&str, String> {
+    let name = input.trim();
+    let suffix = ".tdraw";
+    let stem = if name.to_ascii_lowercase().ends_with(suffix) {
+        &name[..name.len() - suffix.len()]
+    } else {
+        name
+    };
+    // Leave room for the extension and the suffix used to avoid collisions.
+    if stem.is_empty() || stem.encode_utf16().count() > 240
+        || stem.ends_with([' ', '.'])
+        || stem.chars().any(|c| c.is_control() || r#"<>:"/\|?*"#.contains(c))
+    {
+        return Err("批次文件名无效：请输入不含路径和特殊字符的文件名（最多240字符）".into());
+    }
+    let base = stem.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || base.strip_prefix("COM").or_else(|| base.strip_prefix("LPT"))
+            .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
+    {
+        return Err("批次文件名不能使用系统保留名称".into());
+    }
+    Ok(stem)
 }
 
 fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
@@ -256,6 +284,11 @@ pub async fn execute_batch_generate(
     req: BatchGenerateRequest,
 ) -> Result<BatchGenerateResponse, String> {
     let enabled_rows: Vec<_> = req.rows.iter().filter(|r| r.enabled).collect();
+    if req.batch_file_name.is_some() && req.grid.is_none() {
+        return Err("批次文件名只用于单页合并拼版".into());
+    }
+    // Validate a supplied filename before creating any output directories.
+    let stem = req.batch_file_name.as_deref().map(batch_file_stem).transpose()?;
     let root = batch_output_root(&req, &enabled_rows)?;
     let mut grid = batch_grid(req.grid, &enabled_rows)?;
 
@@ -287,7 +320,7 @@ pub async fn execute_batch_generate(
             Result::clone(result)
         } else {
             let combine = grid.is_some();
-            let result = generate_single_row(manager, &root, row, grid.take()).await;
+            let result = generate_single_row(manager, &root, row, grid.take(), stem).await;
             if combine {combined = Some(result.clone());}
             result
         };
@@ -329,7 +362,9 @@ mod preview;
 pub use preview::preview_layout;
 
 fn draft_args(row: &BatchGenerateRow) -> Result<Value, String> {
-    let title = row.output_name.trim();
+    draft_args_with_title(row, row.output_name.trim())
+}
+fn draft_args_with_title(row: &BatchGenerateRow, title: &str) -> Result<Value, String> {
     let width = row.width_mm.unwrap_or(420.0);
     let height = row.height_mm.unwrap_or(297.0);
     if title.is_empty() || !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
@@ -355,10 +390,14 @@ async fn generate_single_row(
     manager: &McpSessionManager,
     project_root: &Path,
     row: &BatchGenerateRow,
-    grid: Option<(crate::core::tdraw::Grid, Vec<BTreeMap<String, Value>>)>,
+    grid: Option<GridRecords>,
+    combined_stem: Option<&str>,
 ) -> Result<(Option<String>, Option<String>), String> {
     if row.output_format == "tracedraw" {
-        let args = draft_args(row)?;
+        let args = match combined_stem {
+            Some(name) => draft_args_with_title(row, name)?,
+            None => draft_args(row)?,
+        };
         if row.layout.as_deref() == Some("archive") && row.template_path.is_none() {
             return Err("缺少 TraceDraw 母版".into());
         }
@@ -368,8 +407,14 @@ async fn generate_single_row(
             if !target.canonicalize().map_err(|e| e.to_string())?.starts_with(project_root.canonicalize().map_err(|e| e.to_string())?) {
                 return Err("模板输出目录超出项目范围".into());
             }
-            let mut stem = sanitize_file_stem(&row.output_name, "tdraw");
-            if grid.is_some() {stem.push_str("_拼版");}
+            let stem = match combined_stem {
+                Some(name) => name.to_owned(),
+                None => {
+                    let mut legacy = sanitize_file_stem(&row.output_name, "tdraw");
+                    if grid.is_some() { legacy.push_str("_拼版"); }
+                    legacy
+                }
+            };
             let out = unique_output_path(&target, &stem, "tdraw");
             Ok((stem, out))
         };
@@ -575,12 +620,12 @@ mod tests {
         for layout in ["text","material","poster"] {
             row.layout = Some(layout.into());
             row.output_name = format!("FileLane 联调 {layout}");
-            generate_single_row(&manager, root, &row, None).await.unwrap();
+            generate_single_row(&manager, root, &row, None, None).await.unwrap();
         }
         row.template_path = Some(template.clone());
         row.output_name = "FileLane 母版副本".into();
         row.group_name = Some("TPL_POSTER_FileLane".into());
-        let (output, _) = generate_single_row(&manager, root, &row, None).await.unwrap();
+        let (output, _) = generate_single_row(&manager, root, &row, None, None).await.unwrap();
         assert!(Path::new(&output.unwrap()).exists());
     }
 
@@ -600,7 +645,7 @@ mod tests {
         let records = ["春季设计展","夏季音乐节","秋季摄影展","冬季艺术节"].map(|title|
             BTreeMap::from([("主标题".into(),json!(title))])).to_vec();
         let grid = crate::core::tdraw::Grid { columns: 2, gap_x: 8., gap_y: 8., margin: 10. };
-        generate_single_row(&manager, root, &row, Some((grid, records))).await.unwrap();
+        generate_single_row(&manager, root, &row, Some((grid, records)), None).await.unwrap();
     }
 
     #[tokio::test]
@@ -615,13 +660,13 @@ mod tests {
             values: BTreeMap::from([("主标题".into(),json!("春季展览"))]),
             ..Default::default()
         };
-        let (output, _) = generate_single_row(&manager, dir.path(), &row, None).await.unwrap();
+        let (output, _) = generate_single_row(&manager, dir.path(), &row, None, None).await.unwrap();
         let slots = crate::core::tdraw::scan(Path::new(output.as_ref().unwrap())).unwrap();
         assert!(slots.iter().any(|s| s.key == "主标题" && s.default_value == "春季展览"));
         row.template_path = output.clone();
         row.group_name = Some("TPL_POSTER_FileLane".into());
         row.values.insert("主标题".into(), json!("秋季展览"));
-        let (copy, _) = generate_single_row(&manager, dir.path(), &row, None).await.unwrap();
+        let (copy, _) = generate_single_row(&manager, dir.path(), &row, None, None).await.unwrap();
         assert_ne!(copy, output);
         let proof = preview_layout(BatchGenerateRequest {
             rows: vec![row], ..Default::default()
@@ -729,6 +774,7 @@ mod tests {
         let req = BatchGenerateRequest {
             project_root: dir.path().to_string_lossy().to_string(),
             standalone_output_dir: None,
+            batch_file_name: None,
             create_dirs: vec!["01_资料".into(), "02_平面设计文件".into()],
             grid: None,
             rows: vec![

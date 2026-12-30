@@ -1,0 +1,93 @@
+/* Batch workspace uses FileLane chrome, existing Splitter and a fixed footer. */
+.sc-studio-body{display:flex;flex:1 1 0;min-height:0;min-width:0;flex-direction:column;overflow:hidden}
+.sc-studio-pane{display:flex;flex:1 1 0;min-height:0;min-width:0;overflow:hidden}
+.sc-studio-pane[hidden]{display:none}
+.sc-mode-tabs{display:flex;gap:4px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--fl-border);background:var(--fl-surface);flex:none}
+.sc-mode-tabs button{display:inline-flex;gap:7px;align-items:center;min-height:32px;font:inherit;padding:6px 12px;border:1px solid transparent;border-radius:6px;background:none;color:var(--fl-text)}
+.sc-mode-tabs button[aria-pressed=true]{font-weight:600;color:var(--fl-accent);border-color:var(--fl-border);background:color-mix(in srgb,var(--fl-accent) 8%,var(--fl-surface))}
+.sc-mode-tabs button:focus-visible{outline:2px solid var(--fl-accent);outline-offset:1px}
+.fl-sc-root.sc-batch-root{container:sc-batch-workspace / inline-size}
+.sc-batch-workbench{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden;--fl-size-left:220px;--fl-size-right:36%}
+.sc-batch-workbench>section:first-child,.sc-batch-workbench>aside:first-child{width:var(--fl-size-left);flex:0 0 var(--fl-size-left);max-width:38%;min-width:0}
+.sc-batch-workbench.is-library-collapsed>section:first-child,.sc-batch-workbench.is-library-collapsed>aside:first-child{width:42px;flex-basis:42px}
+.sc-batch-workbench>.sc-live-preview{width:var(--fl-size-right);flex:0 0 var(--fl-size-right);max-width:42%;min-width:0;border-inline-start:1px solid var(--fl-border)}
+.sc-batch-workbench>.fl-split-handle{flex:0 0 5px}
+.sc-batch-data{min-width:0;min-height:0;flex:1 1 0;display:flex;flex-direction:column;border-inline-start:1px solid var(--fl-border);background:var(--fl-surface);overflow:hidden}
+.sc-batch-data-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:11px 12px;border-bottom:1px solid var(--fl-border)}
+.sc-batch-data-head>div:first-child{min-width:0}
+.sc-batch-data h3,.sc-batch-data h4{display:flex;align-items:center;gap:7px;margin:0;font-size:14px;line-height:1.6}
+.sc-batch-data-head small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-top:2px}
+.sc-batch-import-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.sc-batch-data-body{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden}
+.sc-batch-common{padding:9px 12px 8px;flex:none;max-height:42%;overflow:auto;scrollbar-width:thin}
+.sc-batch-fields-head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:5px}
+.sc-batch-fields-head h4{font-size:13px}
+.sc-batch-common-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px 12px}
+.sc-batch-common-field{min-width:0;display:flex;flex-direction:column;gap:4px}
+.sc-batch-field-label{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px}
+.fl-sc-root .sc-batch-field-label button{padding:2px 5px;min-height:25px;font-size:12px;background:transparent}
+.sc-batch-common-field small{font-size:11px;line-height:1.2}
+.sc-batch-field-controls{margin-top:6px}
+.sc-batch-field-controls>div{display:flex;gap:5px;flex-wrap:wrap}
+.sc-batch-field-controls summary{min-height:26px}
+.sc-batch-switch-msg{padding:5px 12px 0}
+.sc-batch-empty{display:grid;flex:1;align-content:center;justify-items:center;gap:10px;padding:18px;text-align:center;color:var(--fl-muted)}
+.sc-batch-empty strong{font-size:16px;color:var(--fl-text)}
+.sc-batch-empty span{max-width:240px}
+.sc-batch-footer{flex:none;padding:8px 12px;border-top:1px solid var(--fl-border);background:var(--fl-surface)}
+.sc-batch-output{display:flex;gap:10px;align-items:flex-end;min-width:0}
+.sc-batch-filename,.sc-batch-target{display:flex;flex-direction:column;gap:4px;min-width:0}
+.sc-batch-filename{flex:1}
+.sc-batch-filename>span{font-size:12px;font-weight:600}
+.sc-batch-filename>div{display:flex;align-items:center;gap:5px}
+.sc-batch-filename>div small{flex:none}
+.sc-batch-target{flex:1 1 190px}
+.sc-batch-target>div[role=group]{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px}
+.sc-batch-target label{display:flex;align-items:center;gap:3px}
+.sc-batch-target button{justify-content:flex-start}
+.sc-batch-target button span,.sc-batch-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sc-batch-path{padding:7px;border:1px solid var(--fl-border);border-radius:5px}
+.sc-batch-status{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;min-height:24px;margin-top:6px;font-size:12px;color:var(--fl-muted)}
+.sc-batch-status [role=alert],.sc-batch-import-modal [role=alert]{color:var(--fl-danger,var(--fl-text))}
+.sc-batch-result{display:flex;align-items:center;gap:5px;flex:1 1 270px;min-width:0}
+.sc-batch-result>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc-batch-result>button{flex:none;min-height:26px;font-size:12px}
+.sc-batch-import-modal{font:inherit;color:var(--fl-text);background:var(--fl-surface);border:1px solid var(--fl-border);border-radius:10px;width:min(640px,calc(100vw - 30px));max-height:calc(100vh - 40px);padding:16px;overflow:auto;box-shadow:0 12px 45px #0004}
+.sc-batch-import-modal::backdrop{background:#0007}
+.sc-batch-modal-head,.sc-batch-modal-footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sc-batch-modal-footer{justify-content:flex-end;padding-top:10px}
+.sc-batch-import-modal textarea{margin:8px 0}
+.sc-batch-import-modal p{margin:8px 0;line-height:1.5}
+.sc-batch-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;padding:8px;background:var(--fl-bg);border:1px solid var(--fl-border);border-radius:6px;max-height:200px;overflow:auto}
+.sc-batch-map>strong{grid-column:1/-1}
+@container sc-batch-workspace (max-width:1350px){
+  /* User's drag width remains stored; presentation clamps only while space is tight. */
+  .sc-batch-workbench>section:first-child,.sc-batch-workbench>aside:first-child{width:min(var(--fl-size-left),19%);max-width:19%;flex-basis:min(var(--fl-size-left),19%)}
+  .sc-batch-workbench>.sc-live-preview{width:min(var(--fl-size-right),31%);max-width:31%;flex-basis:min(var(--fl-size-right),31%)}
+  .sc-batch-data-head{padding-block:7px}
+  .sc-batch-common{max-height:31%;padding-block:5px}
+  .sc-batch-fields-head{margin-bottom:3px}
+  .sc-batch-common-grid{grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:6px}
+  .sc-batch-field-controls{margin-top:4px}
+  .sc-batch-field-controls summary{min-height:24px}
+  .sc-batch-root .sc-var-batch{gap:4px;padding:5px 8px}
+  .sc-batch-root .sc-var-batch>select{min-width:108px;flex:1 0 108px}
+  .sc-batch-root .sc-var-batch-value{min-width:110px;flex:1 0 110px}
+  .sc-batch-root .sc-var-batch button{padding-inline:5px;font-size:12px}
+  .sc-batch-root .sc-variable-grid-bar{padding:5px 8px}
+  .sc-batch-root .sc-variable-grid th,.sc-batch-root .sc-variable-grid td{padding-block:3px}
+  .sc-batch-root .sc-var-note{display:none}
+}
+@container sc-batch-workspace (max-width:900px){
+  .sc-batch-workbench{--fl-size-left:190px;--fl-size-right:34%}
+}
+@container sc-batch-workspace (max-width:700px){
+  .sc-batch-workbench{display:grid;grid-template-columns:minmax(124px,28%) minmax(0,1fr);grid-template-rows:minmax(280px,1fr) minmax(260px,.85fr);overflow:auto}
+  .sc-batch-workbench>section:first-child,.sc-batch-workbench>aside:first-child{width:auto;max-width:none;min-height:0}
+  .sc-batch-workbench.is-library-collapsed{grid-template-columns:42px minmax(0,1fr)}
+  .sc-batch-workbench>.fl-split-handle{display:none}
+  .sc-batch-workbench>.sc-live-preview{grid-column:1/-1;width:auto;max-width:none;min-height:230px;border-top:1px solid var(--fl-border)}
+  .sc-batch-output{flex-wrap:wrap;align-items:flex-end;gap:7px}
+  .sc-batch-filename{flex-basis:100%}.sc-batch-target{flex-basis:135px}.sc-batch-common{max-height:45%}
+  .sc-batch-root .sc-batch-status{max-height:85px;overflow:auto}
+}

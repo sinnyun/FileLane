@@ -30,6 +30,7 @@ import {
 } from '../logic/tableModel';
 import type { ScaffoldRow } from '../types';
 import { canImpose, MAX_ROSTER_ROWS } from '../logic/rosterImport';
+import { BatchWorkbench } from './BatchWorkbench';
 import { TemplateVariableGrid } from './TemplateVariableGrid';
 import { switchRowTemplate } from '../logic/templateSwitch';
 import { TemplateListImport } from './TemplateListImport';
@@ -64,7 +65,30 @@ export function ProjectScaffoldToolbarButton({ ctx }: { ctx: Context }) {
   );
 }
 
-export function ProjectScaffoldPanel({ ctx, embedded = false }: { ctx: Context; embedded?: boolean }) {
+export function ProjectScaffoldPanel({ctx,embedded=false}:{ctx:Context;embedded?:boolean}) {
+  const service=ctx.projectScaffold;
+  const open=useSyncExternalStore(cb=>service?.subscribe(cb)??(()=>{}),()=>service?.isOpen()??false,()=>false);
+  const pubArchive=getPublicArchive(ctx);
+  useSyncExternalStore(cb=>pubArchive?.subscribe(cb)??(()=>{}),()=>pubArchive?.getEntries().map(e=>e.id+e.updatedAt).join(',')??'',()=> '');
+  const [mode,setMode]=useState<'batch'|'ordinary'>(()=>pubArchive?.getTemplates().some(isNativeTemplate)?'batch':'ordinary');
+  const [visited,setVisited]=useState(()=>new Set([mode]));
+  const change=(next:'batch'|'ordinary')=>{setMode(next);setVisited(prev=>new Set([...prev,next]));};
+  if(!service||(!embedded&&!open))return null;
+  return <StudioPanel embedded={embedded} ctx={ctx} panelId="project-scaffold" mode="modeless" scope="window" collapsible
+    ariaLabel="模板建项" header={<div className="fl-sc-header"><FolderPlusIcon size={17}/><strong>模板建项</strong><span>物料工作台</span></div>}
+    initialSize={{width:1280,height:760}} minSize={{width:460,height:360}} onClose={()=>service.closePanel()}>
+    <div className="sc-studio-body">
+      <div className="sc-mode-tabs" role="group" aria-label="物料工作模式">
+        <button type="button" aria-pressed={mode==='batch'} onClick={()=>change('batch')}><GridIcon size={16}/>模板批量生产</button>
+        <button type="button" aria-pressed={mode==='ordinary'} onClick={()=>change('ordinary')}><FileTextIcon size={16}/>普通画稿</button>
+      </div>
+      {visited.has('batch')&&<div className="sc-studio-pane" hidden={mode!=='batch'}><BatchWorkbench ctx={ctx} active={mode==='batch'}/></div>}
+      {visited.has('ordinary')&&<div className="sc-studio-pane" hidden={mode!=='ordinary'}><OrdinaryScaffold ctx={ctx} embedded={true}/></div>}
+    </div>
+  </StudioPanel>;
+}
+
+function OrdinaryScaffold({ ctx, embedded = false }: { ctx: Context; embedded?: boolean }) {
   const service = ctx.projectScaffold;
   const pubArchive = getPublicArchive(ctx);
 
@@ -300,10 +324,7 @@ export function ProjectScaffoldPanel({ ctx, embedded = false }: { ctx: Context; 
     const field = Array.from(inputRoot.current?.querySelectorAll<HTMLElement>('[data-sc-slot]') ?? []).find(el => el.dataset.scSlot === key);
     field?.querySelector<HTMLElement>('input, select, textarea')?.focus();
   };
-  return <StudioPanel embedded={embedded} ctx={ctx} panelId="project-scaffold" mode="modeless" scope="window" collapsible
-    ariaLabel="模板建项" header={<div className="fl-sc-header"><FolderPlusIcon size={17}/><strong>模板建项</strong>
-      <span>物料工作台</span></div>} initialSize={{width:1120,height:700}} minSize={{width:460,height:360}} onClose={() => service.closePanel()}>
-    <div className="fl-sc-root">
+  return <div className="fl-sc-root">
       <div className="sc-workbench">
         <section className="sc-rail" aria-label="物料列表">
           <header className="sc-section-head"><h3><LayersIcon size={15}/>物料</h3><span className="sc-count">{rows.length}</span></header>
@@ -386,6 +407,5 @@ export function ProjectScaffoldPanel({ ctx, embedded = false }: { ctx: Context; 
         <button className="primary" disabled={running || !enabled.length} onClick={() => void handleGenerate()}><PlayIcon size={15}/>
           {running ? '生成中…' : '一键批量生成'}</button>
       </footer>
-    </div>
-  </StudioPanel>;
+    </div>;
 }

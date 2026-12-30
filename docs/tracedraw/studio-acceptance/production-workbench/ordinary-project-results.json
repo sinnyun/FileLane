@@ -1,0 +1,194 @@
+{
+  "checks": [
+    {
+      "check": "layout 1440x900",
+      "boxes": {
+        "物料列表": {
+          "x": 0,
+          "y": 215,
+          "width": 237,
+          "height": 612
+        },
+        "版式预览": {
+          "x": 237,
+          "y": 215,
+          "width": 890,
+          "height": 612
+        },
+        "当前物料设置": {
+          "x": 1127,
+          "y": 215,
+          "width": 313,
+          "height": 612
+        }
+      }
+    },
+    {
+      "check": "layout 960x720",
+      "boxes": {
+        "物料列表": {
+          "x": 0,
+          "y": 215,
+          "width": 158,
+          "height": 432
+        },
+        "版式预览": {
+          "x": 158,
+          "y": 215,
+          "width": 582,
+          "height": 432
+        },
+        "当前物料设置": {
+          "x": 740,
+          "y": 215,
+          "width": 220,
+          "height": 432
+        }
+      }
+    },
+    {
+      "check": "layout 760x640",
+      "boxes": {
+        "物料列表": {
+          "x": 0,
+          "y": 215,
+          "width": 148,
+          "height": 352
+        },
+        "版式预览": {
+          "x": 148,
+          "y": 215,
+          "width": 422,
+          "height": 352
+        },
+        "当前物料设置": {
+          "x": 570,
+          "y": 215,
+          "width": 190,
+          "height": 352
+        }
+      }
+    },
+    {
+      "check": "layout 600x680",
+      "boxes": {
+        "物料列表": {
+          "x": 0,
+          "y": 215,
+          "width": 600,
+          "height": 253
+        },
+        "版式预览": {
+          "x": 0,
+          "y": 468,
+          "width": 600,
+          "height": 330
+        },
+        "当前物料设置": {
+          "x": 0,
+          "y": 798,
+          "width": 600,
+          "height": 284
+        }
+      }
+    },
+    {
+      "check": "CDR and PSD inspector reachable without launching either program"
+    },
+    {
+      "check": "inline layout follows inspector edits and focuses the linked image selector"
+    },
+    {
+      "check": "failed proof is visible and non-destructive"
+    },
+    {
+      "check": "actual PNG single-proof",
+      "width": 1059,
+      "height": 1497,
+      "distinct_downsampled_colors": 213,
+      "synthetic_asset_color_pixels": 2225,
+      "sha256": "18dd278756e3468e5feebe856370655efe1edce37e3b5903ea5e6af9be2ae179"
+    },
+    {
+      "check": "full real page fits 1440px viewport at 100%",
+      "geometry": {
+        "w": 243.75967560120242,
+        "h": 344.578125,
+        "left": 560.2217246993988,
+        "top": 345.40625,
+        "viewportW": 890,
+        "viewportH": 420,
+        "visible": true
+      }
+    },
+    {
+      "check": "full real page fits 760px viewport at 100%",
+      "geometry": {
+        "w": 96.42948396793587,
+        "h": 136.3125,
+        "left": 310.66025801603206,
+        "top": 322.53125,
+        "viewportW": 422,
+        "viewportH": 166,
+        "visible": true
+      }
+    },
+    {
+      "check": "real preview zoom out/in and fit reset"
+    },
+    {
+      "check": "single .tdraw created and project material plan updated only on generation"
+    },
+    {
+      "check": "invalid archive selection blocks dispatch and preserves plan"
+    },
+    {
+      "check": "left selection switches the inspected row without modifying siblings"
+    },
+    {
+      "check": "actual PNG grid-proof",
+      "width": 1490,
+      "height": 1061,
+      "distinct_downsampled_colors": 299,
+      "synthetic_asset_color_pixels": 1961,
+      "sha256": "39a4e1b05216bf1239b06206e1b6f76932988f2d64f075c12cb264163a68861a"
+    },
+    {
+      "check": "archive master scan, imported rows, independent output, grid and plan deduplication",
+      "plans": [
+        "春季海报",
+        "夏季海报",
+        "秋季海报"
+      ]
+    },
+    {
+      "check": "reload: project plan and archived mother survive",
+      "plans": [
+        "春季海报",
+        "夏季海报",
+        "秋季海报"
+      ]
+    },
+    {
+      "check": "no uncaught page errors"
+    },
+    {
+      "check": "real native PSD output and duplicate-name protection (separate backend test)"
+    }
+  ],
+  "bridgeOperations": [
+    "init",
+    "inspect",
+    "save",
+    "proof",
+    "proof",
+    "batch",
+    "inspect",
+    "save",
+    "batch",
+    "proof",
+    "batch",
+    "init"
+  ],
+  "error": null
+}

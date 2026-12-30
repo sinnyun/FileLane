@@ -223,3 +223,134 @@ async fn roster_custom_group_discovers_fields_and_generates_only_its_own_artwork
         assert_eq!(children[4]["kind"]["spans"][0]["text"], "仓储");
     }
 }
+
+#[test]
+fn precise_batch_filename_accepts_unicode_and_rejects_paths_devices_and_oversized_names() {
+    assert_eq!(
+        batch_file_stem("  全体桌卡-第二批  ").unwrap(),
+        "全体桌卡-第二批"
+    );
+    assert_eq!(batch_file_stem("会议2026.01.TDRAW").unwrap(), "会议2026.01");
+    let long = "名".repeat(241);
+    for wrong in [
+        "",
+        " ",
+        ".",
+        "..",
+        ".tdraw",
+        "a..tdraw",
+        "a/子项",
+        r"a\子项",
+        r"F:\out",
+        "file:stream",
+        "COM1",
+        "COM².tdraw",
+        "LPT3.extra",
+        "PRN .tdraw",
+        "NUL",
+        "CONIN$",
+        "no*wild",
+        "hello\tthere",
+        long.as_str(),
+    ] {
+        assert!(batch_file_stem(wrong).is_err(), "accepted {wrong:?}");
+    }
+}
+
+#[tokio::test]
+async fn named_batch_uses_independent_filename_in_standalone_and_project_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = tmp.path().join("母版.tdraw");
+    let original = template().to_string();
+    fs::write(&source, &original).unwrap();
+    let logo = tmp.path().join("logo.png");
+    image::RgbImage::new(2, 3).save(&logo).unwrap();
+    for standalone in [true, false] {
+        let root = tmp.path().join(if standalone { "out" } else { "project" });
+        fs::create_dir(&root).unwrap();
+        let target = if standalone {
+            root.clone()
+        } else {
+            root.join("设计稿").join("排版")
+        };
+        fs::create_dir_all(&target).unwrap();
+        let existing = target.join("整批名单.tdraw");
+        fs::write(&existing, b"old output").unwrap();
+        let make = || {
+            let mut request = req(&root, &source, &logo);
+            request.batch_file_name = Some("整批名单.TDRAW".into());
+            // Explicit batch name wins irrespective of row label, including a missing legacy label.
+            request.rows[0].output_name.clear();
+            if !standalone {
+                request.project_root = root.to_string_lossy().into();
+                request.standalone_output_dir = None;
+                for row in &mut request.rows {
+                    row.target_subdir = "设计稿/排版".into();
+                }
+            }
+            request
+        };
+        let response =
+            execute_batch_generate(&EventBus::new(), &McpSessionManager::default(), make())
+                .await
+                .unwrap();
+        assert_eq!(
+            (response.succeeded, response.failed),
+            (3, 0),
+            "{:?}",
+            response.results
+        );
+        for row in &response.results {
+            assert_eq!(
+                Path::new(row.output_path.as_ref().unwrap()),
+                target.join("整批名单_1.tdraw")
+            );
+        }
+        let data: Value = serde_json::from_reader(flate2::read::GzDecoder::new(
+            File::open(target.join("整批名单_1.tdraw")).unwrap(),
+        ))
+        .unwrap();
+        assert_eq!(data["title"], "整批名单");
+        assert_eq!(data["pages"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            data["pages"][0]["layers"][0]["shapes"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+        let mut invalid = make();
+        invalid.batch_file_name = Some("../outside".into());
+        assert!(
+            execute_batch_generate(&EventBus::new(), &McpSessionManager::default(), invalid)
+                .await
+                .is_err()
+        );
+        assert_eq!(fs::read(&existing).unwrap(), b"old output");
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 2);
+    }
+    assert_eq!(fs::read_to_string(source).unwrap(), original);
+    let absent = tmp.path().join("not-created");
+    let mut malformed = req(&absent, &tmp.path().join("母版.tdraw"), &logo);
+    malformed.standalone_output_dir = None;
+    malformed.project_root = absent.to_string_lossy().into();
+    malformed.create_dirs = vec!["不应创建".into()];
+    malformed.batch_file_name = Some("坏/文件名".into());
+    assert!(
+        execute_batch_generate(
+            &EventBus::new(),
+            &McpSessionManager::default(),
+            malformed.clone()
+        )
+        .await
+        .is_err()
+    );
+    malformed.batch_file_name = Some("有效名称".into());
+    malformed.grid = None;
+    assert!(
+        execute_batch_generate(&EventBus::new(), &McpSessionManager::default(), malformed)
+            .await
+            .is_err()
+    );
+    assert!(!absent.exists());
+}

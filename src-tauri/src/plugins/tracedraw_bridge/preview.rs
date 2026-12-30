@@ -268,6 +268,7 @@ mod tests {
             dir.path(),
             &row,
             None,
+            None,
         )
         .await
         .unwrap();

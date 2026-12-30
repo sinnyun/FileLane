@@ -767,6 +767,8 @@ export interface TraceDrawBatchGenerateRow {
 export interface TraceDrawBatchGenerateRequest {
   /** Explicit existing destination for a headless template grid without a project. */
   standaloneOutputDir?: string;
+  /** Optional explicit filename for one combined grid (.tdraw). */
+  batchFileName?: string;
   grid?: { columns: number; gapX: number; gapY: number; margin: number };
   projectRoot: string;
   createDirs: string[];

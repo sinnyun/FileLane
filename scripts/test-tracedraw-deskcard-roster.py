@@ -136,7 +136,9 @@ def run(page,s,url,n):
         assert digest(MOTHER) == digest(s.mother) == SHA256
     actual_options=lambda path:page.evaluate("p=>window.fixturePickerPath=p",str(path) if path else None)
     page.set_default_timeout(9000)
-    click("工作室"); untouched()
+    click("工作室")
+    if btn("普通画稿").count(): click("普通画稿")
+    untouched()
     click("公共档案模板")
     page.evaluate("p=>window.studioTemplate=p",str(s.mother))
     click("添加 CDR / TraceDraw 模板"); click("保存"); click("添加素材"); click("保存"); click("关闭快捷档案")
@@ -234,6 +236,7 @@ def custom_run(page,s,url):
     field=lambda x:page.get_by_label(x,exact=True)
     click=lambda x:btn(x).click()
     click("工作室")
+    if btn("普通画稿").count(): click("普通画稿")
     assert not s.project.exists() and not page.evaluate("window.studioTestKernel.state.getState().rootPath")
     click("公共档案模板")
     page.evaluate("p=>window.studioTemplate=p",str(master)); click("添加 CDR / TraceDraw 模板"); click("保存")

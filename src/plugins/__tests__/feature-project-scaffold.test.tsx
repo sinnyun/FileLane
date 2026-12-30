@@ -311,6 +311,7 @@ it('uses the selected archive group and fills project values for a pasted TraceD
   kernel.state.setWorkspaceMeta('展会', 'D:/Demo');
   kernel.ctx.projectScaffold!.openPanel();
   render(<ProjectScaffoldPanel ctx={kernel.ctx} />);
+  fireEvent.click(screen.getByRole('button',{name:'普通画稿'}));
   expect(screen.queryByRole('option', { name: '展板' })).toBeNull();
   fireEvent.click(screen.getByText('新增 TraceDraw 草稿'));
   fireEvent.click(screen.getByText('输出设置'));
@@ -329,7 +330,7 @@ it('uses the selected archive group and fills project values for a pasted TraceD
   const invoke = vi.spyOn(kernel.bridge, 'invoke').mockResolvedValue({
     createdDirs: [], succeeded: 2, failed: 0, results: [],
   });
-  fireEvent.click(screen.getByText('一键批量生成'));
+  fireEvent.click(screen.getByRole('button',{name:'一键批量生成'}));
   await screen.findByText(/生成完成/);
   expect(invoke).toHaveBeenCalledWith(IPC_COMMANDS.TRACEDRAW_BATCH_GENERATE, expect.objectContaining({
     grid: { columns: 2, gapX: 5, gapY: 5, margin: 10 },
