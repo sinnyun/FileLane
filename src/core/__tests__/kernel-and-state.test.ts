@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FrontendKernel } from '@core/kernel';
+import { showDevMetrics } from '@core/shell/projectSettings';
 import { AppShell } from '@core/shell';
 import { FALLBACK_WORKSPACE_ID } from '@core/services/workspace.service';
 import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
@@ -33,6 +34,7 @@ describe('FrontendKernel and StateService', () => {
 
   afterEach(() => {
     cleanup();
+    showDevMetrics.reset();
     activeKernel?.dispose();
     activeKernel = null;
   });
@@ -42,6 +44,7 @@ describe('FrontendKernel and StateService', () => {
     activeKernel = kernel;
     await kernel.boot({ loadConfig: false });
 
+    showDevMetrics.change(true);
     render(createElement(AppShell, { kernel }));
 
     // Top bar
@@ -51,7 +54,7 @@ describe('FrontendKernel and StateService', () => {
 
     // Status bar
     expect(screen.getByText('备用列表', { selector: '.fl-status-pill' })).toBeInTheDocument();
-    expect(screen.getByText('项目：0 / 已索引 0')).toBeInTheDocument();
+    expect(screen.getByText('画布项 0 · 已索引 0')).toBeInTheDocument();
     expect(screen.getByText('插件：0/0')).toBeInTheDocument();
 
     // Fallback workspace
