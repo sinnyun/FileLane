@@ -1,22 +1,36 @@
 name: Windows release
+run-name: "${{ (github.event_name == 'push' || inputs.publish) && 'Publish' || 'Build only' }} ${{ github.ref_name }}"
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish GitHub Release'
+        description: 'Publish a formal release (only from an existing matching version tag)'
         type: boolean
-        default: true
+        default: false
 permissions:
   contents: write
 concurrency: windows-release
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate release identity before building
+        env:
+          RELEASE_PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          if ($env:RELEASE_PUBLISH -eq 'true') {
+            python scripts/release/ci_release.py validate --publish
+          } else {
+            python scripts/release/ci_release.py validate
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exclude build directories from Windows Defender
         run: |
           try {
@@ -43,19 +57,23 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
-        run: bun run build:app --bundles nsis
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Missing repository signing secret TAURI_SIGNING_PRIVATE_KEY' }
+          bun run build:app --bundles nsis
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish installer and update manifest
-        if: github.event_name != 'workflow_dispatch' || inputs.publish
+        if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          $tag = "v$version"
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) { throw 'Tag must match tauri.conf.json' }
-          $exe = (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
-          $sig = (Get-Content "$exe.sig" -Raw).Trim()
-          if (!$sig) { throw 'Missing signature' }
-          $name = Split-Path $exe -Leaf
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$name"
-          @{ version=$version; url=$url; signature=$sig } | ConvertTo-Json | Set-Content latest.json -Encoding utf8NoBOM
-          gh release create $tag $exe "$exe.sig" latest.json --target $env:GITHUB_SHA --title "FileLane $version" --generate-notes
+          python scripts/release/ci_release.py publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload build-only artifact (not a published version)
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: FileLane-build-only-${{ github.sha }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+          if-no-files-found: error

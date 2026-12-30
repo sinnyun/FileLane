@@ -1,0 +1,22 @@
+[CmdletBinding()]
+param(
+    [string]$Version,
+    [switch]$Retry,
+    [switch]$Plan,
+    [ValidateRange(1, 1440)][int]$TimeoutMinutes = 90
+)
+$ErrorActionPreference = 'Stop'
+$env:PYTHONIOENCODING = 'utf-8'
+$entry = Join-Path $PSScriptRoot 'scripts\release\release.py'
+$python = Get-Command python -ErrorAction SilentlyContinue
+$launcherArgs = @()
+if (-not $python) {
+    $python = Get-Command py -ErrorAction Stop
+    $launcherArgs = @('-3')
+}
+$scriptArgs = @('--timeout-minutes', [string]$TimeoutMinutes)
+if ($Version) { $scriptArgs += '--version', $Version }
+if ($Retry) { $scriptArgs += '--retry' }
+if ($Plan) { $scriptArgs += '--plan' }
+& $python.Source @launcherArgs -u $entry @scriptArgs
+exit $LASTEXITCODE

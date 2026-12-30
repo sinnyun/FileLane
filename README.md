@@ -178,7 +178,7 @@ FileLane/
 ## CI 与发布
 
 - **架构守卫（[.github/workflows/plugin-guard.yml](.github/workflows/plugin-guard.yml)）**：在 `push` 与 `pull_request` 上运行 `bun run guard:plugins` 与 `bun run typecheck`（`windows-latest`）。
-- **Windows 发布（[.github/workflows/release.yml](.github/workflows/release.yml)）**：推送 `v*` 标签或手动触发 `workflow_dispatch` 时构建带 Tauri 签名的 NSIS 安装包，并发布安装包、`.sig` 与 `latest.json` 至 GitHub Release（手动触发时可关闭 `publish` 仅做构建演练）。普通 main push 不触发 Windows 发布。Tauri 更新签名与 Windows Authenticode 相互独立，发布前同步递增 README、`package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 的 filelane 包和 `src-tauri/tauri.conf.json`。
+- **Windows 发布（[.github/workflows/release.yml](.github/workflows/release.yml)）**：准备发布时双击根目录 `release.bat` 或执行 `.\release.ps1`。统一入口会核对并同步五处版本、原子推送 main 与对应版本 tag，自动跟踪 GitHub 构建并验证签名及正式 Release。普通 main push 只触发架构守卫；Actions 中手动 main 构建默认仅生成 Build only artifact，不发布版本。正式发布必须使用对应版本 tag，详见 [发布与恢复说明](docs/windows-release.md)。Tauri 更新签名与 Windows Authenticode 相互独立。
 
 ## 延伸文档
 
