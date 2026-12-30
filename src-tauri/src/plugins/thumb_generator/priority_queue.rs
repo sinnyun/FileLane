@@ -5,7 +5,7 @@ use std::sync::{Condvar, Mutex};
 
 use crate::shared::domain::{LodLevel, ThumbTaskDescriptor};
 
-type BgDedupKey = (Option<String>, Option<(String, String)>, u64, LodLevel, bool);
+type BgDedupKey = (Option<String>, Option<(String, String)>, u64, LodLevel, Option<String>);
 
 fn bg_dedup_key(task: &ThumbTaskDescriptor, silent: bool) -> BgDedupKey {
     let source = task
@@ -16,7 +16,8 @@ fn bg_dedup_key(task: &ThumbTaskDescriptor, silent: bool) -> BgDedupKey {
         .archive_source
         .as_ref()
         .map(|a| (a.archive_path.clone(), a.entry_path.clone()));
-    (source, archive, task.mtime_ms, task.target_lod, silent)
+    // Only silent prewarm has no result consumer. Visible request IDs each need a reply.
+    (source, archive, task.mtime_ms, task.target_lod, (!silent).then(|| task.id.clone()))
 }
 
 #[derive(Debug, Clone)]
@@ -254,6 +255,18 @@ mod tests {
             mtime_ms: 1,
             target_lod: LodLevel::Lod0,
         }
+    }
+
+    #[test]
+    fn silent_prewarm_deduplicates_but_each_visible_request_gets_its_own_reply() {
+        let q = PriorityThumbQueue::new();
+        let a = make_task("original");
+        let mut b = a.clone(); b.id = "replaced-with-same-mtime".to_string();
+        assert_eq!(q.enqueue_batch_with_context(None, vec![a.clone(), b.clone()], true, None, 1), 1);
+        assert_eq!(q.enqueue_batch(None, vec![a.clone(), a, b]), 2);
+        assert!(q.pop_next().unwrap().silent);
+        assert_eq!(q.pop_next().unwrap().task.id, "original");
+        assert_eq!(q.pop_next().unwrap().task.id, "replaced-with-same-mtime");
     }
 
     #[test]

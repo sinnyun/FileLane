@@ -230,38 +230,9 @@ fn run_dispatcher_loop(
             .project_root
             .clone()
             .or_else(|| project_root.read().ok().and_then(|g| g.clone()));
-        let out_path =
-            cache::resolve_cache_path(&cache_dir, active_project_root.as_deref(), &job.task);
-        let stamp = source_stamp(&job.task);
-        if hit_cache
-            .read()
-            .is_ok_and(|guard| guard.get(&out_path) == Some(&stamp))
-        {
-            if !job.silent {
-                let _ = tx.send(ThumbJobResult {
-                    generation: job.generation,
-                    background: job.background,
-                    item: ThumbReadyItem {
-                        id: job.task.id,
-                        lod_level: job.task.target_lod,
-                        cache_path: out_path.to_string_lossy().to_string(),
-                        asset_url: None,
-                        mtime_ms: Some(stamp.mtime),
-                    cache_version: stamp.version(),
-                    },
-                });
-            }
-            continue;
-        }
-
-        // Silent background prewarm: skip fresh disk cache immediately with zero spawn/IPC,
-        // and offload cache misses to the dedicated 1-thread prewarm worker so foreground
-        // viewport/folder jobs always have the full rayon pool available.
+        // Never do source or cache I/O on the single dispatcher. A slow metadata
+        // open (or a long silent-prewarm queue) must not serialize visible work.
         if job.silent {
-            if stamp.fresh(&out_path) {
-                record_hit(&hit_cache, out_path, stamp);
-                continue;
-            }
             let _ = prewarm_tx.send(job);
             continue;
         }
@@ -427,8 +398,9 @@ fn process_job(
     }
     let out_path = cache::resolve_cache_path(cache_dir, project_root, &job.task);
     let stamp = source_stamp(&job.task);
-    if stamp.fresh(&out_path) {
-        record_hit(hit_cache, out_path.clone(), stamp);
+    let memory_hit = hit_cache.read().is_ok_and(|hits| hits.get(&out_path) == Some(&stamp));
+    if memory_hit || stamp.fresh(&out_path) {
+        if !memory_hit { record_hit(hit_cache, out_path.clone(), stamp); }
         if !job.silent {
             let _ = tx.send(ThumbJobResult {
                 generation: job.generation,
@@ -534,7 +506,7 @@ fn process_job(
             cache_path: out_path.to_string_lossy().to_string(),
             asset_url: None,
             mtime_ms: Some(stamp.mtime),
-                    cache_version: stamp.version(),
+            cache_version: stamp.version(),
         },
     });
     true
@@ -568,8 +540,16 @@ fn run_emitter_loop(
     let mut last_flush = Instant::now();
 
     loop {
-        let timeout = BATCH_FLUSH_INTERVAL.saturating_sub(last_flush.elapsed());
-        match rx.recv_timeout(timeout) {
+        // An empty batch has no deadline: block until a result/disconnect.
+        // Polling an already expired deadline here used to spin an entire CPU core.
+        let next = if buffer.is_empty() {
+            let item = rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected);
+            last_flush = Instant::now();
+            item
+        } else {
+            rx.recv_timeout(BATCH_FLUSH_INTERVAL.saturating_sub(last_flush.elapsed()))
+        };
+        match next {
             Ok(result) => {
                 if !result.background && queue.is_stale(result.generation) {
                     continue;

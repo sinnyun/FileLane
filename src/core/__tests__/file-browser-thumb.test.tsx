@@ -36,7 +36,7 @@ it('reuses the last working candidate until it fails or the file changes', () =>
   expect(src()).toBe('/missing.jpg');
 });
 
-it('skips a second backend request after a generated thumbnail loads', () => {
+it('skips a second backend request after a generated thumbnail loads', async () => {
   const kernel = new FrontendKernel();
   vi.spyOn(kernel.bridge, 'toAssetUrl').mockImplementation((path) => path);
   const invoke = vi.spyOn(kernel.bridge, 'invoke').mockResolvedValue(undefined);
@@ -48,6 +48,7 @@ it('skips a second backend request after a generated thumbnail loads', () => {
     />
   );
   const first = render(thumb);
+  await act(async () => {});
   const { items } = invoke.mock.calls[0]![1] as { items: { id: string }[] };
   fireEventBatch(kernel, items[0]!.id);
   fireEvent.load(first.container.querySelector('img')!);
@@ -66,7 +67,7 @@ function fireEventBatch(kernel: FrontendKernel, id: string) {
   });
 }
 
-it('same-path OS edit with unchanged size/mtime refreshes only that file and rejects late results', () => {
+it('same-path OS edit with unchanged size/mtime refreshes only that file and rejects late results', async () => {
   const kernel = new FrontendKernel();
   const reqs: Array<{ id: string; sourcePath: string | null }> = [];
   kernel.bridge.setMockHandler(IPC_COMMANDS.THUMB_REQUEST_BATCH, req => {
@@ -77,6 +78,7 @@ it('same-path OS edit with unchanged size/mtime refreshes only that file and rej
   const b = {...a, path:'D:/files/other.png'};
   const card = (x: typeof a) => <FileBrowserThumb ctx={kernel.ctx} bridge={kernel.bridge} item={x}/>;
   const view = render(<>{card(a)}{card(b)}</>);
+  await act(async () => {});
   const first = reqs.find(q => q.sourcePath === a.path)!;
   const second = reqs.find(q => q.sourcePath === b.path)!;
   const ready = (id:string, cacheVersion:string) => act(() => {
@@ -90,6 +92,7 @@ it('same-path OS edit with unchanged size/mtime refreshes only that file and rej
   act(() => kernel.ctx.emit('fs:items-changed',{
     rootPath:'D:/files',rescanRequired:false,changes:[{kind:'modified',path:'d:/FILES/live.png',entry:null}],
   }));
+  await act(async () => {});
   expect(reqs).toHaveLength(3);
   expect(reqs[2]!.sourcePath).toBe(a.path);
   ready(first.id,'obsolete');
@@ -97,5 +100,37 @@ it('same-path OS edit with unchanged size/mtime refreshes only that file and rej
   expect([...view.container.querySelectorAll('img')].map(img=>img.getAttribute('src')))
     .toEqual(['/cache/preview.png?v=replacement','/cache/preview.png?v=other']);
   view.unmount();
+  kernel.dispose();
+});
+
+it('delivers 160 visible files and a duplicate in two native calls, not one request or listener per card', async () => {
+  const kernel = new FrontendKernel();
+  const calls: Array<Array<{id: string; sourcePath: string | null}>> = [];
+  kernel.bridge.setMockHandler(IPC_COMMANDS.THUMB_REQUEST_BATCH, req => {
+    calls.push(req.items);
+    return {queued: req.items.length};
+  });
+  const shapes = Array.from({length: 161}, (_, i) => ({
+    ...item, path: '/fixtures/' + (i % 160) + '.jpg', cachedThumbUrls: [],
+  }));
+  const on = vi.spyOn(kernel.ctx, 'on');
+  const view = render(<>{shapes.map((x, i) => <FileBrowserThumb key={i} ctx={kernel.ctx} bridge={kernel.bridge} item={x}/>)}</>);
+  await act(async () => {});
+  expect(calls.map(a => a.length)).toEqual([128, 32]);
+  expect(on.mock.calls.filter(([name]) => name === 'thumb:batch-ready')).toHaveLength(1);
+  act(() => kernel.ctx.emit('thumb:batch-ready', {generation: 1, items: calls.flat().map(x => ({
+    id:x.id, lodLevel:'lod1' as const, cachePath:'/cache/' + x.id, assetUrl:null,
+  }))}));
+  expect(view.container.querySelectorAll('img')).toHaveLength(161);
+  view.unmount(); kernel.dispose();
+});
+
+it('unmounted cards do not submit their pending native work', async () => {
+  const kernel = new FrontendKernel();
+  const invoke = vi.spyOn(kernel.bridge, 'invoke');
+  const view = render(<FileBrowserThumb ctx={kernel.ctx} bridge={kernel.bridge} item={{...item, path:'/fixtures/gone.jpg', cachedThumbUrls:[]}}/>);
+  view.unmount();
+  await act(async () => {});
+  expect(invoke.mock.calls.filter(([name]) => name === IPC_COMMANDS.THUMB_REQUEST_BATCH)).toHaveLength(0);
   kernel.dispose();
 });

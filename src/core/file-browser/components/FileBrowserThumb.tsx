@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Context } from 'cordis';
-import { IPC_COMMANDS } from '@shared/protocol';
+import { observeVisibleThumb, requestVisibleThumb } from '../logic/visibleThumbBatch';
 import type { BridgeService } from '../../services/bridge.service';
 import { FileThumbFallback } from './FileThumbFallback';
 import { FolderThumb } from './FolderThumb';
@@ -153,7 +153,13 @@ function LazyThumb({ cacheKey, ctx, bridge, item, className }: ResolvedProps) {
   const blob = item?.blob;
   const mtimeMs = item?.mtimeMs ?? 0;
 
+  // Cordis exposes a fresh proxy per getter; key the effect by its stable transport instead.
+  const transport = bridge?.directoryWatchSession ?? bridge;
+  const currentBridge = useRef(bridge);
+  currentBridge.current = bridge;
+
   useEffect(() => {
+    const bridge = currentBridge.current;
     if (unavailable) return;
     if (!THUMB_CATEGORIES.has(category)) {
       return;
@@ -177,61 +183,16 @@ function LazyThumb({ cacheKey, ctx, bridge, item, className }: ResolvedProps) {
       if (!sourcePath) {
         return;
       }
-      const id = `fb-${crypto.randomUUID()}`;
-      const dispose = ctx.on('thumb:batch-ready', ({ items }) => {
-        const ready = items.find((entry) => entry.id === id && entry.lodLevel === 'lod1');
-        if (ready) {
-          const version = ready.cacheVersion ?? ready.mtimeMs ?? mtimeMs;
-          setSrc(
-            ready.cachePath
-              ? bridge.toAssetUrl(ready.cachePath, version || undefined)
-              : (ready.assetUrl ?? ''),
-          );
-          dispose();
-        }
+      cleanup = requestVisibleThumb(ctx, bridge, cacheKey, sourcePath, mtimeMs, ready => {
+        const version = ready.cacheVersion ?? ready.mtimeMs ?? mtimeMs;
+        setSrc(ready.cachePath ? bridge.toAssetUrl(ready.cachePath, version || undefined) : ready.assetUrl ?? '');
       });
-      cleanup = () => {
-        dispose();
-      };
-      void bridge
-        .invoke(IPC_COMMANDS.THUMB_REQUEST_BATCH, {
-          items: [
-            {
-              id,
-              sourcePath,
-              archiveSource: null,
-              mtimeMs,
-              targetLod: 'lod1',
-            },
-          ],
-        })
-        .catch(() => dispose());
     };
 
-    if (typeof IntersectionObserver === 'undefined') {
-      load();
-      return () => cleanup();
-    }
-
-    const node = ref.current;
-    if (!node) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          observer.disconnect();
-          load();
-        }
-      },
-      { rootMargin: '200px' },
-    );
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      cleanup();
-    };
-  }, [ctx, bridge, unavailable, category, blob, path, mtimeMs]);
+    if (!ref.current) return;
+    const unobserve = observeVisibleThumb(ref.current, load);
+    return () => { unobserve(); cleanup(); };
+  }, [ctx, transport, unavailable, category, blob, path, mtimeMs, cacheKey]);
 
   return (
     <div className={className ? `fl-fb-thumb ${className}` : 'fl-fb-thumb'} ref={ref}>
