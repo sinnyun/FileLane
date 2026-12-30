@@ -615,6 +615,7 @@ pub fn execute_pack_or_append(root: &Path, name: &str, opts: PackOptions<'_>) ->
         if !removed_set.is_empty() {
             data["removedPaths"] = json!(removed_set.into_iter().collect::<Vec<_>>());
         }
+        super::catalog::stamp_verified(&mut data, &actual_in_archive)?;
         store_catalog(root, &data)?;
 
         let mut counts = WorkflowCounts {
@@ -1077,6 +1078,28 @@ fn execute_reclaim_inner(
 /// Checkout single file, folder prefix, or all active files (`restore`) into `root`,
 /// ALWAYS using same-drive staging + full conflict preflight BEFORE writing a single file,
 /// and preserving original `mtimeMs`.
+fn check_checkout_staging(stage: &Path, records: &BTreeMap<String, Value>, removed: &HashSet<String>) -> Result<()> {
+    let mut pending = vec![stage.to_owned()];
+    let mut seen = HashSet::new();
+    while let Some(dir) = pending.pop() {
+        for e in fs::read_dir(&dir)? {
+            let e = e?;
+            let path = e.path();
+            let kind = e.file_type()?;
+            if kind.is_symlink() { return Err("暂存目录中出现非普通成员，未迁入文件".into()); }
+            if kind.is_dir() { pending.push(path); continue; }
+            let rel = path.strip_prefix(stage)?.to_str().ok_or("无效归档路径")?.replace('\\', "/");
+            if removed.contains(&rel) { continue; }
+            if !kind.is_file() || records.get(&rel).and_then(|v| v["size"].as_u64()) != Some(e.metadata()?.len()) {
+                return Err("包内成员不符合文件清单，停止整包检出；未迁入文件".into());
+            }
+            seen.insert(rel);
+        }
+    }
+    if seen.len() != records.len() { return Err("归档缺少清单成员，停止整包检出；未迁入文件".into()); }
+    Ok(())
+}
+
 pub fn execute_checkout(
     root: &Path,
     name: &str,
@@ -1113,6 +1136,7 @@ pub fn execute_checkout(
         if meta["archive"]["mode"] != "archived" {
             return Err("未找到有效的归档清单".into());
         }
+        if !meta["catalogIntegrity"].is_null() { ensure_not_drifted(&meta)?; }
         let (target, artifacts) = volumes(root, name)?;
         if mode != "recover" {
             check_volumes(
@@ -1162,6 +1186,11 @@ pub fn execute_checkout(
             }
         }
 
+        if mode == "restore" {
+            // Compare the actual staged tree before touching the worktree. A stale legacy
+            // catalog without any stored totals must not turn "all" into a partial success.
+            check_checkout_staging(stage.path(), &records, &removed_path_set(&meta))?;
+        }
         let available_rels: Vec<String> = if mode == "recover" {
             selected_rels
                 .into_iter()
@@ -1305,6 +1334,7 @@ pub fn execute_discard_local(root: &Path, name: &str, rel: &str) -> Result<Value
 
     let run = (|| -> Result<Value> {
         let meta = read_catalog(root)?;
+        if !meta["catalogIntegrity"].is_null() { ensure_not_drifted(&meta)?; }
         if meta["archive"]["mode"] != "archived" {
             return Err("项目未归档".into());
         }

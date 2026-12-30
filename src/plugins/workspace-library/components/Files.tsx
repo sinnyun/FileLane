@@ -59,6 +59,7 @@ export function Files({
   report,
   back,
   onCheckoutFolder,
+  checkoutBlockReason,
 }: {
   p: Project;
   fileSelection?: { current: (() => string[]) | null };
@@ -69,6 +70,7 @@ export function Files({
   action: (f: Entry, menu: boolean) => void;
   report: (message: string) => void;
   back: () => void;
+  checkoutBlockReason?: string;
   onCheckoutFolder?: (folderRel: string) => void;
 }) {
   const kernel = useContext(Host)!;
@@ -588,7 +590,8 @@ export function Files({
                 <span className="fl-fb-card-sub">
                   <button
                     type="button"
-                    title={`检出整个文件夹「${targetRel}」到工作区`}
+                    disabled={!!checkoutBlockReason}
+                    title={checkoutBlockReason || `检出整个文件夹「${targetRel}」到工作区`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onCheckoutFolder(targetRel);

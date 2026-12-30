@@ -1,9 +1,30 @@
+.fl-am-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fl-am-header > svg {
+  flex-shrink: 0;
+}
+
 .fl-am {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  min-height: 0;
   font-size: 13px;
   color: var(--fg, inherit);
+}
+
+.fl-floating-panel-body > .fl-am {
+  flex: 1 1 0;
+  overflow: auto;
+  padding: 12px 16px;
+  scrollbar-width: thin;
 }
 
 .fl-am-toolbar {

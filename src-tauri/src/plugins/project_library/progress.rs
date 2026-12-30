@@ -440,8 +440,33 @@ pub fn extract_bracket_path(line: &str) -> Option<String> {
     (!inner.is_empty()).then(|| inner.to_owned())
 }
 
+/// Machine-readable stdout must not pass through the lossy, 4 KiB diagnostic
+/// tail. Preserve path bytes/whitespace and reject incomplete or undecodable rows.
+fn read_listing_stdout(stream: impl Read) -> std::io::Result<Vec<String>> {
+    use std::io::{BufRead, Error, ErrorKind};
+    // More than enough for the maximum extended Windows path in UTF-8.
+    const MAX_ROW: u64 = 256 * 1024;
+    let mut reader = BufReader::new(stream);
+    let mut rows = Vec::new();
+    loop {
+        let mut row = String::new();
+        let len = reader.by_ref().take(MAX_ROW + 1).read_line(&mut row)?;
+        if len == 0 {
+            return Ok(rows);
+        }
+        if len as u64 > MAX_ROW || !row.ends_with('\n') {
+            return Err(Error::new(ErrorKind::InvalidData, "归档清单记录过长或输出被截断"));
+        }
+        row.pop();
+        if row.ends_with('\r') {
+            row.pop();
+        }
+        rows.push(row);
+    }
+}
+
 // Drain both pipes even for long-running operations. zpaq writes progress using CR.
-fn drain_stream(stream: impl Read, capture_lines: bool, update_ui: bool) -> Vec<String> {
+fn drain_stream(stream: impl Read, update_ui: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = Vec::new();
     let mut flush_line = |buf: &mut Vec<u8>| {
@@ -456,14 +481,10 @@ fn drain_stream(stream: impl Read, capture_lines: bool, update_ui: bool) -> Vec<
         if update_ui && text.contains('%') {
             update_step_progress(parse_percent(&text), text.clone());
         }
-        if capture_lines {
-            lines.push(text);
-        } else {
-            if lines.len() >= 40 {
-                lines.remove(0);
-            }
-            lines.push(text);
+        if lines.len() >= 40 {
+            lines.remove(0);
         }
+        lines.push(text);
     };
     for byte in BufReader::new(stream).bytes().map_while(Result::ok) {
         if matches!(byte, b'\n' | b'\r') {
@@ -493,10 +514,16 @@ pub fn run_captured(
     }
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let stderr = child.stderr.take().unwrap();
-    let thread = std::thread::spawn(move || drain_stream(stderr, false, update_ui));
-    let stdout_lines = drain_stream(child.stdout.take().unwrap(), capture_all_stdout, update_ui);
+    let thread = std::thread::spawn(move || drain_stream(stderr, update_ui));
+    let stdout = child.stdout.take().unwrap();
+    let stdout_lines = if capture_all_stdout {
+        read_listing_stdout(stdout)
+    } else {
+        Ok(drain_stream(stdout, update_ui))
+    };
     let status = child.wait()?;
-    let stderr_lines = thread.join().unwrap_or_default();
+    let stderr_lines = thread.join().map_err(|_| "读取归档引擎诊断输出失败")?;
+    let stdout_lines = stdout_lines?;
 
     let mut skipped_lines = Vec::new();
     let mut skipped_paths = Vec::new();
@@ -571,6 +598,18 @@ pub fn run_captured(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listing_stdout_preserves_long_utf8_paths_and_rejects_incomplete_capture() {
+        let path = "目录".repeat(1500);
+        assert_eq!(read_listing_stdout(format!("{path} trailing \r\n").as_bytes()).unwrap(),
+            vec![format!("{path} trailing ")]);
+        for bytes in [&b"truncated"[..], &b"bad\xff\n"[..]] {
+            assert!(read_listing_stdout(bytes).is_err());
+        }
+        let huge = format!("{}\n", "x".repeat(256 * 1024));
+        assert!(read_listing_stdout(huge.as_bytes()).is_err());
+    }
 
     #[test]
     fn detects_zpaq_skipped_and_not_archived_lines() {

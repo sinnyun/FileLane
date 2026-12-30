@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { FrontendKernel } from '@core/kernel';
 import { IPC_COMMANDS, type ManagedAppsSnapshot, type ManagedAppsRequest } from '@shared/protocol';
 import { featureAppManagerPlugin } from '../feature-app-manager';
+import { AppLauncherButton } from '../feature-app-manager/components/AppLauncherButton';
 import { AppManagerPanel } from '../feature-app-manager/components/AppManagerPanel';
 
 const kernels: FrontendKernel[] = [];
@@ -140,6 +141,37 @@ describe('feature-app-manager plugin', () => {
     expect(kernel.ctx.get('apps')).toBeUndefined();
     expect(kernel.ui.getSnapshot().settings.some((s) => s.id === 'app-manager')).toBe(false);
     expect(kernel.ui.getSnapshot().titleActions.some((a) => a.id === 'app-manager')).toBe(false);
+  });
+
+  it('opens the app manager through the shared modeless collapsible floating panel', async () => {
+    const kernel = createKernel(true);
+    kernel.registerPlugin(featureAppManagerPlugin);
+    await kernel.enablePlugin(featureAppManagerPlugin.manifest.id);
+    vi.spyOn(kernel.bridge, 'invoke').mockImplementation(async (cmd) => {
+      if (cmd === IPC_COMMANDS.LIBRARY_TOOLS) return { activeMounts: [] };
+      if (cmd === IPC_COMMANDS.APPS_MANAGE) return makeSnapshot();
+      throw new Error(`Unexpected command: ${String(cmd)}`);
+    });
+
+    render(<AppLauncherButton ctx={kernel.ctx} />);
+    const trigger = screen.getByRole('button', { name: '应用与工具管理' });
+    fireEvent.click(trigger);
+
+    const panel = document.querySelector<HTMLElement>('[data-floating-panel-id="app-manager"]')!;
+    expect(panel).toBeTruthy();
+    expect(panel.closest('[data-floating-panel-mode]')).toHaveAttribute('data-floating-panel-mode', 'modeless');
+    expect(panel.querySelector('[data-floating-panel-collapse]')).toBeTruthy();
+    expect(panel.querySelectorAll('[data-floating-panel-resize]')).toHaveLength(8);
+    expect(panel.querySelector('.fl-floating-panel-body > .fl-am')).toBeTruthy();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(screen.getByText('zpaqfranz')).toBeTruthy());
+
+    fireEvent.click(panel.querySelector('[data-floating-panel-collapse]')!);
+    expect(panel).toHaveAttribute('data-floating-panel-collapsed', 'true');
+    expect(screen.queryByText('zpaqfranz')).toBeNull();
+
+    fireEvent.click(trigger);
+    expect(document.querySelector('[data-floating-panel-id="app-manager"]')).toBeNull();
   });
 
   it('renders consolidated catalog, filters by category/search, imports GitHub URL, saves settings, and pings TraceDraw MCP', async () => {

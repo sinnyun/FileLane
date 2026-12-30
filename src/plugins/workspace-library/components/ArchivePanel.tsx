@@ -261,16 +261,34 @@ export function useArchive(
     }
   }
 
-  function blocked(p: Project, action: ArchiveAction) {
+  function actionBlockReason(p: Project, action: ArchiveAction): string | undefined {
     const mode = modeFor(p);
-    if (['verify', 'mount', 'history', 'unmount', 'save', 'export', 'unlock'].includes(action)) return false;
-    if (p.conflicts?.length || mode === 'replica' || mode === 'auto') return true;
-    return mode === 'primary' && !['pack', 'append', 'reconcile', 'thumb', 'migrateFolio', 'pruneOrphanThumbs'].includes(action);
+    const checkout = ['restore', 'extract', 'extractFolder'].includes(action);
+    if (checkout && mode !== 'local') {
+      const role = mode === 'primary' ? '同步主机' : mode === 'replica' ? '同步只读副本' : '自动同步模式';
+      return role + '不允许直接检出到项目目录，避免同步软件传播工作文件。' +
+        (p.catalogOutOfSync || p.delta?.missing || p.conflicts?.length
+          ? '清单和分卷正常后，可只读挂载或将选定文件另存到库外。'
+          : '可只读挂载，或选中文件后另存到库外目录。');
+    }
+    if (p.catalogIntegrity && !['reconcile', 'verify', 'unmount', 'unlock'].includes(action))
+      return 'FileLane 清单不完整。请先从归档重建清单。';
+    if (p.delta?.missing && !['recover', 'save', 'unmount', 'reconcile'].includes(action))
+      return '归档分卷缺失或不连续。请先确认分卷已同步完整。';
+    if (p.catalogOutOfSync && !['reconcile', 'verify', 'unmount', 'recover', 'unlock'].includes(action))
+      return '归档清单与分卷不一致。请先从归档重建清单。';
+    if (['verify', 'mount', 'history', 'unmount', 'save', 'export', 'unlock'].includes(action)) return;
+    if (p.conflicts?.length) return '发现归档冲突，请先到「库管理 → 归档冲突与同步」核对。';
+    if (mode === 'replica') return '当前为同步只读副本，此操作需在主机上执行。';
+    if (mode === 'auto') return '当前由自动同步管理写入。请先检查库的同步设置。';
+    if (mode === 'primary' && !['pack', 'append', 'reconcile', 'thumb', 'migrateFolio', 'pruneOrphanThumbs'].includes(action))
+      return '同步主机已停用此操作，以免文件变更传播至其他电脑。';
   }
 
   function openConfirm(nextJob: NonNullable<typeof job>) {
-    if (nextJob.items.some(p => blocked(p, nextJob.action))) {
-      reportResult('请在「库管理 → 归档冲突与同步」检查归档冲突及本机模式。');
+    const reason = nextJob.items.map(p => actionBlockReason(p, nextJob.action)).find(Boolean);
+    if (reason) {
+      reportResult(reason);
       return;
     }
     if (['pack', 'append'].includes(nextJob.action) && nextJob.items.some(p => modeFor(p) !== 'local')) {
@@ -819,32 +837,27 @@ export function useArchive(
     items: Project[],
     file?: Entry,
     extraClass?: string,
-  ) => (
-    <button
+  ) => {
+    const reason = items.map(p => actionBlockReason(p, action)).find(Boolean);
+    return <button
       key={action}
       className={extraClass}
-      disabled={
-        running ||
-        store.busy ||
-        !items.length ||
-        items.some(p => blocked(p, action)) ||
-        (items.some((item) => item.delta?.missing) &&
-          !['recover', 'save', 'unmount', 'reconcile'].includes(action)) ||
-        (items.some((item) => item.catalogOutOfSync) &&
-          !['reconcile', 'verify', 'unmount', 'recover', 'unlock'].includes(action))
-      }
+      disabled={running || store.busy || !items.length || !!reason}
+      title={reason}
       onClick={() => openConfirm({ items, action, file })}
     >
       {archiveActionGlyph(action)} {labels[action]}
-    </button>
-  );
+    </button>;
+  };
 
   function panel(p: Project) {
     const delta = p.delta;
     const archive = p.archiveInfo;
     const lockState = projectLockView(archive);
     const bytes = archive?.archiveBytes ?? 0;
-    const original = total(p.files);
+    const original = p.catalogIntegrity ? 0 : total(p.files);
+    const integrity = p.catalogIntegrity;
+    const checkoutReason = actionBlockReason(p, 'restore');
     const activeMount = findMountFor(p);
     const markedCount = p.markedRemove?.length ?? 0;
     const pendingCommitCount =
@@ -872,11 +885,17 @@ export function useArchive(
         )}
         {/* 1. 状态总览与挂载条 */}
         {p.catalogOutOfSync && (
-          <div className="lib-alert-danger">
-            <p>
+          <div className="lib-alert-danger" role="alert">
+            {integrity ? <>
+              <p><b>FileLane 清单不完整</b></p>
+              <p>当前清单：{integrity.actualFileCount} 项（{size(integrity.actualBytes)}）。
+                归档记录：{integrity.expectedFileCount == null ? '数量未知' : integrity.expectedFileCount + ' 项'}
+                {integrity.expectedBytes != null && '（' + size(integrity.expectedBytes) + '）'}。</p>
+              <p>列表只显示可读取的条目，不代表归档内只有这些文件。重建将核验 .zpaq 分卷并更新 FileLane 自己的清单，不需要旧项目清单。</p>
+            </> : <p>
               <b>检测到归档分卷外部变更：</b>
               {p.driftReason || '磁盘 .zpaq 分卷与当前清单不一致，已暂停写入与清理操作以防数据错乱。'}
-            </p>
+            </p>}
             {button('reconcile', [p], undefined, 'primary')}
           </div>
         )}
@@ -955,7 +974,7 @@ export function useArchive(
 
             <div className="lib-inspector-subsection" aria-label="同步与归档状态">
               <h4><RotateCwIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 同步与归档状态</h4>
-            {delta && (pendingCommitCount || syncedCount || delta.missing || delta.removed?.length ? (
+            {!integrity && delta && (pendingCommitCount || syncedCount || delta.missing || delta.removed?.length ? (
               <div className="lib-state-box">
                 {delta.missing && (
                   <p className="lib-warn">
@@ -1008,7 +1027,7 @@ export function useArchive(
                   pendingCommitCount === 0 ? 'primary' : undefined,
                 )}
             </div>
-            {pendingCommitCount === 0 && syncedCount > 0 && (
+            {!integrity && pendingCommitCount === 0 && syncedCount > 0 && (
               <small>
                 当前没有新增或修改的文件，无需提交新版本；{syncedCount} 个未修改副本可直接「释放本地空间」。
               </small>
@@ -1031,6 +1050,7 @@ export function useArchive(
                 {button('restore', [p])}
                 {button('unpack', [p], undefined, 'danger')}
               </div>
+              {checkoutReason && <small>{checkoutReason}</small>}
             </details>
 
             {/* 4. 维护与迁移折叠区 */}
@@ -1610,6 +1630,7 @@ export function useArchive(
 
   return {
     panel,
+    actionBlockReason,
     fromCanvas: (p: Project) =>
       openConfirm({ items: [p], keep: true, action: p.archive ? 'append' : 'pack' }),
     checkoutFolder: (p: Project, folderRel: string) =>

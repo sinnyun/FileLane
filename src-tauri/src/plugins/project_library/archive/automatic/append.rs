@@ -254,6 +254,8 @@ pub(super) fn prepare(
     }
     overlay["groups"] = json!(groups);
     overlay["removedPaths"] = json!(removed);
+    // Verify every active member of the combined archive, not just the changed files.
+    catalog::stamp_verified(&mut overlay, &engine::list_archive_entries(dir, &archive)?)?;
     catalog::store_catalog(dir, &overlay)?;
     outputs.push(Output {
         name: MANIFEST.into(),

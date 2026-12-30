@@ -8,6 +8,9 @@ import {
 import type { AppManagerClientService } from '../types';
 
 export function createAppManagerClientService(ctx: Context): AppManagerClientService {
+  let open = false;
+  const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach((listener) => listener());
   return {
     manage(request: ManagedAppsRequest): Promise<ManagedAppsSnapshot> {
       return ctx.bridge.invoke(IPC_COMMANDS.APPS_MANAGE, request) as Promise<ManagedAppsSnapshot>;
@@ -35,6 +38,27 @@ export function createAppManagerClientService(ctx: Context): AppManagerClientSer
         action: 'unmount',
         path: mountPath,
       });
+    },
+    isOpen: () => open,
+    openPanel: () => {
+      if (open) return;
+      open = true;
+      notify();
+    },
+    closePanel: () => {
+      if (!open) return;
+      open = false;
+      notify();
+    },
+    togglePanel: () => {
+      open = !open;
+      notify();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 }

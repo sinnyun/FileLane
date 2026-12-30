@@ -394,8 +394,8 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
         </div>
         <h3>{p.name}</h3>
         <div className="lib-inspector-metrics">
-          <div><small>文件数量</small><b>{p.files.length} 项</b></div>
-          <div><small>文件总容量</small><b>{size(total(p.files))}</b></div>
+          <div><small>{p.catalogIntegrity ? '当前可见文件' : '文件数量'}</small><b>{p.files.length} 项</b></div>
+          <div><small>{p.catalogIntegrity ? '可见文件容量' : '文件总容量'}</small><b>{size(total(p.files))}</b></div>
         </div>
         <small>{new Date(p.scanned).toLocaleString()} 更新</small>
         <div className="lib-inspector-path">
@@ -446,7 +446,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
         )}
         <button
           disabled={busy}
-          title="重新扫描目录并更新项目库索引与元信息"
+          title="重新扫描目录并更新显示索引；不会重建磁盘上的归档清单"
           onClick={() => void store.update([p], false)}
         >
           <RotateCwIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 增量更新
@@ -537,7 +537,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
           <EyeIcon size={14} aria-hidden="true" className="lib-action-glyph" /> Quick Look 预览
         </button>
         {modes.forProject(p) === 'auto' ? (
-          <button type="button" className="primary" disabled={busy} onClick={() => void editLocal(p, f).catch(fail)}>
+          <button type="button" className="primary" disabled={busy || !!p.catalogIntegrity} onClick={() => void editLocal(p, f).catch(fail)}>
             <PencilIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 本地编辑
           </button>
         ) : f.offline ? (
@@ -596,7 +596,8 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
             <button
               type="button"
               className="danger"
-              disabled={busy}
+              disabled={busy || !!archive.actionBlockReason(p, 'discardLocal')}
+              title={archive.actionBlockReason(p, 'discardLocal')}
               onClick={() => archive.discardLocal(p, f)}
             >
               <UndoIcon size={14} aria-hidden="true" className="lib-action-glyph" /> 放弃本地修改并恢复归档版
@@ -606,7 +607,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
             <button
               type="button"
               className="danger"
-              disabled={busy}
+              disabled={busy || !!p.catalogIntegrity}
               onClick={() => {
                 const currentMarked = p.markedRemove ?? [];
                 const nextMarked = currentMarked.includes(f.relPath)
@@ -696,7 +697,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                       <ArrowLeftIcon size={14} /> 返回项目卡片
                     </button>
                     <small className="lib-file-count">
-                      {p.files.length} 个文件
+                      {p.catalogIntegrity ? '当前可见 ' : ''}{p.files.length} 个文件
                       {p.archive ? (
                         <span className="lib-archive-pill">
                           <ArchiveIcon size={11} /> 已归档
@@ -915,6 +916,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                   save={save}
                   action={preview}
                   report={setStatus}
+                  checkoutBlockReason={archive.actionBlockReason(p, 'extractFolder')}
                   onCheckoutFolder={(folderRel) => archive.checkoutFolder(p, folderRel)}
                   back={() => choose()}
                 />
@@ -1109,7 +1111,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                     return (
                       <>
                         <span className="fl-fb-card-sub">
-                          {item.files.length} 个文件 · {size(total(item.files))}
+                          {item.catalogIntegrity ? '当前可见 ' : ''}{item.files.length} 个文件 · {size(total(item.files))}
                           {item.ai ? ' · AI' : ''}
                           {item.archive
                             ? {

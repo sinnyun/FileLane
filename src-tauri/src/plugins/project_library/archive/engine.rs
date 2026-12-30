@@ -235,42 +235,71 @@ pub struct ListedArchiveEntry {
     pub mtime_ms: u64,
 }
 
-/// Parse `zpaqfranz l <target> -terse -csv "\t"` output into authoritative file entries.
-/// Format: `<YYYY-MM-DD HH:MM:SS>\t<ATTR>\t<SIZE>\t<RATIO>\t<STATUS>\t<REL_PATH>`
-pub fn parse_terse_csv_list(lines: &[String]) -> BTreeMap<String, ListedArchiveEntry> {
-    let mut map = BTreeMap::new();
-    for raw in lines {
-        let cols: Vec<&str> = raw.split('\t').collect();
-        if cols.len() < 6 {
-            continue;
+/// zpaqfranz formats byte counts for humans even in terse CSV mode
+/// (e.g. "1.254.356"). Never salvage a malformed size by dropping punctuation.
+fn parse_list_size(value: &str) -> Option<u64> {
+    let value = value.trim();
+    let sep = value.bytes().find(|c| !c.is_ascii_digit());
+    if let Some(sep) = sep {
+        if !matches!(sep, b'.' | b',') {
+            return None;
         }
-        let status = cols[4].trim();
-        let rel = cols[5..].join("\t").replace('\\', "/");
-        let rel = rel.trim_start_matches("./").to_owned();
-        if rel.is_empty() || rel.ends_with('/') {
-            continue;
+        let mut groups = value.split(char::from(sep));
+        let first = groups.next()?;
+        if !(1..=3).contains(&first.len()) || !first.bytes().all(|c| c.is_ascii_digit())
+            || !groups.all(|g| g.len() == 3 && g.bytes().all(|c| c.is_ascii_digit()))
+        {
+            return None;
         }
-        // Directory rows in zpaqfranz have 'D' in attributes column or '-' status for deleted.
-        let attr = cols[1].trim();
-        if attr.contains('D') || status == "-" {
-            if status == "-" {
-                map.remove(&rel);
-            }
-            continue;
-        }
-        let Ok(size) = cols[2].trim().parse::<u64>() else {
-            continue;
-        };
-        let mtime_ms = parse_zpaq_timestamp_ms(cols[0].trim()).unwrap_or(0);
-        map.insert(
-            rel,
-            ListedArchiveEntry {
-                size,
-                mtime_ms,
-            },
-        );
     }
-    map
+    if value.is_empty() {
+        return None;
+    }
+    value.bytes().filter(|&c| Some(c) != sep).try_fold(0_u64, |v, digit| {
+        v.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
+    })
+}
+
+/// This is the live list (no -all), not a progress log. Any unrecognized record
+/// invalidates the entire snapshot; publishing a partial map loses file metadata.
+pub fn parse_terse_csv_list(lines: &[String]) -> Result<BTreeMap<String, ListedArchiveEntry>> {
+    let mut map = BTreeMap::new();
+    for (i, raw) in lines.iter().enumerate() {
+        let bad = |reason: &str| format!("归档清单第 {} 行{reason}，未采用部分清单", i + 1);
+        let mut fields = raw.splitn(6, '\t');
+        let [Some(date), Some(attr), Some(size), Some(ratio), Some(status), Some(path)] =
+            std::array::from_fn(|_| fields.next())
+        else {
+            return Err(bad("字段不完整").into());
+        };
+        if path.is_empty() || path.chars().any(char::is_control)
+            || attr.trim().is_empty() || ratio.trim().is_empty()
+        {
+            return Err(bad("字段无效").into());
+        }
+        let path = path.replace('\\', "/");
+        let rel = path.trim_start_matches("./");
+        let status = status.trim();
+        let size = parse_list_size(size).ok_or_else(|| bad("文件大小不是有效的字节数"))?;
+        if status == "-" {
+            map.remove(rel);
+            continue;
+        }
+        if !matches!(status, "+" | "#") {
+            return Err(bad("条目状态无法识别").into());
+        }
+        if attr.contains('D') || ratio.trim() == "dir" || rel.ends_with('/') {
+            continue;
+        }
+        if rel.is_empty() {
+            return Err(bad("缺少文件路径").into());
+        }
+        let mtime_ms = parse_zpaq_timestamp_ms(date.trim()).ok_or_else(|| bad("文件时间无效"))?;
+        if map.insert(rel.to_owned(), ListedArchiveEntry { size, mtime_ms }).is_some() {
+            return Err(bad("重复列出同一文件").into());
+        }
+    }
+    Ok(map)
 }
 
 fn parse_zpaq_timestamp_ms(s: &str) -> Option<u64> {
@@ -284,12 +313,20 @@ fn parse_zpaq_timestamp_ms(s: &str) -> Option<u64> {
     let hour: u64 = t.next()?.parse().ok()?;
     let min: u64 = t.next()?.parse().ok()?;
     let sec: u64 = t.next()?.parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    if s.len() != 19 || !s.is_ascii() || d.next().is_some() || t.next().is_some()
+        || !(0..=9999).contains(&year) || !(1..=12).contains(&month)
+        || hour > 23 || min > 59 || sec > 59
+    {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if day == 0 || day > days_in_month[(month - 1) as usize] {
         return None;
     }
     let days = days_from_civil(year, month, day);
     if days < 0 {
-        return None;
+        return Some(0); // Existing catalog uses an unsigned Unix timestamp.
     }
     let secs = (days as u64) * 86_400 + hour * 3600 + min * 60 + sec;
     Some(secs * 1000)
@@ -314,7 +351,7 @@ pub fn list_archive_entries(root: &Path, target: &Path) -> Result<BTreeMap<Strin
         .arg("-csv")
         .arg(r"\t");
     let out = run_captured(&mut cmd, false, true)?;
-    Ok(parse_terse_csv_list(&out.stdout_lines))
+    parse_terse_csv_list(&out.stdout_lines)
 }
 
 /// Format a relative path safely as a CLI argument for `zpaqfranz backup/a`.
@@ -542,12 +579,48 @@ mod tests {
             "2026-12-27 12:25:45\tD....\t0\t0%\t+\tsub dir".to_owned(),
             "2026-12-27 12:25:45\tA....\t10\t100%\t-\tdeleted.txt".to_owned(),
         ];
-        let map = parse_terse_csv_list(&lines);
+        let map = parse_terse_csv_list(&lines).unwrap();
         assert_eq!(map.len(), 2);
         assert_eq!(map["-top.txt"].size, 5);
         assert_eq!(map["sub dir/中文 文件.psd"].size, 128);
         assert!(!map.contains_key("deleted.txt"));
         assert!(!map.contains_key("sub dir"));
+    }
+
+    #[test]
+    fn legacy_chunk_listing_preserves_large_updated_unicode_files_and_tombstones() {
+        // zpaqfranz 65.23t real terse CSV uses dots in sizes and # for updated files.
+        let row = |size: &str, status: &str, path: &str| {
+            format!("2026-12-27 12:25:45\tA....\t{size}\t100%\t{status}\t{path}")
+        };
+        let mut rows = vec![
+            row("70", "+", "tiny.txt"),
+            row("1.000", "+", "0/临界.bin"),
+            row("1.254.356", "#", "0/更新 设计稿.psd"),
+            row("25,287,206,773", "+", "large-file"),
+            row("0", "+", "empty"),
+            row("1.024", "+", "gone"),
+        ];
+        rows.push("deleted/inacessible\t.....\t0\tdel\t-\tgone".into());
+        let listing = parse_terse_csv_list(&rows).unwrap();
+        assert_eq!(listing.len(), 5);
+        assert_eq!(listing["0/临界.bin"].size, 1000);
+        assert_eq!(listing["0/更新 设计稿.psd"].size, 1254356);
+        assert_eq!(listing["large-file"].size, 25287206773);
+        assert!(!listing.contains_key("gone"));
+    }
+
+    #[test]
+    fn malformed_or_duplicate_rows_fail_the_whole_catalog() {
+        let valid = "2026-12-27 12:25:45\tA....\t70\t100%\t+\ttiny.txt".to_string();
+        for malformed in ["1.23", "1.000,123", "1e3", "18446744073709551616", "", "1..003"] {
+            let bad = format!("2026-12-27 12:25:45\tA....\t{malformed}\t99%\t+\tbig.psd");
+            assert!(parse_terse_csv_list(&[valid.clone(), bad]).is_err());
+        }
+        for bad in [valid.clone(), "short".into(), valid.replace("\t+\t", "\t?\t"),
+                    valid.replace("12:25:45", "bad time"), format!("{valid}\tbad field")] {
+            assert!(parse_terse_csv_list(&[valid.clone(), bad]).is_err());
+        }
     }
 
     #[test]

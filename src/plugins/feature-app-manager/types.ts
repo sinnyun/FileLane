@@ -6,6 +6,11 @@ export interface AppManagerClientService {
   pingTraceDraw(): Promise<TraceDrawPingResponse>;
   getActiveLibraryMounts(): Promise<string[]>;
   unmountLibraryArchive(mountPath: string): Promise<void>;
+  isOpen(): boolean;
+  openPanel(): void;
+  closePanel(): void;
+  togglePanel(): void;
+  subscribe(listener: () => void): () => void;
 }
 
 declare module 'cordis' {

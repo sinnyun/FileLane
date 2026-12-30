@@ -114,39 +114,29 @@ export function useLibrary(kernel: Context) {
       root: true,
     })) as { projects: string[]; path: string };
     const old = libs.find((l) => l.path.toLowerCase() === root.path.toLowerCase());
-    const projects: Project[] = [];
+    const scans = new Map<string, Scan>();
+    const visited = new Set<string>();
     const ok = await run(root.projects, '扫描', async (n) => {
       const full = join(root.path, n);
-      const existing = old?.projects.find((p) => p.path === full);
-      try {
-        projects.push(merge(full, await read(full), existing, true));
-      } catch (e) {
-        if (existing) projects.push(existing);
-        throw e;
-      }
+      visited.add(full);
+      scans.set(full, await read(full));
     });
-    if (!control.current.cancel && (ok || projects.length))
+    if (!control.current.cancel && (ok || visited.size))
       setLibs((prev) => {
         const latest = prev.find((l) => l.path === root.path);
         const byPath = new Map(latest?.projects.map((item) => [item.path, item]));
-        const discovered = new Set(projects.map((item) => item.path));
-        const missing = (latest?.projects ?? [])
-          .filter((item) => !discovered.has(item.path))
-          .map((item) => ({ ...item, checked: '项目目录不可用' }));
-        const next = {
-          name: name || old?.name || leaf(root.path),
-          path: root.path,
-          projects: projects
-            .map<Project>((item) => ({
-              ...item,
-              ...byPath.get(item.path),
-              checked: item.checked,
-              delta: item.delta,
-              artifacts: item.artifacts,
-              conflicts: item.conflicts,
-            }))
-            .concat(missing),
-        };
+        const projects: Project[] = [];
+        // Merge once against current state: preserve edits made while scanning
+        // without overlaying stale IndexedDB rows/flags on the fresh archive catalog.
+        for (const full of visited) {
+          const existing = byPath.get(full);
+          const scanResult = scans.get(full);
+          if (scanResult) projects.push(merge(full, scanResult, existing, true));
+          else if (existing) projects.push({ ...existing, checked: existing.checked || '读取项目失败，保留上次索引' });
+        }
+        for (const item of latest?.projects ?? [])
+          if (!visited.has(item.path)) projects.push({ ...item, checked: '项目目录不可用' });
+        const next = { name: name || old?.name || leaf(root.path), path: root.path, projects };
         return [...prev.filter((l) => l.path !== root.path), next];
       });
     return root.path;

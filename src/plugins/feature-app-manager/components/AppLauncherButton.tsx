@@ -1,11 +1,17 @@
-import { useState } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import { FloatingPanel } from '@core/floating-panel';
 import { LayoutGridIcon } from '@shared/icons';
+import { createAppManagerClientService } from '../logic/service';
 import { AppManagerPanel } from './AppManagerPanel';
 
 export function AppLauncherButton({ ctx }: { ctx: Context }) {
-  const [open, setOpen] = useState(false);
+  const service = useMemo(() => ctx.apps ?? createAppManagerClientService(ctx), [ctx]);
+  const open = useSyncExternalStore(
+    (listener) => service.subscribe(listener),
+    () => service.isOpen(),
+    () => false,
+  );
   return (
     <>
       <button
@@ -13,7 +19,8 @@ export function AppLauncherButton({ ctx }: { ctx: Context }) {
         title="应用与工具管理"
         aria-label="应用与工具管理"
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        aria-expanded={open}
+        onClick={() => service.togglePanel()}
       >
         <LayoutGridIcon size={16} />
       </button>
@@ -21,18 +28,17 @@ export function AppLauncherButton({ ctx }: { ctx: Context }) {
         <FloatingPanel
           ctx={ctx}
           panelId="app-manager"
-          mode="native-modal"
+          mode="modeless"
           scope="window"
+          collapsible
           ariaLabel="应用与工具管理"
           initialSize={{ width: 940, height: 680 }}
           minSize={{ width: 520, height: 420 }}
-          onClose={() => setOpen(false)}
+          onClose={() => service.closePanel()}
           closeAriaLabel="关闭应用与工具管理"
-          header={<span className="inline-flex items-center gap-2"><LayoutGridIcon size={14} aria-hidden="true" /> 应用与工具管理</span>}
+          header={<div className="fl-am-header"><LayoutGridIcon size={15} aria-hidden="true" /><strong>应用与工具管理</strong></div>}
         >
-          <div style={{ padding: '12px 16px', overflow: 'auto', height: '100%' }}>
-            <AppManagerPanel ctx={ctx} />
-          </div>
+          <AppManagerPanel ctx={ctx} />
         </FloatingPanel>
       )}
     </>

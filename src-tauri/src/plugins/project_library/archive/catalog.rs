@@ -13,6 +13,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[path = "catalog_integrity.rs"]
+mod integrity;
+pub(crate) use integrity::stamp_verified;
+
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -323,6 +327,11 @@ pub fn read_catalog(root: &Path) -> Result<Value> {
         return Err("归档缺少文件名，已保留清单".into());
     }
 
+    // Audit before sanitation: rejected or duplicate rows must not count as a complete catalog.
+    data.as_object_mut().unwrap().remove("catalogIntegrity");
+    if let Some(reason) = integrity::assess(&mut data) {
+        drift_reason = Some(match drift_reason { Some(prior) => format!("{reason} {prior}"), None => reason });
+    }
     if let Some(groups) = data["groups"].as_array_mut() {
         groups.retain(|group| group["files"].is_array());
         for group in groups {
@@ -513,19 +522,29 @@ pub fn migrate_folio_meta(root: &Path) -> Result<Value> {
             }
         }
 
-        // If `.filelane/archive.json` doesn't exist yet and `.folio-meta` has an archive, materialize it.
-        if !fl_dir.join("archive.json").is_file() && raw["archive"]["mode"] == "archived" {
-            let mut archive = raw["archive"].clone();
-            if let Some(name) = archive["archiveFileName"].as_str()
-                && let Ok((_, artifacts)) = volumes(root, name)
-            {
-                archive["volumesDigest"] = json!(compute_volumes_digest(&artifacts));
+        // Never mark an archived migration complete with a partial FileLane inventory.
+        if raw["archive"]["mode"] == "archived" {
+            let target = fl_dir.join("archive.json");
+            let revision = super::tx::catalog_revision(root)?;
+            let mut data: Value = if target.is_file() { serde_json::from_slice(&fs::read(&target)?)? }
+                                 else { json!({"archive": raw["archive"], "groups": raw["groups"],
+                                              "removedPaths":raw["removedPaths"]}) };
+            if data["archive"]["mode"] == "archived" {
+                if data["groups"].is_null() { data["groups"] = raw["groups"].clone(); }
+                if let Some(reason) = integrity::assess(&mut data) { return Err(reason.into()); }
+                let name = data["archive"]["archiveFileName"].as_str().ok_or("归档名缺失")?;
+                let (archive, parts) = volumes(root, name)?;
+                check_volumes(&parts, data["archive"]["volumeCount"].as_u64().unwrap_or(1), name)?;
+                let fingerprint = compute_volumes_digest(&parts);
+                engine::verify(root, &archive)?;
+                stamp_verified(&mut data, &engine::list_archive_entries(root, &archive)?)?;
+                if revision != super::tx::catalog_revision(root)? ||
+                    compute_volumes_digest(&volumes(root, data["archive"]["archiveFileName"].as_str().unwrap())?.1) != fingerprint {
+                    return Err("核验期间归档发生变化，未完成迁移".into());
+                }
+                data["archive"]["volumesDigest"] = json!(fingerprint);
+                store_catalog(root, &data)?;
             }
-            let data = json!({
-                "archive": archive,
-                "groups": raw["groups"].clone(),
-            });
-            store_catalog(root, &data)?;
         }
     }
 
@@ -569,7 +588,9 @@ pub fn reconcile_from_archive(root: &Path, name: &str, current_meta: &Value) -> 
                     .is_some_and(|n| n.to_ascii_lowercase().ends_with("_index.zpaq"))
         })
         .count() as u64;
-    check_volumes(&artifacts, actual_vol_count.max(1).min(expected.max(actual_vol_count)), name)?;
+    check_volumes(&artifacts, expected, name)?;
+    let fingerprint = compute_volumes_digest(&artifacts);
+    let revision = super::tx::catalog_revision(root)?;
 
     engine::verify(root, &target)?;
     let real_entries = engine::list_archive_entries(root, &target)?;
@@ -581,7 +602,8 @@ pub fn reconcile_from_archive(root: &Path, name: &str, current_meta: &Value) -> 
     let mut preserved_hashes = 0usize;
     let mut added_count = 0usize;
     for (rel, entry) in &real_entries {
-        if !safe(rel) || removed_set.contains(rel) {
+        if !safe(rel) { return Err("归档包含不安全或不支持的成员路径，原清单未改动".into()); }
+        if removed_set.contains(rel) {
             continue;
         }
         let mut record = if let Some(prev) = prev_records.get(rel)
@@ -617,6 +639,8 @@ pub fn reconcile_from_archive(root: &Path, name: &str, current_meta: &Value) -> 
         rebuilt.push(record);
     }
 
+    integrity::check_rebuild(current_meta, &rebuilt)?;
+    let active_count = rebuilt.len();
     let bytes = artifacts
         .iter()
         .map(|p| p.metadata().map(|m| m.len()))
@@ -635,7 +659,7 @@ pub fn reconcile_from_archive(root: &Path, name: &str, current_meta: &Value) -> 
     archive["volumeCount"] = json!(actual_vol_count.max(1));
     archive["archiveBytes"] = json!(bytes);
     archive["verifiedAt"] = json!(now_ms());
-    archive["volumesDigest"] = json!(compute_volumes_digest(&artifacts));
+    archive["volumesDigest"] = json!(&fingerprint);
     if !archive["versions"].is_number() {
         archive["versions"] = json!(1);
     }
@@ -647,16 +671,21 @@ pub fn reconcile_from_archive(root: &Path, name: &str, current_meta: &Value) -> 
     if !removed_set.is_empty() {
         data["removedPaths"] = json!(removed_set.into_iter().collect::<Vec<_>>());
     }
+    stamp_verified(&mut data, &real_entries)?;
+    if revision != super::tx::catalog_revision(root)? ||
+        compute_volumes_digest(&volumes(root, name)?.1) != fingerprint {
+        return Err("核验期间清单或分卷已变更，未覆写清单".into());
+    }
     store_catalog(root, &data)?;
 
     Ok(json!({
         "message": format!(
             "已从真实归档重建清单：共 {} 个活跃文件（保留校验哈希 {} 个、补充 {} 个），分卷校验通过",
-            real_entries.len(),
+            active_count,
             preserved_hashes,
             added_count
         ),
-        "fileCount": real_entries.len(),
+        "fileCount": active_count,
         "preservedHashes": preserved_hashes,
     }))
 }

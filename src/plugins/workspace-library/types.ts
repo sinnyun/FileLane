@@ -46,6 +46,7 @@ export interface Project extends Layer {
   hasFolioMeta?: boolean;
   folioMigrated?: boolean;
   catalogOutOfSync?: boolean;
+  catalogIntegrity?: CatalogIntegrity;
   driftReason?: string;
   removedPaths?: string[];
   markedRemove?: string[];
@@ -56,6 +57,15 @@ export interface Library {
   name: string;
   projects: Project[];
   web?: boolean;
+}
+
+export interface CatalogIntegrity {
+  status: 'incomplete';
+  expectedFileCount: number | null;
+  actualFileCount: number;
+  expectedBytes: number | null;
+  actualBytes: number;
+  reason: string;
 }
 
 export interface ArchiveInfo {
@@ -202,6 +212,7 @@ interface Manifest extends Layer {
   hasFolioMeta?: boolean;
   folioMigrated?: boolean;
   catalogOutOfSync?: boolean;
+  catalogIntegrity?: CatalogIntegrity;
   driftReason?: string;
   removedPaths?: string[];
 }

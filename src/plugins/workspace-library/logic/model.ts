@@ -117,7 +117,10 @@ export function merge(path: string, { files, meta }: Scan, old?: Project, check 
     files = [...merged.values()];
     if (meta?.archive?.sourceDisposal === 'keep') delta.removed = files.filter((f) => f.offline);
   }
-  const warning = conflicts.length ? '疑似归档冲突 ' + conflicts.length + ' 项' : meta?.catalogOutOfSync
+  const integrity = meta?.catalogIntegrity;
+  const warning = integrity ? 'FileLane 清单不完整：已列 ' + integrity.actualFileCount + ' 项' +
+    (integrity.expectedFileCount != null ? '，归档记录 ' + integrity.expectedFileCount + ' 项' : '') :
+    conflicts.length ? '疑似归档冲突 ' + conflicts.length + ' 项' : meta?.catalogOutOfSync
     ? '归档分卷外部变更，需重建清单'
     : delta?.missing
       ? '归档分卷缺失'
@@ -128,7 +131,9 @@ export function merge(path: string, { files, meta }: Scan, old?: Project, check 
           delta.modified.length +
           (delta.removed?.length ? ' · 删除 ' + delta.removed.length : '')
         : '';
-  if (old && check)
+  // A check does not reindex ordinary disk edits. But an incomplete catalog or its
+  // verified replacement changes which archive rows the UI can safely present.
+  if (old && check && !integrity && !old.catalogIntegrity)
     return {
       ...old,
       conflicts,
@@ -137,6 +142,7 @@ export function merge(path: string, { files, meta }: Scan, old?: Project, check 
       hasFolioMeta: meta?.hasFolioMeta ?? old.hasFolioMeta,
       folioMigrated: meta?.folioMigrated ?? old.folioMigrated,
       catalogOutOfSync: meta?.catalogOutOfSync ?? false,
+      catalogIntegrity: integrity,
       driftReason: meta?.driftReason,
       removedPaths: meta?.removedPaths ?? old.removedPaths,
       checked: warning || changes(old.files, files),
@@ -160,7 +166,7 @@ export function merge(path: string, { files, meta }: Scan, old?: Project, check 
       files = old.files;
   }
   const notes = meta?.annotations;
-  const cover = old?.cover ?? notes?.cover ?? meta?.coverRelPath;
+  const cover = old?.cover || notes?.cover || meta?.coverRelPath;
   const trace = meta?.aiLastTrace;
   const fileTags = Object.fromEntries(
     Object.entries(notes?.fileTags ?? {}).filter(
@@ -204,7 +210,8 @@ export function merge(path: string, { files, meta }: Scan, old?: Project, check 
     delta,
     hasFolioMeta: meta?.hasFolioMeta ?? old?.hasFolioMeta,
     folioMigrated: meta?.folioMigrated ?? old?.folioMigrated,
-    catalogOutOfSync: meta?.catalogOutOfSync ?? false,
+    catalogOutOfSync: !!integrity || (meta?.catalogOutOfSync ?? false),
+    catalogIntegrity: integrity,
     driftReason: meta?.driftReason,
     removedPaths: meta?.removedPaths ?? old?.removedPaths,
     markedRemove: old?.markedRemove?.filter((rel) => files.some((f) => f.relPath === rel)),
