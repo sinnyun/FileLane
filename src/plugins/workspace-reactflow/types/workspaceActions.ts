@@ -69,6 +69,8 @@ export interface WorkspaceActions {
   focusedContainerId: string | null;
   /** A real folder opened in an independent browser overlay, without canvas focus geometry. */
   focusedFolderId?: string | null;
+  /** Whether the current single selection can use the real folder focus overlay. */
+  canFocusFolderBrowser?: (itemId:string)=>boolean;
   canOpenFolderInBrowser?: (itemId:string)=>boolean;
   openFolderInBrowser?: (itemId:string)=>void;
   /** Explicit Space preview of the physical file currently selected inside a folder. */

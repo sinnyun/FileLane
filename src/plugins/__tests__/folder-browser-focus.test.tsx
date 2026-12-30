@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ReactFlowProvider } from '@xyflow/react';
-import { useState, type SetStateAction } from 'react';
+import { useState, type ReactNode, type SetStateAction } from 'react';
 import { FrontendKernel } from '@core/kernel';
 import type { CanvasItem } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -13,6 +13,12 @@ import { createLazyThumbStore } from '../workspace-reactflow/components/workspac
 import { folderBrowserRequest,isFocusedFolderCurrent,type FocusedFolderRequest } from '../workspace-reactflow/logic/folderBrowserFocus';
 import { WorkspaceActionsContext } from '../workspace-reactflow/types/workspaceActions';
 
+// Keep actual FolderNode/BaseCanvasNode behavior while exposing the portal's children in JSDOM.
+vi.mock('@xyflow/react',async(importOriginal)=>{
+  const actual=await importOriginal<typeof import('@xyflow/react')>();
+  return {...actual,NodeToolbar:({children,isVisible,className}:{children:ReactNode;isVisible?:boolean;className?:string})=>
+    isVisible?<div className={className}>{children}</div>:null};
+});
 vi.mock('@core/browser-workspace',()=>({
   FocusedFolderBrowser:({initialPath,onPathChange}:{initialPath:string;onPathChange:(path:string)=>void})=>
     <div data-testid="real-browser-contract" data-initial-path={initialPath}>
@@ -76,6 +82,57 @@ it('the real FolderNode focus action opens once with no camera mutation; group f
   expect(fitView).toHaveBeenLastCalledWith(expect.objectContaining({nodes:[{id:group.id}]}));
   node.unmount();
 });
+it('restores the selected physical FolderNode top toolbar focus action, including internal locked folders and external references',async()=>{
+  const k=await kernelFixture();
+  const internal={...item('项目内资料'),metadata:{locked:true}};
+  const missing={...item('失效目录'),metadata:{diskMissing:true}};
+  k.state.commitGraph({upserts:[internal,missing]});
+  let request:FocusedFolderRequest|null=null;
+  const setRequest=vi.fn((next:SetStateAction<FocusedFolderRequest|null>)=>{
+    request=typeof next==='function'?next(request):next;
+  });
+  const fitView=vi.fn(async()=>true),legacy=vi.fn();
+  const base={ctx:k.ctx,containerRef:{current:document.createElement('div')},childDragCleanupRef:{current:null},
+    lazyThumbStore:createLazyThumbStore(),dropTargetFolderId:null,focusedContainerId:null,handleExpandArchive:vi.fn(),
+    fitView,screenToFlowPosition:(point:{x:number;y:number})=>point,setSelectedEdgeId:vi.fn(),setQuickPeek:vi.fn(),
+    setSideExpandFolderId:vi.fn(),setLightboxItem:vi.fn(),setFocusedContainerId:legacy,setChildDragGhost:vi.fn(),
+    setFocusedFolderBrowser:setRequest};
+  k.state.setSelection([external.id]);
+  const hooks=renderHook(({current,single}:{current:FocusedFolderRequest|null;single:string|null})=>useWorkspaceActions({
+    ...base,focusedFolderBrowser:current,singleSelectedId:single,
+  }),{initialProps:{current:null,single:external.id} as {current:FocusedFolderRequest|null;single:string|null}});
+  function view(folder:CanvasItem,selected=true){return <ReactFlowProvider><WorkspaceActionsContext.Provider value={hooks.result.current.actions}>
+    <FolderNode item={folder} selected={selected}/></WorkspaceActionsContext.Provider></ReactFlowProvider>;}
+  const ui=render(view(external));
+  const toolbarButton=()=>screen.getByTestId('focus-folder-toolbar');
+  expect(toolbarButton().closest('.fl-rf-node-toolbar')).not.toBeNull();
+  expect(toolbarButton()).toHaveAccessibleName('聚焦 '+external.title);
+  expect(screen.queryByTestId('open-folder-in-browser')).toBeNull(); // focus must not depend on browser workspace launcher.
+  const viewport=k.state.getState().viewport;
+  fireEvent.click(toolbarButton());
+  expect(request).toMatchObject({itemId:external.id,path:external.sourcePath});
+  expect(k.state.getState().viewport).toBe(viewport);
+  hooks.rerender({current:request,single:external.id});ui.rerender(view(external));
+  expect(toolbarButton()).toHaveAccessibleName('退出聚焦 '+external.title);
+  fireEvent.click(toolbarButton());expect(request).toBeNull();
+  expect(fitView).not.toHaveBeenCalled();expect(legacy).not.toHaveBeenCalled();
+  hooks.rerender({current:null,single:external.id});ui.rerender(view(external));
+  // Ignore a stale click after the live core selection becomes multiple.
+  const stale=toolbarButton();k.state.setSelection([external.id,internal.id]);fireEvent.click(stale);expect(request).toBeNull();
+  hooks.rerender({current:null,single:null});ui.rerender(view(external));expect(screen.queryByTestId('focus-folder-toolbar')).toBeNull();
+  k.state.setSelection([internal.id]);hooks.rerender({current:null,single:internal.id});ui.rerender(view(internal));
+  expect(toolbarButton()).toBeEnabled();fireEvent.click(toolbarButton());
+  expect(request).toMatchObject({path:internal.sourcePath,itemId:internal.id});
+  expect(k.state.getState().selection).toEqual(new Set([internal.id]));
+  // Virtual, missing, and unselected nodes do not acquire a physical folder toolbar action.
+  for(const folder of [virtual,missing]){
+    k.state.setSelection([folder.id]);hooks.rerender({current:null,single:folder.id});ui.rerender(view(folder));
+    expect(screen.queryByTestId('focus-folder-toolbar')).toBeNull();
+  }
+  k.state.setSelection([internal.id]);hooks.rerender({current:null,single:internal.id});ui.rerender(view(internal,false));
+  expect(screen.queryByTestId('focus-folder-toolbar')).toBeNull();
+});
+
 it('exposes the selected-file-folder toolbar action only for a current single physical folder, preserving project selection',async()=>{
   const k=await kernelFixture();
   const browse=vi.fn(),legacy=vi.fn();

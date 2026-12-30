@@ -413,6 +413,11 @@ export function useWorkspaceActions({
       },
       focusedContainerId,
       focusedFolderId: focusedFolderBrowser?.itemId??null,
+      canFocusFolderBrowser: itemId=>{
+        const live=ctx.canvasState.getState();
+        return Boolean(setFocusedFolderBrowser&&singleSelectedId===itemId&&live.selection.size===1&&
+          live.selection.has(itemId)&&folderBrowserRequest(live.items.get(itemId),ctx.canvasState.getDocumentEpoch()));
+      },
       canOpenFolderInBrowser: itemId=>Boolean(openBrowsePath&&singleSelectedId===itemId&&
         folderBrowserRequest(ctx.canvasState.getState().items.get(itemId),ctx.canvasState.getDocumentEpoch())),
       openFolderInBrowser: itemId=>{

@@ -1,0 +1,71 @@
+[
+  {
+    "check": "internal folder: selected node toolbar contains real visible focus icon/action; opens shared browser with correct path and actual controls",
+    "buttonRect": [
+      565,
+      191,
+      52,
+      22
+    ],
+    "path": "F:\\演示资料\\合成焦点项目\\内部资料"
+  },
+  {
+    "check": "focused browser uses real search, view mode, file rows, and subdirectory navigation",
+    "path": "F:\\演示资料\\合成焦点项目\\内部资料\\内部子目录"
+  },
+  {
+    "check": "close returns to unchanged selected canvas and original geometry"
+  },
+  {
+    "check": "canvas grid/list mode and node lock/unlock preserved; locked physical folder can still focus read-only"
+  },
+  {
+    "check": "external workbench partition: same top action opens its external directory, not project root",
+    "buttonRect": [
+      259.20001220703125,
+      191,
+      52,
+      22
+    ],
+    "path": "F:\\演示资料\\外联父目录\\外联起点"
+  },
+  {
+    "check": "shared floating panel: physical resize and titlebar drag preserve mounted browser; Escape closes; canvas unchanged",
+    "before": {
+      "x": 249,
+      "y": 140,
+      "w": 898,
+      "h": 726,
+      "right": 1147,
+      "bottom": 866
+    },
+    "shrunk": {
+      "x": 249,
+      "y": 140,
+      "w": 763,
+      "h": 601,
+      "right": 1012,
+      "bottom": 741
+    },
+    "moved": {
+      "x": 324,
+      "y": 205,
+      "w": 763,
+      "h": 601,
+      "right": 1087,
+      "bottom": 806
+    }
+  },
+  {
+    "check": "existing workbench ellipsis focus route preserved"
+  },
+  {
+    "check": "other toolbar action reverse-link still opens real main browser workspace"
+  },
+  {
+    "check": "virtual group does not advertise physical folder browser action"
+  },
+  {
+    "check": "separate collapsed-container overlay retains actual group expand action"
+  }
+]

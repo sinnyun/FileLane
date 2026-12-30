@@ -1725,6 +1725,24 @@ export const FolderNode = memo(function FolderNode({
       }
       toolbarActions={
           <>
+            {!folderUnavailable && selected && actions.canFocusFolderBrowser?.(item.id) ? (
+              <button
+                type="button"
+                className="fl-rf-toolbar-btn"
+                data-testid="focus-folder-toolbar"
+                title={isFocused ? '关闭悬浮聚焦浏览器' : '聚焦此文件夹，在悬浮窗口浏览真实目录'}
+                aria-label={isFocused ? `退出聚焦 ${item.title}` : `聚焦 ${item.title}`}
+                aria-pressed={isFocused}
+                onMouseDown={event=>event.stopPropagation()}
+                onClick={event=>{
+                  if (actions.canFocusFolderBrowser?.(item.id)) handleToggleFocus(event);
+                  else stopNodeEvent(event);
+                }}
+              >
+                {isFocused ? <XIcon size={11} aria-hidden="true"/> : <EyeIcon size={11} aria-hidden="true"/>}
+                {isFocused ? '退出聚焦' : '聚焦'}
+              </button>
+            ) : null}
             <FolderBrowserToolbarAction item={item} selected={selected}/>
             <label className="fl-rf-icon-field"><GridIcon size={11} aria-hidden="true" /><select aria-label="显示方式" title="文件夹显示方式" value={viewMode}
               className="fl-rf-toolbar-btn nodrag nopan" disabled={isItemLocked(item)}
