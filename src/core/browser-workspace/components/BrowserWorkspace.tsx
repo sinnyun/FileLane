@@ -990,7 +990,7 @@ function BrowserWorkspaceView({
                 className="fl-bw-btn"
                 aria-pressed={shelfOpen}
                 onClick={toggleShelfOpen}
-                title="打开或收起跨工作区临时文件收集篮"
+                title="打开或收起跨工作区临时文件收集篮" data-drop-shelf=""
               >
                 <ArchiveIcon size={13} />
                 {shelfItems.length > 0 ? `收集篮 (${shelfItems.length})` : '收集篮'}

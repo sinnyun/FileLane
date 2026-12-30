@@ -6,6 +6,7 @@ import { memo, useRef } from 'react';
 import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
 import { addToShelf } from '../../file-tools/shelf';
 import { useBrowserDrag } from '../../file-browser/components/useBrowserDrag';
+import { collectReferenceItems } from '../../file-tools/collectionDrop';
 import type { Context } from 'cordis';
 import {
   CATEGORY_LABELS,
@@ -62,6 +63,7 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
   const native = canDragToWindows(bridge);
   const startDrag = useBrowserDrag(pane, currentPath, undefined,
     native ? items => dragPaths(ctx, items.map(it => it.path)) : undefined,
+    (target,chosen) => collectReferenceItems(ctx,target,chosen,'browse'),
   );
   const single = selectedItems.length === 1 ? selectedItems[0]! : null;
 

@@ -6,6 +6,7 @@ import {
 } from 'react';
 import { suppressDragClick, wantsWindowsDrag } from '../../file-tools/nativeDrag';
 import type { FileBrowserItem, FileBrowserViewProps } from '../types';
+import { collectionTarget, type CollectionTarget } from '../../file-tools/collectionDrop';
 
 type Drop = NonNullable<FileBrowserViewProps['onDropPaths']>;
 const panes = new WeakMap<HTMLElement, Drop>();
@@ -17,7 +18,7 @@ export function useBrowserDrag(
   resetKey: FileBrowserViewProps['resetKey'],
   drop: Drop | undefined,
   start: ((items: FileBrowserItem[]) => void) | undefined,
-  collect?: (target: HTMLElement, paths: string[]) => void,
+  collect?: (target: CollectionTarget, items: FileBrowserItem[], source: HTMLElement) => void,
   resolveCopyTarget?: FileBrowserViewProps['resolveCopyTarget'],
 ) {
   const pending = useRef<(() => void) | null>(null);
@@ -72,16 +73,18 @@ export function useBrowserDrag(
 
     const hit = (e: PointerEvent) => {
       const el = document.elementFromPoint?.(e.clientX, e.clientY);
+      const collector = collectionTarget(el);
+      if (collector) {
+        if(!collect || !items || collector.element.contains(source) || items.some(item=>item.offline)) return;
+        return {receive:()=>collect(collector,items!,source),element:collector.element,path:null,
+          collect:true,label: collector.kind==='shelf'?'加入收集篮（仅引用）':'加入全局档案'};
+      }
       if (resolveCopyTarget) {
         if (!el || !items || pane?.contains(el)) return;
         const dest = resolveCopyTarget(el, items);
-        return dest && { element: dest.element, receive: dest.copy, path: null, label: dest.label };
+        return dest && { element: dest.element, receive: () => dest.copy({x:e.clientX,y:e.clientY}), path: null, label: dest.label };
       }
-      const archive = el?.closest<HTMLElement>('[data-drop-archive]');
-      if (archive && collect && !archive.contains(pane) && !items?.some(item => item.offline)) {
-        return { receive: (paths: string[]) => collect(archive, paths), element: archive, path: null, collect: true };
-      }
-      if (!el || archive) return;
+      if (!el) return;
       // 1. Any explicit [data-drop-dir] anywhere in the window (breadcrumbs,
       //    sidebar quick-access/favorites/drives/tree, tabs, Miller columns, rows).
       const dir = el.closest<HTMLElement>('[data-drop-dir]');
@@ -148,7 +151,7 @@ export function useBrowserDrag(
         items = selection();
       }
       e.preventDefault();
-      if ((!drop && !resolveCopyTarget) || wantsWindowsDrag(e)) {
+      if ((!drop && !resolveCopyTarget && !collect) || wantsWindowsDrag(e)) {
         cleanup();
         start(items);
         return;

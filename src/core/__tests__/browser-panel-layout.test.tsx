@@ -105,19 +105,20 @@ describe('shared shelf placement', () => {
     const ui = render(layout(true));
     expect(ui.queryByRole('button', { name: '收集篮 · 1' })).toBeNull();
     fireEvent.click(ui.getByRole('button', { name: '顶部收集篮' }));
-    const drawer = ui.getByRole('region', { name: '临时文件收集篮' });
+    const drawer = ui.getByRole('dialog', { name: '临时文件收集篮' });
     expect(drawer.textContent).toContain(file.name);
-    expect(drawer.parentElement?.style.top).toBe('84px');
-    fireEvent.click(within(drawer).getByRole('button', { name: '收起收集篮' }));
-    expect(ui.queryByRole('region', { name: '临时文件收集篮' })).toBeNull();
+    expect(drawer).toHaveAttribute('data-floating-panel-id','shelf');
+    expect(drawer.querySelector('[data-floating-panel-resize=se]')).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole('button', { name: '关闭收集篮' }));
+    expect(ui.queryByRole('dialog', { name: '临时文件收集篮' })).toBeNull();
 
     ui.rerender(layout(false));
     fireEvent.click(ui.getByRole('button', { name: '收集篮 · 1' }));
-    expect(ui.getByRole('region', { name: '临时文件收集篮' }).parentElement?.style.bottom).toBe('36px');
+    expect(ui.getByRole('dialog', { name: '临时文件收集篮' })).toHaveAttribute('data-floating-panel-id','shelf');
     expect(getShelfItems()[0]?.path).toBe(file.path);
     ui.rerender(layout(true));
     expect(ui.queryByRole('button', { name: '收集篮 · 1' })).toBeNull();
-    expect(ui.getByRole('region', { name: '临时文件收集篮' }).parentElement?.style.top).toBe('84px');
-    fireEvent.click(ui.getByRole('button', { name: '收起收集篮' }));
+    expect(ui.getByRole('dialog', { name: '临时文件收集篮' })).toHaveAttribute('data-floating-panel-id','shelf');
+    fireEvent.click(ui.getByRole('button', { name: '关闭收集篮' }));
   });
 });

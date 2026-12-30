@@ -1,4 +1,4 @@
-import { archiveCollection } from '@core/file-tools/externalDrop';
+import { collectionTarget, collectReferenceItems } from '@core/file-tools/collectionDrop';
 import { getFolderWorkbench } from './useFolderWorkbench';
 import { canvasTransfer } from '@core/file-tools/transfer';
 import { syncDisk } from '../../../core/file-tools/sync';
@@ -437,7 +437,7 @@ export function useCanvasDragSync({
       }
       const service=getFolderWorkbench(ctx);
       const stopPoint='changedTouches' in _event?_event.changedTouches[0]:_event;
-      const archiveTarget = stopPoint && document.elementFromPoint?.(stopPoint.clientX, stopPoint.clientY)?.closest<HTMLElement>('[data-drop-archive]');
+      const archiveTarget = stopPoint && collectionTarget(document.elementFromPoint?.(stopPoint.clientX, stopPoint.clientY));
       if (archiveTarget) {
         service?.cancelDrag();
         if (dragDocument.current !== ctx.canvasState.getDocumentEpoch()) {
@@ -452,7 +452,7 @@ export function useCanvasDragSync({
         }));
         ctx.emit('canvas:drag-positions',{positions:[]});
         const files = rawList.map(n=>stable.get(n.id)).filter((item):item is CanvasItem=>!!item).filter(isDiskEntry);
-        if(files.length===rawList.length) ctx.emit('archive:collect', archiveCollection(archiveTarget, files.map(item => item.sourcePath)));
+        if(files.length===rawList.length) collectReferenceItems(ctx,archiveTarget,files.map(item=>({path:item.sourcePath,name:item.title,isDir:item.kind==='folder'})),'project');
         else ctx.ui.pushToast('只能收录真实的项目文件或文件夹','warning');
         return;
       }

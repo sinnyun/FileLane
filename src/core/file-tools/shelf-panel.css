@@ -1,0 +1,11 @@
+.fl-shelf-title{display:flex;align-items:center;gap:7px;min-width:0;flex:1}
+.fl-shelf-title>span{font-size:11px;color:var(--fl-muted);border-radius:9px;padding:2px 6px;background:var(--fl-bg)}
+.fl-shelf-content{display:flex;flex-direction:column;min-height:0;height:100%;min-width:0;overflow:hidden;background:var(--fl-surface);color:var(--fl-text)}
+.fl-shelf-content>.fl-fb-root{min-height:0;flex:1 1 0}
+.fl-shelf-hint{font-size:11px;color:var(--fl-muted);padding:7px 10px;border-bottom:1px solid var(--fl-border);flex:none}
+.fl-shelf-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px;border-top:1px solid var(--fl-border);flex:none}
+.fl-shelf-selection{margin-right:auto;font-size:11px;color:var(--fl-muted)}
+.fl-shelf-source{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--fl-muted)}
+.fl-shelf-trigger{position:fixed;right:16px;bottom:36px;z-index:950}
+.fl-shelf-trigger>.fl-bw-btn{border-radius:999px;padding:4px 12px;box-shadow:0 4px 14px #0004;border:1px solid var(--fl-border);background:var(--fl-surface)}
+[data-drop-shelf][data-drag-hover=true]{outline:2px solid var(--fl-accent);outline-offset:-2px;background-color:color-mix(in srgb,var(--fl-accent) 8%,var(--fl-surface))}

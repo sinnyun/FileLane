@@ -8,6 +8,7 @@ import { watchNotePaperSkin } from './notePaperSkin';
 import { NoteOverviewContext, NoteOverviewStore, noteHitId } from './noteOverviewStore';
 import { canDragToWindows, dragCanvasFiles } from '@core/file-tools/nativeDrag';
 import { useExternalFileDrop } from '@core/file-tools/externalDrop';
+import { createFolderReferenceItem } from '@core/shell/folderReference';
 import { isDiskEntry } from '@shared/diskEntry';
 import { mapNodeClass, settleIncidentPreview, type DragPreview } from './dragPreview';
 import * as prefs from '../settings';
@@ -800,12 +801,15 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   } | null>(null);
 
   useExternalFileDrop(ctx.bridge.isTauri(), target =>
-    target.kind === 'canvas' && target.element === containerRef.current, (paths, target, pos) => {
+    target.kind === 'canvas' && target.element === containerRef.current, (paths, target, pos, entries) => {
     if (target.kind !== 'canvas') return;
     const world = screenToFlowPosition(pos);
+    const byPath = new Map(entries?.map(entry=>[entry.path,entry])??[]);
     const created: CanvasItem[] = paths.map((rawPath, index) => {
       const normalized = rawPath.replace(/\\/g, '/').replace(/\/+$/, '');
       const title = normalized.split('/').pop() || rawPath;
+      const source=byPath.get(rawPath);
+      if(source?.isDir)return createFolderReferenceItem(rawPath,{x:world.x+index*28,y:world.y+index*28},{title:source.name,isRef:true,externalFolderReference:true,metadata:{externalDrop:true}});
       const isImage = /\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i.test(title);
       return {
         id: `ext-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,

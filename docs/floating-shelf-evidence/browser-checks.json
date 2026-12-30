@@ -1,0 +1,53 @@
+[
+  {
+    "check": "shared floating panel opens even empty, exposes drop surface and 8 resize handles"
+  },
+  {
+    "check": "browser pointer drop stores a path reference, duplicate and Esc add no duplicate or mutation"
+  },
+  {
+    "check": "actual external router physical-coordinate receipt, canonical duplicate and empty drop; external directory kind retained"
+  },
+  {
+    "check": "shared FileBrowserView search and grid/list controls actually update the shelf"
+  },
+  {
+    "check": "shelf card drag to file browser chooses copy only, retains original reference and target folder"
+  },
+  {
+    "check": "Ctrl multiselection drag copies both selected references; shelf retains all references"
+  },
+  {
+    "check": "Alt-drag dispatches existing native drag command (mocked), no actual OLE handoff"
+  },
+  {
+    "check": "floating panel physical title drag and corner resize",
+    "before": {
+      "x": 905,
+      "y": 120,
+      "width": 510,
+      "height": 590
+    },
+    "after": {
+      "x": 775,
+      "y": 158,
+      "width": 535,
+      "height": 612
+    }
+  },
+  {
+    "check": "same shelf in project; drag to canvas adds reference, not move; source remains in shelf"
+  },
+  {
+    "check": "project disk node to shelf retains old node identity/position and records only source path"
+  },
+  {
+    "check": "project folder internal file drag stores original file reference without repositioning folder"
+  },
+  {
+    "check": "reload persists geometry and path list; remove/clear reference only, no delete command"
+  },
+  {
+    "check": "drag to closed toolbar trigger automatically reopens the shelf and adds a reference"
+  }
+]

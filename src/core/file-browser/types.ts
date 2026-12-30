@@ -156,7 +156,7 @@ export interface FileBrowserViewProps {
   onNativeFileDrag?: (items: FileBrowserItem[]) => void;
   /** Copy-only sources can define destinations without exposing move or cut. */
   resolveCopyTarget?: (element: Element, items: FileBrowserItem[]) =>
-    { element: HTMLElement; label: string; copy: () => void } | undefined;
+    { element: HTMLElement; label: string; copy: (point?: {x:number; y:number}) => void } | undefined;
   onItemDragStart?: (
     item: FileBrowserItem,
     selectedItems: FileBrowserItem[],

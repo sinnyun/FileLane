@@ -1,6 +1,6 @@
 import { acquireDirectoryWatch, watchRescanTouches } from '../../services/directoryWatch';
 import { parentFsPath } from '../logic/folderIncremental';
-import { archiveCollection } from '../../file-tools/externalDrop';
+import { collectReferenceItems } from '../../file-tools/collectionDrop';
 import { FolderPlusIcon, MoreHorizontalIcon, ChevronRightIcon, FileIcon, FolderIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { InlineFileRename } from '../../file-browser/components/InlineFileRename';
@@ -156,7 +156,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
         }
       : undefined,
     canDragToWindows(kernel.bridge) ? (items) => dragPaths(kernel.ctx, items.map((it) => it.path)) : undefined,
-    (target, paths) => kernel.ctx.emit('archive:collect', archiveCollection(target, paths)),
+    (target, chosen) => collectReferenceItems(kernel.ctx,target,chosen,'browse'),
   );
 
   const openColumnMenu = (

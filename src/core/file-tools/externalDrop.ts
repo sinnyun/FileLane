@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { DragDropEvent } from '@tauri-apps/api/webview';
 import type { FrontendKernel } from '../kernel/kernel';
+import type { CollectionItem } from './collectionDrop';
 
 export function archiveCollection(target: HTMLElement, paths: string[]) {
   const { group, tag } = target.dataset;
@@ -8,6 +9,7 @@ export function archiveCollection(target: HTMLElement, paths: string[]) {
 }
 
 export type ExternalDropTarget =
+  | { kind: 'shelf'; element: HTMLElement }
   | { kind: 'archive'; element: HTMLElement }
   | { kind: 'dir'; path: string; element: HTMLElement }
   | { kind: 'pick-dir'; element: HTMLElement }
@@ -15,15 +17,17 @@ export type ExternalDropTarget =
   | { kind: 'canvas'; element: HTMLElement }
   | { kind: 'library'; element: HTMLElement };
 
-type Point = { x: number; y: number };
+export type DropPoint = { x: number; y: number };
 type Receiver = {
   accepts: (target: ExternalDropTarget) => boolean;
-  drop: (paths: string[], target: ExternalDropTarget, point: Point) => void;
+  drop: (paths: string[], target: ExternalDropTarget, point: DropPoint, items?: readonly CollectionItem[]) => void;
 };
 
 export function resolveExternalDropTarget(x: number, y: number): ExternalDropTarget | null {
   const el = typeof document !== 'undefined' && document.elementFromPoint?.(x, y);
   if (!el || el.closest('[hidden], [inert]')) return null;
+  const shelf = el.closest<HTMLElement>('[data-drop-shelf]');
+  if (shelf) return { kind: 'shelf', element: shelf };
   const archive = el.closest<HTMLElement>('[data-drop-archive]');
   if (archive) return { kind: 'archive', element: archive };
 
@@ -84,6 +88,13 @@ export function createExternalDropRouter(
 
 const receivers = new Set<Receiver>();
 
+/** Route a trusted in-app file selection through the same receiver as OLE. */
+export function dispatchFileDrop(paths: string[], target: ExternalDropTarget, point: DropPoint, items?: readonly CollectionItem[]) {
+  const receiver=[...receivers].find(r=>r.accepts(target));
+  if(!receiver||!paths.length||!target.element.isConnected)return false;
+  receiver.drop([...new Set(paths)],target,point,items);return true;
+}
+
 /** Workspace and panel lifetimes only register local recipients, not native listeners. */
 export function useExternalFileDrop(
   enabled: boolean,
@@ -117,7 +128,7 @@ export function useExternalDropHost(kernel: FrontendKernel) {
       kernel.ui.pushToast(
         target?.kind === 'library'
           ? '项目库不接收直接写入。要收录文件，请拖到「全局档案」；要复制文件，请打开「浏览」中的目标目录。'
-          : '这里不是文件接收区。请拖到已打开的浏览目录、全局档案或项目画布。',
+          : '这里不是文件接收区。请拖到已打开的浏览目录、收集篮、全局档案或项目画布。',
         'warning',
       );
     });

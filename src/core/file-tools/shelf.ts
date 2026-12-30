@@ -2,6 +2,8 @@ export interface ShelfItem {
   path: string;
   name: string;
   isDir: boolean;
+  size?: number;
+  mtimeMs?: number;
   source: 'browse' | 'project' | 'library';
 }
 
@@ -67,8 +69,8 @@ export function getShelfItems(): readonly ShelfItem[] {
   return items;
 }
 
-export function addToShelf(entries: readonly ShelfItem[]): void {
-  if (entries.length === 0) return;
+export function addToShelf(entries: readonly ShelfItem[]): number {
+  if (entries.length === 0) return 0;
   const seen = new Set(items.map((it) => normalizeKey(it.path)));
   const added: ShelfItem[] = [];
   for (const entry of entries) {
@@ -77,9 +79,10 @@ export function addToShelf(entries: readonly ShelfItem[]): void {
     seen.add(key);
     added.push(entry);
   }
-  if (added.length === 0) return;
+  if (added.length === 0) return 0;
   items = [...items, ...added];
   notify();
+  return added.length;
 }
 
 export function removeFromShelf(path: string): void {
