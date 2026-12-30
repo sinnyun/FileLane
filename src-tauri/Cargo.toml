@@ -1,6 +1,6 @@
 [package]
 name = "filelane"
-version = "0.1.7"
+version = "0.1.8"
 description = "FileLane dual-end symmetric Cordis microkernel desktop spatial canvas"
 authors = ["FileLane"]
 license = "MIT"
