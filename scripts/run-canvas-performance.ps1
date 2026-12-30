@@ -117,7 +117,7 @@ try {
     $manifest.python = ((& $PythonCommand --version 2>&1) -join ' ')
     if ($LASTEXITCODE -ne 0) { throw 'Unable to run Python.' }
     $versions = (& $PythonCommand -c "import json,importlib.metadata as m; print(json.dumps({x:m.version(x) for x in ('playwright','psutil')}))")
-    if ($LASTEXITCODE -ne 0) { throw 'Missing Python dependencies. See docs/CANVAS_PERFORMANCE_TESTING.md.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Missing Python dependencies. See docs/archive/performance/CANVAS_PERFORMANCE_TESTING.md.' }
     $manifest.dependencyVersions = $versions | ConvertFrom-Json
     $manifest.sourceStateAtStart = Get-SourceState
     $manifest.sourceBinaryRelation = if ($FixtureOnly) { 'no binary' } elseif ($Build) { 'built by this run from current working tree' } else { 'existing isolated executable; source relation not certified by this run' }

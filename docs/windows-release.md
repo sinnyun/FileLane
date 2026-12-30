@@ -10,7 +10,7 @@
 
 **推荐：双击根目录 `release.bat`，或执行 `.\release.ps1`。** 只适用于准备发布 FileLane 正式更新的开发机，不用于普通开发构建。需安装 Git、GitHub CLI（已登录有仓库写权限的账号）、Python 3.12+，并有 Rust/Cargo（用于小型签名验证器）。不需要在本机提供 GitHub Actions 的私钥或构建整个 Tauri 应用。
 
-1. 发布前先按 [定向测试](TESTING.md) 验收本次变更，并自行提交明确要发布的代码。脚本会检查 main、origin、远端最新提交以及工作树；存在任何未提交或未跟踪文件便停止并列出路径，绝不会自动暂存用户的其他改动。
+1. 发布前先按 [定向测试](archive/specs/TESTING.md) 验收本次变更，并自行提交明确要发布的代码。脚本会检查 main、origin、远端最新提交以及工作树；存在任何未提交或未跟踪文件便停止并列出路径，绝不会自动暂存用户的其他改动。
 2. 脚本核对 README 当前版本、package.json、src-tauri/Cargo.toml、src-tauri/Cargo.lock 的 filelane 包和 src-tauri/tauri.conf.json 五处版本；按当前版本和远端版本递增 patch（如 0.1.3 → 0.1.4），只更新这五处并单独提交。Bun 锁文件目前无根版本字段，不修改依赖或 bun.lock。GitHub 将执行冻结锁文件安装及 Tauri 构建（含架构守卫和类型检查）。
 3. 创建对应版本的 annotated tag 并使用 `git push --atomic` 同时推送 main 与 tag；只触发一次 tag 发布构建。不会使用 force push、覆盖已有 tag 或替已有 Release 上传覆盖资源。普通 main push 触发架构守卫，不代表有新安装包。
 4. 脚本只跟踪与新 tag 和提交 SHA 完全一致的 Windows release Actions。CI 先验收版本身份；构建 signed EXE，再把安装包、同名 .sig、latest.json 上传为草稿，重新下载确认字节、签名及版本 URL，只有全部通过才公开正式 Release。签名使用 Tauri updater 同版本的 minisign-verify 与客户端内置公钥校验。签名携带版本字段时也必须一致；旧签名没有此字段时不声称签名绑定版本。脚本最后验证实际 GitHub Release、latest 指向、三个资源和下载回来的安装包签名。输出“正式版本发布已验证”时才代表已发布。绝不运行下载的 EXE。

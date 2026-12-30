@@ -1,4 +1,4 @@
-# FileLane 0.1.3 现行架构与代码索引
+# FileLane 0.1.4 现行架构与代码索引
 
 工作空间布局和图标扩展以[工作空间与图标契约](workspace-architecture.md)为准。所有功能围绕现有 Cordis 双端微内核、共享文件能力及单 React Flow 画布扩展。
 
@@ -9,7 +9,7 @@
 | 前端内核 | [src/core/kernel](../src/core/kernel/) · [插件发现](../src/plugins/registry.ts) | Cordis 生命周期、服务与事件、可选插件启停，无直接跨插件导入 |
 | 前端壳 | [App](../src/App.tsx) · [WorkspaceScope](../src/core/shell/WorkspaceScope.tsx) · [WorkspaceFrame](../src/core/shell/WorkspaceFrame.tsx) | 工作空间切换与保活、扩展作用域、共享布局与全局弹窗 |
 | 项目视图 | [AppShell](../src/core/shell/AppShell.tsx) · [服务](../src/core/services/) | 项目状态、保存、任务与画布引擎 |
-| 图标与外观 | [Kubai 图标表](../src/shared/icons.ts) · [主题提供器](../src/shared/iconTheme.tsx) · [外观插件](../src/plugins/ui-theme/) | 统一图标来源、样式切换、设置备份和还原 |
+| 图标与外观 | [Kubai 图标表](../src/shared/icons.ts) · [主题提供器](../src/shared/iconTheme.ts) · [外观插件](../src/plugins/ui-theme/) | 统一图标来源、样式切换、设置备份和还原 |
 | 浏览核心 | [browser-workspace](../src/core/browser-workspace/) · [file-browser](../src/core/file-browser/) · [file-tools](../src/core/file-tools/) | 共享真实文件浏览组件、目录导航、选择、文件操作、系统菜单 |
 | 后端宿主 | [main.rs](../src-tauri/src/main.rs) · [lib.rs](../src-tauri/src/lib.rs) · [kernel.rs](../src-tauri/src/core/kernel.rs) | CLI 辅助入口和 Tauri 生命周期、后端插件、异步桥接及退出清理 |
 | IPC/类型 | [前端协议](../src/shared/protocol.ts) · [Rust 协议](../src-tauri/src/shared/protocol.rs) | 所有宿主命令经唯一 `ipc_invoke` 到 BridgeRegistry；事件用 `ipc:push`，保持双端合同对齐 |
@@ -43,7 +43,7 @@
 | 浏览引用、外联标记、版本显示 | [folderReference](../src/core/shell/folderReference.ts) · [folderReferenceMarker](../src/plugins/workspace-reactflow/logic/folderReferenceMarker.ts) · [folderVersionDisplay](../src/plugins/workspace-reactflow/logic/folderVersionDisplay.ts) · [VersionFrameGrid](../src/plugins/workspace-reactflow/components/nodes/VersionFrameGrid.tsx) |
 | 关系、血缘、线型和高亮偏好 | [feature-lineage-tracker](../src/plugins/feature-lineage-tracker/) · [WorkbenchRelations](../src/plugins/feature-lineage-tracker/components/WorkbenchRelations.tsx) · [canvasEdgeAppearance](../src/core/services/canvasEdgeAppearance.ts) · [edgeAppearanceGeometry](../src/plugins/workspace-reactflow/logic/edgeAppearanceGeometry.ts) · [selectionHighlightPreference](../src/core/services/selectionHighlightPreference.ts) |
 | 智能分析、搜索、照片墙与缩略图 | [feature-project-intelligence](../src/plugins/feature-project-intelligence/) · [project_intelligence](../src-tauri/src/plugins/project_intelligence/) · [feature-photowall](../src/plugins/feature-photowall/) · [thumb_generator](../src-tauri/src/plugins/thumb_generator/) |
-| 视口与性能、可选扩展 | [feature-lod-scheduler](../src/plugins/feature-lod-scheduler/) · [P6 混合渲染机制](CANVAS_P6_HYBRID_INTEGRATION.md) · [feature-branch](../src/plugins/feature-branch/) · [feature-file-relation-card](../src/plugins/feature-file-relation-card/) |
+| 视口与性能、可选扩展 | [feature-lod-scheduler](../src/plugins/feature-lod-scheduler/) · [P6 混合渲染机制](archive/performance/CANVAS_P6_HYBRID_INTEGRATION.md) · [feature-branch](../src/plugins/feature-branch/) · [feature-file-relation-card](../src/plugins/feature-file-relation-card/) |
 
 主工作台只管理同一画布中的保留矩形、分区/层次和几何；持久化适配不新建文件节点存储。聚焦浮层使用真实共享浏览核心，不复制另一套目录树、菜单或文件操作实现。物料和版本分析不是已经归档的轨道控件。
 
@@ -56,12 +56,12 @@
 | 应用管理员启动 | [AdminModeSettings](../src/plugins/ui-settings/components/AdminModeSettings.tsx) · [admin_mode.rs](../src-tauri/src/core/admin_mode.rs) · [admin_mode_windows.rs](../src-tauri/src/core/admin_mode_windows.rs) |
 | 项目库、任务与归档状态 | [workspace-library](../src/plugins/workspace-library/) · [ArchivePanel](../src/plugins/workspace-library/components/ArchivePanel.tsx) · [lockEvidence](../src/plugins/workspace-library/logic/lockEvidence.ts) · [后端 project_library](../src-tauri/src/plugins/project_library/) · [archive](../src-tauri/src/plugins/project_library/archive/) |
 | 归档权限与路径边界 | [fs_walk](../src-tauri/src/core/fs_walk.rs) · [lock](../src-tauri/src/plugins/project_library/archive/lock.rs) · [lock_acl](../src-tauri/src/plugins/project_library/archive/lock_acl.rs) · [lock_paths](../src-tauri/src/plugins/project_library/archive/lock_paths.rs) · [独立恢复](../src-tauri/src/plugins/project_library/archive/unlock_export.rs) |
-| 动态设置、偏好与备份 | [Settings](../src/plugins/ui-settings/components/Settings.tsx) · [preference](../src/core/services/preference.ts) · [filePreferences](../src/core/services/filePreferences.ts) · [backup](../src/plugins/ui-settings/logic/backup.ts) · [plugin-settings](plugin-settings.md) |
+| 动态设置、偏好与备份 | [Settings](../src/plugins/ui-settings/components/Settings.tsx) · [preference](../src/core/services/preference.ts) · [filePreferences](../src/core/services/filePreferences.ts) · [backup](../src/plugins/ui-settings/logic/backup.ts) · [plugin-settings](archive/specs/plugin-settings.md) |
 | UI 主题、通用界面与 Web 调试 | [ui-theme](../src/plugins/ui-theme/) · [ui-dialogs](../src/plugins/ui-dialogs/) · [ui-inspector](../src/plugins/ui-inspector/) · [ui-updater](../src/plugins/ui-updater/) · [feature-web-host-bridge](../src/plugins/feature-web-host-bridge/) |
 | 外部工具托管与 TraceDraw MCP | [managed_tools.rs](../src-tauri/src/core/managed_tools.rs) · [tracedraw_bridge](../src-tauri/src/plugins/tracedraw_bridge/) · [feature-tracedraw](../src/plugins/feature-tracedraw/) |
 | 全局档案与快捷档案 | [工作空间](../src/plugins/feature-public-archive/components/ArchiveWorkspace.tsx) · [悬浮面板](../src/plugins/feature-public-archive/components/PublicArchivePanel.tsx) · [资料库和筛选](../src/plugins/feature-public-archive/logic/archiveBrowser.ts) · [存储和迁移](../src-tauri/src/core/public_archive/storage.rs) |
 | 模板建项、审阅合PDF与下单整理 | [public_archive.rs](../src-tauri/src/core/public_archive.rs) · [publicArchiveNode](../src/shared/publicArchiveNode.ts) · [feature-public-archive](../src/plugins/feature-public-archive/) · [feature-project-scaffold](../src/plugins/feature-project-scaffold/) · [review_pdf](../src-tauri/src/plugins/review_pdf/) · [feature-review-deck](../src/plugins/feature-review-deck/) · [order_pack](../src-tauri/src/plugins/order_pack/) · [feature-order-pack](../src/plugins/feature-order-pack/) |
-| 构建、发布和更新 | [package.json](../package.json) · [Cargo.toml](../src-tauri/Cargo.toml) · [tauri.conf.json](../src-tauri/tauri.conf.json) · [start-static](../start-static.ps1) · [release workflow](../.github/workflows/release.yml) |
+| 构建、发布和更新 | [package.json](../package.json) · [Cargo.toml](../src-tauri/Cargo.toml) · [tauri.conf.json](../src-tauri/tauri.conf.json) · [release.ps1](../release.ps1) · [release workflow](../.github/workflows/release.yml) |
 
 ## 3. 数据与安全边界
 
@@ -76,4 +76,4 @@
 
 磁盘真实身份和稳定引用 ID 分开。项目切换、旧异步回执、画布历史及外部路径不可用必须有边界检查；不要依据标题、邻接或视觉颜色推断磁盘移动。已确认磁盘映射才重基引用。NTFS 锁是 Windows ACL，不是仅靠清单里的布尔字段；未知权限不得当成解锁。
 
-历史轨道在 [archive/canvas-tracks](../archive/canvas-tracks/README.md) 和 [archive/material-tracks](../archive/material-tracks/README.md)，不参加 Vite 自动发现、现行插件启停和构建。变更需要以本版代码及 [现行功能](CURRENT_FEATURES.md) 为依据；参考设计见 [历史索引](history/README.md)。
+历史轨道在 [archive/canvas-tracks](../archive/canvas-tracks/README.md) 和 [archive/material-tracks](../archive/material-tracks/README.md)，不参加 Vite 自动发现、现行插件启停和构建。变更需要以本版代码及 [现行功能](CURRENT_FEATURES.md) 为依据；归档与历史专题见 [归档索引](archive/README.md)。

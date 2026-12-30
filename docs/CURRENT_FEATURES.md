@@ -1,6 +1,6 @@
-# FileLane 0.1.3 现行功能与操作手册
+# FileLane 0.1.4 现行功能与操作手册
 
-状态：**现行实现**。本手册汇总运行中的入口、交互和数据边界；尚未实测的系统条件见 [最新交互验收](ADMIN_WORKBENCH_INTERACTION_ACCEPTANCE.md) 与 [归档锁验收](PROJECT_LIBRARY_LOCK_ACCEPTANCE.md)。更细的源码入口见 [架构与代码索引](ARCHITECTURE_CURRENT.md)。
+状态：**现行实现**。本手册汇总运行中的入口、交互和数据边界；历史阶段实测条件见 [交互验收](archive/acceptance/ADMIN_WORKBENCH_INTERACTION_ACCEPTANCE.md) 与 [归档锁验收](archive/acceptance/PROJECT_LIBRARY_LOCK_ACCEPTANCE.md)。更细的源码入口见 [架构与代码索引](ARCHITECTURE_CURRENT.md)。
 
 ## 一、四个工作区
 
@@ -29,7 +29,7 @@
 - 单击选文件，Ctrl/Meta 切换项，Shift 连续选择。普通网格中拖空白区域进行矩形框选；Shift 追加，Ctrl/Meta 切换，Esc 取消恢复原选择。分栏中的框选、边缘滚动和导航只影响鼠标所在的窗格；不是整窗跨栏选择。
 - 普通文件浏览窗格中，在无控制项的真实空白处双击可返回自己窗格的上一级（根目录无上级时不处理）；双击文件、文件夹仍按正常打开逻辑处理。
 - 共享右键菜单支持复制、剪切、粘贴、文件重命名、打开方式、原生扩展菜单、定位和删除等。永久删除必须确认；回收站或底层操作失败不默认为永久删除。
-- Windows 支持拖出真实文件。最大化时可按 Alt 起拖进入外部拖放；画布原文件以拖出原文件入口或支持的文件卡处理。系统与外部应用、权限差异、缓存临时文件等存在限制，见 [文件网格](FOLDER_GRID_INTERACTION.md) 和 [右键菜单](FILE_CONTEXT_MENU.md)。
+- Windows 支持拖出真实文件。最大化时可按 Alt 起拖进入外部拖放；画布原文件以拖出原文件入口或支持的文件卡处理。系统与外部应用、权限差异、缓存临时文件等存在限制，见 [文件网格](archive/specs/FOLDER_GRID_INTERACTION.md) 和 [右键菜单](archive/specs/FILE_CONTEXT_MENU.md)。
 
 ## 三、项目画布和主工作台
 
@@ -91,7 +91,7 @@
 - 同一文件再次发送 Toggle 请求；外部服务是否关闭或渲染成功由 QuickLook 控制，FileLane 的 `sent:true` 只代表命名管道接收，不保证窗口行为。未安装、无法连接或权限条件不满足只报错，不自动安装或退回内置预览。
 - 显式「查看大图」、文件卡双击/Enter 的适用内置预览、项目库中的归档提取预览仍各自保留。项目库的「Quick Look 预览」走 FileLane 内置/缓存读取通道，不等同于系统 QuickLook 快捷键。设计缩略图和显式内置预览依赖文件内嵌图及本机支持，不承诺所有格式都能渲染。
 - 管理员 FileLane 不直接以高权限启动 QuickLook；需要管理员工作时可先在 Windows 普通权限下正常启动已安装 QuickLook，再在 FileLane 请求同账户服务。
-- 详见 [系统 QuickLook](SYSTEM_QUICKLOOK.md) 与 [RustyFiles 集成](RUSTYFILES.md)。
+- 详见 [系统 QuickLook](archive/specs/SYSTEM_QUICKLOOK.md) 与 [RustyFiles 集成](archive/specs/RUSTYFILES.md)。
 
 ## 五、项目库与安全操作
 
@@ -99,14 +99,14 @@
 
 Windows 权限级防删锁仅限适用 NTFS ACL；支持从整库/单项目请求管理员权限、核验目录及分卷的实际锁状态，区分成功、部分、未确认、没有归档、拒绝授权等结果。已识别的云端占位允许进入核验流程；未知重解析点、链接、路径范围外、权限无法读取或与其他 ACL 规则混合的目标不冒险修改。同步软件是否可读、所有卷是否本机可用及其他第三方权限仍需单独检查。
 
-独立恢复脚本不会自动提权，只在用户确认后修复可核验的历史精确锁规则，未知、继承、混合、云占位和链接会保留并报告。以前生成的旧版脚本应重新导出。详见 [项目库](project-library.md)、[防删锁验收](PROJECT_LIBRARY_LOCK_ACCEPTANCE.md)、[恢复脚本](ARCHIVE_LOCK_RECOVERY.md)。
+独立恢复脚本不会自动提权，只在用户确认后修复可核验的历史精确锁规则，未知、继承、混合、云占位和链接会保留并报告。以前生成的旧版脚本应重新导出。详见 [项目库](archive/specs/project-library.md)、[防删锁验收](archive/acceptance/PROJECT_LIBRARY_LOCK_ACCEPTANCE.md)、[恢复脚本](archive/specs/ARCHIVE_LOCK_RECOVERY.md)。
 
 ## 六、设置、程序启动与性能
 
-- **设置 → 外观 → 图标主题** 提供线性、填充、双色和分层彩色四种 Kubai 样式。选择后立即生效，保留到下次启动。参见[效果预览](icon-themes.png)。
+- **设置 → 外观 → 图标主题** 提供线性、填充、双色和分层彩色四种 Kubai 样式。选择后立即生效，保留到下次启动。参见[效果预览](archive/evidence/icon-themes.png)。
 - 「设置」搜索分类与控件；包含主题、程序、文件、标签页、快捷键、工具栏、项目画布、缓存、诊断、设置备份、插件管理与更新等。可移植偏好备份与当前用户/项目路径数据分离。
 - 「设置 → 程序 → 以管理员身份运行程序」默认关闭，仅影响用户下一次正常启动；显示本次 Windows token 的真实状态。正式安装版本或本地静态 `start-static.bat` 可使用该设定，Vite 开发实例不会按偏好自动升权。取消系统确认本次普通启动，不循环、不自动重启、不修改系统 UAC。
-- 管理员模式可能影响与普通资源管理器拖放、外部工具权限；请只对可信软件按需要启用。同一账户才自动请求提权，不切换另一账户的配置。详见 [管理员模式](APP_ADMIN_STARTUP.md)。
+- 管理员模式可能影响与普通资源管理器拖放、外部工具权限；请只对可信软件按需要启用。同一账户才自动请求提权，不切换另一账户的配置。详见 [管理员模式](archive/specs/APP_ADMIN_STARTUP.md)。
 - 「设置 → 项目画布」可关闭选中高亮与大画布混合渲染加速。混合渲染优先处理可验证的低倍静态普通便签；真实文件节点、交互与不安全的复杂图回退原生。此优化不是所有大图统一帧率保证。
-- 性能验收和未来复测使用 [隔离可复现脚本](CANVAS_PERFORMANCE_TESTING.md)；已知复杂密集混合关系图仍有性能边界。操作结束和等待正常保存指示是项目冷重开可靠性的必要条件，切勿强行结束进程。
+- 性能验收和未来复测使用 [隔离可复现脚本](archive/performance/CANVAS_PERFORMANCE_TESTING.md)；已知复杂密集混合关系图仍有性能边界。操作结束和等待正常保存指示是项目冷重开可靠性的必要条件，切勿强行结束进程。
 - 浏览器调试端的 File System Access 桥接能够在浏览器支持时选择真实目录，并提供内存索引与页面内调试预览；它没有同等的 Windows 文件权限、系统 QuickLook、原生跨应用拖放或完整归档能力。

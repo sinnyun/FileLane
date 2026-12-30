@@ -58,7 +58,7 @@ ctx.effect(() => ctx.ui.registerWorkspaceContribution({
 
 打开 **设置 → 外观 → 图标主题**，点击任意卡片即可切换。图标与背景预设、强调色、圆角分别保存。旧配置默认线性，重置主题恢复线性。设置备份包含图标风格，导入旧备份仍可用。
 
-![实际外观设置中的四种 Kubai 图标](icon-themes.png)
+![实际外观设置中的四种 Kubai 图标](archive/evidence/icon-themes.png)
 
 | 选择 | Kubai 实现 | 同库缺失时 |
 | --- | --- | --- |
