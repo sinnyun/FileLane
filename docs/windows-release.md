@@ -19,16 +19,16 @@
 
 | 目标 | 命令（PowerShell） |
 | --- | --- |
-| **本地极速构建、签名并直传 Release（推荐，复用热 `target/`）** | `.\release.ps1 -Local` |
-| 指定本地私钥路径（默认 `~/.tauri/filelane-release.key`） | `.\release.ps1 -Local -KeyPath D:\keys\filelane.key` |
-| 只读检查下一版本计划，不写文件、不推送 | `.\release.ps1 -Plan`（可加 `-Local` 一并检测私钥） |
-| 云端 CI 下一 patch 正式发布（备用，手动 dispatch） | `.\release.ps1` |
-| 指定新三段版本，必须大于现有版本 | `.\release.ps1 -Local -Version 0.2.0` |
-| 发布失败、关闭窗口/超时后继续同一版本 | `.\release.ps1 -Local`（或去掉 `-Local` 走云端） |
-| 同一版本失败的 Actions 明确重试，或确认标签已推送但没有发布运行时补发一次 | `.\release.ps1 -Retry` |
-| 调整本地等待时间（超时不会取消云端任务） | `.\release.ps1 -TimeoutMinutes 120` |
+| **本地极速构建、签名并直传 Release（默认，`release.bat` / `.\release.ps1`）** | `.\release.ps1`（兼容 `-Local`） |
+| 指定本地私钥路径（默认 `~/.tauri/filelane-release.key`） | `.\release.ps1 -KeyPath D:\keys\filelane.key` |
+| 只读检查下一版本计划，不写文件、不推送 | `.\release.ps1 -Plan`（可加 `-CI` 预览云端模式） |
+| 云端 CI 下一 patch 正式发布（备用，手动 dispatch） | `.\release.ps1 -CI` |
+| 指定新三段版本，必须大于现有版本 | `.\release.ps1 -Version 0.2.0` |
+| 发布失败、关闭窗口/超时后继续同一版本 | `.\release.ps1`（或加 `-CI` 走云端） |
+| 同一版本失败的 Actions 明确重试，或确认标签已推送但没有发布运行时补发一次 | `.\release.ps1 -CI -Retry` |
+| 调整本地等待时间（超时不会取消云端任务） | `.\release.ps1 -CI -TimeoutMinutes 120` |
 
-**关于本地极速发布与云端 Actions**：仓库为公开仓库，不使用 self-hosted runner。`.\release.ps1 -Local` 直接复用本机 `src-tauri/target/release` 热编译并签名，**先在本地通过安装包与签名校验，再原子推送 `main` 与 `vX.Y.Z` 标签**，最后复用与 CI 完全相同的草稿上传 → 按 ID 回读校验 → 正式公开流程。为避免推送标签后云端重复跑 11 分钟构建，`.github/workflows/release.yml` 已改为仅 `workflow_dispatch` 触发（保留作跨设备备用 CI）。
+**关于本地极速发布与云端 Actions**：仓库为公开仓库，不使用 self-hosted runner。双击 `release.bat` 或执行 `.\release.ps1` 默认直接复用本机 `src-tauri/target/release` 热编译并签名，**先在本地通过安装包与签名校验，再原子推送 `main` 与 `vX.Y.Z` 标签**，最后复用与 CI 完全相同的草稿上传 → 按 ID 回读校验 → 正式公开流程。为避免推送标签后云端重复跑 11 分钟构建，`.github/workflows/release.yml` 已改为仅 `workflow_dispatch` 触发（保留作跨设备备用 CI，需要时传 `-CI`）。
 
 同一个已准备/发布的版本在 HEAD 不变时会继续核验，而不会再递增版本或重复推送；继续提交新代码后才创建下一版本。若脚本在本地版本提交前中止，保留原文件状态请先人工检查，不能用 reset 或强推覆盖历史。已有不同内容的同名未发布草稿（例如上次上传部分资源，重新构建的字节已改变）时脚本保留草稿并拒绝覆盖；在 GitHub 审阅该草稿及失败记录，必要时由所有者明确处理草稿，之后以 `-Retry` 恢复。已正式公开的同名 Release 不在自动覆盖/删除范围内。
 
