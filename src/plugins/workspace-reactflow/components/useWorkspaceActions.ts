@@ -13,7 +13,7 @@ import {
 import { canDragToWindows, dragCanvasFiles, suppressDragClick, wantsWindowsDrag } from '@core/file-tools/nativeDrag';
 import { isDiskEntry } from '@shared/diskEntry';
 import { fileParent, pathKey, physicalFile } from '../logic/folderGrid';
-import { gridDropTarget } from './gridDropTarget';
+import { childDropTile, gridDropTarget } from './gridDropTarget';
 import { performGridTransfer, type GridTransferRequest } from './gridTransfer';
 import { branchItem } from '@core/services/branchItem';
 import { getFolderPane, useFolderPane } from './useFolderPane';
@@ -518,9 +518,14 @@ export function useWorkspaceActions({
           setChildDragGhost(null);
         };
 
-        const paneTarget = (e: PointerEvent) => childItem.kind==='folder'?null:getFolderPane(ctx)?.dropTarget(
-          sourceEl, document.elementFromPoint?.(e.clientX, e.clientY) ?? null, sourceFolderId, childItem,
-        ) ?? null;
+        const paneTarget = (e: PointerEvent) => {
+          if(childItem.kind==='folder')return null;
+          const hit=document.elementFromPoint?.(e.clientX,e.clientY)??null;
+          // An explicit directory card wins even when dragging out of the focus area.
+          // The rest of the main grid still accepts "remove from focus" without disk I/O.
+          if(grid && childDropTile(hit))return null;
+          return getFolderPane(ctx)?.dropTarget(sourceEl,hit,sourceFolderId,childItem)??null;
+        };
 
         const materialTarget = (e:PointerEvent) =>
           document.elementFromPoint?.(e.clientX,e.clientY)?.closest<HTMLElement>('[data-material-chip]')?.dataset.materialChip;
@@ -638,6 +643,7 @@ export function useWorkspaceActions({
               cleanup();
               if(g.kind==='reorder')grid.reorder(g.key);
               else if(g.kind==='transfer'){if(busy.current)ctx.ui.pushToast('请等待当前传输结束','info');else setGridTransfer(g.request);}
+              else if(g.notify)ctx.ui.pushToast(g.hint,'warning');
               return;
             }
           }

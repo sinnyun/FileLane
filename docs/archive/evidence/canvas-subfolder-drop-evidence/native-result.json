@@ -1,0 +1,126 @@
+{
+  "run": "Windows Tauri / WebView2, 2026-12-30, one isolated app process; frontend HMR",
+  "ordinaryDebugExeBeforeAndAfter": "F629C6FC5E7B69C30017259555F877D5B12985F98E4A2EBAB79744A7BCB7DA11",
+  "permission": "Only isolated synthetic folders; no real files were selected or moved.",
+  "pre": {
+    "file": "cancel.txt",
+    "action": "cancel",
+    "pointerTarget": "<fixture>/parent/target (folder tile)",
+    "confirmationAppeared": false,
+    "confirmationShowsChildPath": false,
+    "hashesBeforeSourceAndTarget": [
+      "822ccc30a4ef6773b7759b978c9c68000eea16b5ebbfbb8485f1278ccf686f7a",
+      null
+    ],
+    "hashesOnReleaseSourceAndTarget": [
+      "822ccc30a4ef6773b7759b978c9c68000eea16b5ebbfbb8485f1278ccf686f7a",
+      null
+    ],
+    "hashesAfterSourceAndTarget": [
+      "822ccc30a4ef6773b7759b978c9c68000eea16b5ebbfbb8485f1278ccf686f7a",
+      null
+    ]
+  },
+  "post": [
+    {
+      "file": "cancel.txt",
+      "action": "cancel",
+      "pointerTarget": "<fixture>/parent/target (folder tile)",
+      "confirmationAppeared": true,
+      "confirmationShowsChildPath": true,
+      "hashesBeforeSourceAndTarget": [
+        "822ccc30a4ef6773b7759b978c9c68000eea16b5ebbfbb8485f1278ccf686f7a",
+        null
+      ],
+      "hashesOnReleaseSourceAndTarget": [
+        "822ccc30a4ef6773b7759b978c9c68000eea16b5ebbfbb8485f1278ccf686f7a",
+        null
+      ],
+      "hashesAfterSourceAndTarget": [
+        "822ccc30a4ef6773b7759b978c9c68000eea16b5ebbfbb8485f1278ccf686f7a",
+        null
+      ]
+    },
+    {
+      "file": "copy.txt",
+      "action": "copy",
+      "pointerTarget": "<fixture>/parent/target (folder tile)",
+      "confirmationAppeared": true,
+      "confirmationShowsChildPath": true,
+      "hashesBeforeSourceAndTarget": [
+        "c74dcc43ee04b52d069e61a4fb8f0bde601b4c99b2da7bfca6fa666454d1f46d",
+        null
+      ],
+      "hashesOnReleaseSourceAndTarget": [
+        "c74dcc43ee04b52d069e61a4fb8f0bde601b4c99b2da7bfca6fa666454d1f46d",
+        null
+      ],
+      "hashesAfterSourceAndTarget": [
+        "c74dcc43ee04b52d069e61a4fb8f0bde601b4c99b2da7bfca6fa666454d1f46d",
+        "c74dcc43ee04b52d069e61a4fb8f0bde601b4c99b2da7bfca6fa666454d1f46d"
+      ]
+    },
+    {
+      "file": "move.txt",
+      "action": "move",
+      "pointerTarget": "<fixture>/parent/target (folder tile)",
+      "confirmationAppeared": true,
+      "confirmationShowsChildPath": true,
+      "hashesBeforeSourceAndTarget": [
+        "279612f2ce383a22eadb3d25a310707cc4007725341e88ffaa67de1e6c819662",
+        null
+      ],
+      "hashesOnReleaseSourceAndTarget": [
+        "279612f2ce383a22eadb3d25a310707cc4007725341e88ffaa67de1e6c819662",
+        null
+      ],
+      "hashesAfterSourceAndTarget": [
+        null,
+        "279612f2ce383a22eadb3d25a310707cc4007725341e88ffaa67de1e6c819662"
+      ]
+    },
+    {
+      "file": "conflict.txt",
+      "action": "copy",
+      "pointerTarget": "<fixture>/parent/target (folder tile)",
+      "confirmationAppeared": true,
+      "confirmationShowsChildPath": true,
+      "hashesBeforeSourceAndTarget": [
+        "8338e02e30cc0cd8716e8f39688842e3015640457446ed4128e8faceca2c46f4",
+        "8650b3f3b5cdf53d6cfd8e5e27f8a3428ae116068e3e84e859781ba281183ed9"
+      ],
+      "hashesOnReleaseSourceAndTarget": [
+        "8338e02e30cc0cd8716e8f39688842e3015640457446ed4128e8faceca2c46f4",
+        "8650b3f3b5cdf53d6cfd8e5e27f8a3428ae116068e3e84e859781ba281183ed9"
+      ],
+      "hashesAfterSourceAndTarget": [
+        "8338e02e30cc0cd8716e8f39688842e3015640457446ed4128e8faceca2c46f4",
+        "8650b3f3b5cdf53d6cfd8e5e27f8a3428ae116068e3e84e859781ba281183ed9"
+      ]
+    },
+    {
+      "file": "extra.txt",
+      "action": "move",
+      "pointerTarget": "<fixture>/parent/target (open child pane)",
+      "confirmationAppeared": true,
+      "confirmationShowsChildPath": true,
+      "hashesBeforeSourceAndTarget": [
+        "b07d07d961ec12af99a34347ff644fc83483e4528c5db503226cbc03fb3f4e32",
+        null
+      ],
+      "hashesOnReleaseSourceAndTarget": [
+        "b07d07d961ec12af99a34347ff644fc83483e4528c5db503226cbc03fb3f4e32",
+        null
+      ],
+      "hashesAfterSourceAndTarget": [
+        null,
+        "b07d07d961ec12af99a34347ff644fc83483e4528c5db503226cbc03fb3f4e32"
+      ]
+    }
+  ],
+  "postGui": [
+    "expanded child pane showed copy.txt and move.txt",
+    "extra.txt appeared in already open child pane and disappeared from parent without refresh"
+  ],
+  "originalAndUnexpectedFileIntegrity": "Complete inventory and SHA256 compared to expected deltas after all pointer interactions; passed"
+}

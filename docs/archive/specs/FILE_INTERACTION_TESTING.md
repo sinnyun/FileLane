@@ -22,15 +22,18 @@ python -B scripts/test-file-interactions.py native --area basic
 # 分开验证此次改动的专项，而不是重跑所有功能。各原生 runner 严格串行
 python -B scripts/test-file-interactions.py native --area rename
 python -B scripts/test-file-interactions.py native --area refresh
+# 画布内的子目录卡片投放/父子分区文件传输专项（不挪动物理鼠标）
+python -B scripts/test-file-interactions.py quick --area canvas-drop
+python -B scripts/test-file-interactions.py native --area canvas-drop
 # 仅在预留桌面上使用：只能操作测试窗口，须人在场按脚本指引将其置前
 python -B scripts/test-file-interactions.py native --area drop --drive-pointer
 ~~~
 
-- 可选范围：`basic / rename / drop / refresh / selection / canvas / archive / library`。只有主动选 `all` 才展开这些文件交互范围，不含全项目测试/发布。每个功能使用自己已有的隔离 runner，并不宣称不同 runner 共用一次构建。
+- 可选范围：`basic / rename / drop / refresh / selection / canvas / canvas-drop / archive / library`。只有主动选 `all` 才展开这些文件交互范围，不含全项目测试/发布。每个功能使用自己已有的隔离 runner，并不宣称不同 runner 共用一次构建。
 - 快速测试需要本仓库的 Bun 依赖；原生测试需要本机 Windows/WebView2、本项目完整离线开发环境、Python 的 Playwright、psutil、Pillow。OLE 专项额外需要 pywin32。使用项目已有依赖，不自动安装软件。
 - 原生验收不要同普通 FileLane/Cargo 并行。入口持有原生互斥锁；各 launcher 拒绝抢占已打开的常规进程。请自己正常保存、退出，不强杀用户进程，不更改 UAC。仅使用自动生成的临时目录/独立配置。任何 `blocked/not-run`（含剪贴板占用、窗口非前台）都不是通过。
 - `basic` 不读取或覆盖已占用的系统剪贴板，改用右键双栏复制/移动保留传输验证；只有在空剪贴板上才另外走真实 Windows CF_HDROP 和文本路径。关闭全局剪贴板管理器或清空剪贴板不是普通测试前提；需要完整手势验收时请在干净的 Windows 测试用户会话运行。不要为测试清除个人剪贴板。不要清空回收站。
-- 每种 native runner 的控制台打印 `EVIDENCE`（私有 TEMP 路径）。基础输出 `file-interactions.json`，重命名 `browser-rename.json`，OLE `external-ole.json`，刷新 `live-refresh.json`。只有每个 case 的实际状态是 pass 才可报告通过。静态检查/用例代码存在并非通过记录。保留失败、跳过原因，记录提交/工作树、日期、Windows/权限、构建，以及测试类型。不要提交全屏隐私截图或私人文件路径。
+- 每种 native runner 的控制台打印 `EVIDENCE`（私有 TEMP 路径）。基础输出 `file-interactions.json`，重命名 `browser-rename.json`，OLE `external-ole.json`，刷新 `live-refresh.json`，画布子目录拖入 `nested-drop-results.json`。只有每个 case 的实际状态是 pass 才可报告通过。静态检查/用例代码存在并非通过记录。保留失败、跳过原因，记录提交/工作树、日期、Windows/权限、构建，以及测试类型。不要提交全屏隐私截图或私人文件路径。
 
 ## 入口与边界
 
@@ -54,6 +57,7 @@ python -B scripts/test-file-interactions.py native --area drop --drive-pointer
 | 文件打开/定位/系统 QuickLook | 双击目录进入（不是启动关联应用）；打开文件/在 Explorer 定位要确认实际窗口与目标；Space/F3 唤起外部 QuickLook，保持多选/输入不触发 | basic 目录 UI；canvas 有按键和焦点 M；[QuickLook 专项](SYSTEM_QUICKLOOK.md)有历史外部窗口证据。各机器文件关联、Shell 集成、QuickLook 未安装/不同权限不可外推 |
 | 从 Windows 拖入 | 从独立 Windows OLE 源把 CF_HDROP 投到浏览/公共档案，命中正确目标；确认目标副本/集合、源 SHA 不变；非接收区域无写入 | drop M→D 独立进程；[Windows OLE 实测证据](../evidence/external-drop-evidence/)：同级 Medium 权限、150% 缩放，浏览与公共档案副本各核验一次 SHA，共 2/2。合成 DOM/Tauri 通知不算。测试助手不是 explorer.exe；物理 Explorer、不同完整性级别另行验收，不降低系统安全级别 |
 | 程序内拖动、向外拖出、画布参考 | 浏览↔档案副本、文件夹/拖入画布建引用按业务分开断言；用户放开前不写盘；拖出须在可控外部接收窗口确认真实路径及内容，不仅检查原生调用参数 | archive/canvas 有 M 与历史[D 混合路线报告](../evidence/public-archive-evidence/README.md)；真正的出站 OLE 接收/资源管理器放下仍需专测，不能用入站证明 |
+| 画布内拖入未展开子目录或已展开子分区 | 悬停命中真实子目录路径；松开时先确认，取消不写盘；复制保留源，移动移除源；同名不擅自覆盖；已展开的父子分区自动更新，SHA 与预期一致 | canvas-drop：5 个相关测试文件 33/33（其中新增 7 项），[Windows 原生实际指针与物理临时文件 5/5](../evidence/canvas-subfolder-drop-evidence/README.md)。隔离 Tauri/WebView2 的 CDP 指针输入，不接管真实鼠标；不是 Explorer 入站、触笔或空白画布拖入验证 |
 | 外部新建、覆盖、改名、删除、缩略图 | Python/其它进程写临时文件，不手按刷新，UI 自动同步；同名内容覆盖后比缩略图像素，保留选区/坐标 | refresh M→D；[原生证据](../evidence/live-file-refresh-evidence/README.md)。本地 NTFS 不能代表其他电脑、断网、云占位、SMB |
 | 项目库索引/离线归档 | 离线项不被冒充可写路径，只移除索引时真实源不变；归档/签出/回存核对工作副本及标志；同步冲突时保留双方，不能宣称真实盘已更新 | 项目库组件 `src/plugins/workspace-library/library.test.tsx`；见[归档同步证据](../evidence/archive-sync-evidence/)；不要用公共档案测试代替项目库 |
 | 分组、收藏、标签、快捷档案以及文件工具 | 档案元数据和复制来源不同；压缩/解压、批量改名预览、重复项、文件属性、Shell 跳转、传输续作/取消要按具体功能核对磁盘保全、操作错误和实际状态 | M/专项。不是 basic 已实测项；只有实际涉及时在临时目录执行、有可复核证据才升级为 D |

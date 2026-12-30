@@ -1,7 +1,8 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type MouseEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import type { CanvasItem } from '@shared/domain';
 import type { WorkspaceActions } from '../types/workspaceActions';
-import { chooseGridFile, emptyGridSelection, fileKey, pathKey, physicalFile, readGridOrder, reorderGrid } from '../logic/folderGrid';
+import { isDiskEntry } from '@shared/diskEntry';
+import { chooseGridFile, isImmediateDirectory, emptyGridSelection, fileKey, pathKey, physicalFile, readGridOrder, reorderGrid } from '../logic/folderGrid';
 
 export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[], actions:WorkspaceActions,
    managed:boolean, loadNext:(()=>void)|undefined, hasMore:boolean, focusValues:readonly CanvasItem[]=[]) {
@@ -53,7 +54,7 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
     if(relationMode(child,event.currentTarget)){event.stopPropagation();return;}
     const key=fileKey(child);
     // Each visible section uses the same gesture rules, but each multi-selection is local to one section.
-    if(!managed||!order.includes(key)||!physicalFile(child)){actions.startChildDrag(folder.id,child,event);return;}
+    if(!isDiskEntry(folder)||!order.includes(key)||!physicalFile(child)){actions.startChildDrag(folder.id,child,event);return;}
     const sectionKeys=new Set(groupOrder(key));
     const items=selectedSet.has(key)?values.filter(f=>sectionKeys.has(fileKey(f))&&selectedSet.has(fileKey(f))):[child];
     if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!selectedSet.has(key))setSelected({keys:[key],anchor:key});
@@ -62,7 +63,7 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
       items,isCurrent:()=>mounted.current&&actions.getGridProject?.()===project&&latest.current.scope===scope&&keys.every(k=>(focusKeys.has(key)?latest.current.focusOrder:latest.current.mainOrder).includes(k)),
       reorder:target=>{
         const live=latest.current;
-        if(!mounted.current||actions.getGridProject?.()!==project||live.scope!==scope||live.folder.metadata.locked===true)return;
+        if(!managed||!mounted.current||actions.getGridProject?.()!==project||live.scope!==scope||live.folder.metadata.locked===true)return;
         const section=focusKeys.has(key)?live.focusOrder:live.mainOrder;
         const next=reorderGrid(section,readGridOrder(live.folder.metadata.gridItemOrder),keys,target);
         if(next)actions.updateItemMetadata(folder.id,{gridItemOrder:JSON.stringify(next)});
@@ -116,6 +117,8 @@ export function useFolderGrid(folder:CanvasItem, mainValues:readonly CanvasItem[
   };
   const attrs=(f:CanvasItem)=>({
     'data-grid-key':fileKey(f),
+    'data-grid-child-id':f.kind==='folder'?f.id:undefined,
+    'data-grid-child-dir':f.kind==='folder'?(isDiskEntry(f)&&!f.metadata.locked&&folder.sourcePath&&isImmediateDirectory(f.sourcePath,folder.sourcePath)?f.sourcePath:''):undefined,
     'data-grid-selected':visibleSelectedSet.has(fileKey(f))?'true':undefined,
     'data-wb-file-path':managed&&physicalFile(f)?f.sourcePath??undefined:undefined,
     'data-wb-file-pane':managed&&physicalFile(f)?folder.id:undefined,

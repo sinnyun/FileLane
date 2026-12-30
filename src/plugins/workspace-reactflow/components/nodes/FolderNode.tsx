@@ -1794,7 +1794,7 @@ export const FolderNode = memo(function FolderNode({
             '--fl-wb-border':appearance.border}:{}),'--fl-folder-preview-size':`${gridMetrics.size}px`,
             '--fl-folder-preview-row-height':`${gridMetrics.rowHeight}px`} as CSSProperties}>
         {topPane?<><div className="fl-rf-folder-chrome">{folderChrome}</div>{renderedPane}</>:null}
-        <div data-folder-pane-main={pane&&!folderUnavailable?item.id:undefined} data-grid-drop-folder={workbenchPane&&!folderUnavailable?item.id:undefined} data-stage={intelView?.stage} className={isLensDimmed ? 'fl-rf-folder-body is-lens-dimmed' : 'fl-rf-folder-body'}>
+        <div data-folder-pane-main={pane&&!folderUnavailable?item.id:undefined} data-grid-drop-folder={!folderUnavailable&&item.sourcePath?item.id:undefined} data-stage={intelView?.stage} className={isLensDimmed ? 'fl-rf-folder-body is-lens-dimmed' : 'fl-rf-folder-body'}>
           {!topPane&&folderChrome}
           {!folderUnavailable && grid.selectedSet.size>0 ? <div className="fl-grid-selection nodrag nopan" aria-label="文件选择操作">
             <span aria-live="polite">已选 {grid.selectedSet.size} 项</span>

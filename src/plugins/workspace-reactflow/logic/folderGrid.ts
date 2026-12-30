@@ -5,6 +5,12 @@ export const pathKey = (path: string) => path.replaceAll('\\','/').replace(/\/+$
 export const physicalFile = (f: CanvasItem) => f.kind !== 'folder' && isDiskEntry(f);
 export const fileKey = (f: CanvasItem) => f.sourcePath ? pathKey(f.sourcePath) : 'id:' + f.id;
 export const fileParent = (p: string) => pathKey(p).split('/').slice(0,-1).join('/');
+/** A visible child card may represent a reference or an archived item; its disk
+ * destination must be a real direct child of its owning grid, never its sibling. */
+export function isImmediateDirectory(path:string,parent:string):boolean {
+  const clean=path.replaceAll('\\','/').replace(/\/+$/,'');
+  return !clean.split('/').some(part=>part==='.'||part==='..') && fileParent(clean)===pathKey(parent) && !!clean.split('/').at(-1);
+}
 export type GridSelection = {keys: string[]; anchor: string | null};
 export const emptyGridSelection = (): GridSelection => ({keys: [], anchor: null});
 export function chooseGridFile(state: GridSelection, ordered: readonly string[], key: string, toggle: boolean, range: boolean): GridSelection {
