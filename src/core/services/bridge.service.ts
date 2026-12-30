@@ -306,6 +306,7 @@ export class BridgeService extends Service {
         } as IpcCommandMap[K]['response'];
       }
       case IPC_COMMANDS.FS_DELETE_ENTRY:
+      case IPC_COMMANDS.FS_REMOVE_EMPTY_DIR:
         throw new Error('磁盘删除仅在桌面端可用');
       case IPC_COMMANDS.FS_REVEAL_ENTRY:
         throw new Error('在系统文件管理器中定位仅在桌面端可用');

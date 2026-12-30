@@ -36,7 +36,7 @@ export function useTransfer(
 ) {
   const { bridge } = kernel;
   const active = useRef<{ job: string; cancel: boolean } | null>(null);
-  const queueRef = useRef<Batch[]>([]);
+  const queueRef = useRef<{ batch: Batch; complete: (success: boolean) => void }[]>([]);
   const [queuedCount, setQueuedCount] = useState(0);
   const [status, setStatus] = useState<Status>();
   const [progress, setProgress] = useState<FileToolResult>({});
@@ -75,14 +75,14 @@ export function useTransfer(
     [],
   );
 
-  const runBatchRef = useRef<((batch: Batch) => Promise<void>) | null>(null);
+  const runBatchRef = useRef<((batch: Batch) => Promise<boolean>) | null>(null);
 
   const drainQueue = useCallback(() => {
     if (active.current) return;
     const next = queueRef.current.shift();
     setQueuedCount(queueRef.current.length);
     if (next && runBatchRef.current) {
-      void runBatchRef.current(next);
+      void runBatchRef.current(next.batch).then(next.complete, () => next.complete(false));
     }
   }, []);
 
@@ -141,6 +141,7 @@ export function useTransfer(
                   return batchChoice;
                 }
                 const { choice, applyAll } = await askConflict(info);
+                if (task.cancel) return 'cancel';
                 if (applyAll && choice !== 'cancel') {
                   batchChoice = choice;
                 }
@@ -148,6 +149,7 @@ export function useTransfer(
               },
               remaining,
             );
+            if (!res.newPath || res.changed === false) throw new Error('磁盘传输未完成');
             changes.push(...(res.changes ?? []));
             done++;
             kernel.tasks.updateTask(taskId, { completed: done, detail: path });
@@ -194,6 +196,7 @@ export function useTransfer(
         show('已完成 ' + done + ' / ' + paths.length, false);
         drainQueue();
       }
+      return !task.cancel && errors.length === 0 && done === paths.length;
     },
     [bridge, kernel, refresh, setClipboard, setHasFiles, askConflict, drainQueue],
   );
@@ -206,12 +209,15 @@ export function useTransfer(
     async (paths: readonly string[], target: string, mode: Batch['mode'], clear = false) => {
       const batch: Batch = { paths, target, mode, clear };
       if (active.current) {
-        queueRef.current.push(batch);
-        setQueuedCount(queueRef.current.length);
-        kernel.ui.pushToast(`已加入传输队列（排队 ${queueRef.current.length} 批）`, 'info', 1600);
-        return;
+        // Callers that depend on completion (such as unwrapping a folder) must
+        // await the actual queued transfer, not just the enqueue operation.
+        return new Promise<boolean>(complete => {
+          queueRef.current.push({ batch, complete });
+          setQueuedCount(queueRef.current.length);
+          kernel.ui.pushToast(`已加入传输队列（排队 ${queueRef.current.length} 批）`, 'info', 1600);
+        });
       }
-      await runBatch(batch);
+      return runBatch(batch);
     },
     [kernel.ui, runBatch],
   );

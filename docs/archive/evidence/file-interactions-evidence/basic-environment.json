@@ -1,0 +1,13 @@
+{
+  "startedUtc": "2026-12-30T10:17:39.639466+00:00",
+  "os": "Windows-11-10.0.26300-SP0",
+  "nativeTauri": true,
+  "gitHead": "7f7bea9a3c3d26b3576b330410180a91707338ec",
+  "workingTreeModified": true,
+  "source": "real private FileLane Tauri/WebView2; Playwright mouse/key; local NTFS fixtures",
+  "counts": {
+    "pass": 10,
+    "fail": 0,
+    "not-run": 3
+  }
+}

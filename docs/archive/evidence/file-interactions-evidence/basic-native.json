@@ -1,0 +1,76 @@
+[
+  {
+    "case": "create-empty-file",
+    "status": "pass",
+    "ui": "toolbar → name form → create",
+    "disk": "correct parent, kind and contents"
+  },
+  {
+    "case": "create-empty-folder",
+    "status": "pass",
+    "ui": "toolbar → name form → create",
+    "disk": "correct parent, kind and contents"
+  },
+  {
+    "case": "multi-select-and-toggle",
+    "status": "pass",
+    "ui": "Ctrl multi/toggle; opposite pane remains unselected"
+  },
+  {
+    "case": "directory-open-and-parent",
+    "status": "pass",
+    "ui": "double click directory, Alt+Up, opposite pane unchanged"
+  },
+  {
+    "case": "copy-to-opposite-pane",
+    "status": "pass",
+    "sha256": "658f794c702d5a9e457d42ceabf3bbf6463af21c08142c6cc383ad41c6b8fc83",
+    "sourceRemains": true
+  },
+  {
+    "case": "move-to-opposite-pane",
+    "status": "pass",
+    "sha256": "73bfcbe2d3de9810ed8ecd1404992505106b11adc2621b2380b54540ab5a8305",
+    "sourceRemains": false
+  },
+  {
+    "case": "undo-move",
+    "status": "pass",
+    "sha256": "73bfcbe2d3de9810ed8ecd1404992505106b11adc2621b2380b54540ab5a8305",
+    "ui": "Ctrl+Z restored actual move"
+  },
+  {
+    "case": "skip-copy-conflict-preserves-both",
+    "status": "pass",
+    "decision": "skip",
+    "sourceSha256": "065c3d03f3173850690df70db4cfda4b46c78cad65a161706a986b0f6fabed4d",
+    "targetSha256": "704151eef34f32bc9b266e1822459bb9057c7fab4af39c8f20756cd6d8d9158b"
+  },
+  {
+    "case": "Ctrl+C/Ctrl+V",
+    "status": "not-run",
+    "reason": "Windows clipboard already populated; no user contents read or replaced"
+  },
+  {
+    "case": "Ctrl+X/Ctrl+V",
+    "status": "not-run",
+    "reason": "Windows clipboard already populated; no user contents read or replaced"
+  },
+  {
+    "case": "Ctrl+Shift+C",
+    "status": "not-run",
+    "reason": "Windows clipboard already populated; no user contents read or replaced"
+  },
+  {
+    "case": "Delete-sends-only-selected-file-to-Windows-Recycle-Bin",
+    "status": "pass",
+    "sha256": "19a3bb7416690f707e93fe9a74ba62f2e219889283dd184411f7d9d0c052ffa6",
+    "proof": "matching unique recycle metadata, original absolute path and recycled contents"
+  },
+  {
+    "case": "Windows-Shell-restore-synthetic-recycle-object",
+    "status": "pass",
+    "sha256": "19a3bb7416690f707e93fe9a74ba62f2e219889283dd184411f7d9d0c052ffa6",
+    "interaction": "Windows Shell restore, not FileLane Ctrl+Z; visible without refresh"
+  }
+]

@@ -30,6 +30,17 @@ export class DiskUndoStack {
     return this.entries[this.entries.length - 1];
   }
 
+  /** Keep an in-flight undo by identity, even if a new operation was pushed. */
+  replace(entry: DiskUndoEntry, remaining?: DiskUndoEntry): void {
+    const index = this.entries.indexOf(entry);
+    if (index < 0) {
+      if (remaining) this.push(remaining);
+      return;
+    }
+    if (remaining) this.entries[index] = remaining;
+    else this.entries.splice(index, 1);
+  }
+
   get size(): number {
     return this.entries.length;
   }

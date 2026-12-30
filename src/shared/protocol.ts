@@ -54,6 +54,7 @@ export const IPC_COMMANDS = {
   FS_RENAME_ENTRY: 'fs:rename-entry',
   FS_CREATE_DIR: 'fs:create-dir',
   FS_DELETE_ENTRY: 'fs:delete-entry',
+  FS_REMOVE_EMPTY_DIR: 'fs:remove-empty-dir',
   FS_REVEAL_ENTRY: 'fs:reveal-entry',
   FS_OPEN_ENTRY: 'fs:open-entry',
   FS_CLIPBOARD_SET: 'fs:clipboard-set',
@@ -268,6 +269,10 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.FS_DELETE_ENTRY]: {
     request: { paths: string[]; permanent?: boolean };
     response: { deleted: boolean; paths: string[]; permanent: boolean };
+  };
+  [IPC_COMMANDS.FS_REMOVE_EMPTY_DIR]: {
+    request: { path: string };
+    response: { removed: boolean; path: string };
   };
   [IPC_COMMANDS.FS_REVEAL_ENTRY]: {
     request: { path: string };

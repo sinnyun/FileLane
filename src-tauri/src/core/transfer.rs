@@ -269,6 +269,77 @@ pub(super) fn delete(
     Ok(deleted)
 }
 
+/// Only removes an empty, real directory. Never routes through shell recycling
+/// or a recursive fallback; an intervening file creation makes cleanup fail.
+pub(super) fn remove_empty_dir(host: &BackendKernel, raw: &str) -> Result<String, String> {
+    let path = crate::core::win_path::to_os_path(raw);
+    if !path.is_absolute()
+        || path.parent().is_none()
+        || path.components().any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("需要非根目录的绝对路径".into());
+    }
+    remove_empty_directory_os(&path).map_err(|err| format!("无法移除空文件夹，保留目录：{err}"))?;
+    // If a new directory has already appeared at the same path, do not announce
+    // an absent directory or clear the current user's references.
+    match path.symlink_metadata() {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        _ => return Err("无法确认空文件夹已移除".into()),
+    }
+    notify_index_removed(host.ctx(), std::slice::from_ref(&path));
+    Ok(raw.to_owned())
+}
+
+#[cfg(windows)]
+fn remove_empty_directory_os(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
+        FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FileAttributeTagInfo,
+        FileDispositionInfo, GetFileInformationByHandleEx, SetFileInformationByHandle,
+    };
+    // One handle, no following the final reparse point and no sharing DELETE:
+    // nothing may exchange this directory for another between check and removal.
+    let file = std::fs::OpenOptions::new()
+        .access_mode(DELETE | FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let mut attributes = FILE_ATTRIBUTE_TAG_INFO::default();
+    if unsafe { GetFileInformationByHandleEx(
+        file.as_raw_handle(), FileAttributeTagInfo, std::ptr::from_mut(&mut attributes).cast(),
+        std::mem::size_of_val(&attributes) as u32,
+    ) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if attributes.FileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
+        || attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "仅支持普通文件夹（不含连接或重解析点）"));
+    }
+    // NTFS checks directory emptiness as part of setting delete disposition.
+    // No RemoveDirectory/recursive fallback is attempted on any error.
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    if unsafe { SetFileInformationByHandle(
+        file.as_raw_handle(), FileDispositionInfo, std::ptr::from_ref(&disposition).cast(),
+        std::mem::size_of_val(&disposition) as u32,
+    ) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    drop(file);
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn remove_empty_directory_os(path: &Path) -> std::io::Result<()> {
+    let meta = path.symlink_metadata()?;
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "仅支持普通文件夹"));
+    }
+    std::fs::remove_dir(path)
+}
+
 /// Returns `true` for UNC / network paths where Windows Recycle Bin is unavailable.
 pub fn is_network_or_no_recycle_path(path: &Path) -> bool {
     let s = path.to_string_lossy();
@@ -735,6 +806,43 @@ mod tests {
         .unwrap();
         assert_eq!(deleted.len(), 1);
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn remove_empty_directory_never_removes_files_or_nonempty_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = BackendKernel::new(dir.path().to_owned(), dir.path().to_owned()).unwrap();
+        let wrapper = dir.path().join("待提取");
+        std::fs::create_dir(&wrapper).unwrap();
+        let new_content = wrapper.join("未移出的文件.txt");
+        std::fs::write(&new_content, b"preserve").unwrap();
+        let remove = |p: &Path| remove_empty_dir(&host, &p.to_string_lossy());
+        assert!(remove(&wrapper).is_err());
+        assert!(remove(&new_content).is_err());
+        assert_eq!(std::fs::read(&new_content).unwrap(), b"preserve");
+        std::fs::remove_file(&new_content).unwrap();
+        assert!(remove(&wrapper).is_ok());
+        assert!(!wrapper.exists());
+    }
+
+    #[test]
+    fn remove_empty_directory_does_not_follow_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("真实目录");
+        let link = dir.path().join("链接目录");
+        std::fs::create_dir(&original).unwrap();
+        #[cfg(windows)]
+        if let Err(err) = std::os::windows::fs::symlink_dir(&original, &link) {
+            // Creating a symlink requires system-granted permission on Windows.
+            eprintln!("Skipping link fixture: {err}");
+            return;
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&original, &link).unwrap();
+        let host = BackendKernel::new(dir.path().to_owned(), dir.path().to_owned()).unwrap();
+        assert!(remove_empty_dir(&host, &link.to_string_lossy()).is_err());
+        assert!(link.symlink_metadata().is_ok());
+        assert!(original.is_dir());
     }
 
     #[test]

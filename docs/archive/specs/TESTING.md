@@ -2,6 +2,8 @@
 
 本页是后续开发的复测入口，不是新的运行报告。最近完整原生验收保存在 [0.1.3 工作台/管理员交互](ADMIN_WORKBENCH_INTERACTION_ACCEPTANCE.md) 与 [0.1.3 项目库锁](PROJECT_LIBRARY_LOCK_ACCEPTANCE.md)；历史性能结论见 [性能记录](CANVAS_PERFORMANCE_TESTING.md)。
 
+**文件实际可用性回归：** 见[文件交互矩阵与一键入口](FILE_INTERACTION_TESTING.md)，从用户入口核对 Windows 磁盘、系统剪贴板及回收站，而非只检查回调。
+
 ## 原则与环境
 
 - 优先复跑修改影响的模块，避免每次小 UI 改动做全量 Cargo/Vitest 或重复构建。单纯文档变更只检查路径、链接、表述和 Git 差异。

@@ -1,5 +1,5 @@
 import { confirmDelete, confirmMove, warnExtension } from '../services/filePreferences';
-import { getFileExtension, getPathLeaf } from '../file-browser/logic/format';
+import { defaultNormalizePath, getFileExtension, getPathLeaf } from '../file-browser/logic/format';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { IPC_COMMANDS, type DiskChange } from '@shared/protocol';
 import type { FileBrowserClipboardState, FileBrowserItem } from '../file-browser';
@@ -35,6 +35,7 @@ export function useOperations(kernel: FrontendKernel) {
   const [systemClipboardHasFiles, setSystemClipboardHasFiles] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const undoStackRef = useRef(new DiskUndoStack());
+  const undoRunningRef = useRef(false);
   const [undoMeta, setUndoMeta] = useState<{ canUndo: boolean; label: string }>({
     canUndo: false,
     label: '',
@@ -235,16 +236,15 @@ export function useOperations(kernel: FrontendKernel) {
       mode: 'copy' | 'move',
       clearSystemClipboard = false,
     ) => {
-      if (sourcePaths.length === 0 || !targetDir) return;
+      if (sourcePaths.length === 0 || !targetDir) return false;
       if (
         mode === 'move' &&
         confirmMove.value &&
         !window.confirm('确定将 ' + sourcePaths.length + ' 项移动到「' + targetDir + '」吗？')
       )
-        return;
+        return false;
       if (kernel.bridge.isTauri?.() && /Win/i.test(navigator.platform)) {
-        await startTransfer(sourcePaths, targetDir, mode, clearSystemClipboard);
-        return;
+        return startTransfer(sourcePaths, targetDir, mode, clearSystemClipboard);
       }
       const command = mode === 'copy' ? IPC_COMMANDS.FS_COPY_ENTRY : IPC_COMMANDS.FS_MOVE_ENTRY;
       const changes: DiskChange[] = [];
@@ -253,6 +253,7 @@ export function useOperations(kernel: FrontendKernel) {
       for (const sourcePath of sourcePaths) {
         try {
           const result = await kernel.bridge.invoke(command, { sourcePath, targetDir });
+          if (!result.newPath) throw new Error('未收到目标文件路径');
           if ('moved' in result) {
             if (!result.moved || result.simulated) throw new Error('未移动磁盘文件');
             changes.push({ from: sourcePath, to: result.newPath });
@@ -282,6 +283,7 @@ export function useOperations(kernel: FrontendKernel) {
       if (failMsg) {
         kernel.ui.pushToast(failMsg, 'error');
       }
+      return ok === sourcePaths.length && !failMsg;
     },
     [kernel.bridge, kernel.ui, kernel.state, bumpRefresh, startTransfer, pushUndo],
   );
@@ -415,30 +417,61 @@ export function useOperations(kernel: FrontendKernel) {
       const parent = getParentPath(folderItem.path);
       if (!folderItem.isDir || !parent) return;
       try {
-        const listing = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
-          parentPath: folderItem.path,
-          offset: 0,
-          limit: 500,
-          includeHidden: true,
-        });
-        if (listing.entries.length > 0) {
-          await handleTransferPaths(
-            listing.entries.map((e) => e.path),
-            parent,
-            'move',
-          );
+        // Snapshot all direct children before moving any of them; offsets would
+        // otherwise skip entries as successful moves remove earlier pages.
+        const paths = new Map<string, string>();
+        let total: number | undefined;
+        do {
+          const listing = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
+            parentPath: folderItem.path,
+            offset: paths.size,
+            limit: 500,
+            includeHidden: true,
+          });
+          if (total !== undefined && listing.totalCount !== total) {
+            throw new Error('目录在读取过程中发生变化，请重试');
+          }
+          total = listing.totalCount;
+          if (paths.size < total && !listing.entries.length) {
+            throw new Error('未能完整读取目录，请重试');
+          }
+          for (const entry of listing.entries) {
+            // Only operate on the requested directory's own immediate children.
+            const actualParent = getParentPath(entry.path);
+            const key = defaultNormalizePath(entry.path);
+            if (!actualParent || defaultNormalizePath(actualParent) !== defaultNormalizePath(folderItem.path) ||
+                paths.has(key)) throw new Error('目录在读取过程中发生变化，请重试');
+            paths.set(key, entry.path);
+          }
+          if (paths.size > total) throw new Error('未能完整读取目录，请重试');
+        } while (paths.size < total);
+
+        if (paths.size > 0 && !await handleTransferPaths([...paths.values()], parent, 'move')) {
+          kernel.ui.pushToast('提取未完成，已保留原文件夹及剩余内容', 'warning');
+          return;
         }
-        await kernel.bridge.invoke(IPC_COMMANDS.FS_DELETE_ENTRY, {
-          paths: [folderItem.path],
-          permanent: false,
+        const remaining = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
+          parentPath: folderItem.path, offset: 0, limit: 1, includeHidden: true,
         });
+        if (remaining.totalCount !== 0 || remaining.entries.length) {
+          kernel.ui.pushToast('原文件夹仍有内容，已保留', 'warning');
+          return;
+        }
+        // A directory may change after the final listing; never use the general
+        // recursive Recycle Bin operation here. The host itself must only
+        // remove an empty directory, atomically, and fail closed on old hosts.
+        const result = await kernel.bridge.invoke(IPC_COMMANDS.FS_REMOVE_EMPTY_DIR, {
+          path: folderItem.path,
+        });
+        if (!result.removed) throw new Error('未移除空文件夹');
+        syncDisk(kernel.state, [{ from: folderItem.path, to: '' }], [parent]);
         bumpRefresh();
         kernel.ui.pushToast('已将内容提取至上一级', 'success', 1600);
       } catch (err) {
-        kernel.ui.pushToast(err instanceof Error ? err.message : '提取失败', 'error');
+        kernel.ui.pushToast(`提取未完成，保留原目录：${err instanceof Error ? err.message : String(err)}`, 'error');
       }
     },
-    [kernel.bridge, kernel.ui, handleTransferPaths, bumpRefresh],
+    [kernel.bridge, kernel.ui, kernel.state, handleTransferPaths, bumpRefresh],
   );
 
   const submit = async () => {
@@ -485,9 +518,10 @@ export function useOperations(kernel: FrontendKernel) {
     }
   };
   const handleUndo = useCallback(async () => {
-    const entry = undoStackRef.current.pop();
-    syncUndoMeta();
+    if (undoRunningRef.current) return;
+    const entry = undoStackRef.current.peek();
     if (!entry) return;
+    undoRunningRef.current = true;
     try {
       if (entry.kind === 'rename') {
         const oldName = getPathLeaf(entry.from);
@@ -495,27 +529,57 @@ export function useOperations(kernel: FrontendKernel) {
           sourcePath: entry.to,
           newName: oldName,
         });
-        if (!res.renamed) throw new Error('无法恢复原文件名');
-        syncDisk(kernel.state, [{ from: entry.to, to: res.newPath || entry.from }]);
+        if (!res.renamed || !res.newPath) throw new Error('无法恢复原文件名');
+        undoStackRef.current.replace(entry);
+        syncDisk(kernel.state, [{ from: entry.to, to: res.newPath }]);
       } else if (entry.kind === 'move') {
+        const pending = [...entry.changes];
         const reverted: DiskChange[] = [];
-        for (const change of [...entry.changes].reverse()) {
-          const origParent = getParentPath(change.from);
-          if (!origParent) continue;
-          const res = await kernel.bridge.invoke(IPC_COMMANDS.FS_MOVE_ENTRY, {
-            sourcePath: change.to,
-            targetDir: origParent,
-          });
-          if (!res.moved || res.simulated) throw new Error('无法移回原目录');
-          reverted.push({ from: change.to, to: res.newPath || change.from });
+        try {
+          for (let i = pending.length - 1; i >= 0; i--) {
+            const change = pending[i]!;
+            const origParent = getParentPath(change.from);
+            const currentParent = getParentPath(change.to);
+            if (!origParent || !currentParent) throw new Error('无法确定原目录');
+            let current = change.to;
+            try {
+              if (defaultNormalizePath(origParent) !== defaultNormalizePath(currentParent)) {
+                const res = await kernel.bridge.invoke(IPC_COMMANDS.FS_MOVE_ENTRY, {
+                  sourcePath: current,
+                  targetDir: origParent,
+                });
+                if (!res.moved || res.simulated || !res.newPath) throw new Error('无法移回原目录');
+                current = res.newPath;
+                // Keep the true current path if a later rename (e.g. a
+                // keep-both move) fails, so retry never uses a stale path.
+                pending[i] = { ...change, to: current };
+              }
+              if (getPathLeaf(current) !== getPathLeaf(change.from)) {
+                const res = await kernel.bridge.invoke(IPC_COMMANDS.FS_RENAME_ENTRY, {
+                  sourcePath: current, newName: getPathLeaf(change.from),
+                });
+                if (!res.renamed || !res.newPath) throw new Error('无法恢复原文件名');
+                current = res.newPath;
+              }
+              pending.splice(i, 1);
+            } finally {
+              if (current !== change.to) reverted.push({ from: change.to, to: current });
+            }
+          }
+        } finally {
+          // Remove successful reversals, retain failed/unattempted entries,
+          // and publish the actual paths even if the batch partially failed.
+          undoStackRef.current.replace(entry, pending.length ? { ...entry, changes: pending } : undefined);
+          if (reverted.length > 0) {
+            syncDisk(kernel.state, reverted);
+            bumpRefresh();
+          }
         }
-        if (reverted.length > 0) syncDisk(kernel.state, reverted);
       } else if (entry.kind === 'createDir') {
-        const res = await kernel.bridge.invoke(IPC_COMMANDS.FS_DELETE_ENTRY, {
-          paths: [entry.path],
-          permanent: false,
-        });
-        if (!res.deleted) throw new Error('无法移除新建的文件夹');
+        // A newly created folder may contain newly added user content now.
+        const res = await kernel.bridge.invoke(IPC_COMMANDS.FS_REMOVE_EMPTY_DIR, { path: entry.path });
+        if (!res.removed) throw new Error('无法移除新建的空文件夹');
+        undoStackRef.current.replace(entry);
         syncDisk(kernel.state, [{ from: entry.path, to: '' }]);
       }
       bumpRefresh();
@@ -526,6 +590,9 @@ export function useOperations(kernel: FrontendKernel) {
         'error',
         2600,
       );
+    } finally {
+      undoRunningRef.current = false;
+      syncUndoMeta();
     }
   }, [kernel.bridge, kernel.state, kernel.ui, bumpRefresh, syncUndoMeta]);
   return {

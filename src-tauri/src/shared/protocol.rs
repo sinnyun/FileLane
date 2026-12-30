@@ -39,6 +39,7 @@ pub mod commands {
     pub const FS_RENAME_ENTRY: &str = "fs:rename-entry";
     pub const FS_CREATE_DIR: &str = "fs:create-dir";
     pub const FS_DELETE_ENTRY: &str = "fs:delete-entry";
+    pub const FS_REMOVE_EMPTY_DIR: &str = "fs:remove-empty-dir";
     pub const FS_REVEAL_ENTRY: &str = "fs:reveal-entry";
     pub const FS_OPEN_ENTRY: &str = "fs:open-entry";
     pub const FS_CLIPBOARD_SET: &str = "fs:clipboard-set";
@@ -419,6 +420,21 @@ pub struct DeleteEntryResponse {
     pub deleted: bool,
     pub paths: Vec<String>,
     pub permanent: bool,
+}
+
+/// Deliberately separate from the recursive delete command: older hosts must
+/// reject it, never silently reinterpret an empty-only cleanup as deletion.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveEmptyDirRequest {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoveEmptyDirResponse {
+    pub removed: bool,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

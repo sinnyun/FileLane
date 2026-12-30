@@ -12,7 +12,8 @@ use crate::shared::protocol::{
     DeleteEntryRequest, DeleteEntryResponse, ListQuickAccessResponse, MoveEntryRequest,
     MoveEntryResponse, OpenEntryRequest, OpenEntryResponse, OpenQuickLookRequest,
     OpenQuickLookResponse, OpenWorkspaceRequest, PickDirectoryRequest, PickDirectoryResponse,
-    QuickAccessEntry, QuickLookTargetChangedPayload, RenameEntryRequest, RenameEntryResponse,
+    QuickAccessEntry, QuickLookTargetChangedPayload, RemoveEmptyDirRequest, RemoveEmptyDirResponse,
+    RenameEntryRequest, RenameEntryResponse,
     RevealEntryRequest, RevealEntryResponse, SaveWorkspaceRequest, SaveWorkspaceResponse,
     SetBackendPluginRequest, SetBackendPluginResponse, ShellFillDeferredRequest,
     ShellInvokeMenuRequest, ShellInvokeOpenWithRequest, ShellInvokeVerbRequest,
@@ -618,6 +619,19 @@ pub fn register_host_commands(
                     paths: deleted_paths,
                     permanent,
                 })
+            }
+        });
+    }
+
+    // fs:remove-empty-dir: atomically removes only a real, verified empty directory.
+    {
+        let host = Arc::clone(&kernel);
+        let _ = bridge.register_typed(commands::FS_REMOVE_EMPTY_DIR, move |req: RemoveEmptyDirRequest| {
+            let host = Arc::clone(&host);
+            async move {
+                let path = tokio::task::spawn_blocking(move || super::transfer::remove_empty_dir(&host, &req.path))
+                    .await.map_err(|err| err.to_string())??;
+                Ok(RemoveEmptyDirResponse { removed: true, path })
             }
         });
     }
