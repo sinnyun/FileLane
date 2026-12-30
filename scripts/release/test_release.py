@@ -143,6 +143,16 @@ class ReleaseFlow(unittest.TestCase):
     def test_local_build_and_publish_verifies_before_push(self):
         repo, version, head, resume, remote_tag = self.preflight()
         old = remote_refs(self.root)["refs/heads/main"]
+        nsis = self.root / "src-tauri/target/release/bundle/nsis"
+        nsis.mkdir(parents=True)
+        (self.root / ".gitignore").write_text("src-tauri/target/\n")
+        git(self.root, "add", ".gitignore")
+        git(self.root, "commit", "-m", "ignore target")
+        head = git(self.root, "rev-parse", "HEAD")
+        stale_exe = nsis / "FileLane_0.1.3_x64-setup.exe"
+        stale_sig = nsis / "FileLane_0.1.3_x64-setup.exe.sig"
+        stale_exe.write_bytes(b"old")
+        stale_sig.write_text("old")
         order = []
         with patch("release.shutil.which", return_value="bun"), \
              patch("release.run", side_effect=lambda *a, **k: order.append("build")), \
@@ -155,6 +165,8 @@ class ReleaseFlow(unittest.TestCase):
             )
         self.assertEqual(url, "https://release")
         self.assertEqual(order, ["build", "verify", "publish"])
+        self.assertFalse(stale_exe.exists())
+        self.assertFalse(stale_sig.exists())
         push.assert_called_once()
         self.assertNotEqual(remote_refs(self.root)["refs/heads/main"], old)
 

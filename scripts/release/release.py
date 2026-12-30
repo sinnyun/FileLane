@@ -144,6 +144,15 @@ def prepare_and_push(root, repo, version, head, resume, remote_has_tag):
     return push_tag(root, version, head, remote_has_tag)
 
 
+def clean_nsis_bundle(root):
+    bundle = root / "src-tauri/target/release/bundle/nsis"
+    if not bundle.is_dir():
+        return
+    for pattern in ("*-setup.exe", "*-setup.exe.sig"):
+        for stale in bundle.glob(pattern):
+            stale.unlink(missing_ok=True)
+
+
 def local_build_and_publish(root, repo, version, head, resume, remote_has_tag, signing_env):
     tag = f"v{version}"
     bun = shutil.which("bun")
@@ -154,6 +163,7 @@ def local_build_and_publish(root, repo, version, head, resume, remote_has_tag, s
     sha = prepare_local(root, version, head, resume)
     started = time.monotonic()
     print(f"[2/4] 开始本地热构建并签名 {tag} …", flush=True)
+    clean_nsis_bundle(root)
     run(root, [bun, "run", "build:app", "--bundles", "nsis"],
         show=True, stream=True, extra_env=signing_env)
     print(f"[2/4] 本地构建与签名完成，耗时 {time.monotonic() - started:.1f}s", flush=True)
