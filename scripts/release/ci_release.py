@@ -84,9 +84,9 @@ def staged_publish(root, repo, tag, version, sha, directory):
         with tempfile.TemporaryDirectory(prefix="filelane-already-published-") as temp:
             gh(root, "release", "download", tag, "--repo", repo, "--dir", temp)
             verify_bundle(root, Path(temp), version, repo)
-        final_release(root, repo, tag, expected)
+        final = final_release(root, repo, tag, expected)
         print(f"{tag} already published and validated; no overwrite.")
-        return
+        return final["html_url"]
     if existing is None:
         existing = drafts.create(root, repo, tag, version, sha)
     ident = drafts.object_id(existing)
@@ -129,6 +129,23 @@ def staged_publish(root, repo, tag, version, sha, directory):
     drafts.publish(root, repo, ident, tag)
     final = final_release(root, repo, tag, expected, before_publish["assets"], ident)
     print(f"Verified published GitHub Release: {final['html_url']}")
+    return final["html_url"]
+
+
+def prepare_stage(root, repo, tag, version, stage):
+    bundle = root / "src-tauri/target/release/bundle/nsis"
+    exe, sig, manifest = asset_names(version)
+    if [p.name for p in bundle.glob("*-setup.exe")] != [exe]:
+        raise ReleaseError("构建未生成唯一且版本匹配的 Windows x64 安装包")
+    shutil.copy2(bundle / exe, stage / exe)
+    shutil.copy2(bundle / sig, stage / sig)
+    signature = (stage / sig).read_text(encoding="utf-8").strip()
+    (stage / manifest).write_text(json.dumps({
+        "version": version,
+        "url": f"https://github.com/{repo}/releases/download/{tag}/{exe}",
+        "signature": signature,
+    }, indent=2), encoding="utf-8")
+    verify_bundle(root, stage, version, repo)
 
 
 def main():
@@ -140,21 +157,9 @@ def main():
         repo, version, tag, sha = ci_identity(ROOT, args.publish or args.mode == "publish")
         if args.mode == "validate":
             return 0
-        bundle = ROOT / "src-tauri/target/release/bundle/nsis"
-        exe, sig, manifest = asset_names(version)
-        if [p.name for p in bundle.glob("*-setup.exe")] != [exe]:
-            raise ReleaseError("构建未生成唯一且版本匹配的 Windows x64 安装包")
         with tempfile.TemporaryDirectory(prefix="filelane-release-stage-") as temp:
             stage = Path(temp)
-            shutil.copy2(bundle / exe, stage / exe)
-            shutil.copy2(bundle / sig, stage / sig)
-            signature = (stage / sig).read_text(encoding="utf-8").strip()
-            (stage / manifest).write_text(json.dumps({
-                "version": version,
-                "url": f"https://github.com/{repo}/releases/download/{tag}/{exe}",
-                "signature": signature,
-            }, indent=2), encoding="utf-8")
-            verify_bundle(ROOT, stage, version, repo)
+            prepare_stage(ROOT, repo, tag, version, stage)
             staged_publish(ROOT, repo, tag, version, sha, stage)
         return 0
     except (ReleaseError, OSError, ValueError) as exc:

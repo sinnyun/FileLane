@@ -87,10 +87,12 @@ def replace_version(root: Path, target: str):
         raise ReleaseError("版本更新后校验失败")
 
 
-def run(root, args, *, show=False, allowed=(0,), raw=False):
+def run(root, args, *, show=False, allowed=(0,), raw=False, extra_env=None):
     executable = args[0]
     # gh command outputs are metadata only; no token reads or env printing.
     env = dict(os.environ, GH_PROMPT_DISABLED="1", GH_PAGER="cat", GIT_TERMINAL_PROMPT="0")
+    if extra_env:
+        env.update(extra_env)
     result = subprocess.run(args, cwd=root, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     if show:

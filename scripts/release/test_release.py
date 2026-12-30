@@ -123,6 +123,49 @@ class ReleaseFlow(unittest.TestCase):
         with self.assertRaises(ReleaseError):
             repo_name("https://github.com/else/FileLane.git")
 
+    def test_local_signing_env_validates_without_reading_secret(self):
+        with tempfile.TemporaryDirectory() as td:
+            key = Path(td) / "test.key"
+            key.write_text("dummy-not-a-real-key")
+            with patch.dict(release.os.environ, {}, clear=True):
+                env = release.resolve_signing_env(key)
+                self.assertEqual(env["TAURI_SIGNING_PRIVATE_KEY_PATH"], str(key))
+                self.assertEqual(env["TAURI_SIGNING_PRIVATE_KEY_PASSWORD"], "")
+            with patch.dict(release.os.environ, {}, clear=True):
+                with self.assertRaisesRegex(ReleaseError, "找不到指定的签名私钥"):
+                    release.resolve_signing_env(Path(td) / "missing.key")
+
+    def test_local_build_and_publish_verifies_before_push(self):
+        repo, version, head, resume, remote_tag = self.preflight()
+        old = remote_refs(self.root)["refs/heads/main"]
+        order = []
+        with patch("release.shutil.which", return_value="bun"), \
+             patch("release.run", side_effect=lambda *a, **k: order.append("build")), \
+             patch("ci_release.prepare_stage", side_effect=lambda *a: order.append("verify")), \
+             patch("release.push_tag", wraps=release.push_tag) as push, \
+             patch("ci_release.staged_publish", side_effect=lambda *a: (order.append("publish"), "https://release")[1]):
+            url = release.local_build_and_publish(
+                self.root, repo, version, head, resume, remote_tag,
+                {"TAURI_SIGNING_PRIVATE_KEY_PATH": "fixture.key", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": ""},
+            )
+        self.assertEqual(url, "https://release")
+        self.assertEqual(order, ["build", "verify", "publish"])
+        push.assert_called_once()
+        self.assertNotEqual(remote_refs(self.root)["refs/heads/main"], old)
+
+    def test_local_build_failure_never_pushes_tag(self):
+        repo, version, head, resume, remote_tag = self.preflight()
+        old = remote_refs(self.root)["refs/heads/main"]
+        with patch("release.shutil.which", return_value="bun"), \
+             patch("release.run", side_effect=ReleaseError("build failed")), \
+             patch("ci_release.staged_publish") as publish:
+            with self.assertRaisesRegex(ReleaseError, "build failed"):
+                release.local_build_and_publish(self.root, repo, version, head, resume, remote_tag, {})
+        publish.assert_not_called()
+        refs = remote_refs(self.root)
+        self.assertEqual(refs["refs/heads/main"], old)
+        self.assertIsNone(tag_sha(refs, "v0.1.4"))
+
 
 class Verification(unittest.TestCase):
     def test_exact_run_rejects_wrong_sha_and_build_only(self):

@@ -4,16 +4,46 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 import time
+import ci_release
 from release_common import (
     FILES, ReleaseError, VERSION, coherent_version, git, gh, json_gh,
     next_patch, published_versions, release_records, remote_refs,
-    replace_version, repo_name, tag_sha, verify_published, version_tuple,
+    replace_version, repo_name, run, tag_sha, verify_published, version_tuple,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN_FIELDS = "databaseId,headBranch,headSha,event,status,conclusion,url,displayTitle"
+DEFAULT_KEY_PATH = Path.home() / ".tauri" / "filelane-release.key"
+
+
+def resolve_signing_env(key_path=None):
+    """Build subprocess-only signing env without reading or printing private key contents."""
+    env = {}
+    if key_path:
+        path = Path(key_path).expanduser()
+        if not path.is_file():
+            raise ReleaseError(f"找不到指定的签名私钥文件：{path}")
+        env["TAURI_SIGNING_PRIVATE_KEY_PATH"] = str(path)
+    elif os.environ.get("TAURI_SIGNING_PRIVATE_KEY"):
+        pass
+    elif os.environ.get("TAURI_SIGNING_PRIVATE_KEY_PATH"):
+        path = Path(os.environ["TAURI_SIGNING_PRIVATE_KEY_PATH"]).expanduser()
+        if not path.is_file():
+            raise ReleaseError(f"环境变量 TAURI_SIGNING_PRIVATE_KEY_PATH 指向的文件不存在：{path}")
+    elif DEFAULT_KEY_PATH.is_file():
+        env["TAURI_SIGNING_PRIVATE_KEY_PATH"] = str(DEFAULT_KEY_PATH)
+    else:
+        raise ReleaseError(
+            f"未找到本地签名私钥（{DEFAULT_KEY_PATH}）。请传入 -KeyPath 或设置 "
+            "TAURI_SIGNING_PRIVATE_KEY_PATH / TAURI_SIGNING_PRIVATE_KEY，或改用云端 CI 发布"
+        )
+    if "TAURI_SIGNING_PRIVATE_KEY_PASSWORD" not in os.environ:
+        env["TAURI_SIGNING_PRIVATE_KEY_PASSWORD"] = ""
+    return env
 
 
 def preflight(root, requested, retry=False):
@@ -66,7 +96,7 @@ def preflight(root, requested, retry=False):
     return repo, candidate, head, resume, bool(existing)
 
 
-def prepare_and_push(root, repo, version, head, resume, remote_has_tag):
+def prepare_local(root, version, head, resume):
     tag = f"v{version}"
     if not resume:
         replace_version(root, version)
@@ -87,6 +117,11 @@ def prepare_and_push(root, repo, version, head, resume, remote_has_tag):
         git(root, "tag", "-a", tag, head, "-m", f"FileLane {version}", show=True)
     if git(root, "rev-list", "-n", "1", tag) != head:
         raise ReleaseError("标签指向与预期提交不一致")
+    return head
+
+
+def push_tag(root, version, head, remote_has_tag):
+    tag = f"v{version}"
     if not remote_has_tag:
         # Push branch and matching annotated version tag together or neither.
         # No force, no delete, no broad arbitrary tags.
@@ -98,6 +133,29 @@ def prepare_and_push(root, repo, version, head, resume, remote_has_tag):
     return head
 
 
+def prepare_and_push(root, repo, version, head, resume, remote_has_tag):
+    head = prepare_local(root, version, head, resume)
+    return push_tag(root, version, head, remote_has_tag)
+
+
+def local_build_and_publish(root, repo, version, head, resume, remote_has_tag, signing_env):
+    tag = f"v{version}"
+    bun = shutil.which("bun")
+    if not bun:
+        raise ReleaseError("未找到 bun，无法执行本地构建")
+    sha = prepare_local(root, version, head, resume)
+    started = time.monotonic()
+    print(f"开始本地热构建并签名 {tag} …", flush=True)
+    run(root, [bun, "run", "build:app", "--bundles", "nsis"], show=True, extra_env=signing_env)
+    print(f"本地构建与签名完成，耗时 {time.monotonic() - started:.1f}s", flush=True)
+    with tempfile.TemporaryDirectory(prefix="filelane-local-release-") as temp:
+        stage = Path(temp)
+        ci_release.prepare_stage(root, repo, tag, version, stage)
+        # Only push main + tag after the signed local bundle passes verification.
+        push_tag(root, version, sha, remote_has_tag)
+        return ci_release.staged_publish(root, repo, tag, version, sha, stage)
+
+
 def candidate_runs(root, repo, tag, sha):
     runs = json_gh(root, "run", "list", "--repo", repo, "--workflow", "release.yml",
                    "--branch", tag, "--commit", sha, "--limit", "100", "--json", RUN_FIELDS)
@@ -106,9 +164,17 @@ def candidate_runs(root, repo, tag, sha):
               r.get("displayTitle", "").startswith("Publish "))) ]
 
 
-def watch(root, repo, version, sha, retry, timeout_minutes):
+def dispatch_ci(root, repo, tag):
+    gh(root, "workflow", "run", "release.yml", "--repo", repo, "--ref", tag,
+       "--field", "publish=true", show=True)
+
+
+def watch(root, repo, version, sha, retry, timeout_minutes, dispatch_now=False):
     tag = f"v{version}"
-    # Await eventual Actions indexing after tag push.  Never dispatch normally.
+    if dispatch_now:
+        dispatch_ci(root, repo, tag)
+        retry = False
+    # Await eventual Actions indexing after dispatch.
     deadline = time.monotonic() + min(120, timeout_minutes * 60)
     while True:
         runs = candidate_runs(root, repo, tag, sha)
@@ -117,8 +183,7 @@ def watch(root, repo, version, sha, retry, timeout_minutes):
         if time.monotonic() >= deadline:
             if not retry:
                 raise ReleaseError("没有找到本次 tag + SHA 的发布运行。稍后重跑同一版本；确认未触发时才用 -Retry")
-            gh(root, "workflow", "run", "release.yml", "--repo", repo, "--ref", tag,
-               "--field", "publish=true", show=True)
+            dispatch_ci(root, repo, tag)
             # Explicit recovery only; no repeat dispatch if indexing is slow.
             retry = False
             deadline = time.monotonic() + 120
@@ -156,8 +221,11 @@ def watch(root, repo, version, sha, retry, timeout_minutes):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="FileLane: one safe GitHub tag and release")
+    parser = argparse.ArgumentParser(description="FileLane: safe GitHub tag and release")
     parser.add_argument("--version")
+    parser.add_argument("--local", action="store_true",
+                        help="Build and sign locally (hot target/) and publish directly via gh")
+    parser.add_argument("--key-path", help="Optional path to Tauri signing private key for --local")
     parser.add_argument("--retry", action="store_true")
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--timeout-minutes", type=int, default=90)
@@ -165,13 +233,22 @@ def main():
     if args.timeout_minutes < 1:
         parser.error("--timeout-minutes must be positive")
     try:
+        signing_env = resolve_signing_env(args.key_path) if args.local and not args.plan else None
         repo, version, head, resume, remote_has_tag = preflight(ROOT, args.version, args.retry)
-        print(f"{repo} · v{version} · {'恢复已有发布' if resume else '创建下一正式版本'}")
+        mode = "本地极速发布" if args.local else "云端 CI 发布"
+        print(f"{repo} · v{version} · {mode} · {'恢复已有发布' if resume else '创建下一正式版本'}")
         if args.plan:
+            if args.local:
+                resolve_signing_env(args.key_path)
+                print("已检测到本地签名私钥配置。")
             print("只读计划：不写版本、不提交、不打标签、不推送、不触发 Actions。")
             return 0
-        sha = prepare_and_push(ROOT, repo, version, head, resume, remote_has_tag)
-        url = watch(ROOT, repo, version, sha, args.retry, args.timeout_minutes)
+        if args.local:
+            url = local_build_and_publish(ROOT, repo, version, head, resume, remote_has_tag, signing_env)
+        else:
+            sha = prepare_and_push(ROOT, repo, version, head, resume, remote_has_tag)
+            url = watch(ROOT, repo, version, sha, args.retry, args.timeout_minutes,
+                        dispatch_now=not remote_has_tag)
         print(f"正式版本 {version} 发布已验证：{url}")
         return 0
     except (ReleaseError, OSError, ValueError) as exc:

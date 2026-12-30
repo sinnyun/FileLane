@@ -1,8 +1,6 @@
 name: Windows release
-run-name: "${{ (github.event_name == 'push' || inputs.publish) && 'Publish' || 'Build only' }} ${{ github.ref_name }}"
+run-name: "${{ inputs.publish && 'Publish' || 'Build only' }} ${{ github.ref_name }}"
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       publish:
@@ -23,7 +21,7 @@ jobs:
           python-version: '3.12'
       - name: Validate release identity before building
         env:
-          RELEASE_PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          RELEASE_PUBLISH: ${{ inputs.publish }}
         run: |
           if ($env:RELEASE_PUBLISH -eq 'true') {
             python scripts/release/ci_release.py validate --publish
@@ -62,14 +60,14 @@ jobs:
           bun run build:app --bundles nsis
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish installer and update manifest
-        if: github.event_name == 'push' || inputs.publish
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python scripts/release/ci_release.py publish
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload build-only artifact (not a published version)
-        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        if: ${{ !inputs.publish }}
         uses: actions/upload-artifact@v4
         with:
           name: FileLane-build-only-${{ github.sha }}

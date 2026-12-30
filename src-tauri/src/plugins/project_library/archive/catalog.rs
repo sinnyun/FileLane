@@ -15,7 +15,7 @@ use std::{
 
 #[path = "catalog_integrity.rs"]
 mod integrity;
-pub(crate) use integrity::stamp_verified;
+pub(crate) use integrity::{is_ignored_archive_cache, stamp_verified};
 
 pub fn now_ms() -> u64 {
     SystemTime::now()
@@ -601,9 +601,14 @@ pub fn reconcile_from_archive(root: &Path, name: &str, current_meta: &Value) -> 
     let mut rebuilt = Vec::with_capacity(real_entries.len());
     let mut preserved_hashes = 0usize;
     let mut added_count = 0usize;
+    let mut ignored_cache_count = 0usize;
     for (rel, entry) in &real_entries {
         if !safe(rel) { return Err("归档包含不安全或不支持的成员路径，原清单未改动".into()); }
         if removed_set.contains(rel) {
+            continue;
+        }
+        if !prev_records.contains_key(rel) && integrity::is_ignored_archive_cache(rel) {
+            ignored_cache_count += 1;
             continue;
         }
         let mut record = if let Some(prev) = prev_records.get(rel)
@@ -678,15 +683,21 @@ pub fn reconcile_from_archive(root: &Path, name: &str, current_meta: &Value) -> 
     }
     store_catalog(root, &data)?;
 
+    let cache_note = if ignored_cache_count > 0 {
+        format!("、忽略 {ignored_cache_count} 个缓存/系统文件")
+    } else {
+        String::new()
+    };
     Ok(json!({
         "message": format!(
-            "已从真实归档重建清单：共 {} 个活跃文件（保留校验哈希 {} 个、补充 {} 个），分卷校验通过",
+            "已从真实归档重建清单：共 {} 个活跃文件（保留校验哈希 {} 个、补充 {} 个{cache_note}），分卷校验通过",
             active_count,
             preserved_hashes,
             added_count
         ),
         "fileCount": active_count,
         "preservedHashes": preserved_hashes,
+        "ignoredCacheCount": ignored_cache_count,
     }))
 }
 

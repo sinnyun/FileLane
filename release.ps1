@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$Version,
+    [switch]$Local,
+    [string]$KeyPath,
     [switch]$Retry,
     [switch]$Plan,
     [ValidateRange(1, 1440)][int]$TimeoutMinutes = 90
@@ -16,6 +18,8 @@ if (-not $python) {
 }
 $scriptArgs = @('--timeout-minutes', [string]$TimeoutMinutes)
 if ($Version) { $scriptArgs += '--version', $Version }
+if ($Local) { $scriptArgs += '--local' }
+if ($KeyPath) { $scriptArgs += '--key-path', $KeyPath }
 if ($Retry) { $scriptArgs += '--retry' }
 if ($Plan) { $scriptArgs += '--plan' }
 & $python.Source @launcherArgs -u $entry @scriptArgs

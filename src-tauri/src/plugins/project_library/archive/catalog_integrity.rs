@@ -70,6 +70,23 @@ pub(super) fn assess(data: &mut Value) -> Option<String> {
     Some(reason)
 }
 
+/// Legacy archives (e.g. LocalFolio) may contain app/OS cache files that were
+/// excluded from the logical inventory count (`archivedFileCount`/`originalBytes`).
+pub(crate) fn is_ignored_archive_cache(rel: &str) -> bool {
+    let first_is_legacy_cache = rel
+        .split('/')
+        .next()
+        .is_some_and(|s| s.eq_ignore_ascii_case(".project_data"));
+    if first_is_legacy_cache {
+        return true;
+    }
+    let base = rel.rsplit('/').next().unwrap_or(rel);
+    matches!(
+        base.to_ascii_lowercase().as_str(),
+        "thumbs.db" | "desktop.ini" | ".ds_store"
+    )
+}
+
 /// A small or unreadable listing must never replace a catalog, including one already damaged.
 pub(super) fn check_rebuild(meta: &Value, files: &[Value]) -> Result<()> {
     let new_groups = json!([{ "files":files }]);
@@ -80,8 +97,17 @@ pub(super) fn check_rebuild(meta: &Value, files: &[Value]) -> Result<()> {
     }
     if let Some(need) = expected(&meta["archive"])
         && !totals_match(new.rows.len() as u64, new.bytes, need, if meta["archive"]["catalogTotals"].is_null() {removed.len()} else {0}) {
-        return Err(format!("包内有效清单 {} 项/{} 字节，与归档头 {} 项/{:?} 字节不符，原清单未改动",
-                            new.rows.len(), new.bytes, need.0, need.1).into());
+        let expected_bytes = need
+            .1
+            .map(|b| format!("/{b} 字节"))
+            .unwrap_or_default();
+        return Err(format!(
+            "包内有效清单 {} 项/{} 字节，与归档头 {} 项{expected_bytes}不符，原清单未改动",
+            new.rows.len(),
+            new.bytes,
+            need.0
+        )
+        .into());
     }
     let before = inventory(&meta["groups"]);
     if before.rows.keys().any(|k| !removed.contains(*k) && !new.rows.contains_key(*k)) {
@@ -94,7 +120,9 @@ pub(crate) fn stamp_verified(meta: &mut Value, listing: &BTreeMap<String, super:
     let new = inventory(&meta["groups"]);
     let excluded = removed(meta).ok_or("逻辑删除记录无效，未更新归档清单")?;
     if new.invalid || listing.iter().any(|(p, i)| !safe(p) ||
-        (!excluded.contains(p.as_str()) && !new.rows.get(p.as_str()).is_some_and(|v| v["size"].as_u64() == Some(i.size)))) ||
+        (!excluded.contains(p.as_str())
+            && !new.rows.get(p.as_str()).is_some_and(|v| v["size"].as_u64() == Some(i.size))
+            && (new.rows.contains_key(p.as_str()) || !is_ignored_archive_cache(p)))) ||
         new.rows.iter().any(|(p, v)| excluded.contains(*p) ||
             !listing.get(*p).is_some_and(|i| Some(i.size) == v["size"].as_u64())) {
         return Err("最新归档的完整文件目录与待保存清单不一致，尚未更新清单".into());
@@ -184,6 +212,47 @@ mod tests {
         assert!(check_rebuild(&m,&[row(0,1000),row(1,999)]).is_err());
         assert!(check_rebuild(&m,&[row(1,1000),row(2,1000)]).is_err());
         assert!(check_rebuild(&m,&[row(0,1000),row(1,1000)]).is_ok());
+        let msg = check_rebuild(&m,&[row(0,1000)]).unwrap_err().to_string();
+        assert!(!msg.contains("Some("), "{msg}");
+        assert!(msg.contains("2 项/2000 字节"), "{msg}");
+    }
+
+    #[test]
+    fn ignored_archive_cache_matches_legacy_root_data_and_os_caches_only() -> Result<()> {
+        assert!(is_ignored_archive_cache(".project_data/project.db"));
+        assert!(is_ignored_archive_cache(".PROJECT_DATA/00536e1c.jpg"));
+        assert!(is_ignored_archive_cache("资料/子目录/Thumbs.db"));
+        assert!(is_ignored_archive_cache("desktop.ini"));
+        assert!(is_ignored_archive_cache("xuan/.DS_Store"));
+        assert!(!is_ignored_archive_cache("assets/.project_data/keep.psd"));
+        assert!(!is_ignored_archive_cache("资料/样本 000.dat"));
+
+        let mut m = json!({
+            "archive": {"mode": "archived", "versions": 1, "archivedFileCount": 1, "originalBytes": 4096},
+            "groups": [{"files": [row(0, 4096)]}],
+        });
+        let mut listing = BTreeMap::new();
+        listing.insert("资料/样本 000.dat".into(), ListedArchiveEntry { size: 4096, mtime_ms: 0 });
+        listing.insert(".project_data/project.db".into(), ListedArchiveEntry { size: 589824, mtime_ms: 0 });
+        listing.insert(".project_data/thumb.jpg".into(), ListedArchiveEntry { size: 18521, mtime_ms: 0 });
+        listing.insert("资料/Thumbs.db".into(), ListedArchiveEntry { size: 65024, mtime_ms: 0 });
+        stamp_verified(&mut m, &listing)?;
+        assert_eq!(m["archive"]["catalogTotals"], json!({"version": 1, "fileCount": 1, "totalBytes": 4096}));
+        assert_eq!(assess(&mut m), None);
+
+        // An unexpected non-cache file still fails verification.
+        listing.insert("资料/漏算文件.psd".into(), ListedArchiveEntry { size: 10, mtime_ms: 0 });
+        assert!(stamp_verified(&mut m, &listing).is_err());
+
+        // If a cache-named path IS explicitly tracked, its exact size is still enforced.
+        let mut tracked_cache = json!({
+            "archive": {"mode": "archived", "versions": 1, "archivedFileCount": 1, "originalBytes": 100},
+            "groups": [{"files": [{"relPath": "资料/Thumbs.db", "size": 100, "mtimeMs": 1}]}],
+        });
+        let mut mismatch = BTreeMap::new();
+        mismatch.insert("资料/Thumbs.db".into(), ListedArchiveEntry { size: 101, mtime_ms: 0 });
+        assert!(stamp_verified(&mut tracked_cache, &mismatch).is_err());
+        Ok(())
     }
 
     #[test]

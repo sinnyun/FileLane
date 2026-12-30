@@ -1090,6 +1090,9 @@ fn check_checkout_staging(stage: &Path, records: &BTreeMap<String, Value>, remov
             if kind.is_dir() { pending.push(path); continue; }
             let rel = path.strip_prefix(stage)?.to_str().ok_or("无效归档路径")?.replace('\\', "/");
             if removed.contains(&rel) { continue; }
+            if !records.contains_key(&rel) && super::catalog::is_ignored_archive_cache(&rel) {
+                continue;
+            }
             if !kind.is_file() || records.get(&rel).and_then(|v| v["size"].as_u64()) != Some(e.metadata()?.len()) {
                 return Err("包内成员不符合文件清单，停止整包检出；未迁入文件".into());
             }
