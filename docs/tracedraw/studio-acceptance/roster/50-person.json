@@ -1,0 +1,57 @@
+{
+  "checks": [
+    {
+      "check": "empty and unknown-header inputs create no batch, no phantom rows"
+    },
+    {
+      "check": "Excel TSV pasted and mapped to custom slots; inspector samples and default single page",
+      "rows": 50
+    },
+    {
+      "check": "cancel directory selection and generate without a destination: no write, no forced project"
+    },
+    {
+      "check": "headless TraceDraw actually rendered full roster, without creating any output or project",
+      "pixels": [
+        1162,
+        1425
+      ]
+    },
+    {
+      "check": "one physical page; all editable card frames fit without overlap; every substitution verified on both faces",
+      "people": 50,
+      "size_mm": [
+        1735,
+        2129
+      ],
+      "grid": [
+        8,
+        7
+      ],
+      "name_texts": 100,
+      "company_texts": 100,
+      "shared_meeting_texts": 100,
+      "shared_logo_images": 100,
+      "unique_shape_ids": 9100,
+      "bytes": 554232
+    },
+    {
+      "check": "repeat generates exactly one new file without overwriting first; master bytes unchanged; zero project files or plans",
+      "master_sha256": "4f4c52db0083d98ff42ec9d24f389174219b0d2e25e9b5be46b5f79086f0a58a"
+    },
+    {
+      "check": "no uncaught browser errors"
+    }
+  ],
+  "bridgeOperations": [
+    "init",
+    "inspect",
+    "save",
+    "inspect",
+    "save",
+    "proof",
+    "batch",
+    "batch"
+  ],
+  "error": null
+}

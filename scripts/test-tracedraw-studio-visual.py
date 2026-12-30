@@ -47,10 +47,11 @@ def argparser():
     return p
 
 class Session:
-    def __init__(self, work, bridge):
+    def __init__(self, work, bridge, create_project=True):
         self.work = work
         self.project = work / "project"
-        self.project.mkdir()
+        if create_project:
+            self.project.mkdir()
         self.bridge = bridge
         self.events = []
         self.checks = []
@@ -75,8 +76,7 @@ class Session:
                 self.fail_next = None
                 raise RuntimeError("synthetic acceptance error: retry required")
             if op == "batch":
-                assert Path(req["projectRoot"]) == self.project
-                assert all(not row["enabled"] or (row["outputFormat"] == "tracedraw" and row["saveToProject"]) for row in req["rows"]), "Window-mode and external paths are never executed"
+                self.validate_batch(req)
             if op == "inspect":
                 assert Path(req["path"]).resolve().is_relative_to(self.work)
             result = self.work / "result.json"
@@ -87,6 +87,10 @@ class Session:
             if run.returncode or not result.exists():
                 raise RuntimeError(run.stdout.decode("utf8",errors="replace")[-1800:])
             return json.loads(result.read_text(encoding="utf8"))
+
+    def validate_batch(self, req):
+        assert Path(req["projectRoot"]) == self.project
+        assert all(not row["enabled"] or (row["outputFormat"] == "tracedraw" and row["saveToProject"]) for row in req["rows"]), "Window-mode and external paths are never executed"
 
     def report(self, error=None):
         path = self.work / "results.json"
@@ -123,7 +127,7 @@ def startup(work):
         log.close()
         raise
 
-def run(page, session, url):
+def install_page(page, session, url, hook=KERNEL_HOOK):
     s = session
     page.set_default_timeout(6500)
     page.expose_function("studioCall", s.call)
@@ -134,7 +138,7 @@ def run(page, session, url):
         body = response.text()
         if "/src/App.tsx" in route.request.url:
             assert "return kernel;" in body
-            body = body.replace("return kernel;", KERNEL_HOOK, 1)
+            body = body.replace("return kernel;", hook, 1)
             assert "useState(createBootedKernel);" in body
             body = body.replace("useState(createBootedKernel);", "useState(createBootedKernel);window.studioTestKernel=kernel;")
         else:
@@ -162,6 +166,13 @@ def run(page, session, url):
     errors=[]
     page.on("pageerror",lambda e: errors.append(str(e)[:1000]))
     page.goto(url,wait_until="domcontentloaded",timeout=45000)
+    page.wait_for_load_state("networkidle",timeout=45000)
+    page.evaluate("() => {" + hook.replace("return kernel;", "").replace("window.studioTestKernel = kernel;", "const kernel=window.studioTestKernel;") + "}")
+    return errors
+
+def run(page, session, url):
+    s = session
+    errors = install_page(page, s, url)
     btn=lambda text: page.get_by_role("button",name=text,exact=True)
     click=lambda text: btn(text).first.click()
     field=lambda text: page.get_by_label(text,exact=True)
@@ -227,10 +238,8 @@ def run(page, session, url):
     def generate(n):
         before=s.events.count("batch")
         click("一键批量生成")
-        expect(page.get_by_text(f"生成完成：成功 {n} 项，失败 0 项",exact=False).first).to_be_visible(timeout=65000)
+        expect(page.locator(".sc-summary")).to_contain_text(re.compile(rf"生成完成：(成功 {n} 项，失败 0 项|{n} 件已排入同一页)"),timeout=65000)
         assert s.events.count("batch")==before+1
-    page.wait_for_load_state("networkidle",timeout=45000)
-    page.evaluate("() => {" + KERNEL_HOOK.replace("return kernel;", "").replace("window.studioTestKernel = kernel;", "const kernel=window.studioTestKernel;") + "}")
     click("项目"); click("新建 / 打开项目")
     if btn("选择文件夹创建 / 打开项目").is_visible(): click("选择文件夹创建 / 打开项目")
     page.wait_for_function(f"!!{state}.rootPath")
@@ -326,11 +335,13 @@ def run(page, session, url):
         expect(pick).to_have_attribute("aria-pressed","true")
         expect(field("输出文件名")).to_have_value(name)
     s.check("left selection switches the inspected row without modifying siblings")
+    field("合并为单页拼版").uncheck()  # project mode still allows one document per material
     generate(2)
     for f in ("夏季海报.tdraw","秋季海报.tdraw"): assert any(s.project.rglob(f))
     names=["春季海报","夏季海报","秋季海报"]
     assert set(plans())==set(names)
     field("合并为单页拼版").check()
+    if btn("版式预览").count(): click("版式预览")
     field("列数").fill("2")
     expect(paper().locator(".sc-paper")).to_have_count(2)
     render("grid-proof",True)

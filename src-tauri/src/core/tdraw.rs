@@ -46,7 +46,8 @@ fn load(path: &Path) -> Result<Value, String> {
 fn field(s: &Value) -> Option<(&str, TemplateSlotKind)> {
     let name = s["name"].as_str()?.trim();
     if s["kind"]["type"] == "bitmap" {
-        return Some((name.strip_prefix("@image:")?, TemplateSlotKind::Image));
+        let key = name.strip_prefix("@image:")?.trim();
+        return (!key.is_empty()).then_some((key, TemplateSlotKind::Image));
     }
     if s["kind"]["type"] != "text" {
         return None;
@@ -65,7 +66,8 @@ fn field(s: &Value) -> Option<(&str, TemplateSlotKind)> {
             .strip_prefix('$')
             .or_else(|| name.strip_prefix("@text:"))?,
     };
-    Some((key, TemplateSlotKind::Text))
+    let key = key.trim();
+    (!key.is_empty()).then_some((key, TemplateSlotKind::Text))
 }
 
 fn groups(doc: &Value) -> impl Iterator<Item = (usize, usize, usize, &str)> {
@@ -104,10 +106,8 @@ fn scan_shapes(shapes: &[Value], group: &str, page: u32, slots: &mut Vec<Templat
                 kind,
                 page_index: page,
                 layer_name: group.into(),
-                default_value: s["kind"]["spans"][0]["text"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .into(),
+                default_value: s["kind"]["spans"].as_array().into_iter().flatten()
+                    .filter_map(|span| span["text"].as_str()).collect(),
             });
         }
         if let Some(children) = s["kind"]["children"].as_array() {
@@ -153,10 +153,15 @@ pub fn scan(path: &Path) -> Result<Vec<TemplateSlotDescriptor>, String> {
     Ok(slots)
 }
 
+// A single roster may repeat the same logo across hundreds of people, twice
+// per card. Each distinct path is decoded/embedded once per output document.
+type ImageSlots = BTreeMap<String, (usize, u32, u32)>;
+
 fn fill(
     shapes: &mut [Value],
     values: &BTreeMap<String, Value>,
     blobs: &mut Value,
+    images: &mut ImageSlots,
 ) -> Result<(), String> {
     for s in shapes {
         if let Some((key, kind)) = field(s) {
@@ -166,26 +171,35 @@ fn fill(
                 .filter(|s| !s.is_empty())
             {
                 if kind == TemplateSlotKind::Image {
-                    let image = image::open(value).map_err(|e| format!("主图读取失败：{e}"))?;
-                    let mut bytes = Cursor::new(Vec::new());
-                    image
-                        .write_to(&mut bytes, image::ImageFormat::Png)
-                        .map_err(|e| e.to_string())?;
-                    let list = blobs.as_array_mut().ok_or("模板图片数据异常")?;
-                    s["kind"]["png"] = json!(format!("blob:{}", list.len()));
-                    list.push(json!(STANDARD.encode(bytes.into_inner())));
-                    s["kind"]["width_px"] = json!(image.width());
-                    s["kind"]["height_px"] = json!(image.height());
+                    let (index, width, height) = match images.get(value) {
+                        Some(entry) => *entry,
+                        None => {
+                            let image = image::open(value).map_err(|e| format!("图片槽位 {key} 读取失败：{e}"))?;
+                            let mut bytes = Cursor::new(Vec::new());
+                            image.write_to(&mut bytes, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                            let list = blobs.as_array_mut().ok_or("模板图片数据异常")?;
+                            let entry = (list.len(), image.width(), image.height());
+                            list.push(json!(STANDARD.encode(bytes.into_inner())));
+                            images.insert(value.to_string(), entry);
+                            entry
+                        }
+                    };
+                    s["kind"]["png"] = json!(format!("blob:{index}"));
+                    s["kind"]["width_px"] = json!(width);
+                    s["kind"]["height_px"] = json!(height);
                 } else if let Some(spans) =
                     s["kind"]["spans"].as_array_mut().filter(|a| !a.is_empty())
                 {
-                    spans.truncate(1);
-                    spans[0]["text"] = json!(value);
+                    // Preserve rich formatting when an unchanged default was submitted.
+                    if spans.iter().filter_map(|s| s["text"].as_str()).collect::<String>() != value {
+                        spans.truncate(1);
+                        spans[0]["text"] = json!(value);
+                    }
                 }
             }
         }
-        if let Some(children) = s["kind"]["children"].as_array_mut() {
-            fill(children, values, blobs)?
+        if let Some(children) = s["kind"].get_mut("children").and_then(Value::as_array_mut) {
+            fill(children, values, blobs, images)?
         }
     }
     Ok(())
@@ -228,19 +242,22 @@ pub fn generate(
         }
         grid::arrange(&mut doc, options, records, &mut blobs)?;
     } else {
+        let mut images = ImageSlots::new();
         for page in doc["pages"].as_array_mut().unwrap() {
             for layer in page["layers"].as_array_mut().ok_or("缺少图层")? {
                 if let Some(shapes) = layer["shapes"].as_array_mut() {
-                    fill(shapes, values, &mut blobs)?
+                    fill(shapes, values, &mut blobs, &mut images)?
                 }
             }
         }
     }
     doc["blobs"] = blobs;
     doc["title"] = json!(title);
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    // Never expose a partial output to indexing/sync or overwrite a colliding file.
+    let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    let mut encoder = GzEncoder::new(temp.as_file_mut(), Compression::fast());
     serde_json::to_writer(&mut encoder, &doc).map_err(|e| e.to_string())?;
-    let bytes = encoder.finish().map_err(|e| e.to_string())?;
-    let mut file = File::create_new(output).map_err(|e| e.to_string())?;
-    file.write_all(&bytes).map_err(|e| e.to_string())
+    encoder.finish().and_then(|file| file.flush()).map_err(|e| e.to_string())?;
+    temp.persist_noclobber(output).map(|_| ()).map_err(|e| format!("不能保存拼版/画稿（不会覆盖已有文件）：{e}"))
 }

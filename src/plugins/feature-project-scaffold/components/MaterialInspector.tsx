@@ -5,10 +5,10 @@ import type { ScaffoldRow } from '../types';
 import { isNativeTemplate, rowSlots, usesArchive } from '../logic/tableModel';
 import { SlotCellInput } from './SlotCellInput';
 
-export function MaterialInspector({ row, templates, assets, palettes, saveToProject, setSaveToProject, exportPreview,
+export function MaterialInspector({ row, templates, assets, palettes, standalone, saveToProject, setSaveToProject, exportPreview,
   setExportPreview, update, setValue, inputRoot, openTemplates }: {
   row: ScaffoldRow; templates: readonly PublicArchiveEntry[]; assets: readonly PublicArchiveEntry[];
-  palettes: readonly PublicArchiveEntry[]; saveToProject: boolean; setSaveToProject: (v: boolean) => void;
+  palettes: readonly PublicArchiveEntry[]; standalone: boolean; saveToProject: boolean; setSaveToProject: (v: boolean) => void;
   exportPreview: boolean; setExportPreview: (v: boolean) => void; update: (p: Partial<ScaffoldRow>) => void;
   setValue: (key: string, value: string | number | boolean) => void; inputRoot: RefObject<HTMLDivElement | null>;
   openTemplates?: () => void;
@@ -54,12 +54,13 @@ export function MaterialInspector({ row, templates, assets, palettes, saveToProj
           onChange={v => setValue(s.key,v)}/></div>)}
     </section>}
     <details className="sc-details sc-output"><summary><SettingsIcon size={14}/>输出设置</summary>
-      {isTd && <label className="sc-check"><input type="checkbox" checked={saveToProject}
+      {standalone && <small>单页文件保存到工作台下方所选文件夹，不写入项目。</small>}
+      {!standalone && isTd && <label className="sc-check"><input type="checkbox" checked={saveToProject}
         onChange={e => setSaveToProject(e.target.checked)}/>后台保存到项目（.tdraw）</label>}
-      {isTd && <small>{saveToProject ? '本批 TraceDraw 物料在后台保存，不打开窗口。' : '生成时将使用 TraceDraw 窗口。实际预览始终在后台运行。'}</small>}
-      <label className="sc-field"><span>目标目录</span><input type="text" aria-label="目标目录" disabled={isTd && !archive && !saveToProject}
+      {!standalone && isTd && <small>{saveToProject ? '本批 TraceDraw 物料在后台保存，不打开窗口。' : '生成时将使用 TraceDraw 窗口。实际预览始终在后台运行。'}</small>}
+      {!standalone && <label className="sc-field"><span>目标目录</span><input type="text" aria-label="目标目录" disabled={isTd && !archive && !saveToProject}
         value={isTd && !archive && !saveToProject ? '' : row.targetSubdir} placeholder="手动保存"
-        onChange={e => update({targetSubdir:e.target.value})}/></label>
+        onChange={e => update({targetSubdir:e.target.value})}/></label>}
       {cdr && <label className="sc-check"><input type="checkbox" checked={exportPreview}
         onChange={e => setExportPreview(e.target.checked)}/>同时导出 CDR 预览 PNG（本批）</label>}
     </details>

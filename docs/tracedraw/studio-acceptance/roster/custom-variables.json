@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "check": "second custom template yields four unique variable columns, no desk-card columns"
+    },
+    {
+      "check": "three unrelated Excel header names explicitly assigned in UI; cannot import until all three are resolved"
+    },
+    {
+      "check": "arbitrary award/company/photo table edits persisted twice per row; untouched row and template, one actual file and one page, no project",
+      "rows": 2
+    }
+  ],
+  "bridgeOperations": [
+    "init",
+    "inspect",
+    "save",
+    "inspect",
+    "save",
+    "proof",
+    "batch"
+  ],
+  "error": null
+}

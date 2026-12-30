@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import type { Context } from 'cordis';
 import { EyeIcon, GridIcon, LayoutGridIcon, ImageIcon, MinusIcon, PlusIcon, LayersIcon } from '@shared/icons';
 import { IPC_COMMANDS, type TraceDrawBatchGenerateRequest } from '@shared/protocol';
+import { MAX_ROSTER_ROWS } from '../logic/rosterImport';
 import { layoutValues, usesArchive } from '../logic/tableModel';
 import type { ScaffoldRow } from '../types';
 
@@ -73,8 +74,9 @@ function Paper({ row, index, project, ctx, edit }: {
   </div>;
 }
 
-export function LayoutPreview({ ctx, row, rows, project, request, changeLayout, edit }: {
+export function LayoutPreview({ ctx, row, rows, project, request, changeLayout, edit, selectProofRow }: {
   ctx: Context; row: ScaffoldRow; rows: ScaffoldRow[]; project: string; request: Proof;
+  selectProofRow?:(id:string)=>void;
   changeLayout: (layout: ScaffoldRow['layout']) => void; edit: (key: string) => void;
 }) {
   const [zoom, setZoom] = useState(100);
@@ -108,7 +110,7 @@ export function LayoutPreview({ ctx, row, rows, project, request, changeLayout, 
     <div className="sc-tools">
       <div className="sc-segment">
         <button type="button" aria-pressed={!current?.url} onClick={() => setProof(undefined)}><LayoutGridIcon size={14}/>{grid ? '拼版示意' : '布局示意'}</button>
-        {canRender && <button disabled={!!pending || sheets.length > 64} title={sheets.length > 64 ? '一次最多预览 64 件物料' : '后台渲染，不生成项目文件'} aria-pressed={!!current?.url} onClick={() => void render()}>
+        {canRender && <button disabled={!!pending || sheets.length > MAX_ROSTER_ROWS} title={sheets.length > MAX_ROSTER_ROWS ? '一次最多预览 '+MAX_ROSTER_ROWS+' 件物料' : '后台渲染，不生成项目文件'} aria-pressed={!!current?.url} onClick={() => void render()}>
           <EyeIcon size={14} />{pending ? '渲染中…' : '实际预览'}</button>}
       </div>
       <div className="sc-zoom">
@@ -133,14 +135,16 @@ export function LayoutPreview({ ctx, row, rows, project, request, changeLayout, 
           columnGap: `${(grid?.gapX ?? 0)/totalW*100}%`, rowGap: `${(grid?.gapY ?? 0)/totalH*100}%`,
         }}>
           {sheets.slice(0,64).map(sheet => <div className="sc-page-box" key={sheet.id}><Paper ctx={ctx} project={project}
-            row={sheet} index={rows.indexOf(sheet)} edit={grid || usesArchive(sheet) ? undefined : edit}/></div>)}
+            row={sheet} index={rows.indexOf(sheet)} edit={grid || usesArchive(sheet) ? undefined : edit}/>
+            {grid && selectProofRow && <button className="sc-proof-select" type="button" aria-label={'定位到变量表：'+sheet.outputName}
+              title={'点击编辑 '+sheet.outputName} onClick={()=>selectProofRow(sheet.id)}/>}</div>)}
         </div>}
     </div>
     <div className="sc-caption" aria-live="polite">{current?.error ? <span role="alert">{current.error}</span> :
-      grid ? `${sheets.length} 件 · ${columns} 列 × ${lines} 行${sheets.length > 64 ? ' · 仅示意前 64 件' : ''}` :
+      grid ? `${sheets.length} 件 · ${columns} 列 × ${lines} 行${sheets.length > 64 && !current?.url ? ' · 示意前 64 件，实际预览含全部' : ''}` :
       usesArchive(row) ? '沿用母版页面尺寸' : `${row.widthMm} × ${row.heightMm} mm`}
     </div>
-    {row.outputFormat === 'tracedraw' && <div className="sc-layouts" role="group" aria-label="TraceDraw 版式">
+    {row.outputFormat === 'tracedraw' && !(usesArchive(row) && row.templateId) && <div className="sc-layouts" role="group" aria-label="TraceDraw 版式">
       {layouts.map(([id, name]) => <button key={id} type="button" aria-pressed={row.layout === id}
         onClick={() => changeLayout(id)}>
         <span className={'sc-mini mini-'+id}>{id === 'archive' ? <LayersIcon size={20}/> : <><i/><i/><i/></>}</span>{name}

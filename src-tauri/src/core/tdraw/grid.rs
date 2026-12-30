@@ -67,7 +67,7 @@ fn identify(s: &mut Value, next: &mut u64) -> Result<(), String> {
     if s.get("uid").is_some() {
         s["uid"] = json!(uuid::Uuid::new_v4().simple().to_string())
     }
-    for child in s["kind"]["children"].as_array_mut().into_iter().flatten() {
+    for child in s["kind"].get_mut("children").and_then(Value::as_array_mut).into_iter().flatten() {
         identify(child, next)?
     }
     Ok(())
@@ -111,7 +111,8 @@ pub(super) fn arrange(
     let rows = n.div_ceil(cols);
     let width = grid.margin * 2. + cols as f64 * w + (cols - 1) as f64 * grid.gap_x;
     let height = grid.margin * 2. + rows as f64 * h + (rows - 1) as f64 * grid.gap_y;
-    let mut shapes = Vec::new();
+    let mut shapes = Vec::with_capacity(n);
+    let mut images = super::ImageSlots::new();
     for (i, values) in records.iter().enumerate() {
         let mut shape = source.clone();
         identify(&mut shape, &mut next)?;
@@ -124,7 +125,8 @@ pub(super) fn arrange(
             source["name"].as_str().unwrap_or_default(),
             i + 1
         ));
-        fill(std::slice::from_mut(&mut shape), values, blobs)?;
+        fill(std::slice::from_mut(&mut shape), values, blobs, &mut images)
+            .map_err(|e| format!("第 {} 项：{e}", i + 1))?;
         shapes.push(shape);
     }
     page["size"] = json!({"width":width,"height":height});

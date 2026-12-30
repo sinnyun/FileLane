@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-const MAX_ROWS: usize = 64;
+use super::MAX_ROSTER_ROWS;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 static RENDER_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
@@ -48,8 +48,8 @@ pub async fn preview_layout(req: BatchGenerateRequest) -> Result<String, String>
     } else {
         req.rows.iter().collect::<Vec<_>>()
     };
-    if rows.is_empty() || rows.len() > MAX_ROWS || (req.grid.is_none() && rows.len() != 1) {
-        return Err("校样支持单件或最多 64 项已启用的拼版物料".into());
+    if rows.is_empty() || rows.len() > MAX_ROSTER_ROWS || (req.grid.is_none() && rows.len() != 1) {
+        return Err(format!("校样支持单件或最多 {MAX_ROSTER_ROWS} 项已启用的拼版物料"));
     }
     if rows.iter().any(|r| r.output_format != "tracedraw") {
         return Err("仅支持 TraceDraw 校样".into());
@@ -294,6 +294,7 @@ mod tests {
             grid,
             project_root: dir.path().to_string_lossy().into(),
             create_dirs: vec!["must-not-exist".into()],
+            ..Default::default()
         };
         let two = || {
             vec![

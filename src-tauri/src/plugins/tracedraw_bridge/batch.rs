@@ -20,6 +20,7 @@ use super::mcp_client::McpSessionManager;
 use super::scripts::{self, SCRIPT_APPLY_TEMPLATE_ROW, SCRIPT_SCAFFOLD_BLANK_CDR};
 use super::tool;
 
+const MAX_ROSTER_ROWS: usize = 200;
 const MAX_PSD_DIM: u32 = 16_384;
 const MAX_PSD_PIXELS: u64 = 64_000_000;
 
@@ -48,6 +49,7 @@ pub struct BatchGenerateRow {
 #[serde(default, rename_all = "camelCase")]
 pub struct BatchGenerateRequest {
     pub project_root: String,
+    pub standalone_output_dir: Option<String>,
     pub create_dirs: Vec<String>,
     pub rows: Vec<BatchGenerateRow>,
     pub grid: Option<crate::core::tdraw::Grid>,
@@ -222,16 +224,40 @@ fn batch_grid(
     } else { None })
 }
 
+fn batch_output_root(req: &BatchGenerateRequest, rows: &[&BatchGenerateRow]) -> Result<PathBuf, String> {
+    if let Some(selected) = &req.standalone_output_dir {
+        if !req.project_root.trim().is_empty() || !req.create_dirs.is_empty() {
+            return Err("独立输出不能同时指定项目或创建项目目录".into());
+        }
+        if req.grid.is_none() || rows.is_empty() || rows.len() > MAX_ROSTER_ROWS || rows.iter().any(|r| {
+            !r.save_to_project || !r.target_subdir.is_empty() || r.output_format != "tracedraw"
+                || r.template_path.as_deref().is_none_or(str::is_empty)
+                || r.group_name.as_deref().is_none_or(str::is_empty)
+        }) {
+            return Err(format!("独立输出仅支持 1 至 {MAX_ROSTER_ROWS} 项 TraceDraw 母版单页拼版，直接保存到所选目录"));
+        }
+        let path = Path::new(selected);
+        crate::core::fs_walk::check_library_ancestors(path)
+            .map_err(|e| format!("请选择已存在且非链接的输出目录：{e}"))?;
+        if !path.is_dir() { return Err("所选输出位置不是目录".into()); }
+        return Ok(path.to_path_buf());
+    }
+    let path = Path::new(req.project_root.trim());
+    if path.as_os_str().is_empty() {
+        return Err("缺少项目根目录或独立输出目录".into());
+    }
+    fs::create_dir_all(path).map_err(|e| format!("无法访问项目根目录 ({}): {e}", path.display()))?;
+    Ok(path.to_path_buf())
+}
+
 pub async fn execute_batch_generate(
     events: &EventBus,
     manager: &McpSessionManager,
     req: BatchGenerateRequest,
 ) -> Result<BatchGenerateResponse, String> {
-    let root = PathBuf::from(req.project_root.trim());
-    if req.project_root.trim().is_empty() {
-        return Err("缺少项目根目录 projectRoot".to_string());
-    }
-    fs::create_dir_all(&root).map_err(|e| format!("无法访问项目根目录 ({}): {e}", root.display()))?;
+    let enabled_rows: Vec<_> = req.rows.iter().filter(|r| r.enabled).collect();
+    let root = batch_output_root(&req, &enabled_rows)?;
+    let mut grid = batch_grid(req.grid, &enabled_rows)?;
 
     let mut created_dirs = Vec::new();
     for raw_dir in &req.create_dirs {
@@ -246,13 +272,11 @@ pub async fn execute_batch_generate(
         created_dirs.push(full.to_string_lossy().to_string());
     }
 
-    let enabled_rows: Vec<&BatchGenerateRow> = req.rows.iter().filter(|r| r.enabled).collect();
     let total = enabled_rows.len();
     let mut results = Vec::with_capacity(total);
     let mut succeeded = 0usize;
     let mut failed = 0usize;
 
-    let mut grid = batch_grid(req.grid, &enabled_rows)?;
     let mut combined = None;
     for (idx, row) in enabled_rows.iter().enumerate() {
         emit_progress(
@@ -335,7 +359,6 @@ async fn generate_single_row(
 ) -> Result<(Option<String>, Option<String>), String> {
     if row.output_format == "tracedraw" {
         let args = draft_args(row)?;
-        let (exe, _) = tool::resolve_tracedraw()?;
         if row.layout.as_deref() == Some("archive") && row.template_path.is_none() {
             return Err("缺少 TraceDraw 母版".into());
         }
@@ -360,11 +383,13 @@ async fn generate_single_row(
                 crate::core::tdraw::generate(&template, &group, &stem, &values, &out, grid.as_ref().map(|(g,v)| (g,v.as_slice())))
             }).await.map_err(|e| e.to_string())??;
             if !row.save_to_project {
+                let (exe, _) = tool::resolve_tracedraw()?;
                 manager.window_document(&exe, "open", json!({"path": path}), None).await
                     .map_err(|e| format!("已生成 {path}，但打开失败：{e}"))?;
             }
             return Ok((Some(path), None));
         }
+        let (exe, _) = tool::resolve_tracedraw()?;
         let script = builtin_layout_script(row, &args)?;
         if row.save_to_project {
             let (_, path) = output()?;
@@ -476,6 +501,10 @@ async fn generate_single_row(
 
     Ok((Some(out_str), preview_path))
 }
+
+#[cfg(test)]
+#[path = "roster_tests.rs"]
+mod roster_tests;
 
 #[cfg(test)]
 mod tests {
@@ -641,9 +670,12 @@ mod tests {
                 if proof {
                     json!(preview_layout(req).await.unwrap())
                 } else {
-                    let project = root.join("project");
-                    inside(&project);
-                    assert_eq!(Path::new(&req.project_root).canonicalize().unwrap(), project.canonicalize().unwrap());
+                    let (target, name) = match &req.standalone_output_dir {
+                        Some(path) => { assert!(req.project_root.is_empty()); (path, "output") }
+                        None => (&req.project_root, "project"),
+                    };
+                    inside(Path::new(target));
+                    assert_eq!(Path::new(target).canonicalize().unwrap(), root.join(name).canonicalize().unwrap());
                     assert!(req.rows.iter().filter(|r| r.enabled).all(|r| r.save_to_project && r.output_format == "tracedraw"));
                     json!(execute_batch_generate(&EventBus::new(), &McpSessionManager::default(), req).await.unwrap())
                 }
@@ -696,6 +728,7 @@ mod tests {
         let manager = McpSessionManager::default();
         let req = BatchGenerateRequest {
             project_root: dir.path().to_string_lossy().to_string(),
+            standalone_output_dir: None,
             create_dirs: vec!["01_资料".into(), "02_平面设计文件".into()],
             grid: None,
             rows: vec![

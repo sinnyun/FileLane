@@ -325,7 +325,7 @@ it('uses the selected archive group and fills project values for a pasted TraceD
   fireEvent.click(screen.getByText('粘贴清单导入'));
   fireEvent.change(screen.getByLabelText('粘贴物料清单'), { target: { value: '入口,420x297,欢迎\n出口,300x200,再见' } });
   fireEvent.click(screen.getByText('导入清单'));
-  fireEvent.click(screen.getByLabelText('合并为单页拼版'));
+  expect(screen.getByLabelText('合并为单页拼版')).toBeChecked();
   const invoke = vi.spyOn(kernel.bridge, 'invoke').mockResolvedValue({
     createdDirs: [], succeeded: 2, failed: 0, results: [],
   });

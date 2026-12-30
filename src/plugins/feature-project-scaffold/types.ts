@@ -9,6 +9,8 @@ export interface ScaffoldRow {
   outputName: string;
   targetSubdir: string;
   values: Record<string, string | number | boolean>;
+  /** Session-only: switching templates must not destroy a row's unmatched fields. */
+  templateValueDrafts?: Record<string, Record<string, string | number | boolean>>;
   widthMm: number;
   heightMm: number;
   dpi: number;
