@@ -798,7 +798,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     execute: (op: 'copy' | 'move') => void;
   } | null>(null);
 
-  useExternalFileDrop(ctx.bridge.isTauri(), (paths, target, pos) => {
+  useExternalFileDrop(ctx.bridge.isTauri(), target =>
+    target.kind === 'canvas' && target.element === containerRef.current, (paths, target, pos) => {
     if (target.kind !== 'canvas') return;
     const world = screenToFlowPosition(pos);
     const created: CanvasItem[] = paths.map((rawPath, index) => {

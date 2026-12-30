@@ -59,7 +59,7 @@ export function CollectButton({
       setBusy(false);
     }
   };
-  useExternalFileDrop(ctx.bridge.isTauri(), (paths, target) => {
+  useExternalFileDrop(ctx.bridge.isTauri(), target => target.kind === 'archive', (paths, target) => {
     if (target.kind === 'archive') void collect(paths, target.element);
   });
   if (!ctx.bridge.isTauri()) return null;

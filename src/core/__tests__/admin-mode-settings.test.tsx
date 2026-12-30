@@ -42,7 +42,8 @@ it('registers a searchable program setting and saves startup intent without misr
     fireEvent.click(screen.getByRole('button', { name: '设置' }));
     await screen.findByText(/待重启（下次以管理员身份启动）/);
     expect(control()).toBeChecked();
-    expect(getter).toHaveBeenCalledTimes(2);
+    // Window privilege badge once, then a fresh status on each settings open.
+    expect(getter).toHaveBeenCalledTimes(3);
   } finally {
     cleanup();
     await kernel.dispose();
@@ -134,4 +135,26 @@ it('allows saving a launch preference in developer mode, without trying to eleva
     cleanup();
     await kernel.dispose();
   }
+});
+
+it('shows Explorer drop guidance for the actual elevated token, not the saved future preference', async () => {
+  const kernel = new FrontendKernel();
+  await kernel.boot({ loadConfig: false });
+  try {
+    vi.spyOn(kernel.bridge, 'isTauri').mockReturnValue(true);
+    const status = { ...ordinary, enabled: true };
+    const getter = vi.fn(() => status);
+    kernel.bridge.setMockHandler(IPC_COMMANDS.HOST_GET_ADMIN_MODE, getter);
+    const view = render(<TitleBar kernel={kernel} />);
+    await waitFor(() => expect(getter).toHaveBeenCalled());
+    expect(screen.queryByRole('button', {name:'管理员权限：查看文件拖入限制'})).toBeNull();
+    view.unmount();
+    status.currentElevated = true;
+    status.enabled = false;
+    render(<TitleBar kernel={kernel} />);
+    const hint=await screen.findByRole('button', {name:'管理员权限：查看文件拖入限制'});
+    expect(hint.getAttribute('title')).toContain('普通资源管理器');
+    fireEvent.click(hint);
+    expect(kernel.ui.getSnapshot().toasts.some(t => t.message.includes('导入素材'))).toBe(true);
+  } finally { cleanup(); await kernel.dispose(); }
 });

@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import type { DragDropEvent } from '@tauri-apps/api/webview';
+import type { FrontendKernel } from '../kernel/kernel';
 
 export function archiveCollection(target: HTMLElement, paths: string[]) {
   const { group, tag } = target.dataset;
@@ -8,111 +10,141 @@ export function archiveCollection(target: HTMLElement, paths: string[]) {
 export type ExternalDropTarget =
   | { kind: 'archive'; element: HTMLElement }
   | { kind: 'dir'; path: string; element: HTMLElement }
+  | { kind: 'pick-dir'; element: HTMLElement }
   | { kind: 'favorite'; groupId: string | null; element: HTMLElement }
   | { kind: 'canvas'; element: HTMLElement }
   | { kind: 'library'; element: HTMLElement };
 
-export function resolveExternalDropTarget(x: number, y: number): ExternalDropTarget | null {
-  if (typeof document === 'undefined' || !document.elementFromPoint) return null;
-  const el = document.elementFromPoint(x, y);
-  if (!el) return null;
+type Point = { x: number; y: number };
+type Receiver = {
+  accepts: (target: ExternalDropTarget) => boolean;
+  drop: (paths: string[], target: ExternalDropTarget, point: Point) => void;
+};
 
+export function resolveExternalDropTarget(x: number, y: number): ExternalDropTarget | null {
+  const el = typeof document !== 'undefined' && document.elementFromPoint?.(x, y);
+  if (!el || el.closest('[hidden], [inert]')) return null;
   const archive = el.closest<HTMLElement>('[data-drop-archive]');
   if (archive) return { kind: 'archive', element: archive };
 
-  const dirEl = el.closest<HTMLElement>('[data-drop-dir]');
-  if (dirEl?.dataset.dropDir) {
-    return { kind: 'dir', path: dirEl.dataset.dropDir, element: dirEl };
-  }
-
-  const favEl = el.closest<HTMLElement>('[data-drop-fav]');
-  if (favEl) {
-    return { kind: 'favorite', groupId: favEl.dataset.dropFav || null, element: favEl };
-  }
-
-  const canvasEl = el.closest<HTMLElement>('[data-drop-canvas]');
-  if (canvasEl) {
-    return { kind: 'canvas', element: canvasEl };
-  }
-
-  const libEl = el.closest<HTMLElement>('[data-drop-library]');
-  if (libEl) {
-    return { kind: 'library', element: libEl };
-  }
-
-  return null;
+  // The library reuses file cards and breadcrumbs. They may describe a virtual or
+  // locked archive, not a writable directory. Never transfer into them implicitly.
+  const library = el.closest<HTMLElement>('[data-drop-library], [data-workspace="library"]');
+  if (library) return { kind: 'library', element: library };
+  const dir = el.closest<HTMLElement>('[data-drop-dir]');
+  if (dir?.dataset.dropDir) return { kind: 'dir', path: dir.dataset.dropDir, element: dir };
+  const emptyPane = el.closest('.fl-fb-scroll')?.closest<HTMLElement>('[data-drop-pick-dir]');
+  if (emptyPane) return { kind: 'pick-dir', element: emptyPane };
+  const fav = el.closest<HTMLElement>('[data-drop-fav]');
+  if (fav) return { kind: 'favorite', groupId: fav.dataset.dropFav || null, element: fav };
+  const canvas = el.closest<HTMLElement>('[data-drop-canvas]');
+  return canvas ? { kind: 'canvas', element: canvas } : null;
 }
 
+export function createExternalDropRouter(
+  receivers: Set<Receiver>,
+  rejected: (target: ExternalDropTarget | null) => void,
+) {
+  let hovered: HTMLElement | null = null;
+  const clear = () => {
+    if (hovered) delete hovered.dataset.dragHover;
+    hovered = null;
+  };
+  return {
+    clear,
+    receive(payload: DragDropEvent) {
+      if (payload.type === 'leave') {
+        clear();
+        return;
+      }
+      // Wry provides physical coordinates relative to the client area. elementFromPoint
+      // and React Flow both expect viewport CSS pixels; do not subtract the screen origin.
+      const dpr = window.devicePixelRatio || 1;
+      const point = { x: payload.position.x / dpr, y: payload.position.y / dpr };
+      const target = resolveExternalDropTarget(point.x, point.y);
+      const receiver = target ? [...receivers].find((r) => r.accepts(target)) : undefined;
+      if (payload.type === 'drop') {
+        clear();
+        if (!payload.paths.length) return;
+        if (target && receiver) receiver.drop([...new Set(payload.paths)], target, point);
+        else rejected(target);
+        return;
+      }
+      const next = receiver && target ? target.element : null;
+      if (hovered !== next) {
+        clear();
+        if (next) {
+          next.dataset.dragHover = 'true';
+          hovered = next;
+        }
+      }
+    },
+  };
+}
+
+const receivers = new Set<Receiver>();
+
+/** Workspace and panel lifetimes only register local recipients, not native listeners. */
 export function useExternalFileDrop(
   enabled: boolean,
-  onDrop: (
-    paths: string[],
-    target: ExternalDropTarget,
-    position: { x: number; y: number },
-  ) => void,
+  accepts: Receiver['accepts'],
+  drop: Receiver['drop'],
 ) {
-  const onDropRef = useRef(onDrop);
-  useEffect(() => {
-    onDropRef.current = onDrop;
-  }, [onDrop]);
-
-  useEffect(() => {
-    if (!enabled || typeof window === 'undefined') return;
-    let alive = true;
-    let unlisten: (() => void) | undefined;
-    let hovered: HTMLElement | null = null;
-
-    const clearHover = () => {
-      if (hovered) {
-        delete hovered.dataset.dragHover;
-        hovered = null;
-      }
+  const latest = useRef({ accepts, drop });
+  useLayoutEffect(() => {
+    latest.current = { accepts, drop };
+  });
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const receiver: Receiver = {
+      accepts: (target) => latest.current.accepts(target),
+      drop: (...args) => latest.current.drop(...args),
     };
-
-    const toCssPos = (pos: { x: number; y: number }) => {
-      const dpr = window.devicePixelRatio || 1;
-      return { x: pos.x / dpr, y: pos.y / dpr };
-    };
-
-    void import('@tauri-apps/api/webview')
-      .then(({ getCurrentWebview }) =>
-        getCurrentWebview().onDragDropEvent((event) => {
-          if (!alive) return;
-          const payload = event.payload;
-          if (payload.type === 'enter' || payload.type === 'over') {
-            const pt = toCssPos(payload.position);
-            const target = resolveExternalDropTarget(pt.x, pt.y);
-            if (hovered !== (target?.element ?? null)) {
-              clearHover();
-              if (target) {
-                hovered = target.element;
-                hovered.dataset.dragHover = 'true';
-              }
-            }
-          } else if (payload.type === 'leave') {
-            clearHover();
-          } else if (payload.type === 'drop') {
-            const pt = toCssPos(payload.position);
-            const target = resolveExternalDropTarget(pt.x, pt.y);
-            clearHover();
-            if (target && payload.paths.length > 0) {
-              onDropRef.current(payload.paths, target, pt);
-            }
-          }
-        }),
-      )
-      .then((fn) => {
-        if (alive) unlisten = fn;
-        else fn();
-      })
-      .catch(() => {
-        // Not running inside a Tauri webview with drag-drop support.
-      });
-
+    receivers.add(receiver);
     return () => {
-      alive = false;
-      clearHover();
-      unlisten?.();
+      receivers.delete(receiver);
     };
   }, [enabled]);
+}
+
+/** The main window owns one native listener throughout workspace switches. */
+export function useExternalDropHost(kernel: FrontendKernel) {
+  useEffect(() => {
+    if (!kernel.bridge.isTauri()) return;
+    let live = true;
+    let dispose: (() => void) | undefined;
+    const router = createExternalDropRouter(receivers, (target) => {
+      kernel.ui.pushToast(
+        target?.kind === 'library'
+          ? '项目库不接收直接写入。要收录文件，请拖到「全局档案」；要复制文件，请打开「浏览」中的目标目录。'
+          : '这里不是文件接收区。请拖到已打开的浏览目录、全局档案或项目画布。',
+        'warning',
+      );
+    });
+    void import('@tauri-apps/api/webviewWindow')
+      .then(({ getCurrentWebviewWindow }) => {
+        if (!live) return;
+        return getCurrentWebviewWindow().onDragDropEvent((e) => {
+          if (live) router.receive(e.payload);
+        });
+      })
+      .then((stop) => {
+        if (!stop) return;
+        if (!live) stop();
+        else dispose = stop;
+      })
+      .catch(() => {
+        if (live)
+          kernel.ui.pushToast(
+            '未能连接 Windows 文件拖入。可先在浏览中粘贴，或在全局档案点「导入素材」。',
+            'warning',
+            6000,
+          );
+      });
+    return () => {
+      live = false;
+      router.clear();
+      dispose?.();
+    };
+  }, [kernel]);
 }

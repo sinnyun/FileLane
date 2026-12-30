@@ -263,3 +263,14 @@
     display: inline;
   }
 }
+
+/* Only rendered for a verified elevated process; ordinary browsing keeps its space. */
+.fl-titlebar-drop-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  white-space: nowrap;
+  font: inherit;
+  cursor: pointer;
+}

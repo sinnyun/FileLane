@@ -1,5 +1,6 @@
 import { workspaceIds, workspaceLabels, type WorkspaceId } from '@core/services/workspaceIds';
 import { GlobalLayers, WorkspaceScope } from '@core/shell/WorkspaceScope';
+import { useExternalDropHost } from '@core/file-tools/externalDrop';
 import { FileOperationsScope } from '@core/file-tools/FileOperations';
 import { FALLBACK_WORKSPACE_ID } from '@core/services/workspace.service';
 import { createElement, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
@@ -26,6 +27,7 @@ function pluginSettings(kernel: FrontendKernel) {
 
 export function App() {
   const [kernel] = useState<FrontendKernel>(createBootedKernel);
+  useExternalDropHost(kernel);
 
   useEffect(() => {
     let unregister: (() => void) | undefined;

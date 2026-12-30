@@ -103,6 +103,7 @@ function BrowserWorkspaceView({
   focusedDirectory,
 }: BrowserWorkspaceProps) {
   const focused = Boolean(focusedDirectory);
+  const dropRoot = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [fallbackSearchHost, setFallbackSearchHost] = useState<HTMLDivElement | null>(null);
   const [columnFilter, setColumnFilter] = useState('');
@@ -383,9 +384,21 @@ function BrowserWorkspaceView({
     });
   }, []);
 
-  useExternalFileDrop(kernel.bridge.isTauri() && !focused, (paths, target) => {
+  useExternalFileDrop(kernel.bridge.isTauri(), target =>
+    (target.kind === 'dir' || target.kind === 'favorite' || target.kind === 'pick-dir') &&
+    target.element.closest('[data-external-browser]') === dropRoot.current, (paths, target) => {
     if (target.kind === 'dir' && target.path) {
       void handleTransferPaths(paths, target.path, 'copy');
+    } else if (target.kind === 'pick-dir') {
+      // With no open directory there is no legitimate default copy destination.
+      const pane = target.element.dataset.dropPickDir;
+      if (pane !== 'left' && pane !== 'right') return;
+      void kernel.bridge.invoke(IPC_COMMANDS.HOST_PICK_DIRECTORY, { title: '选择要将拖入文件复制到的文件夹' }).then(({path}) => {
+        if (!path || !target.element.isConnected || target.element.closest('[hidden]') ||
+            target.element.dataset.dropPickDir !== pane) return;
+        setWs(prev => navigatePaneTab(prev, pane, path));
+        return handleTransferPaths(paths, path, 'copy');
+      }).catch(() => kernel.ui.pushToast('未能选择或复制到目标文件夹', 'error'));
     } else if (target.kind === 'favorite') {
       for (const p of paths) {
         handleAddFavoriteToGroup(p, target.groupId);
@@ -636,6 +649,8 @@ function BrowserWorkspaceView({
     <div
       className={focused ? "fl-bw-shell" : "fl-bw-shell fl-bw-shell--main"}
       data-testid={focused ? 'focused-folder-browser' : 'browser-workspace'}
+      ref={dropRoot}
+      data-external-browser=""
       data-browser-path={activePath}
       onKeyDownCapture={(e) => {
         if (focused || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey ||

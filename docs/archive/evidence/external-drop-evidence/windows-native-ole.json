@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-30",
+  "platform": "Windows / Tauri / WebView2",
+  "driver": "WinForms STA DoDragDrop, CF_HDROP, separate PID, Copy only",
+  "release": "development checkout; not a release binary",
+  "scope": "Newly fixed FileLane. Both drops used a genuine cross-process OLE data object with CF_HDROP and real OS pointer movement. Fixture commanded drop-source start/finish; no physical mouse clicks or Explorer.exe gesture claimed. No Tauri/DOM drop was emitted by this test.",
+  "boundaries": [
+    "No physical Explorer.exe mouse gesture or cross-integrity drag verified.",
+    "Before-fix attempts were blocked before a genuine drop; no measured before/after rate or causal claim.",
+    "Synthetic temporary folders and an isolated profile only."
+  ],
+  "sourceScopesAreObservationsNotSeparateFileCopies": true,
+  "explorerToken": "S-1-16-8192",
+  "cases": [
+    {
+      "surface": "browser",
+      "passed": true,
+      "separateWindowsProcess": true,
+      "sourceIntegrity": "S-1-16-8192",
+      "targetIntegrity": "S-1-16-8192",
+      "sourceElevated": false,
+      "targetElevated": false,
+      "oleResult": "Copy",
+      "devicePixelRatio": 1.5,
+      "winPhysicalPos": {
+        "x": 1051,
+        "y": 776
+      },
+      "cssHit": "directory",
+      "usingPhysicalPixelsAsCssWouldHit": "BUTTON",
+      "nativeEventCounts": {
+        "Webview/enter": 1,
+        "Any/enter": 1,
+        "Window/enter": 1,
+        "WebviewWindow/enter": 1,
+        "Any/over": 15,
+        "Webview/over": 15,
+        "Window/over": 15,
+        "WebviewWindow/over": 15,
+        "WebviewWindow/drop": 1,
+        "Any/drop": 1,
+        "Webview/drop": 1,
+        "Window/drop": 1
+      },
+      "sourceSha256": "02e63a77826647889bba3bf1a99c2fb237e6f95d2e77ca0d9881e7a94b1b87b4",
+      "destinationSha256": "02e63a77826647889bba3bf1a99c2fb237e6f95d2e77ca0d9881e7a94b1b87b4",
+      "sourcePreserved": true,
+      "actualVisibleCard": true,
+      "archiveIndexMatches": null
+    },
+    {
+      "surface": "archive",
+      "passed": true,
+      "separateWindowsProcess": true,
+      "sourceIntegrity": "S-1-16-8192",
+      "targetIntegrity": "S-1-16-8192",
+      "sourceElevated": false,
+      "targetElevated": false,
+      "oleResult": "Copy",
+      "devicePixelRatio": 1.5,
+      "winPhysicalPos": {
+        "x": 1153,
+        "y": 759
+      },
+      "cssHit": "archive",
+      "usingPhysicalPixelsAsCssWouldHit": "PROGRESS",
+      "nativeEventCounts": {
+        "Webview/enter": 1,
+        "Any/enter": 1,
+        "Window/enter": 1,
+        "WebviewWindow/enter": 1,
+        "Any/over": 21,
+        "Webview/over": 21,
+        "Window/over": 21,
+        "WebviewWindow/over": 21,
+        "WebviewWindow/drop": 1,
+        "Any/drop": 1,
+        "Webview/drop": 1,
+        "Window/drop": 1
+      },
+      "sourceSha256": "5af8687788c8aeaa8daa8ca11ee880bcc1ab2781155c949c9062c5a3c3ba801c",
+      "destinationSha256": "5af8687788c8aeaa8daa8ca11ee880bcc1ab2781155c949c9062c5a3c3ba801c",
+      "sourcePreserved": true,
+      "actualVisibleCard": true,
+      "archiveIndexMatches": 1
+    }
+  ]
+}

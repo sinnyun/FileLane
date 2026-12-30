@@ -520,7 +520,7 @@ export const BrowserPane = memo(function BrowserPane({
         </button>
       </div>
 
-      <div className="fl-bw-pane-body">
+      <div className="fl-bw-pane-body" data-drop-pick-dir={!currentPath ? paneId : undefined}>
         <FileBrowserView
           items={items}
           ctx={kernel.ctx}

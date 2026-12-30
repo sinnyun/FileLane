@@ -1,5 +1,6 @@
 import {
   ArchiveIcon,
+  ShieldIcon,
   LayersIcon,
   FolderOpenIcon,
   LayoutDashboardIcon,
@@ -16,6 +17,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './TitleBar.css';
 
+import { IPC_COMMANDS } from '@shared/protocol';
 import { workspaceLabels } from '../services/workspaceIds';
 const workspaces = Object.values(workspaceLabels);
 const workspaceIcons = { 浏览: FolderOpenIcon, 项目: LayoutDashboardIcon, 项目库: ArchiveIcon, 全局档案: LayersIcon };
@@ -76,6 +78,17 @@ export function TitleBar({
   );
   const [selected, setSelected] = useState<(typeof workspaces)[number]>('浏览');
   const [maximized, setMaximized] = useState(false);
+  const [elevated, setElevated] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (kernel?.bridge.isTauri()) {
+      void kernel.bridge.invoke(IPC_COMMANDS.HOST_GET_ADMIN_MODE, {}).then(status => {
+        if (live) setElevated(status.currentElevated);
+      }).catch(() => { /* An unknown token is not evidence of elevation. */ });
+    }
+    return () => { live = false; };
+  }, [kernel]);
+  const dropAdvice = '当前 FileLane 以管理员身份运行，Windows 会阻止普通资源管理器向更高权限窗口拖入。浏览中可复制后粘贴，全局档案可点「导入素材」。要恢复拖入，请关闭「设置 → 程序 → 以管理员身份运行程序」，退出后从普通入口重新打开。';
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const shortcutsModalRef = useRef<HTMLDivElement | null>(null);
 
@@ -175,6 +188,10 @@ export function TitleBar({
           })}
         </div>
         <div className="fl-titlebar-end" data-tauri-drag-region>
+          {elevated && <button type="button" className="fl-titlebar-drop-note" title={dropAdvice}
+            aria-label="管理员权限：查看文件拖入限制" onClick={() => kernel?.ui.pushToast(dropAdvice, 'warning', 10000)}>
+            <ShieldIcon size={14} aria-hidden="true" />管理员
+          </button>}
           <div className="fl-titlebar-search-box">
             <div className="fl-titlebar-search-slot" ref={searchHostRef} />
             <button

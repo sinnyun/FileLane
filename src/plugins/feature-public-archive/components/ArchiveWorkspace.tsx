@@ -162,7 +162,8 @@ export function ArchiveWorkspace({ ctx, searchHost }: WorkspaceComponentProps) {
       if (!paths?.length) throw new Error('请先复制文件或文件夹');
       await receive([...paths]);
     });
-  useExternalFileDrop(desktop && active, (paths, target) => {
+  useExternalFileDrop(desktop && active, target => target.kind === 'archive', (paths, target) => {
+    if (busy) { ctx.ui.pushToast('正在收录上一批文件，请完成后再拖入。', 'warning'); return; }
     if (target.kind === 'archive')
       void run(() =>
         receive(paths, target.element.dataset.group ?? group, target.element.dataset.tag ?? tag),
