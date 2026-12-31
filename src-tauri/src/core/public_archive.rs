@@ -408,6 +408,7 @@ pub async fn inspect_file(
 
 pub fn pick_file(kind: Option<&str>) -> Value {
     let dialog = match kind {
+        Some("eaglepack") => rfd::FileDialog::new().set_title("选择 Eagle 素材包").add_filter("Eagle 素材包", &["eaglepack"]),
         Some("template") => rfd::FileDialog::new()
             .set_title("选择 CDR 或 TraceDraw 模板文件")
             .add_filter("CDR / TraceDraw 模板", &["cdr", "tdraw"]),

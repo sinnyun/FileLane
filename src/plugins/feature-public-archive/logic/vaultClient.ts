@@ -30,6 +30,7 @@ export interface VaultController {
   setQuery: (updater: AssetVaultQuery | ((prev: AssetVaultQuery) => AssetVaultQuery)) => void;
   getEntry: (id: string) => PublicArchiveEntry | undefined;
   entriesVersion: number;
+  invalidateEntries: () => void;
   ensureWindow: (ids: string[]) => void;
   refreshAll: () => Promise<void>;
   refreshLayout: () => Promise<void>;
@@ -392,6 +393,7 @@ export function useAssetVault(ctx: Context): VaultController {
       setQuery,
       getEntry,
       entriesVersion,
+      invalidateEntries: clearCache,
       ensureWindow,
       refreshAll,
       refreshLayout,
@@ -409,6 +411,7 @@ export function useAssetVault(ctx: Context): VaultController {
       deleteFilesDangerous,
     }),
     [
+      clearCache,
       isDesktop,
       vaults,
       activeVaultId,

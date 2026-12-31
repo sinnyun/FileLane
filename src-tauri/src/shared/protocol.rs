@@ -98,6 +98,9 @@ pub mod commands {
     pub const ASSET_VAULT_CREATE_OR_OPEN: &str = "asset-vault:create-or-open";
     pub const ASSET_VAULT_SWITCH: &str = "asset-vault:switch";
     pub const ASSET_VAULT_REMOVE_FROM_LIST: &str = "asset-vault:remove-from-list";
+    pub const ASSET_VAULT_IMPORT_EAGLE_PACK: &str = "asset-vault:import-eagle-pack";
+    pub const ASSET_VAULT_INDEX_EAGLE_LIBRARY: &str = "asset-vault:index-eagle-library";
+    pub const ASSET_VAULT_RELINK_EAGLE_LIBRARY: &str = "asset-vault:relink-eagle-library";
     pub const ASSET_VAULT_ADD_SOURCE: &str = "asset-vault:add-source";
     pub const ASSET_VAULT_REMOVE_SOURCE: &str = "asset-vault:remove-source";
     pub const ASSET_VAULT_RESCAN_SOURCE: &str = "asset-vault:rescan-source";

@@ -7,13 +7,15 @@ import { createPublicArchiveService } from './logic/store';
 import { publicArchiveManifest } from './manifest';
 import { ArchiveDrop } from './components/ArchiveDrop';
 import { ArchiveWorkspace } from './components/ArchiveWorkspace';
+import { eagleCommentsSection } from './components/EagleComments';
 
 export const featurePublicArchivePlugin: FrontendPluginDefinition = {
   manifest: publicArchiveManifest,
-  inject: ['bridge', 'ui', 'canvasState', 'workspace'],
+  inject: ['bridge', 'ui', 'canvasState', 'workspace', 'assetMedia'],
   apply(ctx) {
     const service = createPublicArchiveService(ctx);
     ctx.set('publicArchive', service);
+    ctx.effect(() => ctx.assetMedia.registerInspectorSection(eagleCommentsSection));
     ctx.on('archive:collect', ({ paths, group, tag }) => {
       void collectPaths(ctx, paths, group, tag);
     });

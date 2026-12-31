@@ -101,7 +101,7 @@ fn directory_entry(entry: &crate::shared::domain::PublicArchiveEntry) -> bool {
 
 // No overwrite, even if multiple stored entries use the same source name.
 // Also never link the archive inode to a source inode (including hard-linked sources).
-fn copy_new(source: &Path, dest: &Path) -> Result<u64, String> {
+pub(crate) fn copy_new(source: &Path, dest: &Path) -> Result<u64, String> {
     let mut from =
         fs::File::open(source).map_err(|e| format!("无法读取 {}：{e}", source.display()))?;
     let mut to =

@@ -4,6 +4,7 @@ import { DropChoice } from '@core/file-tools/DropChoice';
 import { useExternalFileDrop } from '@core/file-tools/externalDrop';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { VaultController } from '../logic/vaultClient';
+import { eaglePathMode } from '../logic/eagleVault';
 
 interface Incoming {
   paths: string[];
@@ -19,11 +20,12 @@ interface Props {
   ctx: Context;
   vault?: VaultController;
   busy?: boolean;
+  onEagleDrop?: (mode: 'pack' | 'index', path: string, folderId: string | null) => void;
   copyToFolder?: (paths: string[], target: string) => Promise<boolean>;
 }
 
 /** Mounted once per active workspace, including the quick panel and title-bar target. */
-export function ArchiveDrop({ ctx, vault, busy, copyToFolder }: Props) {
+export function ArchiveDrop({ ctx, vault, busy, onEagleDrop, copyToFolder }: Props) {
   const [pending, setPending] = useState<Incoming | null>(null);
   const [saving, setSaving] = useState(false);
   const service = ctx.publicArchive!;
@@ -41,6 +43,13 @@ export function ArchiveDrop({ ctx, vault, busy, copyToFolder }: Props) {
       const sourceId = dropSource ?? (dropFolder ? null : query?.sourceId);
       const source = facets?.sources.find((s) => s.id === sourceId);
       const folderId = dropFolder ?? (dropSource ? undefined : (query?.folderId ?? undefined));
+      const eagle = paths.find(path => eaglePathMode(path));
+      if (eagle) {
+        if (paths.length !== 1 || !onEagleDrop || !vault?.activeVaultId)
+          ctx.ui.pushToast('请在已打开的资产库中单独导入一个 Eagle 包或资源库', 'warning');
+        else onEagleDrop(eaglePathMode(eagle)!, eagle, folderId ?? null);
+        return;
+      }
       const folder = facets?.virtualFolders.find((f) => f.id === folderId);
       const directory =
         source?.kind === 'watch_folder' && source.rootPath

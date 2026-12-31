@@ -6,6 +6,7 @@
 
 pub mod color;
 pub mod db;
+mod eagle;
 pub mod healing;
 pub mod pipeline;
 pub mod session;
@@ -190,6 +191,8 @@ impl Plugin for AssetVaultPlugin {
 
         let mut disposers: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
 
+        eagle::register(&bridge, &manager, &media, &events, &mut disposers);
+
         // asset-vault:list
         {
             let mgr = Arc::clone(&manager);
@@ -287,6 +290,7 @@ impl Plugin for AssetVaultPlugin {
                         if !path.exists() {
                             return Err(format!("路径不存在：{}", path.display()));
                         }
+                        if eagle::is_eagle_path(&path) { return Err("请选择 Eagle 专用导入或索引入口".into()); }
                         let kind = match req.kind.as_deref() {
                             Some("pinned") => AssetSourceKind::Pinned,
                             _ => AssetSourceKind::WatchFolder,
@@ -638,6 +642,7 @@ impl Plugin for AssetVaultPlugin {
                         if req.vault_id.as_ref().is_some_and(|id| id != &db.vault_id) {
                             return Err("资产库已切换，请重新拖入".into());
                         }
+                        if req.paths.as_ref().is_some_and(|ps| ps.iter().any(|p| eagle::is_eagle_path(Path::new(p)))) { return Err("请选择 Eagle 专用导入或索引入口".into()); }
                         let target = db.clone();
                         let imported_entries = tokio::task::spawn_blocking(move || {
                             if req.link {
@@ -681,9 +686,18 @@ impl Plugin for AssetVaultPlugin {
                         let db = mgr.require_active_db()?;
                         let vault_id = db.vault_id.clone();
                         let entries = db.fetch_window(&req.ids)?;
+                        // Protect the read-only source even if an independent metadata editor removed its extension block.
+                        let eagle_sources: Vec<_> = db.list_sources()?.into_iter()
+                            .filter(|s| s.kind == AssetSourceKind::EagleLibrary).map(|s| s.id).collect();
                         let mut deleted_ids = Vec::new();
                         let mut failed = Vec::new();
                         for entry in entries {
+                            if entry.storage_mode == Some(AssetStorageMode::Indexed)
+                                && (entry.extensions.as_ref().is_some_and(|e| e.contains_key("eagle"))
+                                    || entry.source_id.as_ref().is_some_and(|id| eagle_sources.contains(id))) {
+                                failed.push(serde_json::json!({"id":entry.id,"error":"Eagle 来源只读，请使用从资产库移除"}));
+                                continue;
+                            }
                             let Some(raw) = entry.source_path else {
                                 failed.push(serde_json::json!({ "id": entry.id, "error": "无本地文件" }));
                                 continue;

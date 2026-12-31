@@ -5,6 +5,8 @@ import { RailToggle } from '@core/shell/WorkspaceControls';
 import { WorkspaceOutlet, useActiveWorkspaceId } from '@core/shell/WorkspaceScope';
 import { useFileOperations } from '@core/file-tools/useFileOperations';
 import { ArchiveDrop } from './ArchiveDrop';
+import { EagleImportConfirm, EagleImportMenu, useEagleImport } from './EagleImport';
+import { eaglePathMode } from '../logic/eagleVault';
 import { VirtualMasonryGrid } from '@shared/VirtualMasonryGrid';
 import { VirtualScrollGrid } from '@shared/VirtualScrollGrid';
 import { formatFileSize, type FileBrowserItem } from '@core/file-browser';
@@ -54,13 +56,15 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const ops = useFileOperations();
   const active = useActiveWorkspaceId() === 'archive';
   const desktop = vault.isDesktop;
+  const eagle = useEagleImport(ctx, vault, active);
 
   const [left, setLeft] = useState(true);
   const [right, setRight] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>('justified');
   const [cardSize, setCardSize] = useState(280);
   const [retryEpoch, setRetryEpoch] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [workspaceBusy, setBusy] = useState(false);
+  const busy = workspaceBusy || eagle.pending !== null || eagle.target !== null;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [assetMenu, setAssetMenu] = useState<AssetMenuAnchor | null>(null);
   const closeAssetMenu = useCallback(() => setAssetMenu(null), []);
@@ -213,6 +217,11 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         title: '选择要建立索引的文件夹（原文件保留不搬移）',
       });
       if (!path) return;
+      if (eaglePathMode(path) === 'index') {
+        if (!vault.activeVaultId) { ctx.ui.pushToast('请点击 Eagle → 索引 Eagle 资源库', 'warning'); return; }
+        await eagle.begin('index', { path });
+        return;
+      }
       await vault.addIndexSource(path);
       ctx.ui.pushToast('已添加索引目录，正在后台高速扫描入库', 'success');
     });
@@ -370,6 +379,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         托管导入
       </button>
 
+      {desktop && <EagleImportMenu disabled={busy || !vault.activeVaultId} begin={(mode) => void eagle.begin(mode)} />}
       <button type="button" className="fl-bw-btn" disabled={!desktop || busy} onClick={handlePasteImport}>
         <LayersIcon size={14} />
         粘贴导入
@@ -502,6 +512,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
               <button
                 type="button"
                 className="fl-archive-link"
+                title={src.kind === 'eagle_library' ? `Eagle 原地索引 · ${src.rootPath ?? src.name}` : undefined}
                 aria-pressed={vault.query.sourceId === src.id}
                 onClick={() =>
                   vault.setQuery((q) => ({
@@ -514,6 +525,13 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 <span>{src.name}</span>
                 <small>{src.count}</small>
               </button>
+              {src.kind === 'eagle_library' && (
+                <button type="button" className="fl-vault-mini-btn" disabled={busy}
+                  title={`重新定位 Eagle 资源库：${src.rootPath ?? src.name}`}
+                  aria-label={`重新定位 ${src.name}`} onClick={() => void eagle.begin('relink', { source: src, folderId: null })}>
+                  <FolderOpenIcon size={13} />
+                </button>
+              )}
               {src.mode === 'indexed' && src.rootPath && (
                 <button
                   type="button"
@@ -583,11 +601,13 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
               </button>
             </div>
           )}
-          {facets?.virtualFolders.map((vf) => (
+          {eagle.folders.map(({ folder: vf, depth, breadcrumb }) => (
             <div key={vf.id} className="fl-vault-sidebar-row" data-drop-archive="" data-drop-folder={vf.id}>
               <button
                 type="button"
-                className={`fl-archive-link${vf.parentId ? ' is-child' : ''}`}
+                className={`fl-archive-link${depth ? ' is-child' : ''}`}
+                title={breadcrumb}
+                style={depth ? { paddingInlineStart: 10 + Math.min(8, depth) * 13 } : undefined}
                 aria-pressed={vault.query.folderId === vf.id}
                 onClick={() =>
                   vault.setQuery((q) => ({
@@ -734,6 +754,12 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     </aside>
   );
 
+  const canDeleteDiskSelection = selectedIds.size > 0 && selectedEntries.length === selectedIds.size &&
+    selectedEntries.every(entry => {
+      if (entry.storageMode !== 'indexed') return true;
+      const source = facets?.sources.find(s => s.id === entry.sourceId);
+      return !!source && source.kind !== 'eagle_library';
+    });
   const detail = (
     <aside className="fl-bw-preview" aria-label="资产详情">
       <div className="fl-bw-preview-header">
@@ -746,7 +772,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           <>
             <strong>从资产库移除 {selectedIds.size} 项？</strong>
             <p>
-              默认仅移除资产库索引记录，绝不删除磁盘上的原始文件。如确认要删除磁盘原文件，请使用下方独立危险操作。
+              仅移除资产库索引不会删除磁盘原件。{canDeleteDiskSelection ? '删除磁盘原文件是下方独立操作。' : '此选区不提供磁盘删除。'}
             </p>
             <div className="fl-archive-row">
               <button
@@ -772,7 +798,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 取消
               </button>
             </div>
-            {desktop && (
+            {desktop && canDeleteDiskSelection && (
               <button
                 type="button"
                 className="fl-bw-btn is-danger"
@@ -791,9 +817,10 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
               <button
                 type="button"
                 className="fl-bw-btn is-danger"
-                disabled={busy}
+                disabled={busy || !canDeleteDiskSelection}
                 onClick={() =>
                   void run(async () => {
+                    if (!canDeleteDiskSelection) return;
                     const r = await vault.deleteFilesDangerous([...selectedIds]);
                     ctx.ui.pushToast(
                       `已删除 ${r.deleted} 项${r.failed.length ? `，失败 ${r.failed.length} 项` : ''}`,
@@ -1181,7 +1208,13 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       <WorkspaceFrame
         layout="browser"
         dialogs={desktop && active && (
-          <ArchiveDrop ctx={ctx} vault={vault} busy={busy} copyToFolder={(paths, dir) => ops.handleTransferPaths(paths, dir, 'copy')} />
+          <>
+            <ArchiveDrop ctx={ctx} vault={vault} busy={busy}
+              onEagleDrop={(mode, path, folderId) => { void eagle.begin(mode, { path, folderId }); }}
+              copyToFolder={(paths, dir) => ops.handleTransferPaths(paths, dir, 'copy')} />
+            {eagle.target && <EagleImportConfirm target={eagle.target} saving={eagle.pending === 'writing'}
+              error={eagle.error} cancel={eagle.cancel} confirm={() => void eagle.confirm()} />}
+          </>
         )}
         toolbar={toolbar}
         toolbarEnd={

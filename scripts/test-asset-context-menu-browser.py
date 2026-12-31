@@ -106,8 +106,8 @@ async def verify(page, out):
     ok('离开工作区不残留浮层')
     (out/'results.json').write_text(json.dumps({'passed':checks,'scope':'headless Chromium / simulated IPC'},ensure_ascii=False,indent=2),encoding='utf8')
 
-async def main():
-    out=Path(tempfile.mkdtemp(prefix='filelane-assetmenu-'))
+async def main(bridge_source=BRIDGE, verify_page=verify, prefix='filelane-assetmenu-'):
+    out=Path(tempfile.mkdtemp(prefix=prefix))
     print('EVIDENCE',out,flush=True)
     root=Path(__file__).resolve().parent.parent
     with socket.socket() as sock:
@@ -130,10 +130,10 @@ async def main():
                     page=await browser.new_page(viewport={'width':1440,'height':900})
                     page.set_default_timeout(8000)
                     async def bridge(route):
-                        r=await route.fetch(); await route.fulfill(response=r,body=(await r.text())+'\n'+BRIDGE)
+                        r=await route.fetch(); await route.fulfill(response=r,body=(await r.text())+'\n'+bridge_source)
                     await page.route('**/src/core/services/bridge.service.ts*',bridge)
                     await page.goto(url,wait_until='domcontentloaded')
-                    try: await verify(page,out)
+                    try: await verify_page(page,out)
                     except Exception:
                         (out/'failure-ui.txt').write_text(await page.locator('body').inner_text(),encoding='utf8')
                         raise

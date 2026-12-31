@@ -122,6 +122,9 @@ export const IPC_COMMANDS = {
   ASSET_VAULT_MANAGE_SMART_FOLDERS: 'asset-vault:manage-smart-folders',
   ASSET_VAULT_RELINK_MISSING: 'asset-vault:relink-missing',
   ASSET_VAULT_IMPORT_MANAGED: 'asset-vault:import-managed',
+  ASSET_VAULT_IMPORT_EAGLE_PACK: 'asset-vault:import-eagle-pack',
+  ASSET_VAULT_INDEX_EAGLE_LIBRARY: 'asset-vault:index-eagle-library',
+  ASSET_VAULT_RELINK_EAGLE_LIBRARY: 'asset-vault:relink-eagle-library',
   ASSET_VAULT_DELETE_FILES: 'asset-vault:delete-files',
   REVIEW_EXPORT_PDF: 'review:export-pdf',
   ORDER_INSPECT_FILE: 'order:inspect-file',
@@ -496,7 +499,7 @@ export interface IpcCommandMap {
     };
   };
   [IPC_COMMANDS.PUBLIC_ARCHIVE_PICK_FILE]: {
-    request: { kind?: PublicArchiveKind };
+    request: { kind?: PublicArchiveKind | 'eaglepack' };
     response: { cancelled: boolean; path: string | null };
   };
   [IPC_COMMANDS.ASSET_VAULT_LIST]: {
@@ -563,6 +566,18 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.ASSET_VAULT_RELINK_MISSING]: {
     request: { searchDirs?: string[] };
     response: { checked: number; relinked: number; offlineUpdated: number };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_IMPORT_EAGLE_PACK]: {
+    request: EagleVaultImportRequest;
+    response: EagleVaultImportResult;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_INDEX_EAGLE_LIBRARY]: {
+    request: EagleVaultImportRequest;
+    response: EagleVaultImportResult;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_RELINK_EAGLE_LIBRARY]: {
+    request: { vaultId: string; sourceId: string; path: string };
+    response: EagleVaultImportResult;
   };
   [IPC_COMMANDS.ASSET_VAULT_IMPORT_MANAGED]: {
     request: { paths?: string[]; group?: string; tags?: string[]; folderIds?: string[]; link?: boolean; vaultId?: string };
@@ -1135,6 +1150,20 @@ export interface AssetLayoutItem {
   status: AssetOnlineStatus;
   thumbKey?: string | null;
   rev: string;
+}
+
+export interface EagleVaultImportRequest {
+  vaultId: string;
+  path: string;
+  folderId?: string | null;
+}
+
+export interface EagleVaultImportResult {
+  sourceId: string | null;
+  imported: number;
+  existing: number;
+  missing: number;
+  folders: number;
 }
 
 export interface AssetVaultQuery {

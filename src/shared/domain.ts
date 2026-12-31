@@ -404,7 +404,7 @@ export interface TemplateSlotDescriptor {
 // ── Unified Asset Library (indexed + managed copy, backward-compatible with Public Archive v1/v2) ──
 
 export type AssetStorageMode = 'managed' | 'indexed';
-export type AssetSourceKind = 'managed' | 'watch_folder' | 'pinned';
+export type AssetSourceKind = 'managed' | 'watch_folder' | 'pinned' | 'eagle_library';
 export type AssetOnlineStatus = 'online' | 'offline' | 'missing';
 export type AssetThumbState = 'none' | 'pending' | 'ready' | 'failed';
 

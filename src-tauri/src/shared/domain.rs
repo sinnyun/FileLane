@@ -585,6 +585,7 @@ pub enum AssetSourceKind {
     Managed,
     WatchFolder,
     Pinned,
+    EagleLibrary,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

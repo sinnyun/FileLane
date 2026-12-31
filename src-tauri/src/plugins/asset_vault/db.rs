@@ -50,7 +50,7 @@ pub struct QueryLayoutResult {
 }
 
 pub struct VaultDb {
-    conn: Mutex<Connection>,
+    pub(super) conn: Mutex<Connection>,
     pub vault_dir: PathBuf,
     pub vault_id: String,
     pub vault_name: String,
@@ -75,6 +75,7 @@ fn source_kind_str(k: AssetSourceKind) -> &'static str {
         AssetSourceKind::Managed => "managed",
         AssetSourceKind::WatchFolder => "watch_folder",
         AssetSourceKind::Pinned => "pinned",
+        AssetSourceKind::EagleLibrary => "eagle_library",
     }
 }
 
@@ -82,6 +83,7 @@ fn parse_source_kind(s: &str) -> AssetSourceKind {
     match s {
         "watch_folder" => AssetSourceKind::WatchFolder,
         "pinned" => AssetSourceKind::Pinned,
+        "eagle_library" => AssetSourceKind::EagleLibrary,
         _ => AssetSourceKind::Managed,
     }
 }
@@ -1423,9 +1425,12 @@ impl VaultDb {
         let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, source_path, volume_serial, file_id, fast_hash, size_bytes, status
-                 FROM entries
-                 WHERE storage_mode = 'indexed' AND source_path IS NOT NULL",
+                "SELECT e.id, e.source_path, COALESCE(e.volume_serial,s.volume_serial),
+                        CASE WHEN s.kind='eagle_library' THEN NULL ELSE e.file_id END,
+                        CASE WHEN s.kind='eagle_library' THEN NULL ELSE e.fast_hash END,
+                        e.size_bytes, e.status
+                 FROM entries e LEFT JOIN sources s ON s.id=e.source_id
+                 WHERE e.storage_mode = 'indexed' AND e.source_path IS NOT NULL",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
@@ -1750,7 +1755,7 @@ fn query_facet_list(conn: &Connection, sql: &str) -> Result<Vec<AssetFacetCount>
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
-fn upsert_entry_in_tx(
+pub(super) fn upsert_entry_in_tx(
     tx: &rusqlite::Transaction<'_>,
     entry: &PublicArchiveEntry,
     path_tokens: &str,
@@ -1978,7 +1983,7 @@ fn upsert_entry_in_tx(
     Ok(())
 }
 
-fn refresh_fts_for_entry(tx: &rusqlite::Transaction<'_>, entry_id: &str) -> Result<(), String> {
+pub(super) fn refresh_fts_for_entry(tx: &rusqlite::Transaction<'_>, entry_id: &str) -> Result<(), String> {
     let row: Option<(String, Option<String>, Option<String>, String)> = tx
         .query_row(
             "SELECT title, source_path, note, ext FROM entries WHERE id = ?1",

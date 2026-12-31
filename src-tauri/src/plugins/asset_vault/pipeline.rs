@@ -99,6 +99,18 @@ pub fn scan_indexed_source(
         .root_path
         .as_deref()
         .ok_or("索引源缺少路径")?;
+    if source.kind == crate::shared::domain::AssetSourceKind::EagleLibrary {
+        let report = super::eagle::apply(&db, &media, super::eagle::Mode::Index, super::eagle::EagleRequest {
+            path: root_str.into(), vault_id: db.vault_id.clone(), folder_id: None, source_id: None,
+        });
+        events.emit(events::ASSET_VAULT_SCAN_PROGRESS, &AssetVaultScanProgressPayload {
+            vault_id: db.vault_id.clone(), task_id, source_id: source.id, phase: if report.is_ok() {"done"} else {"error"}.into(),
+            processed: report.as_ref().map(|r|(r.imported+r.existing) as u64).unwrap_or(0), total:None, message:report.as_ref().err().cloned(),
+        });
+        let report=report?;
+        events.emit(events::ASSET_VAULT_ENTRIES_CHANGED,&AssetVaultEntriesChangedPayload {vault_id:db.vault_id.clone(),reason:"scan".into(),ids:None});
+        return Ok((report.existing+report.imported) as u64);
+    }
     let root = PathBuf::from(root_str);
     if !root.exists() {
         return Err(format!("路径不存在：{}", root.display()));

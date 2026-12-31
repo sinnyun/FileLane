@@ -710,3 +710,20 @@
   background: var(--fl-accent-soft);
   color: var(--fl-accent);
 }
+
+.fl-eagle-confirm {
+  color: var(--fl-text);
+  max-width: min(440px, 90vw);
+  margin: auto;
+}
+.fl-eagle-confirm::backdrop { background: #0006; }
+.fl-eagle-confirm dl { margin: 0; display: grid; gap: 4px; }
+.fl-eagle-confirm dt { opacity: .7; }
+.fl-eagle-confirm dd { margin: 0 0 5px; overflow-wrap: anywhere; }
+.fl-vault-eagle-notes {
+  padding-inline-start: 2em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 18em;
+  overflow-y: auto;
+}
