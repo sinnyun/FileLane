@@ -89,7 +89,11 @@ fn imports_legacy_public_archive_v2_without_modifying_backup() {
             source_url: None,
             dominant_colors: None,
             disk_identity: None,
-            extensions: None,
+            trashed_at: None,
+                phash: None,
+                annotations: None,
+                usage_projects: None,
+                extensions: None,
             created_at: "2026-01-01T00:00:00Z".into(),
             updated_at: "2026-01-01T00:00:00Z".into(),
         }],
@@ -160,7 +164,11 @@ fn removing_indexed_entry_never_deletes_disk_file() {
             source_url: None,
             dominant_colors: None,
             disk_identity: None,
-            extensions: None,
+            trashed_at: None,
+                phash: None,
+                annotations: None,
+                usage_projects: None,
+                extensions: None,
             created_at: "2026-01-01T00:00:00Z".into(),
             updated_at: "2026-01-01T00:00:00Z".into(),
         },
@@ -225,7 +233,11 @@ fn virtual_folders_smart_folders_and_provider_upgrade_requeue() {
             source_url: None,
             dominant_colors: None,
             disk_identity: None,
-            extensions: None,
+            trashed_at: None,
+                phash: None,
+                annotations: None,
+                usage_projects: None,
+                extensions: None,
             created_at: "2026-01-01T00:00:00Z".into(),
             updated_at: "2026-01-01T00:00:00Z".into(),
         },
@@ -310,7 +322,11 @@ fn relinks_moved_file_via_fast_hash_without_losing_tags() {
                 fast_hash: Some(fh),
                 status: Some(AssetOnlineStatus::Online),
             }),
-            extensions: None,
+            trashed_at: None,
+                phash: None,
+                annotations: None,
+                usage_projects: None,
+                extensions: None,
             created_at: "2026-01-01T00:00:00Z".into(),
             updated_at: "2026-01-01T00:00:00Z".into(),
         },
@@ -381,6 +397,10 @@ fn multi_vault_switch_and_oklab_color_filter() {
                     weight: 1.0,
                 }]),
                 disk_identity: None,
+                trashed_at: None,
+                phash: None,
+                annotations: None,
+                usage_projects: None,
                 extensions: None,
                 created_at: "1".into(),
                 updated_at: "1".into(),
@@ -415,6 +435,10 @@ fn multi_vault_switch_and_oklab_color_filter() {
                     weight: 1.0,
                 }]),
                 disk_identity: None,
+                trashed_at: None,
+                phash: None,
+                annotations: None,
+                usage_projects: None,
                 extensions: None,
                 created_at: "1".into(),
                 updated_at: "1".into(),
@@ -479,7 +503,7 @@ fn watch_nested_add_and_replace_preserves_sibling_thumbnail_and_labels() {
     let b = wait_for(&second, 3);
     for entry in [&a, &b] {
         db.update_thumb_and_colors(entry, AssetThumbState::Ready, Some("cached"),
-            None, None, None, None).unwrap();
+            None, None, None, None, None).unwrap();
     }
     // A transient offline status must not clear a healthy sibling's cached preview.
     db.set_entry_status(&b.id, AssetOnlineStatus::Offline).unwrap();
@@ -584,6 +608,7 @@ async fn managed_sync_preserves_cached_images_and_recovers_legacy_webp_without_o
         None,
         None,
         None,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -607,6 +632,7 @@ async fn managed_sync_preserves_cached_images_and_recovers_legacy_webp_without_o
         AssetThumbState::Ready,
         Some(key),
         Some(&sig),
+        None,
         None,
         None,
         None,
@@ -678,4 +704,354 @@ fn drops_into_a_new_sqlite_vault_preserve_originals_and_scope_links() {
     assert_eq!(db.export_managed_store().unwrap().entries.len(), 1);
     assert_eq!(fs::read_to_string(&file).unwrap(), "original");
     assert!(db.list_sources().unwrap().iter().all(|s| s.root_path.is_none()));
+}
+
+#[test]
+fn inbox_filters_trash_restore_and_empty_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _) = VaultDb::open_or_create(dir.path(), Some("inbox")).unwrap();
+    let mk = |id: &str, title: &str, tags: Vec<&str>, folder_ids: Option<Vec<&str>>| NewEntryRecord {
+        path_tokens: title.into(),
+        entry: PublicArchiveEntry {
+            id: id.into(),
+            collection: None,
+            collection_path: None,
+            kind: PublicArchiveKind::Asset,
+            title: title.into(),
+            category: String::new(),
+            tags: tags.into_iter().map(String::from).collect(),
+            source_path: None,
+            note: Some("has note".into()),
+            file_meta: Some(PublicArchiveFileMeta {
+                ext: "png".into(),
+                size_bytes: Some(1024),
+                width_px: Some(1920),
+                height_px: Some(1080),
+                aspect_ratio: Some(1920.0 / 1080.0),
+                ..Default::default()
+            }),
+            template_slots: None,
+            template_scanned_at: None,
+            palette_colors: None,
+            origin_project: None,
+            storage_mode: Some(AssetStorageMode::Managed),
+            source_id: Some("managed-default".into()),
+            folder_ids: folder_ids.map(|v| v.into_iter().map(String::from).collect()),
+            rating: Some(4),
+            source_url: Some("https://pinterest.com/pin/1".into()),
+            dominant_colors: None,
+            disk_identity: None,
+            trashed_at: None,
+            phash: None,
+            annotations: None,
+            usage_projects: None,
+            extensions: None,
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-01T00:00:00.000Z".into(),
+        },
+    };
+    db.manage_folders(&ManageFoldersRequest {
+        action: "create".into(),
+        id: Some("f1".into()),
+        name: Some("UI".into()),
+        auto_tags: Some(vec!["auto-ui".into()]),
+        ..Default::default()
+    })
+    .unwrap();
+    db.batch_upsert_entries(&[
+        mk("e1", "Classified", vec!["t1"], Some(vec!["f1"])),
+        mk("e2", "Unclassified", vec![], None),
+    ])
+    .unwrap();
+
+    let facets = db.get_facets().unwrap();
+    assert_eq!(facets.total_count, 2);
+    assert_eq!(facets.unclassified_count, 1);
+    assert_eq!(facets.untagged_count, 1);
+    assert_eq!(facets.trashed_count, 0);
+    assert_eq!(facets.source_domains[0].key, "pinterest.com");
+
+    // Auto-tagging when assigning folder via batch_mutate
+    db.batch_mutate(&AssetBatchMutation {
+        ids: vec!["e2".into()],
+        add_folder_ids: Some(vec!["f1".into()]),
+        ..Default::default()
+    })
+    .unwrap();
+    let e2 = db.get_entry("e2").unwrap().unwrap();
+    assert!(e2.tags.iter().any(|t| t == "auto-ui"));
+
+    // Trash & restore & empty_trash
+    db.batch_mutate(&AssetBatchMutation {
+        ids: vec!["e2".into()],
+        trash: Some(true),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(db.get_facets().unwrap().trashed_count, 1);
+    assert_eq!(
+        db.query_layout(&AssetVaultQuery::default()).unwrap().total_count,
+        1
+    );
+    assert_eq!(
+        db.query_layout(&AssetVaultQuery {
+            trashed: Some(true),
+            ..Default::default()
+        })
+        .unwrap()
+        .total_count,
+        1
+    );
+    assert_eq!(db.empty_trash().unwrap(), 1);
+    assert_eq!(db.get_facets().unwrap().trashed_count, 0);
+}
+
+#[test]
+fn tag_groups_duplicates_and_batch_rename() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _) = VaultDb::open_or_create(dir.path(), Some("extras")).unwrap();
+    let mk = |id: &str, title: &str, tags: Vec<&str>, rating: u8, hash: &str| NewEntryRecord {
+        path_tokens: title.into(),
+        entry: PublicArchiveEntry {
+            id: id.into(),
+            collection: None,
+            collection_path: None,
+            kind: PublicArchiveKind::Asset,
+            title: title.into(),
+            category: "海报".into(),
+            tags: tags.into_iter().map(String::from).collect(),
+            source_path: None,
+            note: Some(format!("note-{id}")),
+            file_meta: Some(PublicArchiveFileMeta {
+                ext: "png".into(),
+                size_bytes: Some(2048),
+                ..Default::default()
+            }),
+            template_slots: None,
+            template_scanned_at: None,
+            palette_colors: None,
+            origin_project: None,
+            storage_mode: Some(AssetStorageMode::Managed),
+            source_id: Some("managed-default".into()),
+            folder_ids: None,
+            rating: Some(rating),
+            source_url: None,
+            dominant_colors: None,
+            disk_identity: Some(crate::shared::domain::AssetDiskIdentity {
+                volume_serial: None,
+                file_id: None,
+                fast_hash: Some(hash.into()),
+                status: Some(AssetOnlineStatus::Online),
+            }),
+            trashed_at: None,
+            phash: Some("00000000000000ff".into()),
+            annotations: None,
+            usage_projects: None,
+            extensions: None,
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-01T00:00:00.000Z".into(),
+        },
+    };
+    db.batch_upsert_entries(&[
+        mk("d1", "First", vec!["UI设计"], 5, "abc123"),
+        mk("d2", "Second", vec!["参考"], 3, "abc123"),
+    ])
+    .unwrap();
+
+    // Tag groups CRUD & merge
+    let (groups, _) = db
+        .manage_tag_groups(&crate::shared::protocol::ManageTagGroupsRequest {
+            action: "create".into(),
+            name: Some("风格".into()),
+            color: Some("#3b82f6".into()),
+            tags: vec!["UI设计".into()],
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(groups.len(), 1);
+    db.manage_tag_groups(&crate::shared::protocol::ManageTagGroupsRequest {
+        action: "merge_tags".into(),
+        tags: vec!["UI设计".into()],
+        target_tag: Some("UI".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(db.get_entry("d1").unwrap().unwrap().tags.contains(&"UI".into()));
+
+    // Find & merge duplicates
+    let dups = db.find_duplicates().unwrap();
+    assert_eq!(dups.len(), 1);
+    assert_eq!(dups[0].entries.len(), 2);
+    db.merge_duplicates(&crate::shared::protocol::MergeDuplicatesRequest {
+        keeper_id: "d1".into(),
+        remove_ids: vec!["d2".into()],
+        trash_removed: Some(true),
+    })
+    .unwrap();
+    let keeper = db.get_entry("d1").unwrap().unwrap();
+    assert!(keeper.tags.contains(&"UI".into()) && keeper.tags.contains(&"参考".into()));
+    assert_eq!(db.get_facets().unwrap().trashed_count, 1);
+
+    // Batch rename
+    let renamed = db
+        .batch_rename(&crate::shared::protocol::BatchRenameRequest {
+            ids: vec!["d1".into()],
+            template: "{category}_{seq}".into(),
+            start_index: Some(1),
+            pad_width: Some(3),
+            rename_managed_files: Some(false),
+        })
+        .unwrap();
+    assert_eq!(renamed[0].new_title, "海报_001");
+}
+
+#[test]
+fn folder_move_rejects_cycles() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _) = VaultDb::open_or_create(dir.path(), Some("cycle")).unwrap();
+    db.manage_folders(&ManageFoldersRequest {
+        action: "create".into(),
+        id: Some("a".into()),
+        name: Some("A".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    db.manage_folders(&ManageFoldersRequest {
+        action: "create".into(),
+        id: Some("b".into()),
+        parent_id: Some("a".into()),
+        name: Some("B".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    let err = db.manage_folders(&ManageFoldersRequest {
+        action: "move".into(),
+        id: Some("a".into()),
+        parent_id: Some("b".into()),
+        ..Default::default()
+    });
+    assert!(err.is_err());
+}
+
+#[test]
+fn tag_rename_delete_and_set_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _) = VaultDb::open_or_create(dir.path(), Some("tag-ops")).unwrap();
+    db.batch_upsert_entries(&[NewEntryRecord {
+        path_tokens: "item".into(),
+        entry: PublicArchiveEntry {
+            id: "t1".into(),
+            collection: None,
+            collection_path: None,
+            kind: PublicArchiveKind::Asset,
+            title: "Item".into(),
+            category: String::new(),
+            tags: vec!["旧标".into(), "保留".into()],
+            source_path: None,
+            note: None,
+            file_meta: Some(PublicArchiveFileMeta {
+                ext: "png".into(),
+                ..Default::default()
+            }),
+            template_slots: None,
+            template_scanned_at: None,
+            palette_colors: None,
+            origin_project: None,
+            storage_mode: Some(AssetStorageMode::Managed),
+            source_id: Some("managed-default".into()),
+            folder_ids: None,
+            rating: None,
+            source_url: None,
+            dominant_colors: None,
+            disk_identity: None,
+            trashed_at: None,
+            phash: None,
+            annotations: None,
+            usage_projects: None,
+            extensions: None,
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+            updated_at: "2026-01-01T00:00:00.000Z".into(),
+        },
+    }])
+    .unwrap();
+
+    db.manage_tag_groups(&crate::shared::protocol::ManageTagGroupsRequest {
+        action: "create".into(),
+        id: Some("g1".into()),
+        name: Some("风格".into()),
+        color: Some("#3b82f6".into()),
+        tags: vec!["旧标".into()],
+        ..Default::default()
+    })
+    .unwrap();
+    db.manage_tag_groups(&crate::shared::protocol::ManageTagGroupsRequest {
+        action: "create".into(),
+        id: Some("g2".into()),
+        name: Some("用途".into()),
+        color: Some("#22c55e".into()),
+        ..Default::default()
+    })
+    .unwrap();
+
+    // Rename preserves group membership and updates FTS5
+    db.manage_tag_groups(&crate::shared::protocol::ManageTagGroupsRequest {
+        action: "rename_tag".into(),
+        tags: vec!["旧标".into()],
+        target_tag: Some("新标".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(db.get_entry("t1").unwrap().unwrap().tags.contains(&"新标".into()));
+    assert!(!db.get_entry("t1").unwrap().unwrap().tags.contains(&"旧标".into()));
+    assert_eq!(
+        db.query_layout(&AssetVaultQuery {
+            query: Some("新标".into()),
+            ..Default::default()
+        })
+        .unwrap()
+        .total_count,
+        1
+    );
+    let groups = db.list_tag_groups().unwrap();
+    assert!(groups.iter().find(|g| g.id == "g1").unwrap().tags.contains(&"新标".into()));
+
+    // Move tag to another group
+    db.manage_tag_groups(&crate::shared::protocol::ManageTagGroupsRequest {
+        action: "set_group".into(),
+        id: Some("g2".into()),
+        tags: vec!["新标".into()],
+        ..Default::default()
+    })
+    .unwrap();
+    let groups = db.list_tag_groups().unwrap();
+    assert!(!groups.iter().find(|g| g.id == "g1").unwrap().tags.contains(&"新标".into()));
+    assert!(groups.iter().find(|g| g.id == "g2").unwrap().tags.contains(&"新标".into()));
+
+    // Ungroup tag
+    db.manage_tag_groups(&crate::shared::protocol::ManageTagGroupsRequest {
+        action: "set_group".into(),
+        id: None,
+        tags: vec!["新标".into()],
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(db.list_tag_groups().unwrap().iter().all(|g| !g.tags.contains(&"新标".into())));
+
+    // Delete tag removes from entries and FTS5
+    db.manage_tag_groups(&crate::shared::protocol::ManageTagGroupsRequest {
+        action: "delete_tag".into(),
+        tags: vec!["新标".into()],
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(!db.get_entry("t1").unwrap().unwrap().tags.contains(&"新标".into()));
+    assert_eq!(
+        db.query_layout(&AssetVaultQuery {
+            query: Some("新标".into()),
+            ..Default::default()
+        })
+        .unwrap()
+        .total_count,
+        0
+    );
 }

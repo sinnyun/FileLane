@@ -19,6 +19,11 @@ export function SmartFolderModal({ initial, onSave, onClose }: SmartFolderModalP
   const [storageMode, setStorageMode] = useState(String(f.storageMode ?? ''));
   const [status, setStatus] = useState(String(f.status ?? ''));
   const [colorHex, setColorHex] = useState(String(f.colorHex ?? ''));
+  const [mediaCategory, setMediaCategory] = useState(String(f.mediaCategory ?? ''));
+  const [aspectFilter, setAspectFilter] = useState(String(f.aspectFilter ?? ''));
+  const [minWidthPx, setMinWidthPx] = useState(Number(f.minWidthPx ?? 0));
+  const [hasNote, setHasNote] = useState(Boolean(f.hasNote));
+  const [sourceDomain, setSourceDomain] = useState(String(f.sourceDomain ?? ''));
   const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -41,6 +46,11 @@ export function SmartFolderModal({ initial, onSave, onClose }: SmartFolderModalP
       if (storageMode) filter.storageMode = storageMode;
       if (status) filter.status = status;
       if (colorHex) filter.colorHex = colorHex;
+      if (mediaCategory) filter.mediaCategory = mediaCategory;
+      if (aspectFilter) filter.aspectFilter = aspectFilter;
+      if (minWidthPx > 0) filter.minWidthPx = minWidthPx;
+      if (hasNote) filter.hasNote = true;
+      if (sourceDomain.trim()) filter.sourceDomain = sourceDomain.trim();
       await onSave(name.trim(), filter, initial?.id);
       onClose();
     } finally {
@@ -141,6 +151,57 @@ export function SmartFolderModal({ initial, onSave, onClose }: SmartFolderModalP
             </select>
           </label>
         </div>
+
+        <div className="fl-vault-field-row">
+          <label className="fl-vault-field">
+            <span>媒体类型</span>
+            <select value={mediaCategory} onChange={(e) => setMediaCategory(e.target.value)}>
+              <option value="">不限</option>
+              <option value="image">图片</option>
+              <option value="video">视频</option>
+              <option value="audio">音频</option>
+              <option value="design">设计稿</option>
+              <option value="model">3D 模型</option>
+              <option value="pdf">PDF</option>
+              <option value="palette">配色</option>
+            </select>
+          </label>
+          <label className="fl-vault-field">
+            <span>宽高比</span>
+            <select value={aspectFilter} onChange={(e) => setAspectFilter(e.target.value)}>
+              <option value="">不限</option>
+              <option value="landscape">横图</option>
+              <option value="portrait">竖图</option>
+              <option value="square">方图</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="fl-vault-field-row">
+          <label className="fl-vault-field">
+            <span>最小宽度 (px)</span>
+            <input
+              type="number"
+              min={0}
+              value={minWidthPx || ''}
+              onChange={(e) => setMinWidthPx(Math.max(0, Number(e.target.value) || 0))}
+              placeholder="如 1920"
+            />
+          </label>
+          <label className="fl-vault-field">
+            <span>来源域名</span>
+            <input
+              value={sourceDomain}
+              onChange={(e) => setSourceDomain(e.target.value)}
+              placeholder="如 pinterest.com"
+            />
+          </label>
+        </div>
+
+        <label className="fl-vault-checkbox">
+          <input type="checkbox" checked={hasNote} onChange={(e) => setHasNote(e.target.checked)} />
+          <span>仅包含有备注的资产</span>
+        </label>
 
         <label className="fl-vault-field">
           <span>相近颜色（可选）</span>

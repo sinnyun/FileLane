@@ -378,6 +378,17 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
 
     ctx.canvasState.commitGraph({ upserts: [item], layoutApplied: true });
     ctx.canvasState.setSelection([item.id], false);
+    if (ctx.bridge.isTauri() && state.rootPath) {
+      void ctx.bridge
+        .invoke(IPC_COMMANDS.ASSET_VAULT_BATCH_MUTATE, {
+          ids: [entry.id],
+          addUsageProject: {
+            name: projectBaseName(state.rootPath) ?? state.rootPath!,
+            rootPath: state.rootPath!,
+          },
+        })
+        .catch(() => {});
+    }
     const message =
       mode === 'copy'
         ? `已复制到项目并加入画布：${entry.title}`

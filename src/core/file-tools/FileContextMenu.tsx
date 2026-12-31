@@ -1845,7 +1845,7 @@ function MenuSession(props: FileContextMenuProps) {
                   <QuoteIcon size={13} />
                 </button>
               </div>
-              <button
+              {menu.reveal.value && <button
                 type="button"
                 role="menuitem"
                 className="fl-cm-item"
@@ -1860,7 +1860,7 @@ function MenuSession(props: FileContextMenuProps) {
                   </span>
                   <span className="fl-cm-label">在资源管理器中打开</span>
                 </span>
-              </button>
+              </button>}
               {menu.project.value && onPromoteToProject ? (
                 <button
                   type="button"

@@ -331,7 +331,6 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
   async function previewFile(entry: Entry, menu = false) {
     if (!p) return;
     setFile(entry);
-    setRight(true);
     if (menu) {
       setModal('文件操作');
       return;
@@ -918,7 +917,6 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                   select={(v) => {
                     setFile(v);
                     setInspectorTab(v ? 'file' : 'project');
-                    if (v) setRight(true);
                   }}
                   save={save}
                   action={preview}
@@ -981,7 +979,6 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                         choose(pair.project, true);
                         setFile(pair.entry);
                         setInspectorTab('file');
-                        setRight(true);
                       }
                       return;
                     }
@@ -1004,7 +1001,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                   onItemContextMenu={(browserItem) => {
                     if (searchScope === 'files') {
                       const pair = browserItem.raw as { project: Project; entry: Entry } | undefined;
-                      if (pair) { choose(pair.project, true); setFile(pair.entry); setInspectorTab('file'); setRight(true); }
+                      if (pair) { choose(pair.project, true); setFile(pair.entry); setInspectorTab('file'); }
                       return;
                     }
                     const item = browserItem.raw as Project | undefined;

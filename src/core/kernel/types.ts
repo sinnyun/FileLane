@@ -72,6 +72,7 @@ declare module 'cordis' {
     'asset-vault:scan-progress': (payload: IpcEventMap['asset-vault:scan-progress']) => void;
     'asset-vault:entries-changed': (payload: IpcEventMap['asset-vault:entries-changed']) => void;
     'asset-vault:vault-switched': (payload: IpcEventMap['asset-vault:vault-switched']) => void;
+    'asset-vault:ai-progress': (payload: IpcEventMap['asset-vault:ai-progress']) => void;
     'canvas:items-added': (payload: FrontendEventMap['canvas:items-added']) => void;
     'canvas:items-updated': (payload: FrontendEventMap['canvas:items-updated']) => void;
     'canvas:items-removed': (payload: FrontendEventMap['canvas:items-removed']) => void;

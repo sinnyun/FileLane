@@ -139,6 +139,7 @@ pub fn windows_search(
 
     let start = Instant::now();
     let limit = req.limit.unwrap_or(DEFAULT_QUERY_LIMIT).clamp(1, 500);
+    let include_hidden = req.include_hidden.unwrap_or(false);
     let query = req.query.trim();
     let root_path = req.root_path.replace('/', "\\");
     let root = Path::new(&root_path);
@@ -154,8 +155,10 @@ pub fn windows_search(
         let result = wsearch::search(root, query, limit + 1, &|| false, &mut |batch| {
             for hit in batch {
                 let Ok(relative) = hit.path.strip_prefix(root) else { continue };
-                if relative.as_os_str().is_empty() || relative.iter().any(|part|
-                    is_ignored_entry_name(&part.to_string_lossy())) {
+                if relative.as_os_str().is_empty() || (!include_hidden && (
+                    hit.entry.is_hidden() || hit.entry.is_system() ||
+                    relative.iter().any(|part| is_ignored_entry_name(&part.to_string_lossy()))
+                )) {
                     continue;
                 }
                 entries.push(disk_summary(&hit.path, hit.entry.is_dir(), hit.entry.size, hit.entry.modified_ms.max(0) as u64));
@@ -181,6 +184,15 @@ pub fn windows_search(
         }, arena)?;
         has_more = local.matched > limit;
         entries = local.entries;
+        // The project index has no Windows attributes. Inspect the bounded result page
+        // after releasing the index lock, only for a browser requesting visible files.
+        if req.include_hidden == Some(false) {
+            entries.retain(|entry| {
+                !is_ignored_entry_name(&entry.name)
+                    && !std::fs::symlink_metadata(&entry.path)
+                        .is_ok_and(|meta| crate::core::fs_walk::hidden_for_browsing(&meta))
+            });
+        }
     }
     Ok(WindowsSearchResponse {
         entries,

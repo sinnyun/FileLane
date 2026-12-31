@@ -1,9 +1,10 @@
 import { FolderOpenIcon, ChevronDownIcon, ChevronRightIcon, DesktopIcon, DownloadIcon, FolderIcon, FolderKanbanIcon, HardDriveIcon, ImageIcon, LayersIcon, NetworkIcon, PlusIcon, SettingsIcon, StarIcon, UsbIcon, XIcon } from '@shared/icons';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
-import { memo, useCallback, useEffect, useState, type MouseEvent } from 'react';
+import { memo, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import type { DriveCategory, DriveEntry, IndexedEntrySummary, QuickAccessEntry, QuickAccessKind } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
+import { listBrowserChildren } from '../logic/folderListing';
 import { defaultNormalizePath, getPathLeaf } from '../../file-browser';
 import type { BridgeService } from '../../services/bridge.service';
 import type { ProjectRecord } from '../../shell/projectStore';
@@ -12,6 +13,7 @@ import type { FavoriteFolder, FavoriteGroup, SidebarSection } from '../types';
 const FAV_DRAG_MIME = 'application/x-filelane-fav-path';
 
 export interface BrowserSidebarProps {
+  showHidden?: boolean;
   collapsedSections?: SidebarSection[];
   onSectionsChange?: (sections: SidebarSection[]) => void;
   bridge: BridgeService;
@@ -62,6 +64,7 @@ function renderQuickAccessIcon(id: QuickAccessKind) {
 
 export const BrowserSidebar = memo(function BrowserSidebar({
   bridge,
+  showHidden = false,
   collapsedSections,
   onSectionsChange,
   activePath,
@@ -99,9 +102,8 @@ export const BrowserSidebar = memo(function BrowserSidebar({
   }
   const [quickAccess, setQuickAccess] = useState<QuickAccessEntry[]>([]);
   const [drives, setDrives] = useState<DriveEntry[]>([]);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [expanded, setExpanded] = useState<Map<string, string>>(() => new Map());
   const [folderCache, setFolderCache] = useState<Map<string, IndexedEntrySummary[]>>(() => new Map());
-  const [loadingPaths, setLoadingPaths] = useState<Set<string>>(() => new Set());
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [ungroupedCollapsed, setUngroupedCollapsed] = useState(false);
@@ -132,50 +134,32 @@ export const BrowserSidebar = memo(function BrowserSidebar({
     };
   }, [bridge]);
 
-  const loadSubfolders = useCallback(
-    async (parentPath: string) => {
-      const key = defaultNormalizePath(parentPath);
-      setLoadingPaths((prev) => new Set(prev).add(key));
-      try {
-        const res = await bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
-          parentPath,
-          offset: 0,
-          limit: 200,
-        });
-        const dirs = res.entries.filter((e) => e.kind === 'folder');
-        setFolderCache((prev) => {
-          const next = new Map(prev);
-          next.set(key, dirs);
-          return next;
-        });
-      } catch {
-        setFolderCache((prev) => {
-          const next = new Map(prev);
-          next.set(key, []);
-          return next;
-        });
-      } finally {
-        setLoadingPaths((prev) => {
-          const next = new Set(prev);
-          next.delete(key);
-          return next;
-        });
-      }
-    },
-    [bridge],
-  );
+  // Keep expanded paths, but discard both cached and in-flight results from the old filter.
+  const requests = useMemo(() => new Map<string, Promise<IndexedEntrySummary[]>>(), [bridge, showHidden]);
+  useEffect(() => {
+    setFolderCache(new Map());
+    return () => requests.clear();
+  }, [requests]);
+  useEffect(() => {
+    for (const [key, parentPath] of expanded) {
+      if (requests.has(key)) continue;
+      const request = listBrowserChildren(bridge, parentPath, showHidden, 0, 200)
+        .then(res => res.entries.filter(e => e.kind === 'folder')).catch(() => []);
+      requests.set(key, request);
+      void request.then(dirs => {
+        if (requests.get(key) === request) setFolderCache(prev => new Map(prev).set(key, dirs));
+      });
+    }
+  }, [bridge, expanded, requests, showHidden]);
 
   const toggleExpand = (path: string) => {
     const key = defaultNormalizePath(path);
     setExpanded((prev) => {
-      const next = new Set(prev);
+      const next = new Map(prev);
       if (next.has(key)) {
         next.delete(key);
       } else {
-        next.add(key);
-        if (!folderCache.has(key)) {
-          void loadSubfolders(path);
-        }
+        next.set(key, path);
       }
       return next;
     });
@@ -186,7 +170,7 @@ export const BrowserSidebar = memo(function BrowserSidebar({
     if (!expanded.has(key)) {
       return null;
     }
-    if (loadingPaths.has(key)) {
+    if (!folderCache.has(key)) {
       return (
         <div className="fl-bw-tree-hint" style={{ paddingLeft: 14 + depth * 14 }}>
           加载中…

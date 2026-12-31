@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Context } from 'cordis';
-import type { PublicArchiveEntry, SmartFolder, VirtualFolder } from '@shared/domain';
+import type { PublicArchiveEntry, SmartFolder, TagGroup, VirtualFolder } from '@shared/domain';
 import {
   IPC_COMMANDS,
   type AssetBatchMutation,
@@ -9,8 +9,14 @@ import {
   type AssetVaultInfo,
   type AssetVaultQuery,
   type AssetVaultScanProgressPayload,
+  type BatchRenameRequest,
+  type BatchRenameResultItem,
+  type DuplicateGroup,
+  type ImportClipboardImageRequest,
   type ManageFoldersRequest,
   type ManageSmartFoldersRequest,
+  type ManageTagGroupsRequest,
+  type MergeDuplicatesRequest,
 } from '@shared/protocol';
 
 const DEFAULT_MAX_CACHE = 4000;
@@ -46,6 +52,12 @@ export interface VaultController {
   relinkMissing: (searchDirs?: string[]) => Promise<{ checked: number; relinked: number; offlineUpdated: number }>;
   importManaged: (paths?: string[], group?: string, tags?: string[], folderIds?: string[]) => Promise<number>;
   deleteFilesDangerous: (ids: string[]) => Promise<{ deleted: number; failed: Array<{ id: string; error: string }> }>;
+  manageTagGroups: (req: ManageTagGroupsRequest) => Promise<{ tagGroups: TagGroup[]; affected: number }>;
+  findDuplicates: () => Promise<DuplicateGroup[]>;
+  mergeDuplicates: (req: MergeDuplicatesRequest) => Promise<{ merged: number; removed: number }>;
+  batchRename: (req: BatchRenameRequest) => Promise<BatchRenameResultItem[]>;
+  importClipboardImage: (req: ImportClipboardImageRequest) => Promise<PublicArchiveEntry>;
+  emptyTrash: () => Promise<number>;
 }
 
 /**
@@ -387,6 +399,59 @@ export function useAssetVault(ctx: Context): VaultController {
     [ctx, clearCache, refreshFacets, refreshLayout],
   );
 
+  const manageTagGroups = useCallback(
+    async (req: ManageTagGroupsRequest) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_MANAGE_TAG_GROUPS, req);
+      clearCache();
+      await Promise.all([refreshFacets(), refreshLayout()]);
+      return res;
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  const findDuplicates = useCallback(async () => {
+    const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_FIND_DUPLICATES, {});
+    return res.groups;
+  }, [ctx]);
+
+  const mergeDuplicates = useCallback(
+    async (req: MergeDuplicatesRequest) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_MERGE_DUPLICATES, req);
+      clearCache();
+      await Promise.all([refreshFacets(), refreshLayout()]);
+      return res;
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  const batchRename = useCallback(
+    async (req: BatchRenameRequest) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_BATCH_RENAME, req);
+      for (const id of req.ids) cacheRef.current.delete(id);
+      setEntriesVersion((v) => v + 1);
+      await Promise.all([refreshFacets(), refreshLayout()]);
+      return res.items;
+    },
+    [ctx, refreshFacets, refreshLayout],
+  );
+
+  const importClipboardImage = useCallback(
+    async (req: ImportClipboardImageRequest) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_IMPORT_CLIPBOARD_IMAGE, req);
+      clearCache();
+      await Promise.all([refreshFacets(), refreshLayout()]);
+      return res.entry;
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  const emptyTrash = useCallback(async () => {
+    const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_EMPTY_TRASH, {});
+    clearCache();
+    await Promise.all([refreshFacets(), refreshLayout()]);
+    return res.removed;
+  }, [ctx, clearCache, refreshFacets, refreshLayout]);
+
   return useMemo(
     () => ({
       isDesktop,
@@ -419,6 +484,12 @@ export function useAssetVault(ctx: Context): VaultController {
       relinkMissing,
       importManaged,
       deleteFilesDangerous,
+      manageTagGroups,
+      findDuplicates,
+      mergeDuplicates,
+      batchRename,
+      importClipboardImage,
+      emptyTrash,
     }),
     [
       clearCache,
@@ -451,6 +522,12 @@ export function useAssetVault(ctx: Context): VaultController {
       relinkMissing,
       importManaged,
       deleteFilesDangerous,
+      manageTagGroups,
+      findDuplicates,
+      mergeDuplicates,
+      batchRename,
+      importClipboardImage,
+      emptyTrash,
     ],
   );
 }

@@ -8,6 +8,7 @@ import { publicArchiveManifest } from './manifest';
 import { ArchiveDrop } from './components/ArchiveDrop';
 import { ArchiveWorkspace } from './components/ArchiveWorkspace';
 import { eagleCommentsSection } from './components/EagleComments';
+import { createAiInspectorSection } from './components/AssetAiInspectorSection';
 
 export const featurePublicArchivePlugin: FrontendPluginDefinition = {
   manifest: publicArchiveManifest,
@@ -16,6 +17,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
     const service = createPublicArchiveService(ctx);
     ctx.set('publicArchive', service);
     ctx.effect(() => ctx.assetMedia.registerInspectorSection(eagleCommentsSection));
+    ctx.effect(() => ctx.assetMedia.registerInspectorSection(createAiInspectorSection(ctx)));
     ctx.on('archive:collect', ({ paths, group, tag }) => {
       void collectPaths(ctx, paths, group, tag);
     });
@@ -113,6 +115,27 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
         onSelect: (_targetIds, menuCtx) => {
           const item = menuCtx?.items[0];
           if (item) add(item, 'template');
+        },
+      }),
+    );
+
+    ctx.effect(() =>
+      ctx.ui.registerContextMenuItem({
+        id: 'public-archive.add-batch',
+        label: '批量收录到资产库',
+        icon: FolderInputIcon,
+        group: 'public-archive',
+        scope: 'node',
+        order: 92,
+        when: ({ items }) =>
+          items.length >= 2 && items.some((it) => Boolean(it.sourcePath)),
+        onSelect: (_targetIds, menuCtx) => {
+          const paths = (menuCtx?.items ?? [])
+            .map((it) => it.sourcePath)
+            .filter((p): p is string => Boolean(p));
+          if (paths.length) {
+            void collectPaths(ctx, paths);
+          }
         },
       }),
     );

@@ -183,6 +183,52 @@ pub fn extract_dominant_colors_from_rgba(
         .collect()
 }
 
+/// Compute a 64-bit difference hash (dHash) from an RGBA image buffer by sampling
+/// a 9x8 grayscale grid and comparing horizontally adjacent pixels.
+pub fn compute_dhash_from_rgba(rgba: &[u8], width: u32, height: u32) -> Option<u64> {
+    if width < 2 || height < 2 || rgba.len() < (width as usize * height as usize * 4) {
+        return None;
+    }
+    let mut gray = [0.0f32; 9 * 8];
+    for gy in 0..8usize {
+        let sy = ((gy as f32 + 0.5) * height as f32 / 8.0) as u32;
+        let y = sy.min(height - 1) as usize;
+        for gx in 0..9usize {
+            let sx = ((gx as f32 + 0.5) * width as f32 / 9.0) as u32;
+            let x = sx.min(width - 1) as usize;
+            let base = (y * width as usize + x) * 4;
+            let r = rgba[base] as f32;
+            let g = rgba[base + 1] as f32;
+            let b = rgba[base + 2] as f32;
+            gray[gy * 9 + gx] = 0.299 * r + 0.587 * g + 0.114 * b;
+        }
+    }
+    let mut hash = 0u64;
+    for gy in 0..8usize {
+        for gx in 0..8usize {
+            if gray[gy * 9 + gx] > gray[gy * 9 + gx + 1] {
+                hash |= 1u64 << (gy * 8 + gx);
+            }
+        }
+    }
+    Some(hash)
+}
+
+#[inline]
+pub fn format_phash(hash: u64) -> String {
+    format!("{hash:016x}")
+}
+
+#[inline]
+pub fn parse_phash(hex: &str) -> Option<u64> {
+    u64::from_str_radix(hex.trim(), 16).ok()
+}
+
+#[inline]
+pub fn hamming_distance_u64(a: u64, b: u64) -> u32 {
+    (a ^ b).count_ones()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

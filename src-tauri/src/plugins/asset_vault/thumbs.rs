@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::core::services::{AssetMediaRegistry, ThumbCostTier};
 use crate::shared::domain::{AssetThumbState, PublicArchiveEntry};
 
-use super::color::extract_dominant_colors_from_rgba;
+use super::color::{compute_dhash_from_rgba, extract_dominant_colors_from_rgba, format_phash};
 use super::db::VaultDb;
 
 pub struct ThumbEngine {
@@ -98,6 +98,7 @@ impl ThumbEngine {
                 None,
                 None,
                 None,
+                None,
             );
         }
         Some(bytes)
@@ -174,6 +175,7 @@ impl ThumbEngine {
         let path_owned = PathBuf::from(source_path);
         let snapshot = entry.clone();
         let needs_colors = entry.dominant_colors.as_ref().is_none_or(|c| c.is_empty());
+        let needs_phash = entry.phash.as_deref().is_none_or(str::is_empty);
         let cache_file_clone = cache_file.clone();
         let db_clone = Arc::clone(&db);
         let sig_clone = sig.clone();
@@ -205,21 +207,27 @@ impl ThumbEngine {
                 }
             }
 
-            let colors = if needs_colors {
+            let (colors, phash) = if needs_colors || needs_phash {
                 let (cw, ch) = fit_dimensions(tw, th, 64);
                 let small = if tw <= 64 && th <= 64 {
                     resized_rgba.clone()
                 } else {
                     resize_rgba_simd(&resized_rgba, tw, th, cw, ch).unwrap_or_else(|_| resized_rgba.clone())
                 };
-                let extracted = extract_dominant_colors_from_rgba(&small, cw, ch, 5);
-                if extracted.is_empty() {
-                    None
+                let c = if needs_colors {
+                    let extracted = extract_dominant_colors_from_rgba(&small, cw, ch, 5);
+                    if extracted.is_empty() { None } else { Some(extracted) }
                 } else {
-                    Some(extracted)
-                }
+                    None
+                };
+                let h = if needs_phash {
+                    compute_dhash_from_rgba(&small, cw, ch).map(format_phash)
+                } else {
+                    None
+                };
+                (c, h)
             } else {
-                None
+                (None, None)
             };
 
             let _ = db_clone.update_thumb_and_colors(
@@ -230,6 +238,7 @@ impl ThumbEngine {
                 raw.source_width,
                 raw.source_height,
                 colors.as_deref(),
+                phash.as_deref(),
             );
 
             Ok(webp_bytes)
@@ -247,6 +256,7 @@ impl ThumbEngine {
                 AssetThumbState::Failed,
                 None,
                 Some(&sig),
+                None,
                 None,
                 None,
                 None,

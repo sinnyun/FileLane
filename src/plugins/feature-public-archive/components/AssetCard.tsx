@@ -1,5 +1,5 @@
 import { formatFileSize } from '@core/file-browser';
-import { memo, useState, useSyncExternalStore } from 'react';
+import { memo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { PublicArchiveEntry } from '@shared/domain';
 import type { AssetLayoutItem } from '@shared/protocol';
@@ -12,11 +12,16 @@ import {
   FolderIcon,
   ImageIcon,
   LayersIcon,
+  MusicIcon,
+  PauseIcon,
   PlayIcon,
   SparklesIcon,
   StarIcon,
   TriangleAlertIcon,
 } from '@shared/icons';
+
+const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v']);
+const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac']);
 
 function renderCategoryIcon(ext: string, isDir: boolean, kind: string) {
   if (isDir) return <FolderIcon size={28} />;
@@ -27,6 +32,8 @@ function renderCategoryIcon(ext: string, isDir: boolean, kind: string) {
       return <ImageIcon size={28} />;
     case 'video':
       return <PlayIcon size={28} />;
+    case 'audio':
+      return <MusicIcon size={28} />;
     case 'design':
       return <LayersIcon size={28} />;
     case 'archive':
@@ -45,6 +52,7 @@ export interface AssetCardProps {
   layoutItem: AssetLayoutItem;
   entry?: PublicArchiveEntry;
   selected: boolean;
+  selectedIds?: ReadonlySet<string>;
   mediaHeight?: number;
   thumbWidth?: number;
   retryEpoch?: number;
@@ -64,6 +72,7 @@ export const AssetCard = memo(function AssetCard({
   layoutItem,
   entry,
   selected,
+  selectedIds,
   mediaHeight,
   thumbWidth = 320,
   retryEpoch = 0,
@@ -72,6 +81,15 @@ export const AssetCard = memo(function AssetCard({
   onContextMenu,
 }: AssetCardProps) {
   const [failedAttempt, setFailedAttempt] = useState<string | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const extLower = layoutItem.ext.toLowerCase();
+  const isOnline = layoutItem.status === 'online';
+  const canHoverVideo = hovered && ctx.bridge.isTauri() && isOnline && Boolean(entry?.sourcePath) && VIDEO_EXTS.has(extLower);
+  const canHoverGif = hovered && ctx.bridge.isTauri() && isOnline && Boolean(entry?.sourcePath) && extLower === 'gif';
+  const canHoverAudio = hovered && ctx.bridge.isTauri() && isOnline && Boolean(entry?.sourcePath) && AUDIO_EXTS.has(extLower);
   const mediaVersion = useSyncExternalStore(
     ctx.assetMedia.subscribe,
     ctx.assetMedia.getVersion,
@@ -108,6 +126,27 @@ export const AssetCard = memo(function AssetCard({
     <div
       role="button"
       tabIndex={0}
+      draggable
+      onDragStart={(e) => {
+        const ids = selected && selectedIds?.size ? [...selectedIds] : [layoutItem.id];
+        e.dataTransfer.setData('application/x-filelane-asset-ids', JSON.stringify(ids));
+        e.dataTransfer.effectAllowed = 'copyMove';
+      }}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => {
+        setHovered(false);
+        if (audioRef.current) {
+          audioRef.current.pause();
+          setAudioPlaying(false);
+        }
+      }}
+      onPointerMove={(e) => {
+        if (!canHoverVideo || !videoRef.current || !videoRef.current.duration) return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        videoRef.current.currentTime = ratio * videoRef.current.duration;
+      }}
       className={`fl-vault-card${selected ? ' is-selected' : ''}${layoutItem.status !== 'online' ? ' is-offline' : ''}`}
       onClick={onSelect}
       onDoubleClick={onDoubleClick}
@@ -125,12 +164,24 @@ export const AssetCard = memo(function AssetCard({
         className="fl-vault-card-media"
         style={mediaHeight ? { height: `${mediaHeight}px` } : undefined}
       >
-        {isPalette ? (
+        {canHoverVideo ? (
+          <video
+            ref={videoRef}
+            src={ctx.bridge.toAssetUrl(entry!.sourcePath!)}
+            muted
+            loop
+            autoPlay
+            playsInline
+            className="fl-vault-card-video"
+          />
+        ) : isPalette ? (
           <div className="fl-vault-palette-preview">
             {entry!.paletteColors!.map((color, i) => (
               <span key={i} style={{ backgroundColor: color }} />
             ))}
           </div>
+        ) : canHoverGif ? (
+          <img src={ctx.bridge.toAssetUrl(entry!.sourcePath!)} alt={title} draggable={false} />
         ) : canTryThumb ? (
           <img
             src={thumbUrl}
@@ -145,6 +196,29 @@ export const AssetCard = memo(function AssetCard({
             {renderCategoryIcon(layoutItem.ext, layoutItem.isDir, layoutItem.kind)}
             <span className="fl-vault-ext-badge">{badgeText}</span>
           </div>
+        )}
+        {canHoverAudio && (
+          <>
+            <audio ref={audioRef} src={ctx.bridge.toAssetUrl(entry!.sourcePath!)} preload="none" />
+            <button
+              type="button"
+              className="fl-vault-audio-btn"
+              aria-label={audioPlaying ? '暂停试听' : '试听音频'}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!audioRef.current) return;
+                if (audioPlaying) {
+                  audioRef.current.pause();
+                  setAudioPlaying(false);
+                } else {
+                  void audioRef.current.play();
+                  setAudioPlaying(true);
+                }
+              }}
+            >
+              {audioPlaying ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+            </button>
+          </>
         )}
 
         {/* Lightweight status badges */}

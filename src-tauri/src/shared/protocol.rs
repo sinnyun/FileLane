@@ -127,6 +127,20 @@ pub mod commands {
     pub const ASSET_VAULT_RELINK_MISSING: &str = "asset-vault:relink-missing";
     pub const ASSET_VAULT_IMPORT_MANAGED: &str = "asset-vault:import-managed";
     pub const ASSET_VAULT_DELETE_FILES: &str = "asset-vault:delete-files";
+    pub const ASSET_VAULT_MANAGE_TAG_GROUPS: &str = "asset-vault:manage-tag-groups";
+    pub const ASSET_VAULT_FIND_DUPLICATES: &str = "asset-vault:find-duplicates";
+    pub const ASSET_VAULT_MERGE_DUPLICATES: &str = "asset-vault:merge-duplicates";
+    pub const ASSET_VAULT_BATCH_RENAME: &str = "asset-vault:batch-rename";
+    pub const ASSET_VAULT_IMPORT_CLIPBOARD_IMAGE: &str = "asset-vault:import-clipboard-image";
+    pub const ASSET_VAULT_EMPTY_TRASH: &str = "asset-vault:empty-trash";
+    pub const ASSET_VAULT_AI_GET_CONFIG: &str = "asset-vault:ai-get-config";
+    pub const ASSET_VAULT_AI_SET_CONFIG: &str = "asset-vault:ai-set-config";
+    pub const ASSET_VAULT_AI_PROBE_LMSTUDIO: &str = "asset-vault:ai-probe-lmstudio";
+    pub const ASSET_VAULT_AI_START_INDEX: &str = "asset-vault:ai-start-index";
+    pub const ASSET_VAULT_AI_CONTROL: &str = "asset-vault:ai-control";
+    pub const ASSET_VAULT_AI_STATUS: &str = "asset-vault:ai-status";
+    pub const ASSET_VAULT_AI_GET_ENTRY: &str = "asset-vault:ai-get-entry";
+    pub const ASSET_VAULT_AI_ROLLBACK: &str = "asset-vault:ai-rollback";
 
     pub const REVIEW_EXPORT_PDF: &str = "review:export-pdf";
 
@@ -152,6 +166,7 @@ pub mod events {
     pub const ASSET_VAULT_SCAN_PROGRESS: &str = "asset-vault:scan-progress";
     pub const ASSET_VAULT_ENTRIES_CHANGED: &str = "asset-vault:entries-changed";
     pub const ASSET_VAULT_VAULT_SWITCHED: &str = "asset-vault:vault-switched";
+    pub const ASSET_VAULT_AI_PROGRESS: &str = "asset-vault:ai-progress";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -304,6 +319,7 @@ pub struct WindowsSearchRequest {
     pub root_path: String,
     pub query: String,
     pub limit: Option<usize>,
+    pub include_hidden: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -340,6 +356,7 @@ pub struct ListChildrenRequest {
     pub offset: Option<usize>,
     pub limit: Option<usize>,
     pub include_hidden: Option<bool>,
+    pub read_from_disk: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -969,6 +986,27 @@ pub struct AssetVaultQuery {
     pub aspect_filter: Option<String>,
     pub sort_by: Option<String>,
     pub sort_dir: Option<String>,
+    pub unclassified: Option<bool>,
+    pub untagged: Option<bool>,
+    pub trashed: Option<bool>,
+    pub include_subfolders: Option<bool>,
+    pub media_category: Option<String>,
+    pub min_width_px: Option<u32>,
+    pub max_width_px: Option<u32>,
+    pub min_height_px: Option<u32>,
+    pub max_height_px: Option<u32>,
+    pub min_size_bytes: Option<u64>,
+    pub max_size_bytes: Option<u64>,
+    pub date_field: Option<String>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub source_domain: Option<String>,
+    pub has_note: Option<bool>,
+    pub similar_to_entry_id: Option<String>,
+    pub similar_max_distance: Option<u32>,
+    pub search_mode: Option<String>,
+    pub ai_status: Option<String>,
+    pub semantic_similar_to_entry_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1014,6 +1052,11 @@ pub struct AssetVaultFacets {
     pub kinds: Vec<AssetFacetCount>,
     pub statuses: Vec<AssetFacetCount>,
     pub storage_modes: Vec<AssetFacetCount>,
+    pub unclassified_count: u64,
+    pub untagged_count: u64,
+    pub trashed_count: u64,
+    pub tag_groups: Vec<crate::shared::domain::TagGroup>,
+    pub source_domains: Vec<AssetFacetCount>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1088,7 +1131,19 @@ pub struct AssetBatchMutation {
     pub note: Option<String>,
     pub source_url: Option<String>,
     pub collection: Option<String>,
+    pub title: Option<String>,
+    pub trash: Option<bool>,
+    pub restore: Option<bool>,
+    pub annotations: Option<Vec<crate::shared::domain::AssetAnnotation>>,
+    pub add_usage_project: Option<AssetUsageProjectInput>,
     pub remove_from_vault: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetUsageProjectInput {
+    pub name: String,
+    pub root_path: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1099,6 +1154,9 @@ pub struct ManageFoldersRequest {
     pub name: Option<String>,
     pub parent_id: Option<String>,
     pub order: Option<i64>,
+    pub color: Option<String>,
+    pub icon: Option<String>,
+    pub auto_tags: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1163,4 +1221,247 @@ pub struct AssetVaultSwitchedPayload {
     pub vault_id: String,
     pub vault_name: String,
     pub vault_dir: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ManageTagGroupsRequest {
+    pub action: String,
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub order: Option<i64>,
+    pub tags: Vec<String>,
+    pub target_tag: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroup {
+    pub key: String,
+    pub size_bytes: u64,
+    pub fast_hash: String,
+    pub entries: Vec<PublicArchiveEntry>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MergeDuplicatesRequest {
+    pub keeper_id: String,
+    pub remove_ids: Vec<String>,
+    pub trash_removed: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BatchRenameRequest {
+    pub ids: Vec<String>,
+    pub template: String,
+    pub start_index: Option<u32>,
+    pub pad_width: Option<u32>,
+    pub rename_managed_files: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchRenameResultItem {
+    pub id: String,
+    pub old_title: String,
+    pub new_title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ImportClipboardImageRequest {
+    pub data_base64: String,
+    pub mime_type: Option<String>,
+    pub title: Option<String>,
+    pub group: Option<String>,
+    pub tags: Vec<String>,
+    pub folder_ids: Vec<String>,
+}
+
+// ── Asset Vault AI Index & Classification DTOs ─────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetAiConfig {
+    pub endpoint: String,
+    pub api_key: String,
+    pub light_vision_model: String,
+    pub full_vision_model: String,
+    pub embedding_model: String,
+    pub concurrency: u32,
+    pub auto_start_lm_studio: bool,
+    pub auto_write_tags: bool,
+    pub auto_write_category: bool,
+    pub auto_write_folders: bool,
+    pub allow_new_tags: bool,
+    pub min_confidence: f32,
+    pub max_tags_per_entry: u32,
+    pub light_thumb_size: u32,
+    pub full_thumb_size: u32,
+}
+
+impl Default for AssetAiConfig {
+    fn default() -> Self {
+        Self {
+            endpoint: "http://127.0.0.1:1234/v1".to_string(),
+            api_key: String::new(),
+            light_vision_model: String::new(),
+            full_vision_model: String::new(),
+            embedding_model: String::new(),
+            concurrency: 2,
+            auto_start_lm_studio: true,
+            auto_write_tags: true,
+            auto_write_category: true,
+            auto_write_folders: true,
+            allow_new_tags: true,
+            min_confidence: 0.65,
+            max_tags_per_entry: 8,
+            light_thumb_size: 384,
+            full_thumb_size: 512,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetAiStartIndexRequest {
+    pub mode: String,
+    pub entry_ids: Option<Vec<String>>,
+    pub force: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetAiControlRequest {
+    pub action: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetAiGetEntryRequest {
+    pub entry_id: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetAiRollbackRequest {
+    pub run_id: Option<String>,
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetAiProbeResponse {
+    pub lmstudio_installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli_path: Option<String>,
+    pub server_reachable: bool,
+    pub models: Vec<String>,
+    pub vision_candidates: Vec<String>,
+    pub embedding_candidates: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetAiCounts {
+    pub total_entries: u64,
+    pub l1_ready: u64,
+    pub l2_ready: u64,
+    pub embedding_ready: u64,
+    pub failed: u64,
+    pub unindexed: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetAiRunSummary {
+    pub run_id: String,
+    pub source: String,
+    pub created_at: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetAiStatusSnapshot {
+    pub running: bool,
+    pub paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    pub processed: u64,
+    pub total: u64,
+    pub succeeded: u64,
+    pub failed: u64,
+    pub skipped: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_entry_title: Option<String>,
+    pub counts: AssetAiCounts,
+    pub recent_runs: Vec<AssetAiRunSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetAiProvenanceItem {
+    pub kind: String,
+    pub value: String,
+    pub source: String,
+    pub confidence: f32,
+    pub run_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetAiEntryDetail {
+    pub entry_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub l1_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub l2_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub l1_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub l2_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocr_text: Option<String>,
+    #[serde(default)]
+    pub structured: serde_json::Value,
+    pub has_embedding: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_msg: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    pub provenance: Vec<AssetAiProvenanceItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetAiProgressPayload {
+    pub vault_id: String,
+    pub run_id: String,
+    pub mode: String,
+    pub phase: String,
+    pub processed: u64,
+    pub total: u64,
+    pub succeeded: u64,
+    pub failed: u64,
+    pub skipped: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_entry_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }

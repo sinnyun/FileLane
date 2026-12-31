@@ -141,7 +141,8 @@ impl Plugin for FsIndexerPlugin {
                                 .read()
                                 .map_err(|_| "Index arena read lock poisoned".to_string())?;
                             // A single transfer/watcher event never constitutes a full listing.
-                            if guard.has_scan(&req.parent_path) && !include_hidden {
+                            // A project scan can omit build/temp directories and has no Windows attributes.
+                            if !req.read_from_disk.unwrap_or(false) && !include_hidden && guard.has_scan(&req.parent_path) {
                                 guard.list_direct_children(&req.parent_path, offset, limit, false)
                             } else {
                                 drop(guard);

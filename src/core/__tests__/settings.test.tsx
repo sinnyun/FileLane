@@ -22,6 +22,84 @@ import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
 import { BrowserWorkspace } from '../browser-workspace/components/BrowserWorkspace';
 afterEach(cleanup);
 
+it('keeps an explicit engine selection across startup and ignores standalone registrations', async () => {
+  const kernels: FrontendKernel[] = [];
+  const start = () => {
+    const kernel = new FrontendKernel();
+    kernels.push(kernel);
+    return kernel.workspace;
+  };
+  const canvas = { id: 'canvas', label: 'Canvas', component: () => null };
+  try {
+    const first = start();
+    first.registerWorkspace(canvas.id, canvas);
+    first.switchTo('fallback');
+    const second = start();
+    const unregister = second.registerWorkspace(canvas.id, canvas);
+    expect(second.getActiveId()).toBe('fallback');
+    second.switchTo(canvas.id);
+    unregister();
+    const third = start();
+    third.registerWorkspace('other', { ...canvas, id: 'other' });
+    third.registerWorkspace('library', { ...canvas, id: 'library', standalone: true });
+    expect(third.getActiveId()).toBe('other');
+    third.registerWorkspace(canvas.id, canvas);
+    expect(third.getActiveId()).toBe(canvas.id);
+  } finally {
+    localStorage.clear();
+    await Promise.all(kernels.map(kernel => kernel.dispose()));
+  }
+});
+
+it('updates expanded navigation folders and breadcrumbs, and sends single-pane navigation to the visible tab', async () => {
+  const kernel = new FrontendKernel();
+  await kernel.boot({ loadConfig: false });
+  try {
+    const ws = createInitialWorkspaceState('D:/Work/Docs');
+    saveBrowserWorkspaceState({ ...ws, activePane: 'right' });
+    kernel.bridge.setMockHandler(IPC_COMMANDS.FS_LIST_DRIVES, () => ({
+      drives: [{ name: 'D:', path: 'D:/', kind: 'local' as const, label: 'Data', removable: false }],
+    }));
+    kernel.bridge.setMockHandler(IPC_COMMANDS.FS_LIST_CHILDREN, ({ parentPath, includeHidden }) => {
+      const names = parentPath.endsWith('Docs') ? [] : includeHidden ? ['.git', 'Public'] : ['Public'];
+      return {
+        parentPath, totalCount: names.length, directFolderCount: names.length,
+        directFileCount: 0, totalRecursiveCount: names.length,
+        entries: names.map(name => ({
+          id: parentPath + name, name, path: parentPath.replace(/\/$/, '') + '/' + name,
+          kind: 'folder' as const, size: 0, mtimeMs: 0, mimeType: null,
+        })),
+      };
+    });
+    render(<BrowserWorkspace kernel={kernel} />);
+    const change = (label: string, value: string | boolean) => {
+      const field = kernel.ui.getSnapshot().settings.find(s => s.id === 'browser')?.fields?.find(f => f.label === label);
+      act(() => {
+        if (field?.type === 'select' && typeof value === 'string') field.change(value);
+        else if (field?.type === 'toggle' && typeof value === 'boolean') field.change(value);
+        else throw new Error(label);
+      });
+    };
+    change('浏览布局', 'single');
+    fireEvent.click(await screen.findByRole('button', { name: '展开 D:' }));
+    await screen.findByRole('button', { name: '展开 Public' });
+    change('显示隐藏文件', true);
+    await screen.findByRole('button', { name: '展开 .git' });
+    const pane = within(screen.getByTestId('bw-pane-left'));
+    fireEvent.click(pane.getByRole('button', { name: '展开 Work 子文件夹' }));
+    expect(await pane.findByText('.git')).toBeVisible();
+    change('显示隐藏文件', false);
+    await screen.findByRole('button', { name: '展开 Public' });
+    expect(screen.queryByRole('button', { name: '展开 .git' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Public' }));
+    expect(pane.getByRole('tab', { selected: true })).toHaveTextContent('Public');
+  } finally {
+    cleanup();
+    localStorage.clear();
+    await kernel.dispose();
+  }
+});
+
 it('collects live plugin settings beside the title before opening workspaces', async () => {
   const proto = HTMLDialogElement.prototype;
   if (!proto.showModal)
@@ -83,6 +161,8 @@ it('collects live plugin settings beside the title before opening workspaces', a
     expect(bar.textContent).toContain('新建文件夹');
     fireEvent.click(card('file-bar').getByLabelText('新建文件夹'));
     expect(bar.textContent).not.toContain('新建文件夹');
+    expect(within(bar as HTMLElement).getByRole('button', { name: '新建文件' })).toBeVisible();
+    expect(within(bar as HTMLElement).getByRole('button', { name: '撤销磁盘操作' })).toBeVisible();
     resetCard('file-bar', true);
     expect(toolbar.create.value).toBe(true);
     expect(bar.textContent).toContain('新建文件夹');

@@ -13,16 +13,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::public_archive::PUBLIC_ARCHIVE_FILENAME;
 use crate::shared::domain::{
-    AssetDiskIdentity, AssetDominantColor, AssetOnlineStatus, AssetSourceKind, AssetSourceRoot,
-    AssetStorageMode, AssetThumbState, PublicArchiveEntry, PublicArchiveFileMeta,
-    PublicArchiveKind, PublicArchiveStoreFile, SmartFolder, TemplateSlotDescriptor, VirtualFolder,
+    AssetAnnotation, AssetDiskIdentity, AssetDominantColor, AssetOnlineStatus, AssetSourceKind,
+    AssetSourceRoot, AssetStorageMode, AssetThumbState, AssetUsageProject, PublicArchiveEntry,
+    PublicArchiveFileMeta, PublicArchiveKind, PublicArchiveStoreFile, SmartFolder,
+    TemplateSlotDescriptor, VirtualFolder,
 };
 use crate::shared::protocol::{
     AssetBatchMutation, AssetFacetCount, AssetLayoutItem, AssetSourceFacet, AssetVaultFacets,
     AssetVaultQuery, AssetVirtualFolderFacet, ManageFoldersRequest, ManageSmartFoldersRequest,
 };
 
-use super::color::{nearby_buckets, oklab_delta_e_sq, parse_hex_color, srgb_to_oklab};
+use super::color::{
+    hamming_distance_u64, nearby_buckets, oklab_delta_e_sq, parse_hex_color, parse_phash,
+    srgb_to_oklab,
+};
 
 pub const VAULT_DB_FILENAME: &str = "vault.db";
 pub const VAULT_MANIFEST_FILENAME: &str = "vault.json";
@@ -296,9 +300,111 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_entry_folders_folder ON entry_folders(folder_id);
         CREATE INDEX IF NOT EXISTS idx_entry_colors_bucket ON entry_colors(bucket);
         CREATE INDEX IF NOT EXISTS idx_entry_colors_entry ON entry_colors(entry_id);
+
+        CREATE TABLE IF NOT EXISTS tag_groups (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            color TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS tag_group_members (
+            group_id TEXT NOT NULL,
+            tag TEXT NOT NULL,
+            PRIMARY KEY (group_id, tag),
+            FOREIGN KEY (group_id) REFERENCES tag_groups(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_tag_group_members_tag ON tag_group_members(tag);
+
+        CREATE TABLE IF NOT EXISTS entry_ai_index (
+            entry_id TEXT PRIMARY KEY,
+            thumb_key TEXT,
+            l1_model_sig TEXT,
+            l1_status TEXT,
+            l2_model_sig TEXT,
+            l2_status TEXT,
+            caption TEXT,
+            ocr_text TEXT,
+            structured_json TEXT,
+            error_msg TEXT,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_index_l1_status ON entry_ai_index(l1_status);
+        CREATE INDEX IF NOT EXISTS idx_ai_index_l2_status ON entry_ai_index(l2_status);
+
+        CREATE TABLE IF NOT EXISTS entry_ai_provenance (
+            entry_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            value TEXT NOT NULL,
+            source TEXT NOT NULL,
+            confidence REAL NOT NULL DEFAULT 0.0,
+            run_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (entry_id, kind, value),
+            FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_prov_run ON entry_ai_provenance(run_id);
+        CREATE INDEX IF NOT EXISTS idx_ai_prov_source ON entry_ai_provenance(source);
+
+        CREATE TABLE IF NOT EXISTS entry_ai_suppressed (
+            entry_id TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            value TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (entry_id, kind, value),
+            FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS entry_embeddings (
+            entry_id TEXT PRIMARY KEY,
+            model_sig TEXT NOT NULL,
+            dim INTEGER NOT NULL,
+            vector_f16 BLOB NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE
+        );
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS entries_ai_fts USING fts5(
+            entry_id UNINDEXED,
+            cjk_tokens
+        );
         "#,
     )
     .map_err(|e| format!("初始化资产库数据库 schema 失败：{e}"))?;
+
+    // Idempotent column migrations for existing vault.db files
+    ensure_column(conn, "entries", "trashed_at", "TEXT")?;
+    ensure_column(conn, "entries", "phash", "TEXT")?;
+    ensure_column(conn, "entries", "annotations_json", "TEXT")?;
+    ensure_column(conn, "entries", "usage_projects_json", "TEXT")?;
+    ensure_column(conn, "virtual_folders", "color", "TEXT")?;
+    ensure_column(conn, "virtual_folders", "icon", "TEXT")?;
+    ensure_column(conn, "virtual_folders", "auto_tags_json", "TEXT")?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_entries_trashed ON entries(trashed_at);
+         CREATE INDEX IF NOT EXISTS idx_entries_phash ON entries(phash);",
+    )
+    .map_err(|e| format!("创建扩展索引失败：{e}"))?;
+    Ok(())
+}
+
+fn ensure_column(conn: &Connection, table: &str, column: &str, col_type: &str) -> Result<(), String> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|e| e.to_string())?;
+    let exists = stmt
+        .query_map([], |r| r.get::<_, String>(1))
+        .map_err(|e| e.to_string())?
+        .any(|r| r.map(|n| n == column).unwrap_or(false));
+    drop(stmt);
+    if !exists {
+        conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {col_type}"),
+            [],
+        )
+        .map_err(|e| format!("迁移 {table}.{column} 失败：{e}"))?;
+    }
     Ok(())
 }
 
@@ -618,7 +724,8 @@ impl VaultDb {
                     aspect_ratio, duration_ms, thumb_state, thumb_key, thumb_provider_ver, rating,
                     status, volume_serial, file_id, fast_hash, created_at, updated_at, note,
                     source_url, origin_project, file_meta_extra_json, template_slots_json,
-                    template_scanned_at, palette_colors_json, dominant_colors_json, extensions_json
+                    template_scanned_at, palette_colors_json, dominant_colors_json, extensions_json,
+                    trashed_at, phash, annotations_json, usage_projects_json
              FROM entries WHERE id IN ({placeholders})"
         );
         let mut map: HashMap<String, PublicArchiveEntry> = HashMap::with_capacity(ids.len());
@@ -672,6 +779,14 @@ impl VaultDb {
     }
 
     pub fn query_layout(&self, raw_query: &AssetVaultQuery) -> Result<QueryLayoutResult, String> {
+        self.query_layout_with_ranked_ids(raw_query, None)
+    }
+
+    pub fn query_layout_with_ranked_ids(
+        &self,
+        raw_query: &AssetVaultQuery,
+        ranked_ids: Option<&[String]>,
+    ) -> Result<QueryLayoutResult, String> {
         let start = Instant::now();
         let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
 
@@ -696,6 +811,21 @@ impl VaultDb {
         let mut clauses: Vec<String> = Vec::new();
         let mut binds: Vec<rusqlite::types::Value> = Vec::new();
 
+        // Trash filter: default hides trashed entries
+        if q.trashed == Some(true) {
+            clauses.push("e.trashed_at IS NOT NULL".into());
+        } else {
+            clauses.push("e.trashed_at IS NULL".into());
+        }
+        if q.unclassified == Some(true) {
+            clauses.push("NOT EXISTS (SELECT 1 FROM entry_folders ef WHERE ef.entry_id = e.id)".into());
+        }
+        if q.untagged == Some(true) {
+            clauses.push("NOT EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id)".into());
+        }
+        if q.has_note == Some(true) {
+            clauses.push("e.note IS NOT NULL AND TRIM(e.note) != ''".into());
+        }
         if let Some(src) = q.source_id.as_deref().filter(|s| !s.is_empty()) {
             clauses.push("e.source_id = ?".into());
             binds.push(src.to_string().into());
@@ -716,6 +846,21 @@ impl VaultDb {
             clauses.push("e.ext = ?".into());
             binds.push(ext.trim_start_matches('.').to_ascii_lowercase().into());
         }
+        if let Some(mc) = q.media_category.as_deref().filter(|s| !s.is_empty() && *s != "all") {
+            match mc {
+                "palette" => clauses.push("e.kind = 'palette'".into()),
+                "pdf" => clauses.push("e.ext = 'pdf'".into()),
+                "image" => clauses.push("e.ext IN ('png','jpg','jpeg','webp','gif','bmp','tif','tiff','ico','avif','heic','heif')".into()),
+                "video" => clauses.push("e.ext IN ('mp4','webm','mov','m4v','mkv','avi','wmv','flv')".into()),
+                "audio" => clauses.push("e.ext IN ('mp3','wav','ogg','flac','m4a','aac','opus','wma')".into()),
+                "design" => clauses.push("e.ext IN ('psd','psb','ai','eps','cdr','tdraw','fig','sketch','xd','afdesign','afphoto','afpub','clip','procreate','xcf','kra','svg')".into()),
+                "model" => clauses.push("e.ext IN ('blend','c4d','max','ma','mb','3ds','skp','abc','usd','usda','usdc','usdz','dae','ply','3dm','step','stp','dwg','dxf','3mf','hip','zpr','ztl','spp','obj','fbx','glb','gltf','stl')".into()),
+                "document" => clauses.push("e.ext IN ('doc','docx','xls','xlsx','ppt','pptx','txt','md','rtf','csv','json','xml')".into()),
+                "archive" => clauses.push("e.ext IN ('zip','7z','rar','tar','gz','bz2','xz','eaglepack')".into()),
+                "other" => clauses.push("e.kind != 'palette' AND e.ext NOT IN ('pdf','png','jpg','jpeg','webp','gif','bmp','tif','tiff','ico','avif','heic','heif','mp4','webm','mov','m4v','mkv','avi','wmv','flv','mp3','wav','ogg','flac','m4a','aac','opus','wma','psd','psb','ai','eps','cdr','tdraw','fig','sketch','xd','afdesign','afphoto','afpub','clip','procreate','xcf','kra','svg','blend','c4d','max','ma','mb','3ds','skp','abc','usd','usda','usdc','usdz','dae','ply','3dm','step','stp','dwg','dxf','3mf','hip','zpr','ztl','spp','obj','fbx','glb','gltf','stl','doc','docx','xls','xlsx','ppt','pptx','txt','md','rtf','csv','json','xml','zip','7z','rar','tar','gz','bz2','xz','eaglepack')".into()),
+                _ => {}
+            }
+        }
         if let Some(col) = q.collection.as_deref().filter(|s| !s.is_empty()) {
             clauses.push("e.collection = ?".into());
             binds.push(col.to_string().into());
@@ -728,16 +873,65 @@ impl VaultDb {
             clauses.push("e.rating >= ?".into());
             binds.push((min_r as i64).into());
         }
+        if let Some(v) = q.min_width_px {
+            clauses.push("e.width_px >= ?".into());
+            binds.push((v as i64).into());
+        }
+        if let Some(v) = q.max_width_px {
+            clauses.push("e.width_px <= ?".into());
+            binds.push((v as i64).into());
+        }
+        if let Some(v) = q.min_height_px {
+            clauses.push("e.height_px >= ?".into());
+            binds.push((v as i64).into());
+        }
+        if let Some(v) = q.max_height_px {
+            clauses.push("e.height_px <= ?".into());
+            binds.push((v as i64).into());
+        }
+        if let Some(v) = q.min_size_bytes {
+            clauses.push("e.size_bytes >= ?".into());
+            binds.push((v as i64).into());
+        }
+        if let Some(v) = q.max_size_bytes {
+            clauses.push("e.size_bytes <= ?".into());
+            binds.push((v as i64).into());
+        }
+        let date_col = if q.date_field.as_deref() == Some("createdAt") {
+            "e.created_at"
+        } else {
+            "e.updated_at"
+        };
+        if let Some(from) = q.date_from.as_deref().filter(|s| !s.is_empty()) {
+            clauses.push(format!("{date_col} >= ?"));
+            binds.push(from.to_string().into());
+        }
+        if let Some(to) = q.date_to.as_deref().filter(|s| !s.is_empty()) {
+            clauses.push(format!("{date_col} <= ?"));
+            binds.push(format!("{}Z", to.trim_end_matches('Z')).into());
+        }
+        if let Some(domain) = q.source_domain.as_deref().filter(|s| !s.is_empty()) {
+            clauses.push("e.source_url LIKE ?".into());
+            binds.push(format!("%{domain}%").into());
+        }
         if let Some(folder_id) = q.folder_id.as_deref().filter(|s| !s.is_empty()) {
-            let descendants = collect_folder_descendants(&conn, folder_id)?;
-            let ph = std::iter::repeat_n("?", descendants.len())
-                .collect::<Vec<_>>()
-                .join(",");
-            clauses.push(format!(
-                "EXISTS (SELECT 1 FROM entry_folders ef WHERE ef.entry_id = e.id AND ef.folder_id IN ({ph}))"
-            ));
-            for d in descendants {
-                binds.push(d.into());
+            if q.include_subfolders == Some(false) {
+                clauses.push(
+                    "EXISTS (SELECT 1 FROM entry_folders ef WHERE ef.entry_id = e.id AND ef.folder_id = ?)"
+                        .into(),
+                );
+                binds.push(folder_id.to_string().into());
+            } else {
+                let descendants = collect_folder_descendants(&conn, folder_id)?;
+                let ph = std::iter::repeat_n("?", descendants.len())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                clauses.push(format!(
+                    "EXISTS (SELECT 1 FROM entry_folders ef WHERE ef.entry_id = e.id AND ef.folder_id IN ({ph}))"
+                ));
+                for d in descendants {
+                    binds.push(d.into());
+                }
             }
         }
         if !q.tags.is_empty() {
@@ -777,12 +971,98 @@ impl VaultDb {
                 _ => {}
             }
         }
-        if let Some(fts_q) = q.query.as_deref().and_then(escape_fts_query) {
-            clauses.push(
-                "e.id IN (SELECT entry_id FROM entries_fts WHERE entries_fts MATCH ?)".into(),
-            );
-            binds.push(fts_q.into());
+        if let Some(ai_st) = q.ai_status.as_deref().filter(|s| !s.is_empty() && *s != "all") {
+            match ai_st {
+                "indexed" => clauses.push(
+                    "EXISTS (SELECT 1 FROM entry_ai_index ai WHERE ai.entry_id = e.id AND (ai.l1_status = 'ready' OR ai.l2_status = 'ready'))"
+                        .into(),
+                ),
+                "unindexed" => clauses.push(
+                    "NOT EXISTS (SELECT 1 FROM entry_ai_index ai WHERE ai.entry_id = e.id AND (ai.l1_status = 'ready' OR ai.l2_status = 'ready'))"
+                        .into(),
+                ),
+                "l1_only" => clauses.push(
+                    "EXISTS (SELECT 1 FROM entry_ai_index ai WHERE ai.entry_id = e.id AND ai.l1_status = 'ready' AND COALESCE(ai.l2_status, '') != 'ready')"
+                        .into(),
+                ),
+                "l2_ready" => clauses.push(
+                    "EXISTS (SELECT 1 FROM entry_ai_index ai WHERE ai.entry_id = e.id AND ai.l2_status = 'ready')"
+                        .into(),
+                ),
+                "failed" => clauses.push(
+                    "EXISTS (SELECT 1 FROM entry_ai_index ai WHERE ai.entry_id = e.id AND (ai.l1_status = 'failed' OR ai.l2_status = 'failed'))"
+                        .into(),
+                ),
+                _ => {}
+            }
         }
+        if let Some(ids) = ranked_ids {
+            if ids.is_empty() {
+                return Ok(QueryLayoutResult {
+                    total_count: 0,
+                    items: Vec::new(),
+                    elapsed_ms: start.elapsed().as_millis() as u64,
+                });
+            }
+            let ph = std::iter::repeat_n("?", ids.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            clauses.push(format!("e.id IN ({ph})"));
+            for id in ids {
+                binds.push(id.clone().into());
+            }
+        } else if let Some(raw_text) = q.query.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let fts_q = escape_fts_query(raw_text);
+            let ai_q = super::ai::vector::escape_ai_fts_query(raw_text);
+            match (fts_q, ai_q) {
+                (Some(fq), Some(aq)) => {
+                    clauses.push(
+                        "(e.id IN (SELECT entry_id FROM entries_fts WHERE entries_fts MATCH ?) OR e.id IN (SELECT entry_id FROM entries_ai_fts WHERE entries_ai_fts MATCH ?))"
+                            .into(),
+                    );
+                    binds.push(fq.into());
+                    binds.push(aq.into());
+                }
+                (Some(fq), None) => {
+                    clauses.push(
+                        "e.id IN (SELECT entry_id FROM entries_fts WHERE entries_fts MATCH ?)"
+                            .into(),
+                    );
+                    binds.push(fq.into());
+                }
+                (None, Some(aq)) => {
+                    clauses.push(
+                        "e.id IN (SELECT entry_id FROM entries_ai_fts WHERE entries_ai_fts MATCH ?)"
+                            .into(),
+                    );
+                    binds.push(aq.into());
+                }
+                (None, None) => {}
+            }
+        }
+
+        // Visual similarity search by dHash (with OKLab color fallback)
+        let similar_target: Option<(String, Option<u64>, Option<Vec<AssetDominantColor>>)> =
+            if let Some(ref_id) = q.similar_to_entry_id.as_deref().filter(|s| !s.is_empty()) {
+                let row: Option<(Option<String>, Option<String>)> = conn
+                    .query_row(
+                        "SELECT phash, dominant_colors_json FROM entries WHERE id = ?1",
+                        params![ref_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(|e| e.to_string())?;
+                row.map(|(ph, cj)| {
+                    (
+                        ref_id.to_string(),
+                        ph.as_deref().and_then(parse_phash),
+                        cj.and_then(|s| serde_json::from_str::<Vec<AssetDominantColor>>(&s).ok()),
+                    )
+                })
+            } else {
+                None
+            };
+        let similar_max_dist = q.similar_max_distance.unwrap_or(14);
 
         let target_color = q
             .color_hex
@@ -827,10 +1107,11 @@ impl VaultDb {
             _ => format!("ORDER BY e.updated_at {dir}, e.id ASC"),
         };
 
-        let select_cols = if target_color.is_some() {
-            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, e.dominant_colors_json, e.thumb_provider_ver"
+        let need_colors = target_color.is_some() || similar_target.is_some();
+        let select_cols = if need_colors {
+            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, e.dominant_colors_json, e.thumb_provider_ver, e.phash"
         } else {
-            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, NULL, e.thumb_provider_ver"
+            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, NULL, e.thumb_provider_ver, NULL"
         };
         let sql = format!("SELECT {select_cols} FROM entries e {where_sql} {order_sql}");
         let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
@@ -847,6 +1128,7 @@ impl VaultDb {
                 let thumb_key: Option<String> = r.get(8)?;
                 let updated_at: String = r.get(9)?;
                 let colors_json: Option<String> = r.get(10)?;
+                let phash: Option<String> = r.get(12)?;
                 Ok((
                     AssetLayoutItem {
                         id: r.get(0)?,
@@ -862,12 +1144,35 @@ impl VaultDb {
                         rev: updated_at,
                     },
                     colors_json,
+                    phash,
                 ))
             })
             .map_err(|e| e.to_string())?;
 
         for row in rows {
-            let (item, colors_json) = row.map_err(|e| e.to_string())?;
+            let (item, colors_json, phash) = row.map_err(|e| e.to_string())?;
+            if let Some((ref ref_id, ref_hash, ref ref_colors)) = similar_target {
+                if item.id == *ref_id {
+                    scored.push((-1.0, item));
+                    continue;
+                }
+                if let (Some(h1), Some(h2)) = (ref_hash, phash.as_deref().and_then(parse_phash)) {
+                    let dist = hamming_distance_u64(h1, h2);
+                    if dist <= similar_max_dist {
+                        scored.push((dist as f32, item));
+                    }
+                    continue;
+                }
+                // Fallback to OKLab primary color similarity if hash missing
+                if let (Some(rc), Some(cj)) = (ref_colors.as_ref().and_then(|v| v.first()), colors_json)
+                    && let Ok(cols) = serde_json::from_str::<Vec<AssetDominantColor>>(&cj)
+                    && let Some(best_d) = cols.iter().map(|c| oklab_delta_e_sq(c.lab, rc.lab)).reduce(f32::min)
+                    && best_d <= 0.06
+                {
+                    scored.push((100.0 + best_d * 100.0, item));
+                }
+                continue;
+            }
             if let Some(target_lab) = target_color {
                 let mut best = f32::INFINITY;
                 if let Some(cj) = colors_json
@@ -890,11 +1195,21 @@ impl VaultDb {
             }
         }
 
-        if target_color.is_some() {
+        if similar_target.is_some()
+            || (target_color.is_some() && q.sort_by.as_deref().is_none_or(|s| s == "color" || s == "updatedAt"))
+        {
             scored.sort_by(|a, b| a.0.total_cmp(&b.0));
         }
 
-        let items: Vec<AssetLayoutItem> = scored.into_iter().map(|(_, it)| it).collect();
+        let mut items: Vec<AssetLayoutItem> = scored.into_iter().map(|(_, it)| it).collect();
+        if let Some(ids) = ranked_ids {
+            let rank_map: HashMap<&str, usize> = ids
+                .iter()
+                .enumerate()
+                .map(|(i, id)| (id.as_str(), i))
+                .collect();
+            items.sort_by_key(|it| rank_map.get(it.id.as_str()).copied().unwrap_or(usize::MAX));
+        }
         let total_count = items.len() as u64;
         Ok(QueryLayoutResult {
             total_count,
@@ -906,18 +1221,51 @@ impl VaultDb {
     pub fn get_facets(&self) -> Result<AssetVaultFacets, String> {
         let sources_raw = self.list_sources()?;
         let virtual_folders_raw = self.list_virtual_folders()?;
-        let smart_folders = self.list_smart_folders()?;
+        let mut smart_folders = self.list_smart_folders()?;
+        let tag_groups = self.list_tag_groups()?;
+
+        // Evaluate smart folder counts before taking conn lock
+        for sf in &mut smart_folders {
+            if let Ok(sf_q) = serde_json::from_value::<AssetVaultQuery>(sf.filter.clone())
+                && let Ok(res) = self.query_layout(&sf_q)
+            {
+                sf.count = Some(res.total_count);
+            }
+        }
+
         let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
 
         let (total_count, total_bytes): (i64, i64) = conn
             .query_row(
-                "SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM entries",
+                "SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM entries WHERE trashed_at IS NULL",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(|e| e.to_string())?;
 
-        let src_counts = query_count_map(&conn, "SELECT source_id, COUNT(*) FROM entries GROUP BY source_id")?;
+        let unclassified_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM entries e WHERE e.trashed_at IS NULL AND NOT EXISTS (SELECT 1 FROM entry_folders ef WHERE ef.entry_id = e.id)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let untagged_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM entries e WHERE e.trashed_at IS NULL AND NOT EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let trashed_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM entries WHERE trashed_at IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+
+        let src_counts = query_count_map(&conn, "SELECT source_id, COUNT(*) FROM entries WHERE trashed_at IS NULL GROUP BY source_id")?;
         let sources = sources_raw
             .into_iter()
             .map(|s| {
@@ -926,8 +1274,10 @@ impl VaultDb {
             })
             .collect();
 
-        let fld_counts =
-            query_count_map(&conn, "SELECT folder_id, COUNT(*) FROM entry_folders GROUP BY folder_id")?;
+        let fld_counts = query_count_map(
+            &conn,
+            "SELECT ef.folder_id, COUNT(*) FROM entry_folders ef JOIN entries e ON e.id = ef.entry_id WHERE e.trashed_at IS NULL GROUP BY ef.folder_id",
+        )?;
         let virtual_folders = virtual_folders_raw
             .into_iter()
             .map(|f| {
@@ -938,32 +1288,56 @@ impl VaultDb {
 
         let collections = query_facet_list(
             &conn,
-            "SELECT collection, COUNT(*) FROM entries WHERE collection IS NOT NULL AND collection != '' GROUP BY collection ORDER BY COUNT(*) DESC, collection ASC",
+            "SELECT collection, COUNT(*) FROM entries WHERE trashed_at IS NULL AND collection IS NOT NULL AND collection != '' GROUP BY collection ORDER BY COUNT(*) DESC, collection ASC",
         )?;
         let categories = query_facet_list(
             &conn,
-            "SELECT category, COUNT(*) FROM entries GROUP BY category ORDER BY COUNT(*) DESC, category ASC",
+            "SELECT category, COUNT(*) FROM entries WHERE trashed_at IS NULL GROUP BY category ORDER BY COUNT(*) DESC, category ASC",
         )?;
         let tags = query_facet_list(
             &conn,
-            "SELECT tag, COUNT(*) FROM entry_tags GROUP BY tag ORDER BY COUNT(*) DESC, tag ASC",
+            "SELECT et.tag, COUNT(*) FROM entry_tags et JOIN entries e ON e.id = et.entry_id WHERE e.trashed_at IS NULL GROUP BY et.tag ORDER BY COUNT(*) DESC, et.tag ASC",
         )?;
         let exts = query_facet_list(
             &conn,
-            "SELECT ext, COUNT(*) FROM entries WHERE ext != '' GROUP BY ext ORDER BY COUNT(*) DESC, ext ASC LIMIT 80",
+            "SELECT ext, COUNT(*) FROM entries WHERE trashed_at IS NULL AND ext != '' GROUP BY ext ORDER BY COUNT(*) DESC, ext ASC LIMIT 80",
         )?;
         let kinds = query_facet_list(
             &conn,
-            "SELECT kind, COUNT(*) FROM entries GROUP BY kind ORDER BY COUNT(*) DESC",
+            "SELECT kind, COUNT(*) FROM entries WHERE trashed_at IS NULL GROUP BY kind ORDER BY COUNT(*) DESC",
         )?;
         let statuses = query_facet_list(
             &conn,
-            "SELECT status, COUNT(*) FROM entries GROUP BY status",
+            "SELECT status, COUNT(*) FROM entries WHERE trashed_at IS NULL GROUP BY status",
         )?;
         let storage_modes = query_facet_list(
             &conn,
-            "SELECT storage_mode, COUNT(*) FROM entries GROUP BY storage_mode",
+            "SELECT storage_mode, COUNT(*) FROM entries WHERE trashed_at IS NULL GROUP BY storage_mode",
         )?;
+
+        // Aggregate source domains
+        let mut domain_counts: HashMap<String, u64> = HashMap::new();
+        {
+            let mut stmt = conn
+                .prepare("SELECT source_url FROM entries WHERE trashed_at IS NULL AND source_url IS NOT NULL AND TRIM(source_url) != ''")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                if let Ok(url) = row
+                    && let Some(host) = extract_url_host(&url)
+                {
+                    *domain_counts.entry(host).or_insert(0) += 1;
+                }
+            }
+        }
+        let mut source_domains: Vec<AssetFacetCount> = domain_counts
+            .into_iter()
+            .map(|(key, count)| AssetFacetCount { key, label: None, count })
+            .collect();
+        source_domains.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
+        source_domains.truncate(50);
 
         Ok(AssetVaultFacets {
             vault_id: self.vault_id.clone(),
@@ -981,21 +1355,33 @@ impl VaultDb {
             kinds,
             statuses,
             storage_modes,
+            unclassified_count: unclassified_count.max(0) as u64,
+            untagged_count: untagged_count.max(0) as u64,
+            trashed_count: trashed_count.max(0) as u64,
+            tag_groups,
+            source_domains,
         })
     }
 
     pub fn list_virtual_folders(&self) -> Result<Vec<VirtualFolder>, String> {
         let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
         let mut stmt = conn
-            .prepare("SELECT id, parent_id, name, sort_order FROM virtual_folders ORDER BY sort_order ASC, name COLLATE NOCASE ASC")
+            .prepare("SELECT id, parent_id, name, sort_order, color, icon, auto_tags_json FROM virtual_folders ORDER BY sort_order ASC, name COLLATE NOCASE ASC")
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
+                let auto_json: Option<String> = r.get(6)?;
+                let auto_tags = auto_json
+                    .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+                    .unwrap_or_default();
                 Ok(VirtualFolder {
                     id: r.get(0)?,
                     parent_id: r.get(1)?,
                     name: r.get(2)?,
                     order: r.get(3)?,
+                    color: r.get(4)?,
+                    icon: r.get(5)?,
+                    auto_tags,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1013,9 +1399,15 @@ impl VaultDb {
                     let id = req.id.clone().filter(|s| !s.trim().is_empty())
                         .unwrap_or_else(|| format!("fld-{}", uuid::Uuid::new_v4().simple()));
                     let order = req.order.unwrap_or(0);
+                    let auto_json = req
+                        .auto_tags
+                        .as_ref()
+                        .map(serde_json::to_string)
+                        .transpose()
+                        .map_err(|e| e.to_string())?;
                     tx.execute(
-                        "INSERT INTO virtual_folders (id, parent_id, name, sort_order) VALUES (?1, ?2, ?3, ?4)",
-                        params![id, req.parent_id, name, order],
+                        "INSERT INTO virtual_folders (id, parent_id, name, sort_order, color, icon, auto_tags_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        params![id, req.parent_id, name, order, req.color, req.icon, auto_json],
                     )
                     .map_err(|e| e.to_string())?;
                 }
@@ -1029,10 +1421,55 @@ impl VaultDb {
                     )
                     .map_err(|e| e.to_string())?;
                 }
+                "update" => {
+                    let id = req.id.as_deref().ok_or("缺少文件夹 ID")?;
+                    if let Some(name) = req.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                        tx.execute(
+                            "UPDATE virtual_folders SET name = ?1 WHERE id = ?2",
+                            params![name, id],
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                    if let Some(color) = &req.color {
+                        let val = if color.trim().is_empty() { None } else { Some(color.trim()) };
+                        tx.execute(
+                            "UPDATE virtual_folders SET color = ?1 WHERE id = ?2",
+                            params![val, id],
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                    if let Some(icon) = &req.icon {
+                        let val = if icon.trim().is_empty() { None } else { Some(icon.trim()) };
+                        tx.execute(
+                            "UPDATE virtual_folders SET icon = ?1 WHERE id = ?2",
+                            params![val, id],
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                    if let Some(auto_tags) = &req.auto_tags {
+                        let cleaned: Vec<String> = auto_tags
+                            .iter()
+                            .map(|t| t.trim().to_string())
+                            .filter(|t| !t.is_empty())
+                            .collect();
+                        let json = serde_json::to_string(&cleaned).map_err(|e| e.to_string())?;
+                        tx.execute(
+                            "UPDATE virtual_folders SET auto_tags_json = ?1 WHERE id = ?2",
+                            params![json, id],
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                }
                 "move" => {
                     let id = req.id.as_deref().ok_or("缺少文件夹 ID")?;
-                    if req.parent_id.as_deref() == Some(id) {
-                        return Err("不能将文件夹移动到自身之下".into());
+                    if let Some(target_parent) = req.parent_id.as_deref() {
+                        if target_parent == id {
+                            return Err("不能将文件夹移动到自身之下".into());
+                        }
+                        let descendants = collect_folder_descendants(&tx, id)?;
+                        if descendants.iter().any(|d| d == target_parent) {
+                            return Err("不能将文件夹移动到其子文件夹之下".into());
+                        }
                     }
                     tx.execute(
                         "UPDATE virtual_folders SET parent_id = ?1, sort_order = COALESCE(?2, sort_order) WHERE id = ?3",
@@ -1070,6 +1507,7 @@ impl VaultDb {
                     id: r.get(0)?,
                     name: r.get(1)?,
                     filter,
+                    count: None,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1121,6 +1559,8 @@ impl VaultDb {
             let mut removed = 0u64;
             for id in &req.ids {
                 tx.execute("DELETE FROM entries_fts WHERE entry_id = ?1", params![id])
+                    .map_err(|e| e.to_string())?;
+                tx.execute("DELETE FROM entries_ai_fts WHERE entry_id = ?1", params![id])
                     .map_err(|e| e.to_string())?;
                 removed += tx
                     .execute("DELETE FROM entries WHERE id = ?1", params![id])
@@ -1181,11 +1621,36 @@ impl VaultDb {
                         params![id, t],
                     )
                     .map_err(|e| e.to_string())?;
+                    // Promote to manual tag: clear AI provenance and suppression
+                    tx.execute(
+                        "DELETE FROM entry_ai_provenance WHERE entry_id = ?1 AND kind = 'tag' AND value = ?2",
+                        params![id, t],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    tx.execute(
+                        "DELETE FROM entry_ai_suppressed WHERE entry_id = ?1 AND kind = 'tag' AND value = ?2",
+                        params![id, t],
+                    )
+                    .map_err(|e| e.to_string())?;
                     changed = true;
                 }
             }
             if let Some(rem_tags) = &req.remove_tags {
                 for t in rem_tags {
+                    let was_ai = tx
+                        .execute(
+                            "DELETE FROM entry_ai_provenance WHERE entry_id = ?1 AND kind = 'tag' AND value = ?2",
+                            params![id, t],
+                        )
+                        .map_err(|e| e.to_string())?
+                        > 0;
+                    if was_ai {
+                        tx.execute(
+                            "INSERT OR IGNORE INTO entry_ai_suppressed (entry_id, kind, value, created_at) VALUES (?1, 'tag', ?2, ?3)",
+                            params![id, t, now],
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
                     tx.execute(
                         "DELETE FROM entry_tags WHERE entry_id = ?1 AND tag = ?2",
                         params![id, t],
@@ -1193,6 +1658,78 @@ impl VaultDb {
                     .map_err(|e| e.to_string())?;
                     changed = true;
                 }
+            }
+            if let Some(title) = &req.title {
+                let t = title.trim();
+                if !t.is_empty() {
+                    tx.execute(
+                        "UPDATE entries SET title = ?1, updated_at = ?2 WHERE id = ?3",
+                        params![t, now, id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    changed = true;
+                }
+            }
+            if req.trash == Some(true) {
+                tx.execute(
+                    "UPDATE entries SET trashed_at = ?1, updated_at = ?1 WHERE id = ?2",
+                    params![now, id],
+                )
+                .map_err(|e| e.to_string())?;
+                changed = true;
+            } else if req.restore == Some(true) {
+                tx.execute(
+                    "UPDATE entries SET trashed_at = NULL, updated_at = ?1 WHERE id = ?2",
+                    params![now, id],
+                )
+                .map_err(|e| e.to_string())?;
+                changed = true;
+            }
+            if let Some(annos) = &req.annotations {
+                let json = serde_json::to_string(annos).map_err(|e| e.to_string())?;
+                tx.execute(
+                    "UPDATE entries SET annotations_json = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![json, now, id],
+                )
+                .map_err(|e| e.to_string())?;
+                changed = true;
+            }
+            if let Some(proj) = &req.add_usage_project
+                && !proj.root_path.trim().is_empty()
+            {
+                let existing: Option<String> = tx
+                    .query_row(
+                        "SELECT usage_projects_json FROM entries WHERE id = ?1",
+                        params![id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(|e| e.to_string())?
+                    .flatten();
+                let mut list: Vec<AssetUsageProject> = existing
+                    .and_then(|s| serde_json::from_str(&s).ok())
+                    .unwrap_or_default();
+                let norm = proj.root_path.replace('\\', "/").to_lowercase();
+                if let Some(found) = list
+                    .iter_mut()
+                    .find(|p| p.root_path.replace('\\', "/").to_lowercase() == norm)
+                {
+                    found.name = proj.name.clone();
+                    found.used_at = now.clone();
+                } else {
+                    list.push(AssetUsageProject {
+                        name: proj.name.clone(),
+                        root_path: proj.root_path.clone(),
+                        used_at: now.clone(),
+                    });
+                }
+                let json = serde_json::to_string(&list).map_err(|e| e.to_string())?;
+                tx.execute(
+                    "UPDATE entries SET usage_projects_json = ?1 WHERE id = ?2",
+                    params![json, id],
+                )
+                .map_err(|e| e.to_string())?;
+                changed = true;
             }
             if let Some(set_folders) = &req.set_folder_ids {
                 tx.execute("DELETE FROM entry_folders WHERE entry_id = ?1", params![id])
@@ -1203,6 +1740,7 @@ impl VaultDb {
                         params![id, fid],
                     )
                     .map_err(|e| e.to_string())?;
+                    apply_folder_auto_tags(&tx, id, fid)?;
                 }
                 changed = true;
             } else {
@@ -1213,11 +1751,36 @@ impl VaultDb {
                             params![id, fid],
                         )
                         .map_err(|e| e.to_string())?;
+                        tx.execute(
+                            "DELETE FROM entry_ai_provenance WHERE entry_id = ?1 AND kind = 'folder' AND value = ?2",
+                            params![id, fid],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        tx.execute(
+                            "DELETE FROM entry_ai_suppressed WHERE entry_id = ?1 AND kind = 'folder' AND value = ?2",
+                            params![id, fid],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        apply_folder_auto_tags(&tx, id, fid)?;
                         changed = true;
                     }
                 }
                 if let Some(rem_f) = &req.remove_folder_ids {
                     for fid in rem_f {
+                        let was_ai = tx
+                            .execute(
+                                "DELETE FROM entry_ai_provenance WHERE entry_id = ?1 AND kind = 'folder' AND value = ?2",
+                                params![id, fid],
+                            )
+                            .map_err(|e| e.to_string())?
+                            > 0;
+                        if was_ai {
+                            tx.execute(
+                                "INSERT OR IGNORE INTO entry_ai_suppressed (entry_id, kind, value, created_at) VALUES (?1, 'folder', ?2, ?3)",
+                                params![id, fid, now],
+                            )
+                            .map_err(|e| e.to_string())?;
+                        }
                         tx.execute(
                             "DELETE FROM entry_folders WHERE entry_id = ?1 AND folder_id = ?2",
                             params![id, fid],
@@ -1245,6 +1808,7 @@ impl VaultDb {
         width_px: Option<u32>,
         height_px: Option<u32>,
         dominant_colors: Option<&[AssetDominantColor]>,
+        phash: Option<&str>,
     ) -> Result<(), String> {
         let mut conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -1269,7 +1833,8 @@ impl VaultDb {
                width_px = COALESCE(?4, width_px),
                height_px = COALESCE(?5, height_px),
                aspect_ratio = COALESCE(?6, aspect_ratio),
-               dominant_colors_json = COALESCE(?7, dominant_colors_json)
+               dominant_colors_json = COALESCE(?7, dominant_colors_json),
+               phash = COALESCE(?13, phash)
              WHERE id = ?8 AND mtime_ms = ?9 AND size_bytes = ?10
                AND source_path IS ?11 AND file_id IS ?12
                AND (?1 != 'failed' OR thumb_state != 'ready')",
@@ -1286,6 +1851,7 @@ impl VaultDb {
                 meta.size_bytes.unwrap_or_default() as i64,
                 snapshot.source_path,
                 snapshot.disk_identity.as_ref().and_then(|d| d.file_id.as_ref()),
+                phash,
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -1694,6 +2260,75 @@ fn merge_smart_query(target: &mut AssetVaultQuery, sf: &AssetVaultQuery) {
     if target.aspect_filter.is_none() {
         target.aspect_filter = sf.aspect_filter.clone();
     }
+    if target.media_category.is_none() {
+        target.media_category = sf.media_category.clone();
+    }
+    if target.min_width_px.is_none() {
+        target.min_width_px = sf.min_width_px;
+    }
+    if target.max_width_px.is_none() {
+        target.max_width_px = sf.max_width_px;
+    }
+    if target.min_height_px.is_none() {
+        target.min_height_px = sf.min_height_px;
+    }
+    if target.max_height_px.is_none() {
+        target.max_height_px = sf.max_height_px;
+    }
+    if target.has_note.is_none() {
+        target.has_note = sf.has_note;
+    }
+    if target.source_domain.is_none() {
+        target.source_domain = sf.source_domain.clone();
+    }
+    if target.unclassified.is_none() {
+        target.unclassified = sf.unclassified;
+    }
+    if target.untagged.is_none() {
+        target.untagged = sf.untagged;
+    }
+}
+
+fn apply_folder_auto_tags(
+    tx: &rusqlite::Transaction<'_>,
+    entry_id: &str,
+    folder_id: &str,
+) -> Result<(), String> {
+    let raw: Option<String> = tx
+        .query_row(
+            "SELECT auto_tags_json FROM virtual_folders WHERE id = ?1",
+            params![folder_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .flatten();
+    if let Some(json) = raw
+        && let Ok(tags) = serde_json::from_str::<Vec<String>>(&json)
+    {
+        for tag in tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+            tx.execute(
+                "INSERT OR IGNORE INTO entry_tags (entry_id, tag) VALUES (?1, ?2)",
+                params![entry_id, tag],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn extract_url_host(url: &str) -> Option<String> {
+    let rest = url
+        .trim()
+        .strip_prefix("https://")
+        .or_else(|| url.trim().strip_prefix("http://"))
+        .unwrap_or(url.trim());
+    let host = rest.split(['/', '?', '#', ':']).next()?.trim().to_ascii_lowercase();
+    if host.is_empty() || !host.contains('.') {
+        None
+    } else {
+        Some(host)
+    }
 }
 
 fn collect_folder_descendants(conn: &Connection, root_id: &str) -> Result<Vec<String>, String> {
@@ -1825,6 +2460,18 @@ pub(super) fn upsert_entry_in_tx(
         .map(serde_json::to_string)
         .transpose()
         .map_err(|e| e.to_string())?;
+    let annotations_json = entry
+        .annotations
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let usage_projects_json = entry
+        .usage_projects
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
 
     tx.execute(
         "INSERT INTO entries (
@@ -1833,14 +2480,16 @@ pub(super) fn upsert_entry_in_tx(
             aspect_ratio, duration_ms, thumb_state, thumb_key, thumb_provider_ver, rating,
             status, volume_serial, file_id, fast_hash, created_at, updated_at, note,
             source_url, origin_project, file_meta_extra_json, template_slots_json,
-            template_scanned_at, palette_colors_json, dominant_colors_json, extensions_json
+            template_scanned_at, palette_colors_json, dominant_colors_json, extensions_json,
+            trashed_at, phash, annotations_json, usage_projects_json
         ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
             ?9, ?10, ?11, ?12, ?13, ?14, ?15,
             ?16, ?17, ?18, ?19, ?20, ?21,
             ?22, ?23, ?24, ?25, ?26, ?27, ?28,
             ?29, ?30, ?31, ?32,
-            ?33, ?34, ?35, ?36
+            ?33, ?34, ?35, ?36,
+            ?37, ?38, ?39, ?40
         )
         ON CONFLICT(id) DO UPDATE SET
             source_id = excluded.source_id,
@@ -1884,7 +2533,11 @@ pub(super) fn upsert_entry_in_tx(
             template_scanned_at = excluded.template_scanned_at,
             palette_colors_json = excluded.palette_colors_json,
             dominant_colors_json = COALESCE(excluded.dominant_colors_json, entries.dominant_colors_json),
-            extensions_json = COALESCE(excluded.extensions_json, entries.extensions_json)",
+            extensions_json = COALESCE(excluded.extensions_json, entries.extensions_json),
+            trashed_at = COALESCE(excluded.trashed_at, entries.trashed_at),
+            phash = COALESCE(excluded.phash, entries.phash),
+            annotations_json = COALESCE(excluded.annotations_json, entries.annotations_json),
+            usage_projects_json = COALESCE(excluded.usage_projects_json, entries.usage_projects_json)",
         params![
             entry.id,
             source_id,
@@ -1922,6 +2575,10 @@ pub(super) fn upsert_entry_in_tx(
             palette_json,
             dominant_json,
             ext_json,
+            entry.trashed_at,
+            entry.phash,
+            annotations_json,
+            usage_projects_json,
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -2006,13 +2663,46 @@ pub(super) fn refresh_fts_for_entry(tx: &rusqlite::Transaction<'_>, entry_id: &s
         .map_err(|e| e.to_string())?;
     drop(stmt);
 
+    let ai_row: Option<(Option<String>, Option<String>)> = tx
+        .query_row(
+            "SELECT caption, ocr_text FROM entry_ai_index WHERE entry_id = ?1",
+            params![entry_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let (ai_caption, ai_ocr) = ai_row.unwrap_or((None, None));
+    let note_str = note.unwrap_or_default();
+    let tags_joined = tags.join(" ");
+
     let tokens = tokenize_path(source_path.as_deref(), &title);
     tx.execute("DELETE FROM entries_fts WHERE entry_id = ?1", params![entry_id])
         .map_err(|e| e.to_string())?;
     tx.execute(
         "INSERT INTO entries_fts (entry_id, title, path_tokens, tags_text, note, ext_text)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![entry_id, title, tokens, tags.join(" "), note.unwrap_or_default(), ext],
+        params![
+            entry_id,
+            title,
+            tokens,
+            tags_joined,
+            note_str,
+            ext
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let cjk_source = format!(
+        "{title} {tags_joined} {note_str} {} {}",
+        ai_caption.unwrap_or_default(),
+        ai_ocr.unwrap_or_default(),
+    );
+    let cjk_tokens = super::ai::vector::tokenize_cjk_bigrams(&cjk_source);
+    tx.execute("DELETE FROM entries_ai_fts WHERE entry_id = ?1", params![entry_id])
+        .map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO entries_ai_fts (entry_id, cjk_tokens) VALUES (?1, ?2)",
+        params![entry_id, cjk_tokens],
     )
     .map_err(|e| e.to_string())?;
     Ok(())
@@ -2043,6 +2733,10 @@ fn row_to_entry(r: &rusqlite::Row<'_>) -> rusqlite::Result<PublicArchiveEntry> {
     let palette_json: Option<String> = r.get(33)?;
     let dominant_json: Option<String> = r.get(34)?;
     let ext_json: Option<String> = r.get(35)?;
+    let trashed_at: Option<String> = r.get(36)?;
+    let phash: Option<String> = r.get(37)?;
+    let annotations_json: Option<String> = r.get(38)?;
+    let usage_projects_json: Option<String> = r.get(39)?;
 
     let extra_val: Option<serde_json::Value> = extra_json.and_then(|s| serde_json::from_str(&s).ok());
     let file_meta = Some(PublicArchiveFileMeta {
@@ -2102,6 +2796,12 @@ fn row_to_entry(r: &rusqlite::Row<'_>) -> rusqlite::Result<PublicArchiveEntry> {
         dominant_colors: dominant_json
             .and_then(|s| serde_json::from_str::<Vec<AssetDominantColor>>(&s).ok()),
         disk_identity,
+        trashed_at,
+        phash,
+        annotations: annotations_json
+            .and_then(|s| serde_json::from_str::<Vec<AssetAnnotation>>(&s).ok()),
+        usage_projects: usage_projects_json
+            .and_then(|s| serde_json::from_str::<Vec<AssetUsageProject>>(&s).ok()),
         extensions: ext_json
             .and_then(|s| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&s).ok()),
         created_at: r.get(25)?,

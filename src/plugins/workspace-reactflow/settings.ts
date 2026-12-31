@@ -33,6 +33,7 @@ export function selectProfile(ctx: Context, id: InteractionProfileId) {
 export function canvasSettings(ctx: Context) {
   return {
     title: '项目画布',
+    description: '切换交互预设会重设连线显示和智能布线。顶部连线样式选为「原有默认」时使用智能布线设置。',
     order: 30,
     fields: [
       {

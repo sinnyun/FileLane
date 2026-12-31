@@ -12,6 +12,7 @@ import { createFolderReferenceItem } from '@core/shell/folderReference';
 import { isDiskEntry } from '@shared/diskEntry';
 import { mapNodeClass, settleIncidentPreview, type DragPreview } from './dragPreview';
 import * as prefs from '../settings';
+import { shortcuts } from '@core/services/filePreferences';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Background,
@@ -373,6 +374,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const setGuides = useCallback<GuideSetter>((value) => guideSetter.current?.(value), []);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [profileId] = prefs.profile.useValue();
+  const [previewKey] = shortcuts.preview.useValue();
   const activeProfile = useMemo(() => getInteractionProfile(profileId), [profileId]);
   const [smartRouting, setSmartRouting] = prefs.routing.useValue();
   const [showEdges, setShowEdges] = prefs.edges.useValue();
@@ -1611,11 +1613,10 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
                   <kbd className="rounded border border-border bg-popover px-1 py-0.5 font-mono text-[10px]">
                     Ctrl+K
                   </kbd>{' '}
-                  搜索，按{' '}
-                  <kbd className="rounded border border-border bg-popover px-1 py-0.5 font-mono text-[10px]">
-                    Space
-                  </kbd>{' '}
-                  预览。
+                  搜索{previewKey !== 'off' && <>，按{' '}
+                    <kbd className="rounded border border-border bg-popover px-1 py-0.5 font-mono text-[10px]">
+                      {previewKey}
+                    </kbd>{' '}预览</>}。
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">

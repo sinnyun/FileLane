@@ -79,6 +79,11 @@ async function setup() {
     kinds: [{ key: 'asset', count: entries.length }],
     statuses: [{ key: 'online', count: entries.length }],
     storageModes: [{ key: 'managed', count: entries.length }],
+    unclassifiedCount: 0,
+    untaggedCount: 0,
+    trashedCount: 0,
+    tagGroups: [],
+    sourceDomains: [],
   }));
   kernel.bridge.setMockHandler('asset-vault:query-layout', () => ({
     vaultId: 'vault-1',

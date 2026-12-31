@@ -437,12 +437,43 @@ export interface VirtualFolder {
   parentId: string | null;
   name: string;
   order: number;
+  color?: string | null;
+  icon?: string | null;
+  autoTags?: string[];
+}
+
+export interface TagGroup {
+  id: string;
+  name: string;
+  color?: string | null;
+  order: number;
+  tags: string[];
+}
+
+export interface AssetAnnotation {
+  id: string;
+  text: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  timeMs?: number;
+  color?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssetUsageProject {
+  name: string;
+  rootPath: string;
+  usedAt: string;
 }
 
 export interface SmartFolder {
   id: string;
   name: string;
   filter: Record<string, unknown>;
+  count?: number;
 }
 
 export interface PublicArchiveFileMeta {
@@ -485,6 +516,10 @@ export interface PublicArchiveEntry {
   sourceUrl?: string;
   dominantColors?: AssetDominantColor[];
   diskIdentity?: AssetDiskIdentity;
+  trashedAt?: string | null;
+  phash?: string | null;
+  annotations?: AssetAnnotation[];
+  usageProjects?: AssetUsageProject[];
   extensions?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;

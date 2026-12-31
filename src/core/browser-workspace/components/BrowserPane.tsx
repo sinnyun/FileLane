@@ -3,6 +3,7 @@ import { applyIncrementalFolderChanges, parentFsPath } from '../logic/folderIncr
 import { FolderIcon, ArrowRightIcon, Columns2Icon, CopyIcon, MoreHorizontalIcon, PlusIcon, XIcon, NetworkIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { fullPath, newTabFolders } from '../logic/tabSettings';
+import { searchLimit } from '../../services/filePreferences';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -22,7 +23,7 @@ import type { FrontendKernel } from '../../kernel/kernel';
 import { getParentPath, splitPathBreadcrumbs } from '../../shell/projectStore';
 import type { BrowserPaneState, BrowserTabState, PaneId } from '../types';
 import { getActiveTab } from '../logic/store';
-import { listFolderGroups, summarizeListing, type FolderListingEntry, type FolderSummary } from '../logic/folderListing';
+import { listBrowserChildren, listFolderGroups, summarizeListing, type FolderListingEntry, type FolderSummary } from '../logic/folderListing';
 import {
   BrowserContextMenu,
   type BrowserContextMenuRequest,
@@ -154,6 +155,7 @@ export const BrowserPane = memo(function BrowserPane({
 }: BrowserPaneProps) {
   const [showFullPath] = fullPath.useValue();
   const [openInTab] = newTabFolders.useValue();
+  const [limit] = searchLimit.useValue();
   const openFolder = openInTab ? onAddTab : onNavigate;
   const activeTab = getActiveTab(paneState);
   const currentPath = String(activeTab.path ?? "");
@@ -168,12 +170,14 @@ export const BrowserPane = memo(function BrowserPane({
   const [recursiveEntries, setRecursiveEntries] = useState<FolderListingEntry[] | null>(null);
   const [recursiveLoading, setRecursiveLoading] = useState(false);
   const listingKey=JSON.stringify([currentPath,folderGrouped,showHidden]);
-  const [shownListing,setShownListing]=useState(listingKey);
-  if(shownListing!==listingKey){
-    setShownListing(listingKey);
+  const [shownListing, setShownListing] = useState({ listingKey, currentPath, folderGrouped });
+  if (shownListing.listingKey !== listingKey) {
+    setShownListing({ listingKey, currentPath, folderGrouped });
     setEntries([]);
     setRecursiveEntries(null);
-    setRecursiveSearch(false);
+    if (shownListing.currentPath !== currentPath || shownListing.folderGrouped !== folderGrouped) {
+      setRecursiveSearch(false);
+    }
   }
   const [searchRevision, setSearchRevision] = useState(0);
   const activeQuery = activeTab.query.trim();
@@ -191,7 +195,8 @@ export const BrowserPane = memo(function BrowserPane({
         .invoke(IPC_COMMANDS.FS_WINDOWS_SEARCH, {
           rootPath: currentPath,
           query: activeQuery,
-          limit: 200,
+          limit: Number(limit),
+          includeHidden: showHidden,
         })
         .then((res) => {
           if (alive) setRecursiveEntries(res.entries);
@@ -207,7 +212,7 @@ export const BrowserPane = memo(function BrowserPane({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [isRecursiveActive, activeQuery, currentPath, kernel.bridge, searchRevision]);
+  }, [isRecursiveActive, activeQuery, currentPath, kernel.bridge, searchRevision, limit, showHidden]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<BrowserContextMenuRequest | null>(null);
@@ -241,9 +246,7 @@ export const BrowserPane = memo(function BrowserPane({
         if (!background) { setEntries([]); setLoadingFolders(true); }
         const result = await listFolderGroups(
           currentPath,
-          (parentPath, pageOffset) => kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
-            parentPath, offset: pageOffset, limit: 500, includeHidden: showHidden,
-          }),
+          (parentPath, pageOffset) => listBrowserChildren(kernel.bridge, parentPath, showHidden, pageOffset),
           () => id !== requestId.current,
           (batch) => {
             if (id !== requestId.current || background) return;
@@ -259,9 +262,7 @@ export const BrowserPane = memo(function BrowserPane({
       const result: FolderListingEntry[] = [];
       let count: number;
       do {
-        const page = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
-          parentPath: currentPath, offset: cursor, limit: 500, includeHidden: showHidden,
-        });
+        const page = await listBrowserChildren(kernel.bridge, currentPath, showHidden, cursor);
         if (id !== requestId.current) return;
         result.push(...page.entries);
         cursor += page.entries.length;
@@ -347,17 +348,12 @@ export const BrowserPane = memo(function BrowserPane({
 
   const listSubfolders = useCallback(
     async (segPath: string): Promise<BreadcrumbSegment[]> => {
-      const res = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
-        parentPath: segPath,
-        offset: 0,
-        limit: 120,
-        includeHidden: false,
-      });
+      const res = await listBrowserChildren(kernel.bridge, segPath, showHidden, 0, 120);
       return res.entries
         .filter((e) => e.kind === 'folder')
         .map((e) => ({ label: e.name, path: e.path }));
     },
-    [kernel.bridge],
+    [kernel.bridge, showHidden],
   );
 
   const openMenu = (item: FileBrowserItem | null, event: MouseEvent<HTMLElement>) => {

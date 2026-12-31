@@ -20,7 +20,7 @@ pub enum LifecycleKind {
 pub(super) fn lifecycle_kind(spec: &ManagedAppSpec) -> LifecycleKind {
     match spec.integration_kind {
         AppIntegrationKind::TraceDraw => LifecycleKind::Collaborative,
-        AppIntegrationKind::None => LifecycleKind::Independent,
+        AppIntegrationKind::None | AppIntegrationKind::LmStudio => LifecycleKind::Independent,
         AppIntegrationKind::Zpaq | AppIntegrationKind::WinFsp => LifecycleKind::Internal,
     }
 }

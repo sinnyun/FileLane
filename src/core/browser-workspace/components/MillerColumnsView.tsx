@@ -1,6 +1,7 @@
 import { acquireDirectoryWatch, watchRescanTouches } from '../../services/directoryWatch';
 import '../../file-browser/file-browser.css';
 import { parentFsPath } from '../logic/folderIncremental';
+import { listBrowserChildren } from '../logic/folderListing';
 import { collectReferenceItems } from '../../file-tools/collectionDrop';
 import { FolderPlusIcon, MoreHorizontalIcon, ChevronRightIcon, FileIcon, FolderIcon } from '@shared/icons';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
@@ -329,9 +330,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
       let total = 0;
       try {
         do {
-          const page = await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
-            parentPath: path, offset: entries.length, limit: 500, includeHidden: showHidden,
-          });
+          const page = await listBrowserChildren(kernel.bridge, path, showHidden, entries.length);
           if (!alive || version !== versions.get(key)) return;
           total = page.totalCount;
           entries.push(...page.entries);
@@ -361,7 +360,7 @@ export const MillerColumnsView = memo(function MillerColumnsView({
   const loadNext = async(key:string,path:string,entries:IndexedEntrySummary[])=>{
     setLoadingCols(prev=>new Set(prev).add(key));
     try{
-      const page=await kernel.bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN,{parentPath:path,offset:entries.length,limit:500,includeHidden:showHidden});
+      const page = await listBrowserChildren(kernel.bridge, path, showHidden, entries.length);
       setTotals(prev=>new Map(prev).set(key,page.totalCount));
       setColumnCache(prev=>prev.get(key)===entries?new Map(prev).set(key,[...entries,...page.entries]):prev);
     }catch(e){kernel.ui.pushToast(String(e),'error')}

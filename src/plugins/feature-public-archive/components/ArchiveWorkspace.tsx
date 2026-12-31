@@ -4,6 +4,7 @@ import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import { RailToggle } from '@core/shell/WorkspaceControls';
 import { WorkspaceOutlet, useActiveWorkspaceId } from '@core/shell/WorkspaceScope';
 import { useFileOperations } from '@core/file-tools/useFileOperations';
+import { bindMarqueeSelection } from '@shared/marqueeSelection';
 import { ArchiveDrop } from './ArchiveDrop';
 import { EagleImportConfirm, EagleImportMenu, useEagleImport } from './EagleImport';
 import { eaglePathMode } from '../logic/eagleVault';
@@ -11,6 +12,9 @@ import { VirtualMasonryGrid } from '@shared/VirtualMasonryGrid';
 import { VirtualScrollGrid } from '@shared/VirtualScrollGrid';
 import { formatFileSize, type FileBrowserItem } from '@core/file-browser';
 import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CopyIcon,
   FilterIcon,
   FolderIcon,
   FolderInputIcon,
@@ -18,13 +22,17 @@ import {
   FolderPlusIcon,
   GridIcon,
   HardDriveIcon,
+  InboxIcon,
   LayersIcon,
   LayoutDashboardIcon,
   LayoutGridIcon,
   LinkIcon,
   ListChecksIcon,
+  PencilIcon,
   PlusIcon,
+  RotateCcwIcon,
   RotateCwIcon,
+  ScanSearchIcon,
   SearchIcon,
   SparklesIcon,
   StarIcon,
@@ -34,13 +42,24 @@ import {
   XIcon,
 } from '@shared/icons';
 import { IPC_COMMANDS, type AssetLayoutItem } from '@shared/protocol';
-import type { PublicArchiveEntry, SmartFolder } from '@shared/domain';
+import type { PublicArchiveEntry, SmartFolder, VirtualFolder } from '@shared/domain';
 import { useAssetVault } from '../logic/vaultClient';
+import { useAssetAi } from '../logic/aiClient';
+import { buildQuickSwitcherItems } from '../logic/assetHelpers';
+import { buildTagColorMap, filterAndSortTags } from '../logic/tagHelpers';
 import { AssetContextMenu, type AssetMenuAnchor } from './AssetContextMenu';
 import { AssetCard } from './AssetCard';
 import { AssetLightbox } from './AssetLightbox';
-import { ColorFilterBar } from './ColorFilterBar';
+import { VaultFilterBar } from './VaultFilterBar';
 import { SmartFolderModal } from './SmartFolderModal';
+import { QuickTagPopover } from './QuickTagPopover';
+import { QuickFolderPopover } from './QuickFolderPopover';
+import { QuickSwitcherModal } from './QuickSwitcherModal';
+import { TagManagerModal } from './TagManagerModal';
+import { DuplicateFinderModal } from './DuplicateFinderModal';
+import { BatchRenameModal } from './BatchRenameModal';
+import { AssetCompareModal } from './AssetCompareModal';
+import { AssetAiModal } from './AssetAiModal';
 import { EntryForm, LabelForm, type ArchiveDraft } from './ArchiveForms';
 import { ArchiveInspector } from './ArchiveInspector';
 import { archiveItem } from '../logic/archiveBrowser';
@@ -48,11 +67,21 @@ import './ArchiveWorkspace.css';
 
 type ViewMode = 'masonry' | 'justified' | 'grid' | 'list';
 
+async function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('读取图片失败'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const service = ctx.publicArchive!;
   const store = useSyncExternalStore(service.subscribe, service.getStore);
   const loadError = useSyncExternalStore(service.subscribe, service.getLoadError);
   const vault = useAssetVault(ctx);
+  const ai = useAssetAi(ctx, vault.activeVaultId);
   const ops = useFileOperations();
   const active = useActiveWorkspaceId() === 'archive';
   const desktop = vault.isDesktop;
@@ -66,9 +95,14 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const [workspaceBusy, setBusy] = useState(false);
   const busy = workspaceBusy || eagle.pending !== null || eagle.target !== null;
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
   const [assetMenu, setAssetMenu] = useState<AssetMenuAnchor | null>(null);
   const closeAssetMenu = useCallback(() => setAssetMenu(null), []);
-  useEffect(() => { setAssetMenu(null); }, [active, vault.activeVaultId, vault.query, viewMode]);
+  useEffect(() => {
+    setAssetMenu(null);
+  }, [active, vault.activeVaultId, vault.query, viewMode]);
+
   const [editor, setEditor] = useState<ArchiveDraft | 'labels' | 'remove' | 'delete-disk' | null>(
     null,
   );
@@ -76,12 +110,34 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const [smartModal, setSmartModal] = useState<{ open: boolean; initial?: SmartFolder | null }>({
     open: false,
   });
+  const [showQuickTag, setShowQuickTag] = useState(false);
+  const [showQuickFolder, setShowQuickFolder] = useState(false);
+  const [showQuickSwitcher, setShowQuickSwitcher] = useState(false);
+  const [showTagManager, setShowTagManager] = useState(false);
+  const [showDuplicates, setShowDuplicates] = useState(false);
+  const [showBatchRename, setShowBatchRename] = useState(false);
+  const [showCompare, setShowCompare] = useState(false);
+  const [showAiModal, setShowAiModal] = useState(false);
+
   const [newFolderName, setNewFolderName] = useState('');
   const [showNewFolder, setShowNewFolder] = useState(false);
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set());
+  const [collapsedTagGroups, setCollapsedTagGroups] = useState<Set<string>>(new Set());
+  const [editingFolder, setEditingFolder] = useState<{
+    id: string;
+    name: string;
+    color: string;
+    autoTags: string;
+  } | null>(null);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+
   const [colorHex, setColorHex] = useState('');
   const [colorTol, setColorTol] = useState(0.22);
   const [tagMode, setTagMode] = useState<'and' | 'or'>('and');
+  const [sidebarTagSearch, setSidebarTagSearch] = useState('');
+  const [sidebarTagSort, setSidebarTagSort] = useState<'count' | 'name'>('count');
   const lastClickedIndexRef = useRef<number | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
 
   // Web fallback: synthesize AssetLayoutItem[] directly from publicArchive store
   const webEntries = useMemo(() => {
@@ -107,6 +163,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
               : q.tags.every((t) => e.tags.includes(t));
           if (!hit) return false;
         }
+        if (q.excludeTags?.length && q.excludeTags.some((t) => e.tags.includes(t))) return false;
         if (q.minRating && (e.rating ?? 0) < q.minRating) return false;
         if (needle && !`${e.title} ${e.tags.join(' ')} ${e.note ?? ''}`.toLowerCase().includes(needle))
           return false;
@@ -141,6 +198,30 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     },
     [desktop, vault],
   );
+
+  // Marquee selection across blank viewport area
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || !active) return;
+    return bindMarqueeSelection(el, {
+      resolveViewport: (e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target || target.closest('[data-entry-id], button, input, select, a, dialog')) {
+          return null;
+        }
+        return (target.closest('.fl-vault-viewport, .fl-vmg-scroll, .fl-vsg-scroll') as HTMLElement | null) ?? el;
+      },
+      itemSelector: '[data-entry-id]',
+      itemKey: (node) => node.dataset.entryId,
+      getSelection: () => selectedIdsRef.current,
+      onSelectionChange: (keys, _vp, phase) => {
+        if (phase === 'cancel') return;
+        setSelectedIds(new Set(keys));
+        if (desktop && keys.length <= 200) vault.ensureWindow(keys);
+      },
+      scope: () => `${vault.activeVaultId ?? ''}:${viewMode}`,
+    });
+  }, [active, desktop, vault, viewMode]);
 
   const selectedEntries = useMemo(() => {
     const out: PublicArchiveEntry[] = [];
@@ -177,10 +258,23 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       vault.query.collection ||
       (vault.query.category !== undefined && vault.query.category !== null) ||
       vault.query.tags?.length ||
+      vault.query.excludeTags?.length ||
       vault.query.ext ||
+      vault.query.mediaCategory ||
+      vault.query.aspectFilter ||
       vault.query.status ||
       vault.query.storageMode ||
       vault.query.minRating ||
+      vault.query.minWidthPx ||
+      vault.query.minSizeBytes ||
+      vault.query.dateFrom ||
+      vault.query.dateTo ||
+      vault.query.sourceDomain ||
+      vault.query.hasNote ||
+      vault.query.unclassified ||
+      vault.query.untagged ||
+      vault.query.trashed ||
+      vault.query.similarToEntryId ||
       vault.query.colorHex,
   );
 
@@ -219,7 +313,10 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       });
       if (!path) return;
       if (eaglePathMode(path) === 'index') {
-        if (!vault.activeVaultId) { ctx.ui.pushToast('请点击 Eagle → 索引 Eagle 资源库', 'warning'); return; }
+        if (!vault.activeVaultId) {
+          ctx.ui.pushToast('请点击 Eagle → 索引 Eagle 资源库', 'warning');
+          return;
+        }
         await eagle.begin('index', { path });
         return;
       }
@@ -248,13 +345,153 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       }
     });
 
+  const importBitmapBlob = async (blob: Blob) => {
+    if (!vault.activeVaultId) throw new Error('请先打开资产库');
+    const dataBase64 = await blobToBase64(blob);
+    const entry = await vault.importClipboardImage({
+      dataBase64,
+      mimeType: blob.type || 'image/png',
+      group: vault.query.category ?? '',
+      tags: vault.query.tags ?? [],
+      folderIds: vault.query.folderId ? [vault.query.folderId] : [],
+    });
+    ctx.ui.pushToast(`已从剪贴板导入图片：${entry.title}`, 'success');
+  };
+
   const handlePasteImport = () =>
     run(async () => {
       const result = await ctx.bridge.invoke(IPC_COMMANDS.FS_CLIPBOARD_GET, {});
       const paths = result.paths.length ? result.paths : ops.clipboard?.paths;
-      if (!paths?.length) throw new Error('请先复制文件或文件夹');
-      await handleImportManaged([...paths]);
+      if (paths?.length) {
+        await handleImportManaged([...paths]);
+        return;
+      }
+      // Fallback: capture bitmap image from web clipboard API
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.read) {
+        try {
+          const clipItems = await navigator.clipboard.read();
+          for (const ci of clipItems) {
+            const imgType = ci.types.find((t) => t.startsWith('image/'));
+            if (imgType) {
+              const blob = await ci.getType(imgType);
+              await importBitmapBlob(blob);
+              return;
+            }
+          }
+        } catch {
+          // Ignore permission errors and fall through to message
+        }
+      }
+      throw new Error('剪贴板中没有文件或图片');
     });
+
+  // Scoped paste event for Ctrl+V bitmap capture inside ArchiveWorkspace
+  useEffect(() => {
+    if (!active || !desktop) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const it of items) {
+        if (it.type.startsWith('image/')) {
+          const blob = it.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            void run(() => importBitmapBlob(blob));
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, desktop, vault.activeVaultId, vault.query.folderId, vault.query.category]);
+
+  const anyModalOpen =
+    showQuickTag ||
+    showQuickFolder ||
+    showQuickSwitcher ||
+    showTagManager ||
+    showDuplicates ||
+    showBatchRename ||
+    showCompare ||
+    smartModal.open ||
+    Boolean(lightboxId) ||
+    Boolean(eagle.target);
+
+  // Scoped keyboard handler (attached to workspace container, zero global keydown listener)
+  const handleWorkspaceKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!active || anyModalOpen) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      setShowQuickSwitcher(true);
+      return;
+    }
+
+    const ids = [...selectedIdsRef.current];
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (/^[0-5]$/.test(e.key) && ids.length > 0 && desktop) {
+        e.preventDefault();
+        const rating = Number(e.key);
+        void run(() => vault.batchMutate({ ids, rating }));
+        return;
+      }
+      if (e.key === ' ' && ids.length > 0) {
+        e.preventDefault();
+        setLightboxId(ids[0]!);
+        if (desktop) vault.ensureWindow([ids[0]!]);
+        return;
+      }
+      if (e.key.toLowerCase() === 't' && ids.length > 0 && desktop) {
+        e.preventDefault();
+        setShowQuickTag(true);
+        return;
+      }
+      if (e.key.toLowerCase() === 'f' && ids.length > 0 && desktop) {
+        e.preventDefault();
+        setShowQuickFolder(true);
+        return;
+      }
+      if (e.key === 'Delete' && ids.length > 0) {
+        e.preventDefault();
+        setRight(true);
+        setEditor('remove');
+        return;
+      }
+    }
+
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && effectiveLayout.length > 0) {
+      e.preventDefault();
+      const curr = lastClickedIndexRef.current ?? -1;
+      const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+      const nextIdx = Math.max(0, Math.min(effectiveLayout.length - 1, curr < 0 ? 0 : curr + delta));
+      const nextItem = effectiveLayout[nextIdx];
+      if (nextItem) {
+        lastClickedIndexRef.current = nextIdx;
+        if (e.shiftKey) {
+          setSelectedIds((prev) => new Set([...prev, nextItem.id]));
+        } else {
+          setSelectedIds(new Set([nextItem.id]));
+        }
+        if (desktop) vault.ensureWindow([nextItem.id]);
+      }
+    }
+  };
 
   const handleCardSelect = useCallback(
     (index: number, item: AssetLayoutItem, e: React.MouseEvent) => {
@@ -289,10 +526,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     event.preventDefault();
     event.stopPropagation();
     let ids = selectedIds.has(item.id) ? selectedIds : new Set([item.id]);
-    // Filters or a background refresh may have hidden some previously selected rows.
     if (ids.size > 1) {
-      const visible = effectiveLayout.filter(row => ids.has(row.id));
-      if (visible.length !== ids.size) ids = new Set(visible.map(row => row.id));
+      const visible = effectiveLayout.filter((row) => ids.has(row.id));
+      if (visible.length !== ids.size) ids = new Set(visible.map((row) => row.id));
     }
     if (ids !== selectedIds) {
       setSelectedIds(ids);
@@ -301,8 +537,12 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     setEditor(null);
     if (desktop && ids.size <= 200) vault.ensureWindow([...ids]);
     setAssetMenu({
-      x: event.clientX, y: event.clientY, screenX: event.screenX, screenY: event.screenY,
-      ids, vaultId: vault.activeVaultId,
+      x: event.clientX,
+      y: event.clientY,
+      screenX: event.screenX,
+      screenY: event.screenY,
+      ids,
+      vaultId: vault.activeVaultId,
     });
   };
 
@@ -314,13 +554,153 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     [desktop, vault],
   );
 
-  const lightboxIndex = lightboxId
-    ? effectiveLayout.findIndex((it) => it.id === lightboxId)
-    : -1;
+  const handleFindSimilar = useCallback(
+    (entry: PublicArchiveEntry) => {
+      setLightboxId(null);
+      vault.setQuery((q) => ({ ...q, similarToEntryId: entry.id, similarMaxDistance: 14 }));
+    },
+    [vault],
+  );
+
+  const readDraggedAssetIds = (e: React.DragEvent): string[] => {
+    try {
+      const raw = e.dataTransfer.getData('application/x-filelane-asset-ids');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const lightboxIndex = lightboxId ? effectiveLayout.findIndex((it) => it.id === lightboxId) : -1;
   const lightboxEntry = lightboxId ? resolveEntry(lightboxId) : undefined;
+  const similarRefEntry = vault.query.similarToEntryId
+    ? resolveEntry(vault.query.similarToEntryId)
+    : undefined;
 
   const ready = desktop ? Boolean(vault.activeVaultId) : true;
   const facets = vault.facets;
+
+  // Build quick switcher items
+  const quickSwitcherItems = useMemo(
+    () =>
+      buildQuickSwitcherItems({
+        folders: eagle.folders,
+        smartFolders: facets?.smartFolders ?? [],
+        tags: facets?.tags ?? [],
+        tagGroups: facets?.tagGroups ?? [],
+        vaults: vault.vaults,
+      }),
+    [eagle.folders, facets?.smartFolders, facets?.tags, facets?.tagGroups, vault.vaults],
+  );
+
+  // Compute visible virtual folders respecting collapsed parents
+  const visibleFolders = useMemo(() => {
+    const out: Array<{ folder: VirtualFolder & { count: number }; depth: number; breadcrumb: string; hasChildren: boolean }> = [];
+    const parentIds = new Set(eagle.folders.map((f) => f.folder.parentId).filter(Boolean) as string[]);
+    const hiddenAncestors = new Set<string>();
+    const folderById = new Map(eagle.folders.map((r) => [r.folder.id, r.folder]));
+    for (const row of eagle.folders) {
+      let p = row.folder.parentId;
+      let hidden = false;
+      while (p) {
+        if (collapsedFolders.has(p) || hiddenAncestors.has(p)) {
+          hidden = true;
+          break;
+        }
+        p = folderById.get(p)?.parentId ?? null;
+      }
+      if (hidden) {
+        hiddenAncestors.add(row.folder.id);
+        continue;
+      }
+      out.push({
+        ...row,
+        folder: row.folder as VirtualFolder & { count: number },
+        hasChildren: parentIds.has(row.folder.id),
+      });
+    }
+    return out;
+  }, [eagle.folders, collapsedFolders]);
+
+  // Partition tags into tagGroups and ungrouped
+  const tagColorMap = useMemo(() => buildTagColorMap(facets?.tagGroups ?? []), [facets?.tagGroups]);
+  const { groupedTags, ungroupedTags } = useMemo(() => {
+    const allTags = desktop ? (facets?.tags ?? []) : (store.tags ?? []).map((t) => ({ key: t, count: 0 }));
+    const countMap = new Map(allTags.map((t) => [t.key, t.count]));
+    const assigned = new Set<string>();
+    const groups = (facets?.tagGroups ?? []).map((g) => {
+      const rawItems = g.tags.map((t) => {
+        assigned.add(t);
+        return { key: t, count: countMap.get(t) ?? 0 };
+      });
+      return {
+        group: g,
+        items: filterAndSortTags(rawItems, { search: sidebarTagSearch, sortBy: sidebarTagSort }),
+      };
+    });
+    const ungroupedRaw = allTags.filter((t) => !assigned.has(t.key));
+    return {
+      groupedTags: groups.filter((g) => !sidebarTagSearch.trim() || g.items.length > 0),
+      ungroupedTags: filterAndSortTags(ungroupedRaw, { search: sidebarTagSearch, sortBy: sidebarTagSort }),
+    };
+  }, [desktop, facets?.tags, facets?.tagGroups, store.tags, sidebarTagSearch, sidebarTagSort]);
+
+  const toggleTagChip = (tagKey: string, altKey: boolean) => {
+    if (altKey) {
+      vault.setQuery((q) => {
+        const prev = q.excludeTags ?? [];
+        const next = prev.includes(tagKey) ? prev.filter((t) => t !== tagKey) : [...prev, tagKey];
+        return { ...q, excludeTags: next };
+      });
+      return;
+    }
+    vault.setQuery((q) => {
+      const prev = q.tags ?? [];
+      const next = prev.includes(tagKey) ? prev.filter((t) => t !== tagKey) : [...prev, tagKey];
+      return { ...q, tags: next, tagMode };
+    });
+  };
+
+  const renderTagButton = (tag: { key: string; count: number }) => {
+    const activeTag = Boolean(vault.query.tags?.includes(tag.key));
+    const excluded = Boolean(vault.query.excludeTags?.includes(tag.key));
+    const dotColor = tagColorMap.get(tag.key);
+    const dropKey = `tag:${tag.key}`;
+    return (
+      <button
+        type="button"
+        key={tag.key}
+        className={`fl-bw-btn${excluded ? ' is-excluded' : ''}${dropTargetKey === dropKey ? ' is-drop-target' : ''}`}
+        aria-pressed={activeTag}
+        title="点击筛选，Alt+点击排除，拖入资产快速打标"
+        onClick={(e) => toggleTagChip(tag.key, e.altKey)}
+        onDragOver={(e) => {
+          if (desktop && e.dataTransfer.types.includes('application/x-filelane-asset-ids')) {
+            e.preventDefault();
+            setDropTargetKey(dropKey);
+          }
+        }}
+        onDragLeave={() => {
+          if (dropTargetKey === dropKey) setDropTargetKey(null);
+        }}
+        onDrop={(e) => {
+          setDropTargetKey(null);
+          const ids = readDraggedAssetIds(e);
+          if (ids.length && desktop) {
+            e.preventDefault();
+            void run(() => vault.batchMutate({ ids, addTags: [tag.key] }));
+            ctx.ui.pushToast(`已为 ${ids.length} 项添加标签「${tag.key}」`, 'success');
+          }
+        }}
+      >
+        {dotColor && <span className="fl-vault-dot" style={{ backgroundColor: dotColor }} />}
+        {tag.key}
+        {tag.count > 0 ? ` ${tag.count}` : ''}
+      </button>
+    );
+  };
 
   const toolbar = (
     <div className="fl-bw-cmd-group">
@@ -380,7 +760,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         托管导入
       </button>
 
-      {desktop && <EagleImportMenu disabled={busy || !vault.activeVaultId} begin={(mode) => void eagle.begin(mode)} />}
+      {desktop && (
+        <EagleImportMenu disabled={busy || !vault.activeVaultId} begin={(mode) => void eagle.begin(mode)} />
+      )}
       <button type="button" className="fl-bw-btn" disabled={!desktop || busy} onClick={handlePasteImport}>
         <LayersIcon size={14} />
         粘贴导入
@@ -391,13 +773,45 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         className="fl-bw-btn"
         disabled={busy || !ready}
         onClick={() => {
-          setRight(true);
-          setEditor('labels');
+          if (desktop) {
+            setShowTagManager(true);
+          } else {
+            setRight(true);
+            setEditor('labels');
+          }
         }}
       >
         <TagIcon size={14} />
-        分组和标签
+        标签管理
       </button>
+
+      {desktop && (
+        <button
+          type="button"
+          className="fl-bw-btn"
+          disabled={busy || !ready}
+          onClick={() => setShowDuplicates(true)}
+          title="扫描重复素材并合并元数据"
+        >
+          <CopyIcon size={14} />
+          查重
+        </button>
+      )}
+
+      {desktop && (
+        <button
+          type="button"
+          className="fl-bw-btn"
+          disabled={!ready}
+          onClick={() => setShowAiModal(true)}
+          title="AI 智能分类、标签整理与图片内容索引（LM Studio）"
+        >
+          <SparklesIcon size={14} />
+          {ai.status?.running
+            ? `AI 索引 ${ai.status.processed}/${ai.status.total}`
+            : 'AI 索引'}
+        </button>
+      )}
 
       <button
         type="button"
@@ -446,12 +860,14 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         aria-label="刷新资产库"
         title="刷新资产库"
         disabled={busy}
-        onClick={() => void run(async () => {
-          if (!desktop) return service.reload();
-          if (vault.activeVaultId) await vault.rescanSource();
-          await vault.refreshAll();
-          setRetryEpoch((n) => n + 1);
-        })}
+        onClick={() =>
+          void run(async () => {
+            if (!desktop) return service.reload();
+            if (vault.activeVaultId) await vault.rescanSource();
+            await vault.refreshAll();
+            setRetryEpoch((n) => n + 1);
+          })
+        }
       >
         <RotateCwIcon size={14} />
       </button>
@@ -476,10 +892,45 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           <button
             type="button"
             className="fl-archive-link"
+            aria-pressed={Boolean(vault.query.unclassified)}
+            onClick={() =>
+              vault.setQuery((q) => ({
+                ...q,
+                trashed: null,
+                unclassified: q.unclassified ? null : true,
+              }))
+            }
+          >
+            <InboxIcon size={14} />
+            <span>未分类</span>
+            <small>{facets?.unclassifiedCount ?? 0}</small>
+          </button>
+
+          <button
+            type="button"
+            className="fl-archive-link"
+            aria-pressed={Boolean(vault.query.untagged)}
+            onClick={() =>
+              vault.setQuery((q) => ({
+                ...q,
+                trashed: null,
+                untagged: q.untagged ? null : true,
+              }))
+            }
+          >
+            <TagIcon size={14} />
+            <span>未打标签</span>
+            <small>{facets?.untaggedCount ?? 0}</small>
+          </button>
+
+          <button
+            type="button"
+            className="fl-archive-link"
             aria-pressed={vault.query.status === 'offline'}
             onClick={() =>
               vault.setQuery((q) => ({
                 ...q,
+                trashed: null,
                 status: q.status === 'offline' ? null : 'offline',
               }))
             }
@@ -496,6 +947,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             onClick={() =>
               vault.setQuery((q) => ({
                 ...q,
+                trashed: null,
                 status: q.status === 'missing' ? null : 'missing',
               }))
             }
@@ -503,6 +955,19 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             <TriangleAlertIcon size={14} />
             <span>缺失待重连</span>
             <small>{facets?.statuses.find((s) => s.key === 'missing')?.count ?? 0}</small>
+          </button>
+
+          <button
+            type="button"
+            className="fl-archive-link"
+            aria-pressed={Boolean(vault.query.trashed)}
+            onClick={() =>
+              vault.setQuery((q) => (q.trashed ? {} : { trashed: true }))
+            }
+          >
+            <TrashIcon size={14} />
+            <span>回收站</span>
+            <small>{facets?.trashedCount ?? 0}</small>
           </button>
 
           <div className="fl-bw-sidebar-title">
@@ -527,9 +992,14 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 <small>{src.count}</small>
               </button>
               {src.kind === 'eagle_library' && (
-                <button type="button" className="fl-vault-mini-btn" disabled={busy}
+                <button
+                  type="button"
+                  className="fl-vault-mini-btn"
+                  disabled={busy}
                   title={`重新定位 Eagle 资源库：${src.rootPath ?? src.name}`}
-                  aria-label={`重新定位 ${src.name}`} onClick={() => void eagle.begin('relink', { source: src, folderId: null })}>
+                  aria-label={`重新定位 ${src.name}`}
+                  onClick={() => void eagle.begin('relink', { source: src, folderId: null })}
+                >
                   <FolderOpenIcon size={13} />
                 </button>
               )}
@@ -539,10 +1009,12 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                   className="fl-vault-mini-btn"
                   aria-label={`重新扫描 ${src.name}`}
                   title="重新扫描"
-                  onClick={() => void run(async () => {
-                    await vault.rescanSource(src.id);
-                    setRetryEpoch((n) => n + 1);
-                  })}
+                  onClick={() =>
+                    void run(async () => {
+                      await vault.rescanSource(src.id);
+                      setRetryEpoch((n) => n + 1);
+                    })
+                  }
                 >
                   <RotateCwIcon size={12} />
                 </button>
@@ -552,14 +1024,32 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
 
           <div className="fl-bw-sidebar-title fl-vault-title-action">
             <span>虚拟文件夹</span>
-            <button
-              type="button"
-              className="fl-vault-mini-btn"
-              aria-label="新建虚拟文件夹"
-              onClick={() => setShowNewFolder((v) => !v)}
-            >
-              <FolderPlusIcon size={13} />
-            </button>
+            <div style={{ display: 'flex', gap: 2 }}>
+              {vault.query.folderId && (
+                <button
+                  type="button"
+                  className="fl-vault-mini-btn"
+                  aria-pressed={vault.query.includeSubfolders !== false}
+                  title="切换是否包含子文件夹内容"
+                  onClick={() =>
+                    vault.setQuery((q) => ({
+                      ...q,
+                      includeSubfolders: q.includeSubfolders === false ? true : false,
+                    }))
+                  }
+                >
+                  {vault.query.includeSubfolders === false ? '仅本级' : '含子项'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="fl-vault-mini-btn"
+                aria-label="新建虚拟文件夹"
+                onClick={() => setShowNewFolder((v) => !v)}
+              >
+                <FolderPlusIcon size={13} />
+              </button>
+            </div>
           </div>
           {showNewFolder && (
             <div className="fl-archive-row fl-vault-inline-create">
@@ -602,42 +1092,159 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
               </button>
             </div>
           )}
-          {eagle.folders.map(({ folder: vf, depth, breadcrumb }) => (
-            <div key={vf.id} className="fl-vault-sidebar-row" data-drop-archive="" data-drop-folder={vf.id}>
-              <button
-                type="button"
-                className={`fl-archive-link${depth ? ' is-child' : ''}`}
-                title={breadcrumb}
-                style={depth ? { paddingInlineStart: 10 + Math.min(8, depth) * 13 } : undefined}
-                aria-pressed={vault.query.folderId === vf.id}
-                onClick={() =>
-                  vault.setQuery((q) => ({
-                    ...q,
-                    folderId: q.folderId === vf.id ? null : vf.id,
-                  }))
-                }
-              >
-                <FolderIcon size={14} />
-                <span>{vf.name}</span>
-                <small>{vf.count}</small>
-              </button>
-              <button
-                type="button"
-                className="fl-vault-mini-btn"
-                aria-label={`删除文件夹 ${vf.name}`}
-                onClick={() =>
-                  void run(async () => {
-                    await vault.manageFolders({ action: 'delete', id: vf.id });
-                    if (vault.query.folderId === vf.id) {
-                      vault.setQuery((q) => ({ ...q, folderId: null }));
+          {visibleFolders.map(({ folder: vf, depth, breadcrumb, hasChildren }) => {
+            const dropKey = `folder:${vf.id}`;
+            const collapsed = collapsedFolders.has(vf.id);
+            return (
+              <div key={vf.id}>
+                <div
+                  className={`fl-vault-sidebar-row${dropTargetKey === dropKey ? ' is-drop-target' : ''}`}
+                  data-drop-archive=""
+                  data-drop-folder={vf.id}
+                  onDragOver={(e) => {
+                    if (e.dataTransfer.types.includes('application/x-filelane-asset-ids')) {
+                      e.preventDefault();
+                      setDropTargetKey(dropKey);
                     }
-                  })
-                }
-              >
-                <TrashIcon size={11} />
-              </button>
-            </div>
-          ))}
+                  }}
+                  onDragLeave={() => {
+                    if (dropTargetKey === dropKey) setDropTargetKey(null);
+                  }}
+                  onDrop={(e) => {
+                    setDropTargetKey(null);
+                    const ids = readDraggedAssetIds(e);
+                    if (ids.length) {
+                      e.preventDefault();
+                      void run(() => vault.batchMutate({ ids, addFolderIds: [vf.id] }));
+                      ctx.ui.pushToast(`已将 ${ids.length} 项加入「${vf.name}」`, 'success');
+                    }
+                  }}
+                >
+                  {hasChildren && (
+                    <button
+                      type="button"
+                      className="fl-vault-mini-btn"
+                      aria-label={collapsed ? `展开 ${vf.name}` : `折叠 ${vf.name}`}
+                      onClick={() =>
+                        setCollapsedFolders((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(vf.id)) next.delete(vf.id);
+                          else next.add(vf.id);
+                          return next;
+                        })
+                      }
+                    >
+                      {collapsed ? <ChevronRightIcon size={12} /> : <ChevronDownIcon size={12} />}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`fl-archive-link${depth ? ' is-child' : ''}`}
+                    title={vf.autoTags?.length ? `${breadcrumb} · 自动标签: ${vf.autoTags.join(', ')}` : breadcrumb}
+                    style={depth ? { paddingInlineStart: 8 + Math.min(8, depth) * 12 } : undefined}
+                    aria-pressed={vault.query.folderId === vf.id}
+                    onClick={() =>
+                      vault.setQuery((q) => ({
+                        ...q,
+                        folderId: q.folderId === vf.id ? null : vf.id,
+                      }))
+                    }
+                  >
+                    {vf.color ? (
+                      <span className="fl-vault-dot" style={{ backgroundColor: vf.color }} />
+                    ) : (
+                      <FolderIcon size={14} />
+                    )}
+                    <span>{vf.name}</span>
+                    <small>{vf.count}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="fl-vault-mini-btn"
+                    aria-label={`设置文件夹 ${vf.name}`}
+                    onClick={() =>
+                      setEditingFolder(
+                        editingFolder?.id === vf.id
+                          ? null
+                          : {
+                              id: vf.id,
+                              name: vf.name,
+                              color: vf.color ?? '',
+                              autoTags: (vf.autoTags ?? []).join(', '),
+                            },
+                      )
+                    }
+                  >
+                    <PencilIcon size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    className="fl-vault-mini-btn"
+                    aria-label={`删除文件夹 ${vf.name}`}
+                    onClick={() =>
+                      void run(async () => {
+                        await vault.manageFolders({ action: 'delete', id: vf.id });
+                        if (vault.query.folderId === vf.id) {
+                          vault.setQuery((q) => ({ ...q, folderId: null }));
+                        }
+                      })
+                    }
+                  >
+                    <TrashIcon size={11} />
+                  </button>
+                </div>
+                {editingFolder?.id === vf.id && (
+                  <div className="fl-vault-folder-edit">
+                    <input
+                      aria-label="重命名文件夹"
+                      value={editingFolder.name}
+                      onChange={(e) => setEditingFolder({ ...editingFolder, name: e.target.value })}
+                    />
+                    <div className="fl-archive-row">
+                      <input
+                        type="color"
+                        aria-label="文件夹颜色"
+                        value={editingFolder.color || '#e99b26'}
+                        onChange={(e) => setEditingFolder({ ...editingFolder, color: e.target.value })}
+                      />
+                      <input
+                        aria-label="自动标签（逗号分隔）"
+                        placeholder="自动标签，如 参考,UI"
+                        value={editingFolder.autoTags}
+                        onChange={(e) => setEditingFolder({ ...editingFolder, autoTags: e.target.value })}
+                      />
+                    </div>
+                    <div className="fl-archive-row">
+                      <button
+                        type="button"
+                        className="fl-bw-btn fl-bw-btn-accent"
+                        onClick={() =>
+                          void run(async () => {
+                            await vault.manageFolders({
+                              action: 'update',
+                              id: vf.id,
+                              name: editingFolder.name.trim() || vf.name,
+                              color: editingFolder.color,
+                              autoTags: editingFolder.autoTags
+                                .split(/[,，、]/)
+                                .map((t) => t.trim())
+                                .filter(Boolean),
+                            });
+                            setEditingFolder(null);
+                          })
+                        }
+                      >
+                        保存
+                      </button>
+                      <button type="button" className="fl-bw-btn" onClick={() => setEditingFolder(null)}>
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
 
           <div className="fl-bw-sidebar-title fl-vault-title-action">
             <span>智能文件夹</span>
@@ -665,6 +1272,15 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
               >
                 <FilterIcon size={14} />
                 <span>{sf.name}</span>
+                {sf.count !== undefined && <small>{sf.count}</small>}
+              </button>
+              <button
+                type="button"
+                className="fl-vault-mini-btn"
+                aria-label={`编辑智能文件夹 ${sf.name}`}
+                onClick={() => setSmartModal({ open: true, initial: sf })}
+              >
+                <PencilIcon size={11} />
               </button>
               <button
                 type="button"
@@ -710,57 +1326,108 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
 
       <div className="fl-bw-sidebar-title fl-vault-title-action">
         <span>标签</span>
-        <button
-          type="button"
-          className="fl-vault-mini-btn"
-          aria-label="切换标签匹配模式"
-          onClick={() => {
-            const next = tagMode === 'and' ? 'or' : 'and';
-            setTagMode(next);
-            vault.setQuery((q) => ({ ...q, tagMode: next }));
-          }}
-        >
-          {tagMode.toUpperCase()}
-        </button>
+        <div style={{ display: 'flex', gap: 2 }}>
+          <button
+            type="button"
+            className="fl-vault-mini-btn"
+            aria-label="切换标签排序"
+            title={sidebarTagSort === 'count' ? '当前按数量排序，点击改为按名称' : '当前按名称排序，点击改为按数量'}
+            onClick={() => setSidebarTagSort((s) => (s === 'count' ? 'name' : 'count'))}
+          >
+            {sidebarTagSort === 'count' ? '量' : '名'}
+          </button>
+          <button
+            type="button"
+            className="fl-vault-mini-btn"
+            aria-label="切换标签匹配模式"
+            onClick={() => {
+              const next = tagMode === 'and' ? 'or' : 'and';
+              setTagMode(next);
+              vault.setQuery((q) => ({ ...q, tagMode: next }));
+            }}
+          >
+            {tagMode.toUpperCase()}
+          </button>
+          {desktop && (
+            <button
+              type="button"
+              className="fl-vault-mini-btn"
+              aria-label="打开标签管理"
+              title="管理标签与群组"
+              onClick={() => setShowTagManager(true)}
+            >
+              <PencilIcon size={11} />
+            </button>
+          )}
+        </div>
       </div>
-      <div className="fl-pa-tags">
-        {(desktop ? (facets?.tags ?? []) : (store.tags ?? []).map((t) => ({ key: t, count: 0 }))).map(
-          (tag) => {
-            const activeTag = Boolean(vault.query.tags?.includes(tag.key));
-            return (
+
+      <div className="fl-vault-sidebar-tag-tools">
+        <input
+          type="search"
+          aria-label="筛选侧栏标签"
+          placeholder="搜索标签…"
+          value={sidebarTagSearch}
+          onChange={(e) => setSidebarTagSearch(e.target.value)}
+        />
+      </div>
+
+      {groupedTags.map(({ group, items }) => {
+        const collapsed = collapsedTagGroups.has(group.id);
+        return (
+          <div key={group.id}>
+            <div className="fl-vault-sidebar-row">
               <button
                 type="button"
-                key={tag.key}
-                className="fl-bw-btn"
-                aria-pressed={activeTag}
+                className="fl-vault-tag-group-header"
                 onClick={() =>
-                  vault.setQuery((q) => {
-                    const prev = q.tags ?? [];
-                    const next = prev.includes(tag.key)
-                      ? prev.filter((t) => t !== tag.key)
-                      : [...prev, tag.key];
-                    return { ...q, tags: next, tagMode };
+                  setCollapsedTagGroups((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(group.id)) next.delete(group.id);
+                    else next.add(group.id);
+                    return next;
                   })
                 }
               >
-                {tag.key}
-                {tag.count > 0 ? ` ${tag.count}` : ''}
+                {collapsed ? <ChevronRightIcon size={11} /> : <ChevronDownIcon size={11} />}
+                <span className="fl-vault-dot" style={{ backgroundColor: group.color ?? '#3b82f6' }} />
+                <span>{group.name}</span>
+                <small>{items.length}</small>
               </button>
-            );
-          },
-        )}
-      </div>
+              {group.tags.length > 0 && (
+                <button
+                  type="button"
+                  className="fl-vault-mini-btn"
+                  aria-label={`按群组 ${group.name} 筛选`}
+                  title={`筛选群组「${group.name}」内任一标签`}
+                  onClick={() => {
+                    setTagMode('or');
+                    vault.setQuery((q) => ({ ...q, tags: [...group.tags], tagMode: 'or' }));
+                  }}
+                >
+                  <FilterIcon size={11} />
+                </button>
+              )}
+            </div>
+            {!collapsed && <div className="fl-pa-tags">{items.map(renderTagButton)}</div>}
+          </div>
+        );
+      })}
+      <div className="fl-pa-tags">{ungroupedTags.map(renderTagButton)}</div>
 
       <WorkspaceOutlet region="left" />
     </aside>
   );
 
-  const canDeleteDiskSelection = selectedIds.size > 0 && selectedEntries.length === selectedIds.size &&
-    selectedEntries.every(entry => {
+  const canDeleteDiskSelection =
+    selectedIds.size > 0 &&
+    selectedEntries.length === selectedIds.size &&
+    selectedEntries.every((entry) => {
       if (entry.storageMode !== 'indexed') return true;
-      const source = facets?.sources.find(s => s.id === entry.sourceId);
+      const source = facets?.sources.find((s) => s.id === entry.sourceId);
       return !!source && source.kind !== 'eagle_library';
     });
+
   const detail = (
     <aside className="fl-bw-preview" aria-label="资产详情">
       <div className="fl-bw-preview-header">
@@ -773,9 +1440,27 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           <>
             <strong>从资产库移除 {selectedIds.size} 项？</strong>
             <p>
-              仅移除资产库索引不会删除磁盘原件。{canDeleteDiskSelection ? '删除磁盘原文件是下方独立操作。' : '此选区不提供磁盘删除。'}
+              推荐先「移入回收站」（可随时还原）。仅移除索引不会删除磁盘原件。
+              {canDeleteDiskSelection ? '删除磁盘原文件是下方独立操作。' : '此选区不提供磁盘删除。'}
             </p>
             <div className="fl-archive-row">
+              {desktop && !vault.query.trashed && (
+                <button
+                  type="button"
+                  className="fl-bw-btn fl-bw-btn-accent"
+                  disabled={!selectedIds.size || busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await vault.batchMutate({ ids: [...selectedIds], trash: true });
+                      setSelectedIds(new Set());
+                      setEditor(null);
+                      ctx.ui.pushToast('已移入回收站', 'info');
+                    })
+                  }
+                >
+                  移入回收站
+                </button>
+              )}
               <button
                 type="button"
                 className="fl-bw-btn"
@@ -858,6 +1543,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             ids={[...selectedIds]}
             vaultId={vault.activeVaultId}
             virtualFolders={facets?.virtualFolders ?? []}
+            allTags={facets?.tags ?? []}
+            tagGroups={facets?.tagGroups ?? []}
+            selectedEntries={selectedEntries}
             onBatchMutate={
               desktop
                 ? (patch) => run(() => vault.batchMutate({ ids: [...selectedIds], ...patch }))
@@ -865,8 +1553,12 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             }
             onFilterColor={(hex) => {
               setColorHex(hex);
-              vault.setQuery((q) => ({ ...q, colorHex: hex, colorTolerance: colorTol }));
+              vault.setQuery((q) => ({ ...q, colorHex: hex, colorTolerance: colorTol, sortBy: 'color', sortDir: 'asc' }));
             }}
+            onFilterTag={(tag) => vault.setQuery((q) => ({ ...q, tags: [tag] }))}
+            onFindSimilar={desktop ? handleFindSimilar : undefined}
+            onBatchRename={desktop ? () => setShowBatchRename(true) : undefined}
+            onCompare={() => setShowCompare(true)}
             run={run}
             edit={(entry) => {
               setRight(true);
@@ -884,14 +1576,20 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     </aside>
   );
 
-  const locationName = [
-    facets?.sources.find((source) => source.id === vault.query.sourceId)?.name,
-    facets?.virtualFolders.find((folder) => folder.id === vault.query.folderId)?.name,
-    facets?.smartFolders.find((folder) => folder.id === vault.query.smartFolderId)?.name,
-    vault.query.category === '' ? '未分组' : vault.query.category,
-    vault.query.status === 'offline' && '离线资产',
-    vault.query.status === 'missing' && '缺失待重连',
-  ].filter(Boolean).join(' · ') || '全部资产';
+  const locationName =
+    [
+      vault.query.trashed && '回收站',
+      vault.query.unclassified && '未分类',
+      vault.query.untagged && '未打标签',
+      facets?.sources.find((source) => source.id === vault.query.sourceId)?.name,
+      facets?.virtualFolders.find((folder) => folder.id === vault.query.folderId)?.name,
+      facets?.smartFolders.find((folder) => folder.id === vault.query.smartFolderId)?.name,
+      vault.query.category === '' ? '未分组' : vault.query.category,
+      vault.query.status === 'offline' && '离线资产',
+      vault.query.status === 'missing' && '缺失待重连',
+    ]
+      .filter(Boolean)
+      .join(' · ') || '全部资产';
 
   const center = (
     <div className="fl-bw-center fl-vault-center">
@@ -957,85 +1655,197 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           <input
             type="search"
             aria-label="搜索资产"
-            placeholder="全文搜索标题、路径、标签、备注…"
+            placeholder={
+              vault.query.searchMode === 'hybrid'
+                ? '语义 + 内容搜索画面、文字、标签…'
+                : '全文搜索标题、路径、标签、AI 描述、OCR…'
+            }
             value={vault.query.query ?? ''}
             onChange={(e) => vault.setQuery((q) => ({ ...q, query: e.target.value }))}
           />
+          {desktop && (
+            <>
+              <select
+                aria-label="搜索模式"
+                className="archive-ai-mode-select"
+                value={vault.query.searchMode ?? 'keyword'}
+                onChange={(e) =>
+                  vault.setQuery((q) => ({
+                    ...q,
+                    searchMode: e.target.value as 'keyword' | 'hybrid' | 'semantic',
+                  }))
+                }
+              >
+                <option value="keyword">关键词</option>
+                <option value="hybrid">智能混合</option>
+                <option value="semantic">纯语义</option>
+              </select>
+              <select
+                aria-label="AI 索引筛选"
+                className="archive-ai-mode-select"
+                value={vault.query.aiStatus ?? 'all'}
+                onChange={(e) =>
+                  vault.setQuery((q) => ({
+                    ...q,
+                    aiStatus:
+                      e.target.value === 'all'
+                        ? null
+                        : (e.target.value as 'indexed' | 'unindexed' | 'l1_only' | 'l2_ready' | 'failed'),
+                  }))
+                }
+              >
+                <option value="all">全部 AI 状态</option>
+                <option value="indexed">已索引</option>
+                <option value="l2_ready">L2 精标</option>
+                <option value="l1_only">仅 L1</option>
+                <option value="unindexed">未索引</option>
+                <option value="failed">识别失败</option>
+              </select>
+            </>
+          )}
         </div>
       </div>
-      <div className="fl-vault-filterbar">
-        <span title="颜色筛选（OKLab）">颜色</span>
-        <ColorFilterBar
-          colorHex={colorHex}
-          tolerance={colorTol}
-          onChange={(hex, tol) => {
-            setColorHex(hex);
-            setColorTol(tol);
-            vault.setQuery((q) => ({
-              ...q,
-              colorHex: hex || null,
-              colorTolerance: hex ? tol : null,
-            }));
-          }}
-        />
 
-        <select
-          aria-label="格式筛选"
-          value={vault.query.ext ?? ''}
-          onChange={(e) => vault.setQuery((q) => ({ ...q, ext: e.target.value || null }))}
-        >
-          <option value="">全部格式</option>
-          {(facets?.exts ?? []).map((f) => (
-            <option key={f.key} value={f.key}>
-              {f.key.toUpperCase()} ({f.count})
-            </option>
+      <VaultFilterBar
+        query={vault.query}
+        facets={facets}
+        colorHex={colorHex}
+        colorTol={colorTol}
+        hasFilters={hasFilters}
+        onColorChange={(hex, tol) => {
+          setColorHex(hex);
+          setColorTol(tol);
+          vault.setQuery((q) => ({
+            ...q,
+            colorHex: hex || null,
+            colorTolerance: hex ? tol : null,
+            sortBy: hex ? 'color' : q.sortBy === 'color' ? 'updatedAt' : q.sortBy,
+          }));
+        }}
+        onUpdateQuery={(updater) => vault.setQuery(updater)}
+        onClear={clearFilters}
+      />
+
+      {((vault.query.tags?.length ?? 0) > 0 || (vault.query.excludeTags?.length ?? 0) > 0) && (
+        <div className="fl-vault-active-tags" role="region" aria-label="当前标签筛选">
+          {(vault.query.tags ?? []).map((t) => {
+            const dot = tagColorMap.get(t);
+            return (
+              <button
+                key={`inc-${t}`}
+                type="button"
+                className="fl-vault-tag-pill is-included"
+                onClick={() => toggleTagChip(t, false)}
+                title="点击移除筛选"
+              >
+                {dot && <span className="fl-vault-dot" style={{ backgroundColor: dot }} />}
+                <span>{t}</span>
+                <XIcon size={10} />
+              </button>
+            );
+          })}
+          {(vault.query.excludeTags ?? []).map((t) => (
+            <button
+              key={`exc-${t}`}
+              type="button"
+              className="fl-vault-tag-pill is-excluded"
+              onClick={() => toggleTagChip(t, true)}
+              title="点击取消排除"
+            >
+              <span>− {t}</span>
+              <XIcon size={10} />
+            </button>
           ))}
-        </select>
+          {(vault.query.tags?.length ?? 0) > 1 && (
+            <button
+              type="button"
+              className="fl-bw-btn"
+              onClick={() => {
+                const next = tagMode === 'and' ? 'or' : 'and';
+                setTagMode(next);
+                vault.setQuery((q) => ({ ...q, tagMode: next }));
+              }}
+            >
+              {tagMode === 'and' ? '满足全部 (AND)' : '满足任一 (OR)'}
+            </button>
+          )}
+        </div>
+      )}
 
-        <select
-          aria-label="评分筛选"
-          value={vault.query.minRating ?? 0}
-          onChange={(e) => {
-            const val = Number(e.target.value);
-            vault.setQuery((q) => ({ ...q, minRating: val > 0 ? val : null }));
-          }}
-        >
-          <option value={0}>全部评分</option>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <option key={n} value={n}>
-              {n} 星+
-            </option>
-          ))}
-        </select>
+      {desktop && vault.query.trashed && (
+        <div className="fl-vault-banner">
+          <span>
+            <TrashIcon size={13} /> 当前位于回收站（移除的索引记录可随时还原）
+          </span>
+          <div className="fl-vault-banner-actions">
+            {selectedIds.size > 0 && (
+              <button
+                type="button"
+                className="fl-bw-btn fl-bw-btn-accent"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await vault.batchMutate({ ids: [...selectedIds], restore: true });
+                    setSelectedIds(new Set());
+                    ctx.ui.pushToast('已还原所选资产', 'success');
+                  })
+                }
+              >
+                <RotateCcwIcon size={13} />
+                还原所选 ({selectedIds.size})
+              </button>
+            )}
+            <button
+              type="button"
+              className="fl-bw-btn is-danger"
+              disabled={busy || (facets?.trashedCount ?? 0) === 0}
+              onClick={() =>
+                void run(async () => {
+                  const removed = await vault.emptyTrash();
+                  setSelectedIds(new Set());
+                  ctx.ui.pushToast(`已清空回收站，移除 ${removed} 条记录`, 'info');
+                })
+              }
+            >
+              清空回收站
+            </button>
+          </div>
+        </div>
+      )}
 
-        <select
-          aria-label="排序方式"
-          value={`${vault.query.sortBy ?? 'updatedAt'}:${vault.query.sortDir ?? 'desc'}`}
-          onChange={(e) => {
-            const [sortBy, sortDir] = e.target.value.split(':') as [
-              NonNullable<typeof vault.query.sortBy>,
-              'asc' | 'desc',
-            ];
-            vault.setQuery((q) => ({ ...q, sortBy, sortDir }));
-          }}
-        >
-          <option value="updatedAt:desc">最近更新</option>
-          <option value="createdAt:desc">最新入库</option>
-          <option value="title:asc">名称 A-Z</option>
-          <option value="sizeBytes:desc">文件大小</option>
-          <option value="rating:desc">评分高低</option>
-        </select>
-
-        {hasFilters && (
-          <button type="button" className="fl-bw-btn" onClick={clearFilters}>
-            <XIcon size={13} />
-            清除
-          </button>
-        )}
-      </div>
+      {desktop && vault.query.similarToEntryId && (
+        <div className="fl-vault-banner">
+          <span>
+            <ScanSearchIcon size={13} /> 正在查找与「{similarRefEntry?.title ?? vault.query.similarToEntryId}」视觉相似的资产
+          </span>
+          <div className="fl-vault-banner-actions">
+            <label className="fl-vault-color-tol">
+              <span>宽松度</span>
+              <input
+                type="range"
+                min={4}
+                max={24}
+                step={2}
+                value={vault.query.similarMaxDistance ?? 14}
+                onChange={(e) =>
+                  vault.setQuery((q) => ({ ...q, similarMaxDistance: Number(e.target.value) }))
+                }
+              />
+            </label>
+            <button
+              type="button"
+              className="fl-bw-btn"
+              onClick={() => vault.setQuery((q) => ({ ...q, similarToEntryId: null }))}
+            >
+              <XIcon size={13} />
+              退出相似搜索
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main virtualized viewport */}
-      <div className="fl-vault-viewport">
+      <div className="fl-vault-viewport" ref={viewportRef}>
         {!ready && desktop ? (
           <div className="fl-vault-empty">
             <FolderOpenIcon size={40} />
@@ -1084,6 +1894,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 layoutItem={item}
                 entry={resolveEntry(item.id)}
                 selected={selectedIds.has(item.id)}
+                selectedIds={selectedIds}
                 mediaHeight={rect.mediaHeight}
                 retryEpoch={retryEpoch}
                 thumbWidth={cardSize >= 260 ? 512 : 320}
@@ -1112,6 +1923,12 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                     type="button"
                     className={`fl-vault-list-row${selectedIds.has(item.id) ? ' is-selected' : ''}`}
                     data-entry-id={item.id}
+                    draggable
+                    onDragStart={(e) => {
+                      const ids = selectedIds.has(item.id) ? [...selectedIds] : [item.id];
+                      e.dataTransfer.setData('application/x-filelane-asset-ids', JSON.stringify(ids));
+                      e.dataTransfer.effectAllowed = 'copyMove';
+                    }}
                     onContextMenu={(e) => handleCardContextMenu(index, item, e)}
                     onClick={(e) => handleCardSelect(index, item, e)}
                     onDoubleClick={() => handleCardOpen(item)}
@@ -1143,6 +1960,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                   layoutItem={item}
                   entry={entry}
                   selected={selectedIds.has(item.id)}
+                  selectedIds={selectedIds}
                   mediaHeight={Math.round(cardSize * 0.82)}
                   retryEpoch={retryEpoch}
                   thumbWidth={cardSize >= 260 ? 512 : 320}
@@ -1163,9 +1981,42 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           layout={effectiveLayout}
           entries={selectedEntries}
           onClose={closeAssetMenu}
-          onInspect={() => { setRight(true); setEditor(null); }}
+          onInspect={() => {
+            setRight(true);
+            setEditor(null);
+          }}
           onPreview={(id) => setLightboxId(id)}
-          onRemove={() => { setRight(true); setEditor('remove'); }}
+          onRemove={() => {
+            setRight(true);
+            setEditor('remove');
+          }}
+          onFindSimilar={desktop ? handleFindSimilar : undefined}
+          onFindSemanticSimilar={
+            desktop
+              ? (id) =>
+                  vault.setQuery((q) => ({
+                    ...q,
+                    semanticSimilarToEntryId: id,
+                  }))
+              : undefined
+          }
+          onAiIndex={
+            desktop
+              ? (mode, ids) => {
+                  void ai
+                    .startIndex(mode, ids, true)
+                    .then(() => {
+                      ctx.ui.pushToast(
+                        mode === 'full' ? '已加入 AI 深度精标队列' : '已加入 AI 轻量识别队列',
+                        'info',
+                      );
+                    })
+                    .catch((err) => ctx.ui.pushToast(String(err), 'error'));
+                }
+              : undefined
+          }
+          onBatchRename={desktop ? () => setShowBatchRename(true) : undefined}
+          onCompare={() => setShowCompare(true)}
         />
       )}
 
@@ -1185,10 +2036,14 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             if (next) handleCardOpen(next);
           }}
           onClose={() => setLightboxId(null)}
-          onOpenExternal={(p) =>
-            void ctx.bridge.invoke(IPC_COMMANDS.FS_OPEN_ENTRY, { path: p })
-          }
+          onOpenExternal={(p) => void ctx.bridge.invoke(IPC_COMMANDS.FS_OPEN_ENTRY, { path: p })}
           onQuickLook={(e) => ops.handleQuickLook(archiveItem(e))}
+          onMutate={
+            desktop
+              ? (patch) => vault.batchMutate({ ids: [lightboxEntry.id], ...patch })
+              : undefined
+          }
+          onFindSimilar={desktop ? handleFindSimilar : undefined}
         />
       )}
 
@@ -1201,22 +2056,156 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           onClose={() => setSmartModal({ open: false })}
         />
       )}
+
+      {showQuickTag && desktop && (
+        <QuickTagPopover
+          allTags={facets?.tags ?? []}
+          tagGroups={facets?.tagGroups ?? []}
+          selectedCount={selectedIds.size}
+          selectedEntries={selectedEntries}
+          existingTags={selectedEntries.length === 1 ? selectedEntries[0]!.tags : []}
+          onApply={(change) => vault.batchMutate({ ids: [...selectedIds], ...change })}
+          onClose={() => setShowQuickTag(false)}
+        />
+      )}
+
+      {showQuickFolder && desktop && (
+        <QuickFolderPopover
+          folders={eagle.folders}
+          selectedCount={selectedIds.size}
+          existingFolderIds={selectedEntries.length === 1 ? (selectedEntries[0]!.folderIds ?? []) : []}
+          onApply={(change) => vault.batchMutate({ ids: [...selectedIds], ...change })}
+          onCreateFolder={async (name) => {
+            await vault.manageFolders({ action: 'create', name, parentId: null });
+          }}
+          onClose={() => setShowQuickFolder(false)}
+        />
+      )}
+
+      {showQuickSwitcher && (
+        <QuickSwitcherModal
+          items={quickSwitcherItems}
+          onSelect={(it) => {
+            if (it.kind === 'vault') {
+              void run(() => vault.switchVault(it.id.slice('vault:'.length)));
+            } else if (it.kind === 'folder') {
+              vault.setQuery({ folderId: it.id.slice('folder:'.length) });
+            } else if (it.kind === 'smart-folder') {
+              vault.setQuery({ smartFolderId: it.id.slice('smart:'.length) });
+            } else if (it.kind === 'tag') {
+              vault.setQuery({ tags: [it.id.slice('tag:'.length)] });
+            } else if (it.id === 'inbox:all') {
+              clearFilters();
+            } else if (it.id === 'inbox:unclassified') {
+              vault.setQuery({ unclassified: true });
+            } else if (it.id === 'inbox:untagged') {
+              vault.setQuery({ untagged: true });
+            } else if (it.id === 'inbox:offline') {
+              vault.setQuery({ status: 'offline' });
+            } else if (it.id === 'inbox:missing') {
+              vault.setQuery({ status: 'missing' });
+            } else if (it.id === 'inbox:trashed') {
+              vault.setQuery({ trashed: true });
+            }
+          }}
+          onClose={() => setShowQuickSwitcher(false)}
+        />
+      )}
+
+      {showTagManager && desktop && (
+        <TagManagerModal
+          tagGroups={facets?.tagGroups ?? []}
+          allTags={facets?.tags ?? []}
+          onManage={(req) => vault.manageTagGroups(req)}
+          onFilterTag={(tag) => vault.setQuery((q) => ({ ...q, tags: [tag] }))}
+          onNotify={(msg, level) => ctx.ui.pushToast(msg, level ?? 'info')}
+          onClose={() => setShowTagManager(false)}
+        />
+      )}
+
+      {showAiModal && desktop && (
+        <AssetAiModal
+          ctx={ctx}
+          ai={ai}
+          open={showAiModal}
+          onClose={() => setShowAiModal(false)}
+        />
+      )}
+
+      {showDuplicates && desktop && (
+        <DuplicateFinderModal
+          vaultId={vault.activeVaultId}
+          onFind={() => vault.findDuplicates()}
+          onMerge={async (keeperId, removeIds, trashRemoved) => {
+            await vault.mergeDuplicates({ keeperId, removeIds, trashRemoved });
+          }}
+          onNotify={(msg, level) => ctx.ui.pushToast(msg, level ?? 'info')}
+          onClose={() => setShowDuplicates(false)}
+        />
+      )}
+
+      {showBatchRename && desktop && selectedEntries.length > 0 && (
+        <BatchRenameModal
+          entries={selectedEntries}
+          onRename={async (req) => {
+            const res = await vault.batchRename(req);
+            const failed = res.filter((r) => r.error).length;
+            ctx.ui.pushToast(
+              `已完成 ${res.length - failed} 项重命名${failed ? `，失败 ${failed} 项` : ''}`,
+              failed ? 'warning' : 'success',
+            );
+          }}
+          onClose={() => setShowBatchRename(false)}
+        />
+      )}
+
+      {showCompare && selectedEntries.length >= 2 && (
+        <AssetCompareModal
+          ctx={ctx}
+          vaultId={vault.activeVaultId}
+          entries={selectedEntries}
+          isDesktop={desktop}
+          onClose={() => setShowCompare(false)}
+        />
+      )}
     </div>
   );
 
   return (
-    <div className="fl-bw-shell fl-archive" data-drop-archive="" aria-busy={busy}>
+    <div
+      className="fl-bw-shell fl-archive"
+      data-drop-archive=""
+      aria-busy={busy}
+      tabIndex={-1}
+      onKeyDown={handleWorkspaceKeyDown}
+    >
       <WorkspaceFrame
         layout="browser"
-        dialogs={desktop && active && (
-          <>
-            <ArchiveDrop ctx={ctx} vault={vault} busy={busy}
-              onEagleDrop={(mode, path, folderId) => { void eagle.begin(mode, { path, folderId }); }}
-              copyToFolder={(paths, dir) => ops.handleTransferPaths(paths, dir, 'copy')} />
-            {eagle.target && <EagleImportConfirm target={eagle.target} saving={eagle.pending === 'writing'}
-              error={eagle.error} cancel={eagle.cancel} confirm={() => void eagle.confirm()} />}
-          </>
-        )}
+        dialogs={
+          desktop &&
+          active && (
+            <>
+              <ArchiveDrop
+                ctx={ctx}
+                vault={vault}
+                busy={busy}
+                onEagleDrop={(mode, path, folderId) => {
+                  void eagle.begin(mode, { path, folderId });
+                }}
+                copyToFolder={(paths, dir) => ops.handleTransferPaths(paths, dir, 'copy')}
+              />
+              {eagle.target && (
+                <EagleImportConfirm
+                  target={eagle.target}
+                  saving={eagle.pending === 'writing'}
+                  error={eagle.error}
+                  cancel={eagle.cancel}
+                  confirm={() => void eagle.confirm()}
+                />
+              )}
+            </>
+          )
+        }
         toolbar={toolbar}
         toolbarEnd={
           <RailToggle
@@ -1237,6 +2226,16 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 ? `扫描中：已处理 ${vault.scanProgress.processed} 项…`
                 : `资产库 · ${facets?.vaultName ?? '未命名'} · ${effectiveLayout.length} 项`}
             </span>
+            {desktop && ai.status?.running && (
+              <button
+                type="button"
+                className="archive-ai-status-btn"
+                onClick={() => setShowAiModal(true)}
+              >
+                <SparklesIcon size={12} />
+                {`AI ${ai.status.paused ? '已暂停' : '索引中'} ${ai.status.processed}/${ai.status.total}`}
+              </button>
+            )}
             <span>
               {desktop ? `查询 ${vault.elapsedMs}ms · ` : ''}已选 {selectedIds.size} 项
             </span>

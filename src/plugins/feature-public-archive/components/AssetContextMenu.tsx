@@ -3,7 +3,7 @@ import { FileContextMenu, type FileContextMenuRequest } from '@core/file-tools/F
 import { useFileOperations } from '@core/file-tools/useFileOperations';
 import { useActiveWorkspaceKernel } from '@core/shell/WorkspaceScope';
 import { getPathBaseName } from '@core/shell/projectStore';
-import { EyeIcon, InfoIcon, TrashIcon } from '@shared/icons';
+import { Columns2Icon, EyeIcon, InfoIcon, PencilIcon, ScanSearchIcon, SparklesIcon, TrashIcon } from '@shared/icons';
 import type { PublicArchiveEntry } from '@shared/domain';
 import type { AssetLayoutItem } from '@shared/protocol';
 import { archiveItem } from '../logic/archiveBrowser';
@@ -26,6 +26,11 @@ type Props = {
   onInspect(): void;
   onPreview(id: string): void;
   onRemove(): void;
+  onFindSimilar?(entry: PublicArchiveEntry): void;
+  onAiIndex?(mode: 'light' | 'full', entryIds: string[]): void;
+  onFindSemanticSimilar?(entryId: string): void;
+  onBatchRename?(): void;
+  onCompare?(): void;
 };
 
 export function assetFileRequest(anchor: AssetMenuAnchor, desktop: boolean,
@@ -51,7 +56,7 @@ export function assetFileRequest(anchor: AssetMenuAnchor, desktop: boolean,
     items: reason ? [] : items, fileActionsUnavailable: reason };
 }
 
-export function AssetContextMenu({ anchor, desktop, layout, entries, onClose, onInspect, onPreview, onRemove }: Props) {
+export function AssetContextMenu({ anchor, desktop, layout, entries, onClose, onInspect, onPreview, onRemove, onFindSimilar, onAiIndex, onFindSemanticSimilar, onBatchRename, onCompare }: Props) {
   const kernel = useActiveWorkspaceKernel();
   const ops = useFileOperations();
   const request = useMemo(() => assetFileRequest(anchor, desktop, layout, entries),
@@ -75,6 +80,32 @@ export function AssetContextMenu({ anchor, desktop, layout, entries, onClose, on
         {single && <button type="button" role="menuitem" className="fl-cm-item"
           onClick={() => invoke(() => onPreview(single.id))}>
           <EyeIcon size={14} /> 资产预览
+        </button>}
+        {single && onFindSimilar && <button type="button" role="menuitem" className="fl-cm-item"
+          onClick={() => invoke(() => onFindSimilar(single))}>
+          <ScanSearchIcon size={14} /> 查找相似图
+        </button>}
+        {single && onFindSemanticSimilar && <button type="button" role="menuitem" className="fl-cm-item"
+          onClick={() => invoke(() => onFindSemanticSimilar(single.id))}>
+          <SparklesIcon size={14} /> 查找语义相似图
+        </button>}
+        {onAiIndex && anchor.ids.size > 0 && <>
+          <button type="button" role="menuitem" className="fl-cm-item"
+            onClick={() => invoke(() => onAiIndex('light', [...anchor.ids]))}>
+            <SparklesIcon size={14} /> AI 轻量识别打标
+          </button>
+          <button type="button" role="menuitem" className="fl-cm-item"
+            onClick={() => invoke(() => onAiIndex('full', [...anchor.ids]))}>
+            <SparklesIcon size={14} /> AI 深度精标
+          </button>
+        </>}
+        {onCompare && anchor.ids.size >= 2 && anchor.ids.size <= 4 && <button type="button" role="menuitem" className="fl-cm-item"
+          onClick={() => invoke(onCompare)}>
+          <Columns2Icon size={14} /> 对比查看
+        </button>}
+        {onBatchRename && <button type="button" role="menuitem" className="fl-cm-item"
+          onClick={() => invoke(onBatchRename)}>
+          <PencilIcon size={14} /> 批量重命名
         </button>}
         <button type="button" role="menuitem" className="fl-cm-item" onClick={() => invoke(onInspect)}>
           <InfoIcon size={14} /> {anchor.ids.size > 1 ? '批量整理资产' : '资产详情'}

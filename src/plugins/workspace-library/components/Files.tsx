@@ -9,8 +9,8 @@ import {
   type FileBrowserItem,
   type FileBrowserSortDir,
   type FileBrowserSortField,
-  type FileBrowserViewMode,
 } from '@core/file-browser';
+import { view, zoomSize } from '../settings';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { thumbnailPaths } from '../logic/archive';
 import { mediaCategoryOf } from '../logic/media-formats';
@@ -83,8 +83,8 @@ export function Files({
   const [group, setGroup] = useState<FileBrowserGroupBy>('folder');
   const [sortBy, setSortBy] = useState<FileBrowserSortField>('name');
   const [sortDir, setSortDir] = useState<FileBrowserSortDir>('asc');
-  const [viewMode, setViewMode] = useState<FileBrowserViewMode>('grid');
-  const [zoom, setZoom] = useState(150);
+  const [viewMode, setViewMode] = view.useValue();
+  const [zoom, setZoom] = zoomSize.useValue();
   const [batchTag, setBatchTag] = useState('');
   const [ctxMenu, setCtxMenu] = useState<{ entry: Entry; x: number; y: number } | null>(null);
 

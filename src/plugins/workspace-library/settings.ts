@@ -19,6 +19,7 @@ export const sidebar = toggle('filelane.library.left', '显示侧栏', true);
 export const info = toggle('filelane.library.right', '显示信息面板', true);
 export const librarySettings = {
   title: '项目库',
+  description: '项目列表和项目内的文件共用视图设置。缩略图大小适用于网格、瀑布流和等高排列。',
   order: 40,
   reset: () => [view, zoomSize, sidebar, info].forEach((field) => field.reset()),
   fields: [

@@ -6,6 +6,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ignore::{WalkBuilder, WalkState};
 
+/// Visibility for browser results that have metadata but no native directory record.
+#[cfg(windows)]
+pub(crate) fn hidden_for_browsing(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
+    meta.file_attributes() & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) != 0
+}
+
 /// Raw entry produced by the shared parallel directory walker.
 #[derive(Debug, Clone)]
 pub struct WalkedEntry {

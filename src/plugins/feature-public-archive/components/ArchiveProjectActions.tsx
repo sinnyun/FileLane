@@ -1,12 +1,14 @@
 import type { Context } from 'cordis';
 import { useState, useSyncExternalStore } from 'react';
 import { syncDisk } from '@core/file-tools/sync';
-import { CopyIcon, LinkIcon } from '@shared/icons';
+import { CopyIcon, LayoutGridIcon, LinkIcon } from '@shared/icons';
 import { getPathBaseName, loadProjects, normalizePathKey } from '@core/shell/projectStore';
 import { addBrowserFolderReference } from '@core/shell/folderReference';
+import { buildCanvasItemFromPublicArchive, findFreeCanvasPosition } from '@shared/publicArchiveNode';
 import type { FileBrowserItem } from '@core/file-browser';
 import type { PublicArchiveEntry } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
+import { computeMoodboardPositions } from '../logic/assetHelpers';
 
 export function ArchiveProjectActions({
   ctx,
@@ -53,6 +55,16 @@ export function ArchiveProjectActions({
         <LinkIcon size={13} />
         引用到画布
       </button>
+      {items.length >= 2 && root && !other && (
+        <button
+          className="fl-bw-btn"
+          onClick={() => run(() => sendMoodboardToCanvas(ctx, items))}
+          title="按瀑布网格排列并一次性添加到当前项目画布"
+        >
+          <LayoutGridIcon size={13} />
+          以情绪板发送到画布
+        </button>
+      )}
       {ctx.bridge.isTauri() && (
         <button
           className="fl-bw-btn fl-bw-btn-accent"
@@ -132,6 +144,18 @@ export async function applyArchiveItems(
         }
       }
       done++;
+      if (ctx.bridge.isTauri() && item.raw) {
+        const entryId = (item.raw as PublicArchiveEntry).id;
+        void ctx.bridge
+          .invoke(IPC_COMMANDS.ASSET_VAULT_BATCH_MUTATE, {
+            ids: [entryId],
+            addUsageProject: {
+              name: getPathBaseName(destination),
+              rootPath: destination,
+            },
+          })
+          .catch(() => {});
+      }
     }
   } finally {
     // A multi-item export produces one folder rescan, even if a later item fails.
@@ -139,4 +163,45 @@ export async function applyArchiveItems(
   }
   if (done && (items.length > 1 || other || !root || items[0]?.isDir))
     ctx.ui.pushToast(`已添加 ${done} 项到 ${destination}`, 'success');
+}
+
+export async function sendMoodboardToCanvas(ctx: Context, items: FileBrowserItem[]) {
+  const state = ctx.canvasState.getState();
+  if (!state.rootPath) {
+    ctx.ui.pushToast('请先打开一个项目画布', 'warning');
+    return;
+  }
+  const entries = items
+    .map((it) => it.raw as PublicArchiveEntry | undefined)
+    .filter((e): e is PublicArchiveEntry => Boolean(e));
+  if (entries.length === 0) return;
+
+  const origin = findFreeCanvasPosition(state.viewport, { width: 800, height: 600 }, state.items.values());
+  const slots = computeMoodboardPositions(origin, entries);
+  let maxZ = Array.from(state.items.values()).reduce((z, i) => Math.max(z, i.zIndex), 0);
+
+  const upserts = entries.map((entry, idx) => {
+    const slot = slots[idx]!;
+    return buildCanvasItemFromPublicArchive(entry, {
+      targetPath: entry.sourcePath,
+      mode: 'reference',
+      position: { x: slot.x, y: slot.y },
+      zIndex: ++maxZ,
+    });
+  });
+
+  ctx.canvasState.commitGraph({ upserts, layoutApplied: true });
+  ctx.canvasState.setSelection(upserts.map((u) => u.id), false);
+  if (ctx.bridge.isTauri()) {
+    void ctx.bridge
+      .invoke(IPC_COMMANDS.ASSET_VAULT_BATCH_MUTATE, {
+        ids: entries.map((e) => e.id),
+        addUsageProject: {
+          name: getPathBaseName(state.rootPath),
+          rootPath: state.rootPath,
+        },
+      })
+      .catch(() => {});
+  }
+  ctx.ui.pushToast(`已将 ${entries.length} 项以情绪板发送到画布`, 'success');
 }

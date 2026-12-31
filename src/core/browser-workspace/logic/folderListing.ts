@@ -1,7 +1,18 @@
 import type { IndexedEntrySummary } from '@shared/domain';
+import { IPC_COMMANDS } from '@shared/protocol';
+import type { BridgeService } from '../../services/bridge.service';
 import { defaultNormalizePath } from '../../file-browser';
 
 export type FolderListingEntry = IndexedEntrySummary & { folderDisplayPath?: string };
+
+// Project search exclusions must not suppress folders in the actual file browser.
+export function listBrowserChildren(
+  bridge: BridgeService, parentPath: string, includeHidden: boolean, offset = 0, limit = 500,
+) {
+  return bridge.invoke(IPC_COMMANDS.FS_LIST_CHILDREN, {
+    parentPath, offset, limit, includeHidden, readFromDisk: true,
+  });
+}
 
 export function summarizeListing(entries: readonly IndexedEntrySummary[]) {
   let folders = 0;

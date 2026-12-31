@@ -128,6 +128,20 @@ export const IPC_COMMANDS = {
   ASSET_VAULT_INDEX_EAGLE_LIBRARY: 'asset-vault:index-eagle-library',
   ASSET_VAULT_RELINK_EAGLE_LIBRARY: 'asset-vault:relink-eagle-library',
   ASSET_VAULT_DELETE_FILES: 'asset-vault:delete-files',
+  ASSET_VAULT_MANAGE_TAG_GROUPS: 'asset-vault:manage-tag-groups',
+  ASSET_VAULT_FIND_DUPLICATES: 'asset-vault:find-duplicates',
+  ASSET_VAULT_MERGE_DUPLICATES: 'asset-vault:merge-duplicates',
+  ASSET_VAULT_BATCH_RENAME: 'asset-vault:batch-rename',
+  ASSET_VAULT_IMPORT_CLIPBOARD_IMAGE: 'asset-vault:import-clipboard-image',
+  ASSET_VAULT_EMPTY_TRASH: 'asset-vault:empty-trash',
+  ASSET_VAULT_AI_GET_CONFIG: 'asset-vault:ai-get-config',
+  ASSET_VAULT_AI_SET_CONFIG: 'asset-vault:ai-set-config',
+  ASSET_VAULT_AI_PROBE_LMSTUDIO: 'asset-vault:ai-probe-lmstudio',
+  ASSET_VAULT_AI_START_INDEX: 'asset-vault:ai-start-index',
+  ASSET_VAULT_AI_CONTROL: 'asset-vault:ai-control',
+  ASSET_VAULT_AI_STATUS: 'asset-vault:ai-status',
+  ASSET_VAULT_AI_GET_ENTRY: 'asset-vault:ai-get-entry',
+  ASSET_VAULT_AI_ROLLBACK: 'asset-vault:ai-rollback',
   REVIEW_EXPORT_PDF: 'review:export-pdf',
   ORDER_INSPECT_FILE: 'order:inspect-file',
   ORDER_EXECUTE_PACK: 'order:execute-pack',
@@ -164,6 +178,7 @@ export const IPC_EVENTS = {
   ASSET_VAULT_SCAN_PROGRESS: 'asset-vault:scan-progress',
   ASSET_VAULT_ENTRIES_CHANGED: 'asset-vault:entries-changed',
   ASSET_VAULT_VAULT_SWITCHED: 'asset-vault:vault-switched',
+  ASSET_VAULT_AI_PROGRESS: 'asset-vault:ai-progress',
 } as const;
 
 export type IpcCommandName = (typeof IPC_COMMANDS)[keyof typeof IPC_COMMANDS];
@@ -299,7 +314,7 @@ export interface IpcCommandMap {
     response: { cancelled: boolean; taskId: string };
   };
   [IPC_COMMANDS.FS_WINDOWS_SEARCH]: {
-    request: { query: string; rootPath: string; limit?: number };
+    request: { query: string; rootPath: string; limit?: number; includeHidden?: boolean };
     response: {
       entries: IndexedEntrySummary[];
       hasMore: boolean;
@@ -322,6 +337,7 @@ export interface IpcCommandMap {
       offset?: number;
       limit?: number;
       includeHidden?: boolean;
+      readFromDisk?: boolean;
     };
     response: {
       parentPath: string;
@@ -660,6 +676,62 @@ export interface IpcCommandMap {
     request: { ids: string[]; permanent?: boolean };
     response: { deleted: number; failed: Array<{ id: string; error: string }> };
   };
+  [IPC_COMMANDS.ASSET_VAULT_MANAGE_TAG_GROUPS]: {
+    request: ManageTagGroupsRequest;
+    response: { tagGroups: import('./domain').TagGroup[]; affected: number };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_FIND_DUPLICATES]: {
+    request: EmptyRequest;
+    response: { groups: DuplicateGroup[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_MERGE_DUPLICATES]: {
+    request: MergeDuplicatesRequest;
+    response: { merged: number; removed: number };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_BATCH_RENAME]: {
+    request: BatchRenameRequest;
+    response: { items: BatchRenameResultItem[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_IMPORT_CLIPBOARD_IMAGE]: {
+    request: ImportClipboardImageRequest;
+    response: { entry: PublicArchiveEntry };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_EMPTY_TRASH]: {
+    request: EmptyRequest;
+    response: { removed: number };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_GET_CONFIG]: {
+    request: EmptyRequest | void;
+    response: AssetAiConfig;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_SET_CONFIG]: {
+    request: AssetAiConfig;
+    response: AssetAiConfig;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_PROBE_LMSTUDIO]: {
+    request: { endpoint?: string; apiKey?: string; autoStart?: boolean };
+    response: AssetAiProbeResponse;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_START_INDEX]: {
+    request: AssetAiStartIndexRequest;
+    response: AssetAiStatusSnapshot;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_CONTROL]: {
+    request: AssetAiControlRequest;
+    response: AssetAiStatusSnapshot;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_STATUS]: {
+    request: EmptyRequest | void;
+    response: AssetAiStatusSnapshot;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_GET_ENTRY]: {
+    request: { entryId: string };
+    response: { detail: AssetAiEntryDetail | null };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_ROLLBACK]: {
+    request: AssetAiRollbackRequest;
+    response: { removed: number };
+  };
   [IPC_COMMANDS.REVIEW_EXPORT_PDF]: {
     request: ReviewExportPdfRequest;
     response: ReviewExportPdfResponse;
@@ -734,6 +806,7 @@ export interface IpcEventMap {
   [IPC_EVENTS.ASSET_VAULT_SCAN_PROGRESS]: AssetVaultScanProgressPayload;
   [IPC_EVENTS.ASSET_VAULT_ENTRIES_CHANGED]: AssetVaultEntriesChangedPayload;
   [IPC_EVENTS.ASSET_VAULT_VAULT_SWITCHED]: AssetVaultSwitchedPayload;
+  [IPC_EVENTS.ASSET_VAULT_AI_PROGRESS]: AssetAiProgressPayload;
 }
 
 export interface IpcPushEnvelope {
@@ -1086,7 +1159,7 @@ export type AppInstallKind =
   | 'installerMsi'
   | 'manual';
 
-export type AppIntegrationKind = 'none' | 'zpaq' | 'winfsp' | 'tracedraw';
+export type AppIntegrationKind = 'none' | 'zpaq' | 'winfsp' | 'tracedraw' | 'lmstudio';
 
 export interface ManagedAppSpec {
   id: string;
@@ -1260,6 +1333,141 @@ export interface AssetVaultQuery {
   aspectFilter?: 'any' | 'landscape' | 'portrait' | 'square' | null;
   sortBy?: 'updatedAt' | 'createdAt' | 'title' | 'sizeBytes' | 'rating' | 'color' | null;
   sortDir?: 'asc' | 'desc' | null;
+  unclassified?: boolean | null;
+  untagged?: boolean | null;
+  trashed?: boolean | null;
+  includeSubfolders?: boolean | null;
+  mediaCategory?: string | null;
+  minWidthPx?: number | null;
+  maxWidthPx?: number | null;
+  minHeightPx?: number | null;
+  maxHeightPx?: number | null;
+  minSizeBytes?: number | null;
+  maxSizeBytes?: number | null;
+  dateField?: 'createdAt' | 'updatedAt' | null;
+  dateFrom?: string | null;
+  dateTo?: string | null;
+  sourceDomain?: string | null;
+  hasNote?: boolean | null;
+  similarToEntryId?: string | null;
+  similarMaxDistance?: number | null;
+  searchMode?: 'keyword' | 'hybrid' | 'semantic' | null;
+  aiStatus?: 'indexed' | 'unindexed' | 'l1_only' | 'l2_ready' | 'failed' | null;
+  semanticSimilarToEntryId?: string | null;
+}
+
+export interface AssetAiConfig {
+  endpoint: string;
+  apiKey: string;
+  lightVisionModel: string;
+  fullVisionModel: string;
+  embeddingModel: string;
+  concurrency: number;
+  autoStartLmStudio: boolean;
+  autoWriteTags: boolean;
+  autoWriteCategory: boolean;
+  autoWriteFolders: boolean;
+  allowNewTags: boolean;
+  minConfidence: number;
+  maxTagsPerEntry: number;
+  lightThumbSize: number;
+  fullThumbSize: number;
+}
+
+export type AssetAiIndexMode = 'light' | 'full' | 'both' | 'reembed';
+
+export interface AssetAiStartIndexRequest {
+  mode: AssetAiIndexMode;
+  entryIds?: string[];
+  force?: boolean;
+}
+
+export interface AssetAiControlRequest {
+  action: 'pause' | 'resume' | 'cancel';
+}
+
+export interface AssetAiRollbackRequest {
+  runId?: string;
+  source?: 'ai_l1' | 'ai_l2' | 'all';
+}
+
+export interface AssetAiProbeResponse {
+  lmstudioInstalled: boolean;
+  exePath?: string | null;
+  cliPath?: string | null;
+  serverReachable: boolean;
+  models: string[];
+  visionCandidates: string[];
+  embeddingCandidates: string[];
+  error?: string | null;
+}
+
+export interface AssetAiCounts {
+  totalEntries: number;
+  l1Ready: number;
+  l2Ready: number;
+  embeddingReady: number;
+  failed: number;
+  unindexed: number;
+}
+
+export interface AssetAiRunSummary {
+  runId: string;
+  source: string;
+  createdAt: string;
+  count: number;
+}
+
+export interface AssetAiStatusSnapshot {
+  running: boolean;
+  paused: boolean;
+  mode?: string | null;
+  runId?: string | null;
+  processed: number;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  currentEntryTitle?: string | null;
+  counts: AssetAiCounts;
+  recentRuns: AssetAiRunSummary[];
+}
+
+export interface AssetAiProvenanceItem {
+  kind: string;
+  value: string;
+  source: string;
+  confidence: number;
+  runId: string;
+}
+
+export interface AssetAiEntryDetail {
+  entryId: string;
+  l1Status?: string | null;
+  l2Status?: string | null;
+  l1Model?: string | null;
+  l2Model?: string | null;
+  caption?: string | null;
+  ocrText?: string | null;
+  structured: Record<string, unknown>;
+  hasEmbedding: boolean;
+  errorMsg?: string | null;
+  updatedAt?: string | null;
+  provenance: AssetAiProvenanceItem[];
+}
+
+export interface AssetAiProgressPayload {
+  vaultId: string;
+  runId: string;
+  mode: string;
+  phase: 'running' | 'paused' | 'done' | 'cancelled' | 'error';
+  processed: number;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  currentEntryTitle?: string | null;
+  message?: string | null;
 }
 
 export interface AssetFacetCount {
@@ -1284,6 +1492,11 @@ export interface AssetVaultFacets {
   kinds: AssetFacetCount[];
   statuses: AssetFacetCount[];
   storageModes: AssetFacetCount[];
+  unclassifiedCount: number;
+  untaggedCount: number;
+  trashedCount: number;
+  tagGroups: import('./domain').TagGroup[];
+  sourceDomains: AssetFacetCount[];
 }
 
 export interface AssetBatchMutation {
@@ -1298,15 +1511,23 @@ export interface AssetBatchMutation {
   note?: string;
   sourceUrl?: string;
   collection?: string;
+  title?: string;
+  trash?: boolean;
+  restore?: boolean;
+  annotations?: import('./domain').AssetAnnotation[];
+  addUsageProject?: { name: string; rootPath: string };
   removeFromVault?: boolean;
 }
 
 export interface ManageFoldersRequest {
-  action: 'create' | 'rename' | 'move' | 'delete';
+  action: 'create' | 'rename' | 'move' | 'update' | 'delete';
   id?: string;
   name?: string;
   parentId?: string | null;
   order?: number;
+  color?: string | null;
+  icon?: string | null;
+  autoTags?: string[];
 }
 
 export interface ManageSmartFoldersRequest {
@@ -1336,4 +1557,62 @@ export interface AssetVaultSwitchedPayload {
   vaultId: string;
   vaultName: string;
   vaultDir: string;
+}
+
+export interface ManageTagGroupsRequest {
+  action:
+    | 'create'
+    | 'update'
+    | 'delete'
+    | 'assign'
+    | 'unassign'
+    | 'merge_tags'
+    | 'prune_unused'
+    | 'rename_tag'
+    | 'delete_tag'
+    | 'set_group';
+  id?: string;
+  name?: string;
+  color?: string | null;
+  order?: number;
+  tags?: string[];
+  targetTag?: string;
+}
+
+export interface DuplicateGroup {
+  key: string;
+  sizeBytes: number;
+  fastHash: string;
+  entries: import('./domain').PublicArchiveEntry[];
+}
+
+export interface MergeDuplicatesRequest {
+  keeperId: string;
+  removeIds: string[];
+  trashRemoved?: boolean;
+}
+
+export interface BatchRenameRequest {
+  ids: string[];
+  template: string;
+  startIndex?: number;
+  padWidth?: number;
+  renameManagedFiles?: boolean;
+}
+
+export interface BatchRenameResultItem {
+  id: string;
+  oldTitle: string;
+  newTitle: string;
+  newPath?: string | null;
+  error?: string | null;
+}
+
+export interface ImportClipboardImageRequest {
+  dataBase64: string;
+  mimeType?: string;
+  title?: string;
+  group?: string;
+  tags?: string[];
+  folderIds?: string[];
 }

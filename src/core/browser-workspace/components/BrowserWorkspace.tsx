@@ -46,6 +46,7 @@ import {
   renameFavoriteGroup,
   reorderTabInPane,
   saveBrowserWorkspaceState,
+  subscribeBrowserVisibility,
   swapPanes,
   switchTabInPane,
   syncOppositePane,
@@ -194,6 +195,13 @@ function BrowserWorkspaceView({
   const [barProject] = toolbar.project.useValue();
   const [createKey] = shortcuts.create.useValue();
   const { layoutMode, showHidden, sidebarOpen, previewOpen } = ws;
+  const changeLayout = useCallback((mode: BrowserLayoutMode) => {
+    setWs((prev) => ({
+      ...prev,
+      layoutMode: mode,
+      activePane: mode === 'single' ? 'left' : prev.activePane,
+    }));
+  }, []);
   useEffect(
     () =>
       focused
@@ -216,12 +224,10 @@ function BrowserWorkspaceView({
                 label: '浏览布局',
                 value: layoutMode,
                 options: layoutButtons.map(({ mode, label }) => ({ id: mode, label })),
-                change: (value) =>
-                  setWs((prev) => ({
-                    ...prev,
-                    layoutMode:
-                      layoutButtons.find((b) => b.mode === value)?.mode ?? prev.layoutMode,
-                  })),
+                change: (value) => {
+                  const button = layoutButtons.find((b) => b.mode === value);
+                  if (button) changeLayout(button.mode);
+                },
               },
               {
                 type: 'toggle',
@@ -243,8 +249,16 @@ function BrowserWorkspaceView({
               },
             ],
           }),
-    [kernel, focused, layoutButtons, layoutMode, showHidden, sidebarOpen, previewOpen],
+    [kernel, focused, layoutButtons, changeLayout, layoutMode, showHidden, sidebarOpen, previewOpen],
   );
+
+  // The embedded browser shares visibility, but never saves its own navigation.
+  useEffect(() => {
+    if (!focused) return;
+    return subscribeBrowserVisibility((next) => {
+      setWs(prev => prev.showHidden === next ? prev : { ...prev, showHidden: next });
+    });
+  }, [focused]);
 
   // Persist workspace state to localStorage
   useEffect(() => {
@@ -752,13 +766,7 @@ function BrowserWorkspaceView({
                         key={b.mode}
                         type="button"
                         aria-pressed={ws.layoutMode === b.mode}
-                        onClick={() =>
-                          setWs((prev) => ({
-                            ...prev,
-                            layoutMode: b.mode,
-                            ...(b.mode === 'single' ? { activePane: 'left' as const } : {}),
-                          }))
-                        }
+                        onClick={() => changeLayout(b.mode)}
                       >
                         {b.mode === 'single' ? <SquareIcon size={14} aria-hidden="true" />
                           : b.mode === 'dual' ? <Columns2Icon size={14} aria-hidden="true" />
@@ -770,43 +778,40 @@ function BrowserWorkspaceView({
                 </>
               )}
 
+              <span className="fl-bw-sep" />
               {barCreate && (
-                <>
-                  <span className="fl-bw-sep" />
-
-                  <button
-                    type="button"
-                    className="fl-bw-btn"
-                    disabled={!activePath}
-                    onClick={() => createFolder(activePath)}
-                    title={createKey === 'off' ? '新建文件夹' : '新建文件夹 (' + createKey + ')'}
-                  >
-                    <FolderPlusIcon size={13} />
-                    新建文件夹
-                  </button>
-                  <button
-                    type="button"
-                    className="fl-bw-btn"
-                    disabled={!activePath}
-                    onClick={() => createFile(activePath)}
-                    title="在当前目录新建文件"
-                  >
-                    <FileTextIcon size={13} />
-                    新建文件
-                  </button>
-                  <button
-                    type="button"
-                    className="fl-bw-btn"
-                    disabled={!canUndo}
-                    aria-label="撤销磁盘操作"
-                    onClick={() => void handleUndo()}
-                    title={canUndo ? `撤销：${undoLabel} (Ctrl+Z)` : '无可撤销的磁盘操作 (Ctrl+Z)'}
-                  >
-                    <UndoIcon size={13} />
-                    撤销
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="fl-bw-btn"
+                  disabled={!activePath}
+                  onClick={() => createFolder(activePath)}
+                  title={createKey === 'off' ? '新建文件夹' : '新建文件夹 (' + createKey + ')'}
+                >
+                  <FolderPlusIcon size={13} />
+                  新建文件夹
+                </button>
               )}
+              <button
+                type="button"
+                className="fl-bw-btn"
+                disabled={!activePath}
+                onClick={() => createFile(activePath)}
+                title="在当前目录新建文件"
+              >
+                <FileTextIcon size={13} />
+                新建文件
+              </button>
+              <button
+                type="button"
+                className="fl-bw-btn"
+                disabled={!canUndo}
+                aria-label="撤销磁盘操作"
+                onClick={() => void handleUndo()}
+                title={canUndo ? `撤销：${undoLabel} (Ctrl+Z)` : '无可撤销的磁盘操作 (Ctrl+Z)'}
+              >
+                <UndoIcon size={13} />
+                撤销
+              </button>
               {isDual && barDual ? (
                 <CommandMenu label={<><Columns2Icon size={14} aria-hidden="true" /> 双栏操作</>}>
                   <button
@@ -1020,6 +1025,7 @@ function BrowserWorkspaceView({
             label: '调整导航栏宽度',
             content: (
               <BrowserSidebar
+                showHidden={showHidden}
                 collapsedSections={ws.collapsedSections}
                 onSectionsChange={(collapsedSections) => setWs((prev) => ({ ...prev, collapsedSections }))}
                 bridge={kernel.bridge}

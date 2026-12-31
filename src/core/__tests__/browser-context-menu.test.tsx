@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FrontendKernel } from '@core/kernel';
+import { menu } from '@core/services/filePreferences';
 import { BrowserContextMenu, type BrowserContextMenuRequest } from '@core/browser-workspace/components/BrowserContextMenu';
 import { BrowserPane } from '@core/browser-workspace/components/BrowserPane';
 import { BrowserSidebar } from '@core/browser-workspace/components/BrowserSidebar';
@@ -556,7 +557,13 @@ describe('BrowserContextMenu (app panel + seamless native shell menu)', () => {
     );
 
     const emptyLabel = await screen.findByText('此文件夹为空');
-    fireEvent.contextMenu(emptyLabel, { clientX: 100, clientY: 100 });
+    menu.reveal.change(false);
+    try {
+      fireEvent.contextMenu(emptyLabel, { clientX: 100, clientY: 100 });
+      expect(screen.queryByRole('menuitem', { name: '在资源管理器中打开' })).toBeNull();
+    } finally {
+      menu.reveal.reset();
+    }
     expect(screen.getByTestId('browser-context-menu')).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /新建文件夹/ })).toBeInTheDocument();
 

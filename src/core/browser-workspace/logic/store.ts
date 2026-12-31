@@ -141,7 +141,7 @@ export function loadBrowserWorkspaceState(): BrowserWorkspaceState {
         typeof parsed.splitRatio === 'number' && parsed.splitRatio >= 0.2 && parsed.splitRatio <= 0.8
           ? parsed.splitRatio
           : 0.5,
-      activePane: parsed.activePane === 'right' ? 'right' : 'left',
+      activePane: parsed.layoutMode !== 'single' && parsed.activePane === 'right' ? 'right' : 'left',
       panes: {
         left: hydratePane(parsed.panes?.left, fallback.panes.left),
         right: hydratePane(parsed.panes?.right, fallback.panes.right),
@@ -163,7 +163,15 @@ export function loadBrowserWorkspaceState(): BrowserWorkspaceState {
   }
 }
 
+const visibilityListeners = new Set<(showHidden: boolean) => void>();
+
+export function subscribeBrowserVisibility(listener: (showHidden: boolean) => void) {
+  visibilityListeners.add(listener);
+  return () => { visibilityListeners.delete(listener); };
+}
+
 export function saveBrowserWorkspaceState(state: BrowserWorkspaceState): void {
+  visibilityListeners.forEach(listener => listener(state.showHidden));
   if (typeof localStorage === 'undefined') {
     return;
   }

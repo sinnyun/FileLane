@@ -40,6 +40,7 @@ const ZPAQ_DIRECT_URL: &str =
     "https://github.com/fcorbelli/zpaqfranz/releases/latest/download/zpaqfranz-full.exe";
 const CONFIG_KEY_CUSTOM_ZPAQ: &str = "customZpaqPath";
 const CONFIG_KEY_CUSTOM_TRACEDRAW: &str = "customTracedrawPath";
+const CONFIG_KEY_CUSTOM_LMSTUDIO: &str = "customLmStudioPath";
 const CONFIG_KEY_APP_OVERRIDES: &str = "appOverrides";
 const CONFIG_KEY_CUSTOM_APPS: &str = "customApps";
 
@@ -100,6 +101,7 @@ pub enum AppIntegrationKind {
     Zpaq,
     WinFsp,
     TraceDraw,
+    LmStudio,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -314,6 +316,27 @@ pub fn builtin_catalog() -> Vec<ManagedAppSpec> {
             launch_args: Vec::new(),
             notes: Some("与 CDR / TraceDraw Bridge 共用托管副本及 customTracedrawPath 设置。".into()),
         },
+        ManagedAppSpec {
+            id: "lmstudio".into(),
+            name: "LM Studio".into(),
+            category: AppCategory::Builtin,
+            description: "本地视觉大模型与向量模型运行时，为资产库提供 AI 识别、内容索引、自动标签与语义搜图。".into(),
+            homepage_url: "https://lmstudio.ai/".into(),
+            builtin: true,
+            integration_kind: AppIntegrationKind::LmStudio,
+            source: AppDownloadSource::ManualPage {
+                download_page_url: "https://lmstudio.ai/download".into(),
+            },
+            install_kind: AppInstallKind::InstallerExe,
+            executable_name: Some("LM Studio.exe".into()),
+            system_paths: vec![
+                r"%LOCALAPPDATA%\Programs\LM Studio\LM Studio.exe".into(),
+                r"%LOCALAPPDATA%\LM-Studio\LM Studio.exe".into(),
+                r"%ProgramFiles%\LM Studio\LM Studio.exe".into(),
+            ],
+            launch_args: Vec::new(),
+            notes: Some("支持通过 lms CLI 自动启动本地 OpenAI 兼容服务（默认 http://127.0.0.1:1234/v1）。".into()),
+        },
         // --- System monitoring, cleaning & toolbox ---
         gh_spec(
             "argus",
@@ -517,6 +540,71 @@ pub(crate) fn portable_tracedraw() -> Option<PathBuf> {
     github_package::portable_entry(&spec, overrides.get(&spec.id))
 }
 
+/// Resolve the configured or installed LM Studio executable using the shared
+/// `managed_apps` lookup order (override/custom path -> managed dir -> system paths).
+pub fn resolve_lmstudio_executable() -> Option<PathBuf> {
+    let config = managed_tools::read_tools_config();
+    let spec = builtin_catalog().into_iter().find(|app| app.id == "lmstudio")?;
+    let overrides = read_overrides_from(&config);
+    let ov = overrides.get(&spec.id);
+    let custom = config
+        .get(CONFIG_KEY_CUSTOM_LMSTUDIO)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| ov.and_then(|o| o.custom_path.as_deref()).map(str::trim).filter(|s| !s.is_empty()));
+    if let Some(p) = custom.map(PathBuf::from).filter(|p| is_valid_binary(p)) {
+        return Some(p);
+    }
+    if let Some(p) = github_package::portable_entry(&spec, ov) {
+        return Some(p);
+    }
+    if let Ok(dir) = managed_dir_for(&spec)
+        && let Some(p) = find_best_exe_in_dir(&dir, spec.executable_name.as_deref(), 0)
+    {
+        return Some(p);
+    }
+    find_system_exe(&spec)
+}
+
+/// Locate the `lms` CLI binary shipped with LM Studio.
+pub fn resolve_lmstudio_cli() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    let cli_name = if cfg!(windows) { "lms.exe" } else { "lms" };
+    if let Some(home) = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+    {
+        candidates.push(home.join(".lmstudio").join("bin").join(cli_name));
+        candidates.push(home.join(".cache").join("lm-studio").join("bin").join(cli_name));
+    }
+    if let Some(exe) = resolve_lmstudio_executable()
+        && let Some(parent) = exe.parent()
+    {
+        candidates.push(parent.join(cli_name));
+        candidates.push(parent.join("resources").join("app").join(".webpack").join(cli_name));
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            candidates.push(dir.join(cli_name));
+        }
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Summary of LM Studio installation status for the asset vault AI panel.
+pub fn lmstudio_status_summary() -> Value {
+    let exe = resolve_lmstudio_executable();
+    let cli = resolve_lmstudio_cli();
+    let installed = exe.is_some() || cli.is_some();
+    json!({
+        "installed": installed,
+        "exePath": exe.map(|p| p.to_string_lossy().to_string()),
+        "cliPath": cli.map(|p| p.to_string_lossy().to_string()),
+        "downloadUrl": "https://lmstudio.ai/download",
+    })
+}
+
 fn read_custom_apps_from(config: &Map<String, Value>) -> Vec<ManagedAppSpec> {
     config
         .get(CONFIG_KEY_CUSTOM_APPS)
@@ -634,6 +722,7 @@ fn managed_dir_for(spec: &ManagedAppSpec) -> Result<PathBuf, String> {
         AppIntegrationKind::Zpaq => managed_tools::managed_tools_dir(),
         AppIntegrationKind::TraceDraw => Ok(managed_tools::managed_tools_dir()?.join("tracedraw")),
         AppIntegrationKind::WinFsp => Ok(managed_tools::managed_tools_dir()?.join("winfsp")),
+        AppIntegrationKind::LmStudio => Ok(managed_tools::managed_tools_dir()?.join("lmstudio")),
         AppIntegrationKind::None => Ok(managed_tools::read_apps_storage_dir()?.join(&spec.id)),
     }
 }
@@ -969,6 +1058,43 @@ fn detect_app_status(
                     .or_else(||github_package::portable_entry(spec,ov).map(|p|(p,"managed")))
                     .or_else(|| {
                         is_valid_binary(&managed_exe).then_some((managed_exe, "managed"))
+                    })
+                    .or_else(|| find_system_exe(spec).or_else(|| installed::resolve(apps, spec)).map(|p| (p, "system")));
+                match resolved {
+                    Some((p, src)) => (
+                        true,
+                        src.to_string(),
+                        Some(p.to_string_lossy().to_string()),
+                        custom,
+                        ov.and_then(|o| o.installed_version.clone()),
+                        true,
+                        None,
+                        true,
+                    ),
+                    None => (false, "none".to_string(), None, custom, None, false, None, false),
+                }
+            }
+            AppIntegrationKind::LmStudio => {
+                let custom = config
+                    .get(CONFIG_KEY_CUSTOM_LMSTUDIO)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .or_else(|| ov.and_then(|o| o.custom_path.clone()).filter(|s| !s.trim().is_empty()));
+                let resolved = custom
+                    .as_deref()
+                    .map(PathBuf::from)
+                    .filter(|p| is_valid_binary(p))
+                    .map(|p| (p, "custom"))
+                    .or_else(|| github_package::portable_entry(spec, ov).map(|p| (p, "managed")))
+                    .or_else(|| {
+                        find_best_exe_in_dir(
+                            Path::new(&managed_dir),
+                            spec.executable_name.as_deref(),
+                            0,
+                        )
+                        .map(|p| (p, "managed"))
                     })
                     .or_else(|| find_system_exe(spec).or_else(|| installed::resolve(apps, spec)).map(|p| (p, "system")));
                 match resolved {
@@ -2099,6 +2225,14 @@ pub async fn handle_apps_manage(
                     })
                     .map_err(|e| e.to_string())?;
                 }
+                AppIntegrationKind::LmStudio => {
+                    let p_clone = p_str.clone();
+                    managed_tools::update_tools_config(|map| {
+                        map.insert(CONFIG_KEY_CUSTOM_LMSTUDIO.into(), Value::String(p_clone));
+                    })
+                    .map_err(|e| e.to_string())?;
+                    update_override(&spec.id, |ov| ov.custom_path = Some(p_str))?;
+                }
                 _ => {
                     update_override(&spec.id, |ov| ov.custom_path = Some(p_str))?;
                 }
@@ -2145,6 +2279,19 @@ pub async fn handle_apps_manage(
                     })
                     .map_err(|e| e.to_string())?;
                 }
+                AppIntegrationKind::LmStudio => {
+                    let val_clone = val.clone();
+                    managed_tools::update_tools_config(|map| match val_clone {
+                        Some(v) => {
+                            map.insert(CONFIG_KEY_CUSTOM_LMSTUDIO.into(), Value::String(v));
+                        }
+                        None => {
+                            map.remove(CONFIG_KEY_CUSTOM_LMSTUDIO);
+                        }
+                    })
+                    .map_err(|e| e.to_string())?;
+                    update_override(&spec.id, |ov| ov.custom_path = val)?;
+                }
                 _ => {
                     update_override(&spec.id, |ov| ov.custom_path = val)?;
                 }
@@ -2173,6 +2320,13 @@ pub async fn handle_apps_manage(
                         map.remove(CONFIG_KEY_CUSTOM_TRACEDRAW);
                     })
                     .map_err(|e| e.to_string())?;
+                }
+                AppIntegrationKind::LmStudio => {
+                    managed_tools::update_tools_config(|map| {
+                        map.remove(CONFIG_KEY_CUSTOM_LMSTUDIO);
+                    })
+                    .map_err(|e| e.to_string())?;
+                    update_override(&spec.id, |ov| ov.custom_path = None)?;
                 }
                 _ => {
                     update_override(&spec.id, |ov| ov.custom_path = None)?;
@@ -2223,7 +2377,7 @@ pub async fn handle_apps_manage(
                 AppIntegrationKind::WinFsp => {
                     return Err("WinFsp 为系统驱动，请在 Windows「已安装的应用」中卸载".into());
                 }
-                AppIntegrationKind::None => {
+                AppIntegrationKind::LmStudio | AppIntegrationKind::None => {
                     let dir = managed_dir_for(&spec)?;
                     if dir.exists() {
                         fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -2363,7 +2517,8 @@ mod tests {
     #[test]
     fn catalog_contains_all_expected_apps_and_repos() {
         let catalog = builtin_catalog();
-        assert_eq!(catalog.len(), 16);
+        assert_eq!(catalog.len(), 17);
+        assert!(catalog.iter().any(|app| app.id == "lmstudio"));
         let expected = [
             ("zpaqfranz", "fcorbelli/zpaqfranz"),
             ("winfsp", "winfsp/winfsp"),
@@ -2516,5 +2671,15 @@ mod tests {
             AppCategory::Productivity
         );
         assert_eq!(infer_category(&[], "Something else"), AppCategory::Custom);
+    }
+
+    #[test]
+    fn builtin_catalog_includes_lmstudio() {
+        let lm = builtin_catalog()
+            .into_iter()
+            .find(|app| app.id == "lmstudio")
+            .expect("lmstudio must be in builtin catalog");
+        assert_eq!(lm.integration_kind, AppIntegrationKind::LmStudio);
+        assert_eq!(lm.category, AppCategory::Builtin);
     }
 }

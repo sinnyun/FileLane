@@ -141,6 +141,10 @@ pub(super) fn record(
             }),
             ..Default::default()
         }),
+        trashed_at: None,
+        phash: None,
+        annotations: None,
+        usage_projects: None,
         extensions: Some(serde_json::Map::from_iter([(
             "eagle".into(),
             json!({"id":eid,"relativePath":item.rel.as_ref().map(|r|r.to_string_lossy().replace('\\',"/")),"metadata":raw,"sidecarConflicts":item.sidecar_conflicts}),

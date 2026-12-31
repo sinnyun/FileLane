@@ -630,7 +630,7 @@ pub fn list_direct_children_from_disk(
     #[cfg(windows)]
     rf_win::listing::list_dir(dir, 512, &|| false, &mut |batch| {
         for entry in batch {
-            if include_hidden || !is_ignored_entry_name(&entry.name) {
+            if include_hidden || (!entry.is_hidden() && !entry.is_system() && !is_ignored_entry_name(&entry.name)) {
                 direct.push(RawScannedEntry {
                     path: dir.join(entry.name.as_ref()),
                     is_dir: entry.is_dir(),
@@ -643,7 +643,9 @@ pub fn list_direct_children_from_disk(
 
     #[cfg(not(windows))]
     for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
-        if !include_hidden && is_ignored_entry_name(&entry.file_name().to_string_lossy()) {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !include_hidden && (name.starts_with('.') || is_ignored_entry_name(&name)) {
             continue;
         }
         let Ok(meta) = entry.metadata() else { continue };
@@ -705,6 +707,31 @@ pub fn classify_entry(path: &Path, is_dir: bool) -> (CanvasItemKind, Option<Stri
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn disk_listing_filters_hidden_entries_before_counting_and_paging() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        std::fs::write(dir.path().join("visible.txt"), b"").unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
+            std::fs::OpenOptions::new().write(true).create_new(true).attributes(FILE_ATTRIBUTE_HIDDEN)
+                .open(dir.path().join("hidden.txt")).unwrap();
+            let meta = std::fs::symlink_metadata(dir.path().join("hidden.txt")).unwrap();
+            assert!(crate::core::fs_walk::hidden_for_browsing(&meta));
+        }
+        #[cfg(not(windows))]
+        std::fs::write(dir.path().join(".hidden"), b"").unwrap();
+
+        let (page, total, dirs, files, _) = list_direct_children_from_disk(root, 0, 1, false).unwrap();
+        assert_eq!((total, dirs, files), (1, 0, 1));
+        assert_eq!(page[0].name, "visible.txt");
+        let (page, total, dirs, files, _) = list_direct_children_from_disk(root, 1, 2, true).unwrap();
+        assert_eq!((total, dirs, files, page.len()), (3, 1, 2, 2));
+    }
 
     #[test]
     fn inverted_parent_index_stays_consistent_after_remove_and_scales_to_20k_entries() {

@@ -18,21 +18,30 @@ export interface WorkspaceEngineDef {
 export type WorkspaceChangeListener = () => void;
 
 export const FALLBACK_WORKSPACE_ID = 'fallback';
+const ENGINE_KEY = 'filelane.project.engine';
 
 export class WorkspaceService extends Service {
   private readonly engines: Map<string, WorkspaceEngineDef> = new Map();
   private readonly listeners: Set<WorkspaceChangeListener> = new Set();
   private activeId: string = FALLBACK_WORKSPACE_ID;
+  private preferredId: string | null = null;
 
   constructor(ctx: Context) {
     super(ctx, 'workspace', true);
+    try {
+      this.preferredId = localStorage.getItem(ENGINE_KEY);
+    } catch {
+      // Storage may be unavailable in this host.
+    }
   }
 
   registerWorkspace(id: string, def: WorkspaceEngineDef): () => void {
     this.engines.set(id, { ...def, id });
     if (
       !def.standalone &&
-      this.activeId === FALLBACK_WORKSPACE_ID &&
+      this.activeId !== id &&
+      (this.preferredId === id ||
+        (this.activeId === FALLBACK_WORKSPACE_ID && this.preferredId !== FALLBACK_WORKSPACE_ID)) &&
       id !== FALLBACK_WORKSPACE_ID
     ) {
       this.activeId = id;
@@ -58,6 +67,15 @@ export class WorkspaceService extends Service {
   switchTo(id: string): void {
     if (this.engines.get(id)?.standalone) return;
     const targetId = this.engines.has(id) ? id : FALLBACK_WORKSPACE_ID;
+    // Automatic fallback during plugin teardown must never overwrite the user's choice.
+    if (id === targetId) {
+      this.preferredId = id;
+      try {
+        localStorage.setItem(ENGINE_KEY, id);
+      } catch {
+        // Keep the selection for this session.
+      }
+    }
     if (this.activeId === targetId) {
       return;
     }

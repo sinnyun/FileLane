@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { IndexedEntrySummary } from '@shared/domain';
@@ -32,6 +32,24 @@ async function boot(){
   });
   return k;
 }
+
+it('updates a mounted focused folder when visibility changes without saving the focused path', async () => {
+  const k = await boot();
+  const normal = createInitialWorkspaceState('D:/normal');
+  saveBrowserWorkspaceState(normal);
+  const list = vi.spyOn(k.bridge, 'invoke');
+  render(<FocusedFolderBrowserProvider kernel={k}>
+    <FocusedFolderBrowser initialPath="D:/focus" />
+  </FocusedFolderBrowserProvider>);
+  const request = (includeHidden: boolean) => expect(list).toHaveBeenCalledWith(
+    IPC_COMMANDS.FS_LIST_CHILDREN,
+    expect.objectContaining({ parentPath: 'D:/focus', includeHidden, readFromDisk: true }),
+  );
+  await waitFor(() => request(false));
+  act(() => saveBrowserWorkspaceState({ ...normal, showHidden: true }));
+  await waitFor(() => request(true));
+  expect(getActiveTab(loadBrowserWorkspaceState().panes.left).path).toBe('D:/normal');
+});
 
 it('reuses the full central browser and shared file operations, but keeps its tabs/selection/settings transient',async()=>{
   const k=await boot();

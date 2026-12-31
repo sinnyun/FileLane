@@ -1,2 +1,6 @@
 https://github.com/ssnangua/ColorTxt
 https://github.com/DEEIX-AI/Winc
+
+新功能：
+tracedraw 联动 自动缩放到画布 但是原有尺寸记录。
+自动排版桌卡 可替换名字 +模板导出。

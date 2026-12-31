@@ -474,6 +474,14 @@ fn meta_mtime_ms(meta: &std::fs::Metadata) -> u64 {
 
 fn build_entry_change(path: &Path, meta: &std::fs::Metadata) -> FsChangeEvent {
     let normalized = normalize_path(path);
+    // A summary has no visibility flags. Ask each browser to reconcile with its own filter.
+    #[cfg(windows)]
+    let hidden = crate::core::fs_walk::hidden_for_browsing(meta);
+    #[cfg(not(windows))]
+    let hidden = path.file_name().is_some_and(|name| name.to_string_lossy().starts_with('.'));
+    if hidden {
+        return FsChangeEvent { kind: FsChangeKind::Modified, path: normalized, entry: None };
+    }
     let is_dir = meta.is_dir();
     let mtime_ms = meta_mtime_ms(meta);
     let name = path

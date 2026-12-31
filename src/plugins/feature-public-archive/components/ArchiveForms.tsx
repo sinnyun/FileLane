@@ -30,6 +30,7 @@ export function EntryForm({
   const [category, setCategory] = useState(draft.category);
   const [tagText, setTagText] = useState(draft.tags.join('，'));
   const [note, setNote] = useState(draft.note ?? '');
+  const [sourceUrl, setSourceUrl] = useState(draft.sourceUrl ?? '');
   const [colors, setColors] = useState(draft.paletteColors?.join(', ') ?? '');
   const isPalette = draft.kind === 'palette';
   const selectedTags = tagText
@@ -48,6 +49,7 @@ export function EntryForm({
         category,
         tags: selectedTags,
         note: note.trim() || undefined,
+        sourceUrl: sourceUrl.trim() || undefined,
         ...(isPalette ? { paletteColors } : {}),
       },
       editor,
@@ -118,6 +120,15 @@ export function EntryForm({
           ))}
         </div>
       )}
+      <label>
+        来源链接
+        <input
+          type="url"
+          placeholder="https://..."
+          value={sourceUrl}
+          onChange={(event) => setSourceUrl(event.target.value)}
+        />
+      </label>
       <label>
         备注
         <input value={note} onChange={(event) => setNote(event.target.value)} />

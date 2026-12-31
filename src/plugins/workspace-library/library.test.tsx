@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { info, librarySettings, view, zoomSize } from './settings';
 import { afterEach, expect, it, vi } from 'vitest';
 import { get, set } from 'idb-keyval';
 import { FrontendKernel } from '@core/kernel';
@@ -22,6 +23,7 @@ function createDesktopKernel() {
 }
 afterEach(() => {
   cleanup();
+  librarySettings.reset();
   localStorage.clear();
   vi.clearAllMocks();
 });
@@ -29,6 +31,31 @@ const file = { relPath: '资料/样本.txt', size: 100, mtimeMs: 10 };
 const project = merge('D:\\库\\项目甲', {
   files: [file],
   meta: { tags: ['设计'], summary: '人工内容', projectType: '品牌' },
+});
+it('uses live library view and size inside a project and keeps a hidden inspector closed on selection', async () => {
+  const kernel = createDesktopKernel();
+  vi.mocked(get).mockResolvedValue({ libs: [{ path: 'D:/Library', name: 'Library', projects: [project] }] });
+  try {
+    const ui = render(<LibraryWorkspace ctx={kernel.ctx} />);
+    fireEvent.click(await screen.findByText('项目甲'));
+    await screen.findByText('样本.txt');
+    act(() => {
+      info.change(false);
+      view.change('masonry');
+      zoomSize.change(277);
+    });
+    const grid = ui.container.querySelector<HTMLElement>('.fl-fb-grid[data-view="masonry"]');
+    expect(grid?.style.getPropertyValue('--tile')).toBe('277px');
+    fireEvent.click(screen.getByText('样本.txt'));
+    expect(info.value).toBe(false);
+    expect(screen.getByLabelText('展开项目信息')).toBeInTheDocument();
+    act(() => librarySettings.reset());
+    expect(ui.container.querySelector('.fl-fb-grid[data-view="grid"]')).toBeInTheDocument();
+    expect(screen.getByLabelText('收起项目信息')).toBeInTheDocument();
+  } finally {
+    cleanup();
+    await kernel.dispose();
+  }
 });
 it('drags a mixed local and archive selection without collapsing it to the inspector entry', () => {
   const kernel = createDesktopKernel();
@@ -56,7 +83,8 @@ it('drags a mixed local and archive selection without collapsing it to the inspe
     expect(selectionForArchive.current!).toThrow('提取为本地文件');
     expect(screen.getByTestId('fb-statusbar')).toHaveTextContent('已选 2 项');
     fireEvent.pointerDown(first, { button: 0, pointerId: 3, clientX: 50, clientY: 60 });
-    fireEvent.pointerMove(window, { buttons: 1, pointerId: 3, clientX: 80, clientY: 60 });
+    // Alt requests the Windows drag path even while the pointer is inside the library.
+    fireEvent.pointerMove(window, { buttons: 1, pointerId: 3, clientX: 80, clientY: 60, altKey: true });
     expect(drag).toHaveBeenCalledExactlyOnceWith({
       root: p.path, rels: expect.arrayContaining(['资料/样本.txt', '资料/归档.txt']), offline: true,
     });
@@ -64,7 +92,7 @@ it('drags a mixed local and archive selection without collapsing it to the inspe
     fireEvent.change(screen.getByPlaceholderText('搜索文件、文件夹、标签…'), { target: { value: '样本' } });
     const folder = screen.getByText('资料');
     fireEvent.pointerDown(folder, { button: 0, pointerId: 4, clientX: 50, clientY: 60 });
-    fireEvent.pointerMove(window, { buttons: 1, pointerId: 4, clientX: 76, clientY: 60 });
+    fireEvent.pointerMove(window, { buttons: 1, pointerId: 4, clientX: 76, clientY: 60, altKey: true });
     expect(drag).toHaveBeenLastCalledWith({
       root: p.path, rels: ['资料'], offline: true, folderFiles: ['资料/样本.txt', '资料/归档.txt'],
     });

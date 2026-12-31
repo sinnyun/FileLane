@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { searchLimit } from '../services/filePreferences';
 import { afterEach, expect, it, vi } from 'vitest';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { BrowserWorkspace } from '../browser-workspace/components/BrowserWorkspace';
@@ -16,6 +17,7 @@ let kernel: FrontendKernel;
 let titleSlot: HTMLDivElement;
 afterEach(async () => {
   cleanup();
+  searchLimit.reset();
   titleSlot?.remove();
   localStorage.clear();
   await kernel?.dispose();
@@ -119,10 +121,21 @@ it('keeps project, sort, view and recursive actions beside the right copy-path c
   fireEvent.change(within(host).getByRole('searchbox'), { target: { value: 'nested' } });
   await waitFor(() =>
     expect(recursive).toHaveBeenCalledWith(
-      expect.objectContaining({ rootPath: leftPath, query: 'nested' }),
+      expect.objectContaining({ rootPath: leftPath, query: 'nested', limit: 100 }),
     ),
   );
   expect(await within(left).findByText('nested.txt')).toBeVisible();
+  act(() => searchLimit.change('250'));
+  await waitFor(() => expect(recursive).toHaveBeenLastCalledWith(
+    expect.objectContaining({ rootPath: leftPath, query: 'nested', limit: 250 }),
+  ));
+  const hidden = kernel.ui.getSnapshot().settings.find(s => s.id === 'browser')?.fields
+    ?.find(f => f.label === '显示隐藏文件');
+  if (hidden?.type !== 'toggle') throw new Error('missing visibility setting');
+  act(() => hidden.change(true));
+  await waitFor(() => expect(recursive).toHaveBeenLastCalledWith(
+    expect.objectContaining({ rootPath: leftPath, query: 'nested', limit: 250, includeHidden: true }),
+  ));
   expect(within(right).getByRole('button', { name: '当前层' })).toHaveAttribute(
     'aria-pressed',
     'false',
