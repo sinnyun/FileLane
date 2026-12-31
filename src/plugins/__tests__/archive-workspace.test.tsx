@@ -499,3 +499,60 @@ it('rejects an unrelated folder and suppresses late copy commits after project s
   expect((await result).ok).toBe(false);
   expect(kernel.state.getState().items.size).toBe(0);
 });
+
+it.each(['等高流', '瀑布流', '网格', '列表'])('opens the shared protected file menu from %s and routes physical actions', async mode => {
+  await setup();
+  const open = vi.fn(({ path }: { path: string }) => ({ opened: true, path }));
+  const reveal = vi.fn(({ path }: { path: string }) => ({ revealed: true, path }));
+  const shell = vi.fn(() => { throw Error('must not prepare unrestricted shell menu'); });
+  kernel.bridge.setMockHandler('fs:open-entry', open);
+  kernel.bridge.setMockHandler('fs:reveal-entry', reveal);
+  kernel.bridge.setMockHandler('shell:build-menu', shell);
+  const Workspace = kernel.workspace.listEngines().find(e => e.id === featurePublicArchivePlugin.manifest.id)!.component;
+  const view = render(<FileOperationsScope kernel={kernel}><WorkspaceScope kernel={kernel} active workspace="archive"><Workspace ctx={kernel.ctx}/></WorkspaceScope></FileOperationsScope>);
+  fireEvent.click(screen.getByRole('button', {name: mode + '视图'}));
+  const card = (id: string) => view.container.querySelector<HTMLElement>('[data-entry-id="' + id + '"]')!;
+  await within(view.container.querySelector<HTMLElement>('.fl-vault-viewport')!).findByText('平面图');
+  const context = (id: string) => { fireEvent.contextMenu(card(id), {clientX: 200, clientY: 190}); return screen.getByTestId('browser-context-menu'); };
+  // Right-click on an unselected row selects precisely that row, without toggling on modifiers.
+  fireEvent.click(card('b'));
+  const menu = context('a');
+  expect(card('a').classList.contains('is-selected')).toBe(true);
+  expect(card('b').classList.contains('is-selected')).toBe(false);
+  for (const action of ['delete', 'cut', 'rename', 'paste']) {
+    expect(menu.querySelector<HTMLButtonElement>('[data-file-action="' + action + '"]')?.disabled).toBe(true);
+  }
+  expect(within(menu).queryByText('更多选项')).toBeNull();
+  fireEvent.click(within(menu).getByText('默认程序打开'));
+  expect(open).toHaveBeenCalledWith({path: entries[0]!.sourcePath});
+  fireEvent.click(within(context('b')).getByText('在资源管理器中显示'));
+  expect(reveal).toHaveBeenCalledWith({path: entries[1]!.sourcePath});
+  expect(shell).not.toHaveBeenCalled();
+});
+
+it('keeps a right-clicked multiple selection and removes exactly those index records only after confirmation', async () => {
+  await setup();
+  const remove = vi.fn(() => ({ updated: 0, removed: 2 }));
+  kernel.bridge.setMockHandler('asset-vault:batch-mutate', remove);
+  const destructive = vi.fn(() => { throw Error('unexpected disk mutation'); });
+  kernel.bridge.setMockHandler('asset-vault:delete-files', destructive);
+  const Workspace = kernel.workspace.listEngines().find(e => e.id === featurePublicArchivePlugin.manifest.id)!.component;
+  const view = render(<FileOperationsScope kernel={kernel}><WorkspaceScope kernel={kernel} active workspace="archive"><Workspace ctx={kernel.ctx}/></WorkspaceScope></FileOperationsScope>);
+  await within(view.container.querySelector<HTMLElement>('.fl-vault-viewport')!).findByText('平面图');
+  const card = (id: string) => view.container.querySelector<HTMLElement>('[data-entry-id="' + id + '"]')!;
+  fireEvent.click(card('a')); fireEvent.click(card('b'), {ctrlKey:true});
+  fireEvent.contextMenu(card('a'), {ctrlKey:true});
+  let menu = screen.getByTestId('browser-context-menu');
+  expect(menu.getAttribute('aria-label')).toBe('已选 2 项右键菜单');
+  fireEvent.click(within(menu).getByText('从资产库移除…'));
+  expect(screen.getByText('从资产库移除 2 项？')).toBeTruthy();
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name:'取消'}));
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.contextMenu(card('b'));
+  menu = screen.getByTestId('browser-context-menu');
+  fireEvent.click(within(menu).getByText('从资产库移除…'));
+  fireEvent.click(screen.getByRole('button', {name:'仅移除索引'}));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith({ids:['a','b'],removeFromVault:true}));
+  expect(destructive).not.toHaveBeenCalled();
+});

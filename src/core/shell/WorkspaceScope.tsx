@@ -7,6 +7,10 @@ import { CommandMenu } from './WorkspaceControls';
 
 const Scope = createContext<{ kernel: FrontendKernel; workspace: WorkspaceId } | null>(null);
 
+export function useActiveWorkspaceKernel() {
+  return useContext(Scope)?.kernel;
+}
+
 export function useActiveWorkspaceId() {
   return useContext(Scope)?.workspace;
 }

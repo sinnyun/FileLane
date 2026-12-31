@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { WorkspaceComponentProps } from '@core/services/workspace.service';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import { RailToggle } from '@core/shell/WorkspaceControls';
@@ -34,6 +34,7 @@ import {
 import { IPC_COMMANDS, type AssetLayoutItem } from '@shared/protocol';
 import type { PublicArchiveEntry, SmartFolder } from '@shared/domain';
 import { useAssetVault } from '../logic/vaultClient';
+import { AssetContextMenu, type AssetMenuAnchor } from './AssetContextMenu';
 import { AssetCard } from './AssetCard';
 import { AssetLightbox } from './AssetLightbox';
 import { ColorFilterBar } from './ColorFilterBar';
@@ -61,6 +62,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const [retryEpoch, setRetryEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [assetMenu, setAssetMenu] = useState<AssetMenuAnchor | null>(null);
+  const closeAssetMenu = useCallback(() => setAssetMenu(null), []);
+  useEffect(() => { setAssetMenu(null); }, [active, vault.activeVaultId, vault.query, viewMode]);
   const [editor, setEditor] = useState<ArchiveDraft | 'labels' | 'remove' | 'delete-disk' | null>(
     null,
   );
@@ -270,6 +274,27 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     },
     [desktop, effectiveLayout, vault],
   );
+
+  const handleCardContextMenu = (index: number, item: AssetLayoutItem, event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    let ids = selectedIds.has(item.id) ? selectedIds : new Set([item.id]);
+    // Filters or a background refresh may have hidden some previously selected rows.
+    if (ids.size > 1) {
+      const visible = effectiveLayout.filter(row => ids.has(row.id));
+      if (visible.length !== ids.size) ids = new Set(visible.map(row => row.id));
+    }
+    if (ids !== selectedIds) {
+      setSelectedIds(ids);
+      lastClickedIndexRef.current = index;
+    }
+    setEditor(null);
+    if (desktop && ids.size <= 200) vault.ensureWindow([...ids]);
+    setAssetMenu({
+      x: event.clientX, y: event.clientY, screenX: event.screenX, screenY: event.screenY,
+      ids, vaultId: vault.activeVaultId,
+    });
+  };
 
   const handleCardOpen = useCallback(
     (item: AssetLayoutItem) => {
@@ -1036,11 +1061,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 thumbWidth={cardSize >= 260 ? 512 : 320}
                 onSelect={(e) => handleCardSelect(index, item, e)}
                 onDoubleClick={() => handleCardOpen(item)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  handleCardSelect(index, item, e);
-                  setRight(true);
-                }}
+                onContextMenu={(e) => handleCardContextMenu(index, item, e)}
               />
             )}
           />
@@ -1062,6 +1083,8 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                   <button
                     type="button"
                     className={`fl-vault-list-row${selectedIds.has(item.id) ? ' is-selected' : ''}`}
+                    data-entry-id={item.id}
+                    onContextMenu={(e) => handleCardContextMenu(index, item, e)}
                     onClick={(e) => handleCardSelect(index, item, e)}
                     onDoubleClick={() => handleCardOpen(item)}
                   >
@@ -1097,17 +1120,26 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                   thumbWidth={cardSize >= 260 ? 512 : 320}
                   onSelect={(e) => handleCardSelect(index, item, e)}
                   onDoubleClick={() => handleCardOpen(item)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    handleCardSelect(index, item, e);
-                    setRight(true);
-                  }}
+                  onContextMenu={(e) => handleCardContextMenu(index, item, e)}
                 />
               );
             }}
           />
         )}
       </div>
+
+      {active && assetMenu && assetMenu.vaultId === vault.activeVaultId && assetMenu.ids === selectedIds && (
+        <AssetContextMenu
+          anchor={assetMenu}
+          desktop={desktop}
+          layout={effectiveLayout}
+          entries={selectedEntries}
+          onClose={closeAssetMenu}
+          onInspect={() => { setRight(true); setEditor(null); }}
+          onPreview={(id) => setLightboxId(id)}
+          onRemove={() => { setRight(true); setEditor('remove'); }}
+        />
+      )}
 
       {lightboxEntry && (
         <AssetLightbox

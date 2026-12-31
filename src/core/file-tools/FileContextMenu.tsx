@@ -29,6 +29,8 @@ import type { FrontendKernel } from '../kernel/kernel';
 
 export interface FileContextMenuRequest {
   classic?: boolean;
+  /** View-only selection (offline, virtual or unresolved): never run disk or native actions. */
+  fileActionsUnavailable?: string;
   refreshPaths?: readonly string[];
   x: number;
   y: number;
@@ -42,7 +44,7 @@ export interface FileContextMenuRequest {
 export interface FileContextMenuProps {
   kernel: FrontendKernel;
   request: FileContextMenuRequest | null;
-  surface?: 'canvas' | 'browser';
+  surface?: 'canvas' | 'browser' | 'archive';
   header?: ReactNode;
   viewActions?: ReactNode;
   readOnly?: boolean;
@@ -414,7 +416,7 @@ export function FileContextMenu(props: FileContextMenuProps) {
     request.currentPath,
     request.items.map((item) => item.path),
   ]);
-  if (request.classic && !props.readOnly && !props.protectTarget) {
+  if (request.classic && !request.fileActionsUnavailable && !props.readOnly && !props.protectTarget) {
     return <ClassicFirst key={key} {...handlers} />;
   }
   return <MenuSession key={key} {...handlers} />;
@@ -607,7 +609,7 @@ function MenuSession(props: FileContextMenuProps) {
 
   // Kick off background native shell menu + Open With preloading the instant app panel opens.
   useEffect(() => {
-    if (!request) return;
+    if (!request || request.fileActionsUnavailable) return;
     let cancelled = false;
     invokedRef.current = false;
     const paths = request.items.map((it) => it.path);
@@ -747,7 +749,7 @@ function MenuSession(props: FileContextMenuProps) {
       const command = menuShortcut(e);
       if (
         command &&
-        (surface === 'canvas' || (e.target instanceof Node && rootRef.current?.contains(e.target)))
+        (surface !== 'browser' || (e.target instanceof Node && rootRef.current?.contains(e.target)))
       ) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -999,7 +1001,7 @@ function MenuSession(props: FileContextMenuProps) {
       className="fl-cm-panel fl-cm-root"
       role="menu"
       aria-label={
-        isBackground
+        request.fileActionsUnavailable ? '资产操作菜单' : isBackground
           ? '文件夹背景菜单'
           : singleItem
             ? `${singleItem.name} 右键菜单`
@@ -1016,6 +1018,9 @@ function MenuSession(props: FileContextMenuProps) {
       onContextMenu={(e) => e.preventDefault()}
     >
       {header}
+      {request.fileActionsUnavailable ? (
+        <div className="fl-cm-selection-banner" role="status">{request.fileActionsUnavailable}</div>
+      ) : <>
       {/* Quick Action Bar (rustyfiles / Win11 Fluent style) */}
       <div className="fl-cm-quickbar" role="presentation">
         {!isBackground && !isSidebarOne ? (
@@ -1583,7 +1588,7 @@ function MenuSession(props: FileContextMenuProps) {
                     path: it.path,
                     name: it.name,
                     isDir: it.isDir,
-                    source: surface === 'canvas' ? 'project' : 'browse',
+                    source: surface === 'canvas' ? 'project' : surface === 'archive' ? 'archive' : 'browse',
                   })),
                 );
                 kernel.ui.pushToast(`已加入收集篮（${list.length} 项）`, 'success', 1200);
@@ -1861,9 +1866,10 @@ function MenuSession(props: FileContextMenuProps) {
         </>
       )}
 
+      </>}
       {viewActions}
 
-      {!readOnly && !protectTarget && (
+      {!request.fileActionsUnavailable && !readOnly && !protectTarget && (
         <>
           <div className="fl-cm-separator" role="separator" />
 

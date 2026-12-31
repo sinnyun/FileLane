@@ -4,7 +4,7 @@ export interface ShelfItem {
   isDir: boolean;
   size?: number;
   mtimeMs?: number;
-  source: 'browse' | 'project' | 'library';
+  source: 'browse' | 'project' | 'library' | 'archive';
 }
 
 const STORAGE_KEY = 'filelane.shelf.v1';
