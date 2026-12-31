@@ -91,6 +91,22 @@ cargo test --offline --test extension_model_runtime -- --ignored --nocapture --t
 
 所有图片均实际加载为对应尺寸 PNG。相同来源、LOD、版本缓存路径/文件 SHA-256/mtime 保持，切换扩展版本则缓存键不同；更新仍先禁用后明确启用，降级无效，原始文件不变。测试 1/1 通过，42.06 秒。完整原始样本及包校验值见 [extension-model-thumbnail-tier-benchmark.json](extension-model-thumbnail-tier-benchmark.json)。这里不把宿主小文件冷响应等同整个资产库吞吐量，不推断未测试机型或大型模型。
 
+### 1.1.0／1.1.1 正式 GitHub 包独立再次验收
+
+正式目录已更新至 1.1.1。实际匿名回下载并核对正式目录：
+
+- [1.1.0](https://github.com/sinnyun/FileLane-Extensions/releases/tag/model-preview-v1.1.0)：5,585,129 B，SHA-256 `6a8571b9b3096a33ed39bc925ae2d50ce25aa11a710e6dda215f43cdf74d5abc`。
+- [1.1.1](https://github.com/sinnyun/FileLane-Extensions/releases/tag/model-preview-v1.1.1)：5,580,498 B，SHA-256 `f58da01ee579a7e151af4db081094c348b70bf3ddd49e486c58c448ac9fa43ba`。
+
+正式 1.1.0 确认实际生产宿主安装后八种格式和真实嵌入贴图、外部文件访问限制、实际浏览/画布缩略图和资产库 WebP 均通过（2/2，6.57s + 30.23s）。同一已编译宿主再次比较两个正式 ZIP，未重新构建或触及用户配置；32 次冷生成和 32 次真实重复命中全部通过（1/1，43.10s）。
+
+| 缩略图 | 正式 1.1.0 冷中位 | 正式 1.1.1 冷中位 | P95 变化 | 热缓存中位 |
+|---|---:|---:|---:|---:|
+| LOD0／64 px | 1104.72 ms | 913.64 ms（−17.3%） | 1249.78 → 1135.32 ms | 44.59 → 44.91 ms |
+| LOD1／256 px | 1100.70 ms | 982.37 ms（−10.8%） | 1166.93 → 1142.04 ms | 43.32 → 43.70 ms |
+
+经过正式更新仍确认需要再次明确启用、按版本隔离缓存、同缓存命中不重写、不能回退原版本，源文件未被修改。以这次正式包测试结果为发布验收数据，保留上方候选版数据用于历史比较。[正式包完整逐次样本及校验记录](extension-model-thumbnail-tier-official-benchmark.json)。
+
 复测无需完整项目回归，使用任意独立正式/候选验收 ZIP：
 
 ```powershell

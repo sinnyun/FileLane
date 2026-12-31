@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "dateLocal": "2026-12-31",
+  "description": "Independent anonymous GitHub official ZIP download and SHA-256 verification, real native host A/B via production bridge; isolated TEMP config, no user configuration or rebuild.",
+  "hostRevision": "e1704f7",
+  "benchmarkSourceCommit": "14912d9",
+  "benchmarkTest": "src-tauri/tests/extension_model_thumbnail_tier.rs::model_thumbnail_version_switch_cache_benchmark",
+  "fixture": "FileLane-Extensions/extensions/model-preview/sample.obj",
+  "fixtureSha256": "9c331c1e2e945a2ba8eebdade27e76b85c3a513c19e4192520a79e24f3192695",
+  "packages": [
+    {
+      "version": "1.1.0",
+      "url": "https://github.com/sinnyun/FileLane-Extensions/releases/download/model-preview-v1.1.0/io.filelane.extensions.model-preview-1.1.0-windows-x86_64.zip",
+      "sha256": "6a8571b9b3096a33ed39bc925ae2d50ce25aa11a710e6dda215f43cdf74d5abc",
+      "sizeBytes": 5585129,
+      "catalogCommit": "d17bedd",
+      "ciRunId": "52985059014"
+    },
+    {
+      "version": "1.1.1",
+      "url": "https://github.com/sinnyun/FileLane-Extensions/releases/download/model-preview-v1.1.1/io.filelane.extensions.model-preview-1.1.1-windows-x86_64.zip",
+      "sha256": "f58da01ee579a7e151af4db081094c348b70bf3ddd49e486c58c448ac9fa43ba",
+      "sizeBytes": 5580498,
+      "catalogCommit": "a8000c4",
+      "ciRunId": "52987259632"
+    }
+  ],
+  "officialBaselineRuntimeChecks": {
+    "embeddedTexture": {
+      "passed": true,
+      "elapsedSec": 6.57,
+      "textureCount": 1,
+      "materialCount": 1,
+      "pngResolution": [
+        512,
+        512
+      ],
+      "shades": [
+        "red",
+        "yellow",
+        "green",
+        "blue"
+      ],
+      "metallic": 0.25,
+      "roughness": 0.7,
+      "existingAbsoluteBufferRejected": true,
+      "externalMtlUnchanged": true
+    },
+    "formats": {
+      "passed": true,
+      "elapsedSec": 30.23,
+      "rows": [
+        {
+          "format": "obj",
+          "coldMeshMs": 945,
+          "hotMeshMs": 4
+        },
+        {
+          "format": "stl",
+          "coldMeshMs": 770,
+          "hotMeshMs": 4
+        },
+        {
+          "format": "gltf",
+          "coldMeshMs": 814,
+          "hotMeshMs": 3
+        },
+        {
+          "format": "glb",
+          "coldMeshMs": 934,
+          "hotMeshMs": 3
+        },
+        {
+          "format": "fbx",
+          "coldMeshMs": 771,
+          "hotMeshMs": 3
+        },
+        {
+          "format": "3ds",
+          "coldMeshMs": 804,
+          "hotMeshMs": 4
+        },
+        {
+          "format": "dae",
+          "coldMeshMs": 799,
+          "hotMeshMs": 3
+        },
+        {
+          "format": "ply",
+          "coldMeshMs": 771,
+          "hotMeshMs": 3
+        }
+      ],
+      "verified": "PNG, mesh, inspector, browser/canvas thumb, asset WebP, cache repair and source revision, enable/disable"
+    }
+  },
+  "trialPerVersionPerLod": 8,
+  "coldRequests": 32,
+  "hotRequests": 32,
+  "benchmarkElapsedSec": 43.1,
+  "benchmarkPassed": true,
+  "verified": [
+    "actual anonymous package bytes equal official directory SHA-256 and size",
+    "default disabled after official upgrade then explicit enable",
+    "version-specific cache keys differ",
+    "same source/LOD/version repeated cache path and SHA/mtime unchanged",
+    "downgrade rejected and original source bytes unchanged"
+  ],
+  "results": [
+    {
+      "version": "1.1.0",
+      "lod": "lod0/64",
+      "cold": {
+        "ms": [
+          1249.7765,
+          1089.0778,
+          1096.9394,
+          1073.6117,
+          1102.7125,
+          1223.0375,
+          1106.725,
+          1171.1757
+        ],
+        "medianMs": 1104.71875,
+        "p95Ms": 1249.7765
+      },
+      "hot": {
+        "ms": [
+          44.4534,
+          44.2318,
+          45.2543,
+          45.3457,
+          46.1616,
+          44.4619,
+          44.7115,
+          43.4509
+        ],
+        "medianMs": 44.5867,
+        "p95Ms": 46.1616
+      }
+    },
+    {
+      "version": "1.1.0",
+      "lod": "lod1/256",
+      "cold": {
+        "ms": [
+          1166.9328,
+          1084.1124,
+          1105.8014,
+          1088.8088,
+          1095.6043,
+          1089.7775,
+          1119.8716,
+          1141.8399
+        ],
+        "medianMs": 1100.7028500000001,
+        "p95Ms": 1166.9328
+      },
+      "hot": {
+        "ms": [
+          52.0707,
+          41.8665,
+          42.3078,
+          43.151,
+          43.4808,
+          42.6275,
+          43.5975,
+          56.9917
+        ],
+        "medianMs": 43.3159,
+        "p95Ms": 56.9917
+      }
+    },
+    {
+      "version": "1.1.1",
+      "lod": "lod0/64",
+      "cold": {
+        "ms": [
+          884.8587,
+          893.2261,
+          922.9182,
+          904.0194,
+          908.727,
+          922.6946,
+          918.547,
+          1135.3154
+        ],
+        "medianMs": 913.637,
+        "p95Ms": 1135.3154
+      },
+      "hot": {
+        "ms": [
+          45.0767,
+          45.0293,
+          44.7821,
+          45.0914,
+          44.1287,
+          44.1307,
+          46.1086,
+          44.7599
+        ],
+        "medianMs": 44.905699999999996,
+        "p95Ms": 46.1086
+      }
+    },
+    {
+      "version": "1.1.1",
+      "lod": "lod1/256",
+      "cold": {
+        "ms": [
+          969.866,
+          1142.0408,
+          994.8791,
+          1130.6045,
+          929.3992,
+          1021.8839,
+          949.5971,
+          898.9807
+        ],
+        "medianMs": 982.37255,
+        "p95Ms": 1142.0408
+      },
+      "hot": {
+        "ms": [
+          54.7906,
+          51.3667,
+          54.0813,
+          43.6124,
+          42.1301,
+          43.7795,
+          42.1122,
+          41.4074
+        ],
+        "medianMs": 43.695949999999996,
+        "p95Ms": 54.7906
+      }
+    }
+  ]
+}
