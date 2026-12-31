@@ -6,6 +6,7 @@ import type { ExtensionSnapshot } from '../types';
 import { ExtensionRepository } from './repository';
 import { BackgroundJobStore } from './backgroundJobs';
 import { ExtensionToolRunner } from './toolRunner';
+import { InteractivePreviewRunner } from './interactivePreview';
 import { mediaChild } from './mediaChild';
 
 type Fiber = ReturnType<Context['plugin']>;
@@ -20,11 +21,13 @@ export class ExtensionHostService {
 
   private readonly ctx: Context;
   readonly toolRunner: ExtensionToolRunner;
+  readonly previewRunner: InteractivePreviewRunner;
   readonly background: BackgroundJobStore;
   readonly repository: ExtensionRepository;
   constructor(ctx: Context) {
     this.ctx = ctx;
     this.toolRunner = new ExtensionToolRunner(ctx);
+    this.previewRunner = new InteractivePreviewRunner(ctx);
     this.background = new BackgroundJobStore(ctx);
     this.repository = new ExtensionRepository(ctx);
   }
@@ -55,7 +58,7 @@ export class ExtensionHostService {
     for (const [id, record] of active) {
       if (this.fibers.has(id)) continue;
       // Unique plugin object: separate Cordis runtime / effects for each version of each package.
-      const fiber = mountCordisPlugin(this.ctx, mediaChild(record, this.toolRunner));
+      const fiber = mountCordisPlugin(this.ctx, mediaChild(record, this.toolRunner, this.previewRunner));
       this.fibers.set(id, { signature: JSON.stringify(record.manifest), fiber });
     }
   }
@@ -139,6 +142,7 @@ export class ExtensionHostService {
     if (this.disposed) return;
     this.disposed = true;
     this.toolRunner.dispose();
+    this.previewRunner.dispose();
     this.background.dispose();
     this.repository.dispose();
     for (const child of this.fibers.values()) child.fiber.dispose();

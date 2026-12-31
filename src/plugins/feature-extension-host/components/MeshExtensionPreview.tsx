@@ -1,72 +1,52 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { FileMediaPreviewProps } from '@core/services/assetMedia.service';
-import { FloatingPanel } from '@core/floating-panel';
-import { IPC_COMMANDS } from '@shared/protocol';
 import { EyeIcon, TriangleAlertIcon } from '@shared/icons';
 import { ExtensionPreview } from './ExtensionPreview';
 import { MaterialViewport } from './MaterialViewport';
 import { ModelViewport } from './ModelViewport';
-import { defaultModelCamera, modelAssetUrl, readModelMesh, type ModelMesh } from '../logic/modelMesh';
+import { createModelViewState,type InteractivePreviewRunner } from '../logic/interactivePreview';
+import type { ModelMesh } from '../logic/modelMesh';
 import './modelPreview.css';
 
-type Props = FileMediaPreviewProps & { providerKey: string; ctx: Context };
-type LoadState = { kind: 'loading' } | { kind: 'ready'; mesh: ModelMesh } | { kind: 'error' };
+type Props = FileMediaPreviewProps & { providerKey:string;ctx:Context;owner:string;version:string;runner:InteractivePreviewRunner };
+type LoadState = { kind:'loading' } | { kind:'ready';mesh:ModelMesh } | { kind:'error' };
 
-/** Host-owned interactive mesh viewer; renderer never loads the original untrusted model or scripts. */
-export function MeshExtensionPreview({ ctx, ...props }: Props) {
-  const bridge = ctx.bridge;
-  const [state, setState] = useState<LoadState>({ kind: 'loading' });
-  const [expanded, setExpanded] = useState(false);
-  const [material,setMaterial] = useState(false);
-  const camera = useRef(defaultModelCamera());
-  const compact = !!props.className;
-  useEffect(() => {
-    const requestId = crypto.randomUUID();
-    const abort = new AbortController();
-    let pending = false;
-    // StrictMode intentionally mounts/unmounts effects once in dev; defer until the
-    // preview survives that cycle so selection opens at most one live request.
-    const start = window.setTimeout(() => {
-      pending = true;
-      void bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_LOAD_MODEL, { path: props.path, requestId })
-        .then(async result => {
-          pending = false;
-          if (abort.signal.aborted) return;
-          const url = result.path && modelAssetUrl(result.path);
-          if (!url) throw Error('模型缓存不可用');
-          const mesh = await readModelMesh(url, abort.signal);
-          if (!abort.signal.aborted) setState({ kind: 'ready', mesh });
-        }).catch(() => {
-          pending = false;
-          if (!abort.signal.aborted) setState({ kind: 'error' });
-        });
-    }, 0);
-    return () => {
-      window.clearTimeout(start);
-      abort.abort();
-      if (pending) void bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_CANCEL_TASK, { requestId }).catch(() => {});
-    };
-  }, [props.path, props.revision, props.providerKey, bridge.directoryWatchSession]);
-  const failed = () => { setExpanded(false); setState({ kind: 'error' }); };
+/** All surfaces share active geometry; large menu/inline requests use a single global panel. */
+export function MeshExtensionPreview({ctx,owner,version,runner,...props}:Props) {
+  const bridge=ctx.bridge;
+  const [state,setState]=useState<LoadState>({kind:'loading'});
+  const session=useSyncExternalStore(runner.subscribe,runner.getSnapshot);
+  const [localView]=useState(createModelViewState);
+  const matches=runner.matches(session,owner,version,props.path);
+  const inDialog=props.presentation==='dialog';
+  const view=inDialog&&matches&&session?session.view:localView;
+  const [material,setMaterial]=useState(view.material);
+  const compact=!!props.className;
+  useEffect(()=>{setMaterial(view.material);},[view,session]);
+  const chooseMaterial=(next:boolean)=>{view.material=next;setMaterial(next);};
+  useEffect(()=>{
+    let live=true;
+    const lease=runner.acquire(owner,version,{path:props.path,title:props.title,revision:props.revision});
+    void lease.promise.then(mesh=>{if(live)setState({kind:'ready',mesh});})
+      .catch(()=>{if(live)setState({kind:'error'});});
+    return ()=>{live=false;lease.release();};
+  },[runner,owner,version,props.path,props.revision,bridge.directoryWatchSession]);
 
-  if (state.kind !== 'ready') return <div className={'fl-model-placeholder' + (compact ? ' is-compact' : '')}>
-    {state.kind === 'loading' ? props.fallback : <ExtensionPreview {...props} bridge={bridge} />}
-    <span role="status" className="fl-model-placeholder-label">{state.kind === 'loading' ? <EyeIcon size={13} /> : <TriangleAlertIcon size={13} />}
-      {state.kind === 'loading' ? '正在读取 3D 模型…' : '交互模型不可用，显示静态预览'}
+  // Do not keep two GPU viewports rendering the same selected model under a modal.
+  // Retain only the lease and camera so returning immediately reuses parsed geometry.
+  if(matches&&!inDialog)return <div className={'fl-model-placeholder'+(compact?' is-compact':'')}>
+    {props.fallback}<span className="fl-model-placeholder-label"><EyeIcon size={13}/> 正在大窗查看</span>
+  </div>;
+  if(state.kind!=='ready')return <div className={'fl-model-placeholder'+(compact?' is-compact':'')}>
+    {state.kind==='loading'?props.fallback:<ExtensionPreview {...props} bridge={bridge}/>}
+    <span role="status" className="fl-model-placeholder-label">{state.kind==='loading'?<EyeIcon size={13}/>:<TriangleAlertIcon size={13}/>}
+      {state.kind==='loading'?'正在读取 3D 模型…':'交互模型不可用，显示静态预览'}
     </span>
   </div>;
-  const show = (small: boolean) => material ? <MaterialViewport {...props} bridge={bridge} compact={small}
-    onInteractive={()=>setMaterial(false)} onExpand={small?()=>setExpanded(true):undefined} /> :
-    <ModelViewport mesh={state.mesh} title={props.title} compact={small} camera={camera}
-      onMaterial={()=>setMaterial(true)} onExpand={small?()=>setExpanded(true):undefined} onError={failed} />;
-  if (expanded) return <>
-    <div className="fl-model-placeholder is-compact">{props.fallback}</div>
-    <FloatingPanel ctx={ctx} panelId="extension-model-preview" ariaLabel="3D 模型预览" mode="native-modal"
-      header={props.title} onClose={() => setExpanded(false)} initialSize={{ width: 850, height: 640 }}
-      className="fl-extension-model-panel">
-      {show(false)}
-    </FloatingPanel>
-  </>;
-  return show(compact);
+  const expand=compact&&!inDialog?()=>runner.open(owner,version,{path:props.path,title:props.title,revision:props.revision},view):undefined;
+  return material?<MaterialViewport {...props} bridge={bridge} compact={compact}
+    onInteractive={()=>chooseMaterial(false)} onExpand={expand}/>:
+    <ModelViewport mesh={state.mesh} title={props.title} compact={compact} camera={view.camera}
+      onMaterial={()=>chooseMaterial(true)} onExpand={expand} onError={()=>setState({kind:'error'})}/>;
 }

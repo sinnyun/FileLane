@@ -39,12 +39,16 @@ export interface AssetInspectorSectionContribution {
   component: (props: AssetInspectorSectionProps) => ReactNode;
 }
 
+export interface InteractiveFileTarget { path:string; title:string; revision:string|number }
+
 export interface FileMediaPreviewProps {
   path: string;
   title: string;
   revision: string | number;
   maxSize: number;
   className?: string;
+  /** Hosted modal; a provider must not create an additional floating shell. */
+  presentation?: 'dialog';
   fallback: ReactNode;
 }
 
@@ -67,6 +71,7 @@ export interface FileMediaContribution {
   previewExtensions: readonly string[];
   /** Host-owned interactive presentation types for explicit preview surfaces. */
   interactivePreviewExtensions?: readonly string[];
+  openInteractivePreview?: (target:InteractiveFileTarget)=>void;
   preview: (props: FileMediaPreviewProps) => ReactNode;
 }
 
@@ -163,6 +168,12 @@ export class AssetMediaService {
     return [...this.fileMedia.values()]
       .filter(provider => provider.previewExtensions.includes(normalized))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)[0] ?? null;
+  }
+
+  resolveInteractiveFilePreview(ext:string):FileMediaContribution|null {
+    const normalized=normalizedFileExtension(ext);
+    const provider=this.resolveFilePreview(normalized);
+    return provider?.openInteractivePreview && provider.interactivePreviewExtensions?.includes(normalized)?provider:null;
   }
 
   registerAssetViewer(contribution: AssetViewerContribution): () => void {

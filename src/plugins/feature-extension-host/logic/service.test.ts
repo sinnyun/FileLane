@@ -151,3 +151,24 @@ it('V2 contributes tools and inspectors, v1 legacy declarations stay inert, disa
   expect(kernel.ui.getSnapshot().fileTools.map(tool=>tool.id)).toEqual(['test.second:calculate']);
   expect(kernel.ctx.assetMedia.getFileInspectors('txt').map(group=>group.id)).toEqual(['test.second:details']);
 });
+
+it('closes the global model viewer and removes its native menu capability on Cordis disable and uninstall', async () => {
+  const model=record('test.model','1.0.0');
+  model.manifest.worker.protocolVersion=4;
+  model.manifest.capabilities=[{kind:'preview',previewMode:'mesh',extensions:['abc']}];
+  await boot([model]);
+  const host=kernel.ctx.extensionHost!,media=kernel.ctx.assetMedia;
+  await waitFor(()=>expect(media.resolveInteractiveFilePreview('ABC')).toBeTruthy());
+  const target={path:'D:/fixtures/model.abc',title:'model.abc',revision:1};
+  media.resolveInteractiveFilePreview('ABC')!.openInteractivePreview!(target);
+  expect(host.previewRunner.getSnapshot()?.target).toEqual(target);
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_SET_ENABLED,({enabled})=>({...model,enabled,active:enabled}));
+  await host.setEnabled('test.model',false);
+  expect(host.previewRunner.getSnapshot()).toBeNull();expect(media.resolveInteractiveFilePreview('abc')).toBeNull();
+  await host.setEnabled('test.model',true);
+  media.resolveInteractiveFilePreview('abc')!.openInteractivePreview!(target);
+  expect(host.previewRunner.getSnapshot()).not.toBeNull();
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_UNINSTALL,()=>({removed:true}));
+  await host.uninstall('test.model');
+  expect(host.previewRunner.getSnapshot()).toBeNull();expect(media.resolveInteractiveFilePreview('abc')).toBeNull();
+});

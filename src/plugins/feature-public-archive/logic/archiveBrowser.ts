@@ -74,6 +74,7 @@ export function archiveItem(entry: PublicArchiveEntry): FileBrowserItem {
     tags: entry.tags,
     size: entry.fileMeta?.sizeBytes ?? 0,
     mtimeMs: entry.fileMeta?.mtimeMs ?? (Date.parse(entry.updatedAt) || 0),
+    previewRevision: entry.updatedAt,
     badge:
       entry.kind === 'palette'
         ? '配色'

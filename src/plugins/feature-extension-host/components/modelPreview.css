@@ -1,4 +1,7 @@
 .fl-extension-model-panel { background:var(--fl-surface-elevated); color:var(--fl-text); }
+.fl-extension-model-title { display:flex; align-items:center; gap:7px; flex:1; min-width:0; }
+.fl-extension-model-title > svg { flex-shrink:0; color:var(--fl-accent); }
+.fl-extension-model-title > span { min-width:0; flex:1; }
 .fl-model-viewport { flex:1; display:flex; flex-direction:column; position:relative; width:100%; height:100%;
   min-width:0; min-height:0; overflow:hidden; border-radius:7px; background:var(--fl-surface); }
 .fl-model-canvas { width:100%; height:100%; flex:1 1 0; min-height:0; display:block; cursor:grab;

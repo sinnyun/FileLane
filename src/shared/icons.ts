@@ -43,6 +43,9 @@ import ColorClipboardIcon from 'kubai-icons-react/icons/clipboard';
 import LineColumns2Icon from 'kubai-icons-react/line/icons/columns-2';
 import DuoColumns2Icon from 'kubai-icons-react/duotone/icons/columns';
 import ColorColumns2Icon from 'kubai-icons-react/icons/columns';
+import LineCubeIcon from 'kubai-icons-react/line/icons/cube';
+import DuoCubeIcon from 'kubai-icons-react/duotone/icons/cube';
+import ColorCubeIcon from 'kubai-icons-react/icons/cube';
 import LineCopyIcon from 'kubai-icons-react/line/icons/copy';
 import DuoCopyIcon from 'kubai-icons-react/duotone/icons/copy';
 import ColorCopyIcon from 'kubai-icons-react/icons/copy';
@@ -247,6 +250,7 @@ export const Columns2Icon = themedIcon(
   '#478ff0',
 );
 export const CopyIcon = themedIcon(LineCopyIcon, DuoCopyIcon, ColorCopyIcon, '#478ff0');
+export const CubeIcon = themedIcon(LineCubeIcon, DuoCubeIcon, ColorCubeIcon, '#478ff0');
 export const CornerDownRightIcon = themedIcon(
   LineCornerDownRightIcon,
   DuoCornerDownRightIcon,

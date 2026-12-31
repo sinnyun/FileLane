@@ -21,6 +21,8 @@ export interface FileBrowserItem {
   readonly isDir: boolean;
   readonly size: number;
   readonly mtimeMs: number;
+  /** Optional content revision shared by plugin previews of the same file. */
+  readonly previewRevision?: string | number;
   readonly ext: string;
   readonly category: MediaCategory | 'folder';
   readonly itemCount?: number;

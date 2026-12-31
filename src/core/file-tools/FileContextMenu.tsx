@@ -4,6 +4,7 @@ import { menu, shortcuts } from '../services/filePreferences';
 import { syncDisk } from './sync';
 import { copyFilePaths } from './copyFilePaths';
 import { addToShelf } from './shelf';
+import { InteractiveFilePreviewAction } from './InteractiveFilePreviewAction';
 import { ExtensionToolActions } from './ExtensionToolActions';
 import './file-menu.css';
 import { openClassicNativeMenu } from './nativeMenu';
@@ -39,6 +40,8 @@ export interface FileContextMenuRequest {
   screenY: number;
   targetKind: ShellMenuTargetKind;
   items: FileBrowserItem[];
+  /** Original user-selection count before physical path deduplication. */
+  selectionCount?:number;
   currentPath: string;
 }
 
@@ -1244,7 +1247,7 @@ function MenuSession(props: FileContextMenuProps) {
                 <span className="fl-cm-hint">Enter</span>
               </button>
 
-              {singleFile ? (
+              {singleFile ? (<>
                 <button
                   type="button"
                   role="menuitem"
@@ -1263,7 +1266,9 @@ function MenuSession(props: FileContextMenuProps) {
                   </span>
                   <span className="fl-cm-hint">{shortcuts.preview.value === 'off' ? '' : shortcuts.preview.value}</span>
                 </button>
-              ) : (
+                {!request.fileActionsUnavailable && !isSidebarOne && (request.selectionCount ?? request.items.length) === 1 && kernel.bridge.isTauri() &&
+                  <InteractiveFilePreviewAction media={kernel.ctx.assetMedia} item={singleItem} onClose={onClose} />}
+              </>) : (
                 <>
                   {onAddTab ? (
                     <button

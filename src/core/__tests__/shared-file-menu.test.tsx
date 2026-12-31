@@ -248,6 +248,7 @@ it('rejects non-disk or incomplete batches and avoids guessing a destination acr
   expect(
     resolve(file, { ...file, id: 'alias', sourcePath: 'c:/WORK/Docs/draft.txt' })?.request.items,
   ).toHaveLength(1);
+  expect(resolve(file, { ...file, id: 'alias' })?.request.selectionCount).toBe(2);
   expect(resolve({ ...folder, sourcePath: 'C:/work' })?.protectTarget).toBe(true);
 });
 

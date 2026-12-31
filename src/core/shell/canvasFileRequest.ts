@@ -74,6 +74,7 @@ export function fileRequest(
       screenY: menu.screenY ?? 0,
     }),
     items,
+    selectionCount:targets.length,
     targetKind: items.length ? 'items' : 'background',
     currentPath,
   };

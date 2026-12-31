@@ -39,6 +39,7 @@ export function createModelRenderer(canvas: HTMLCanvasElement, mesh: ModelMesh) 
     if (program) gl.deleteProgram(program);
     if (vertex) gl.deleteShader(vertex);
     if (fragment) gl.deleteShader(fragment);
+    if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
   };
   const compile = (kind: number, source: string) => {
     const shader = gl.createShader(kind);

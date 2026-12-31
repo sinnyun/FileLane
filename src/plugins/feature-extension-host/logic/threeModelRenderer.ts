@@ -30,6 +30,7 @@ export function createRichModelRenderer(canvas: HTMLCanvasElement, data: Texture
   const dispose=()=>{
     geometry.dispose(); materials.forEach(m=>m.dispose());
     textures.forEach(t=>t.dispose());env?.dispose();renderer.dispose();
+    if(!canvas.isConnected)renderer.forceContextLoss();
   };
   try {
     // The validated layout is aligned and little-endian on our Windows x64 host;

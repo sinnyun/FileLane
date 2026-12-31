@@ -4,6 +4,7 @@ import { InteractivePreviewOutlet } from './components/InteractivePreviewOutlet'
 import { FileInspectorOutlet } from '@core/file-tools/FileInspectorOutlet';
 import { fileExtensionOf } from '@core/services/assetMedia.service';
 import { isDiskEntry } from '@shared/diskEntry';
+import { FileModelPreviewPanel } from './components/FileModelPreviewPanel';
 import { ToolReportPanel } from './components/ToolReportPanel';
 import { PuzzleIcon } from '@shared/icons';
 import { extensionHostManifest } from './manifest';
@@ -21,6 +22,7 @@ export const featureExtensionHost: FrontendPluginDefinition = {
       if (ctx.get('extensionHost') === host) ctx.set('extensionHost', undefined);
     });
     ctx.effect(() => ctx.ui.registerOmniModal({ id: 'extension-host-tool-report', order: 80, component: ToolReportPanel }));
+    ctx.effect(() => ctx.ui.registerOmniModal({ id: 'extension-host-model-preview', order: 81, component: FileModelPreviewPanel }));
     ctx.effect(() => ctx.assetMedia.registerInspectorSection({
       id: 'extension-host-file-inspectors', order: 200,
       match: entry => Boolean(entry.sourcePath && !entry.fileMeta?.isDirectory &&
