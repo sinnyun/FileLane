@@ -23,7 +23,7 @@ use std::{
 };
 
 pub const MAX_TRIANGLES: u32 = 250_000;
-pub const MAX_MESH: u64 = 12 + 84 * MAX_TRIANGLES as u64;
+const MAX_MESH_V1: u64 = 12 + 84 * MAX_TRIANGLES as u64;
 pub const CACHE_DIR: &str = "extension-model-v1";
 const MAGIC: &[u8; 8] = b"FLMESH01";
 
@@ -43,6 +43,12 @@ fn float_at(bytes: &[u8], offset: usize) -> f32 {
 }
 /// Validate exact count, bounded finite vertex values and full file size before exposing memory.
 pub(super) fn validate(data: &[u8]) -> R<u32> {
+    if data.get(..8) == Some(super::model_format::MAGIC.as_slice()) {
+        return super::model_format::validate(data);
+    }
+    validate_v1(data)
+}
+fn validate_v1(data: &[u8]) -> R<u32> {
     if data.len() < 12 || &data[..8] != MAGIC {
         return Err("扩展三维模型头部无效".into());
     }
@@ -65,18 +71,37 @@ pub(super) fn validate(data: &[u8]) -> R<u32> {
     }
     Ok(count)
 }
-pub(super) fn read_mesh(path: &Path) -> R<Vec<u8>> {
+pub(super) fn max_mesh(protocol: u32) -> u64 {
+    if protocol == 4 {
+        super::model_format::MAX_BYTES
+    } else {
+        MAX_MESH_V1
+    }
+}
+pub(super) fn validate_protocol(data: &[u8], protocol: u32) -> R<u32> {
+    match protocol {
+        3 => validate_v1(data),
+        4 => super::model_format::validate(data),
+        _ => Err("未知模型协议".into()),
+    }
+}
+pub(super) fn read_mesh(path: &Path, protocol: Option<u32>) -> R<Vec<u8>> {
     check_library_ancestors(path).map_err(err)?;
     let f = fs::File::open(path).map_err(err)?;
     if !f.metadata().map_err(err)?.is_file() {
         return Err("模型必须是普通文件".into());
     }
     let mut bytes = vec![];
-    f.take(MAX_MESH + 1).read_to_end(&mut bytes).map_err(err)?;
-    if bytes.len() as u64 > MAX_MESH {
+    let max = protocol.map_or(super::model_format::MAX_BYTES, max_mesh);
+    f.take(max + 1).read_to_end(&mut bytes).map_err(err)?;
+    if bytes.len() as u64 > max {
         return Err("模型输出超限".into());
     }
-    validate(&bytes)?;
+    if let Some(v) = protocol {
+        validate_protocol(&bytes, v)?;
+    } else {
+        validate(&bytes)?;
+    }
     Ok(bytes)
 }
 fn safe_token(token: &str) -> bool {
@@ -92,16 +117,22 @@ pub(crate) fn serve_cache(cache_dir: &Path, token: &str) -> R<Vec<u8>> {
     if !safe_token(token) {
         return Err("模型缓存标识无效".into());
     }
-    read_mesh(&cache_dir.join(CACHE_DIR).join(token))
+    read_mesh(&cache_dir.join(CACHE_DIR).join(token), None)
 }
-fn key(path: &Path, provider_id: &str, provider_version: &str, rev: SourceRevision) -> String {
+fn key(
+    path: &Path,
+    provider_id: &str,
+    provider_version: &str,
+    rev: SourceRevision,
+    protocol: u32,
+) -> String {
     let mut h = Sha256::new();
     for p in [
         path.to_string_lossy().as_ref(),
         provider_id,
         provider_version,
         &rev.token(),
-        "flmesh1",
+        if protocol == 4 { "flmesh2" } else { "flmesh1" },
     ] {
         h.update((p.len() as u64).to_le_bytes());
         h.update(p.as_bytes());
@@ -149,20 +180,26 @@ fn prepare(
         .unwrap_or("")
         .to_ascii_lowercase();
     let rev = SourceRevision::read(path).ok_or("模型文件不可读")?;
-    let filename = key(path, &rt.row.manifest.id, version, rev);
+    let protocol = rt
+        .row
+        .manifest
+        .worker
+        .protocol_version
+        .ok_or("模型协议缺失")?;
+    let filename = key(path, &rt.row.manifest.id, version, rev, protocol);
     let f = cache.join(&filename);
     let live = || check_active(media, rt, path, &ext, rev, cancel, version);
     live()?;
     existing_library_path(cache).map_err(err)?;
     fs::create_dir_all(cache).map_err(err)?;
     check_library_ancestors(cache).map_err(err)?;
-    if existing_library_path(&f).map_err(err)? && read_mesh(&f).is_ok() {
+    if existing_library_path(&f).map_err(err)? && read_mesh(&f, Some(protocol)).is_ok() {
         live()?;
         return Ok(filename);
     }
     let bytes = rt.render_model(path, cancel)?;
     live()?;
-    validate(&bytes)?;
+    validate_protocol(&bytes, protocol)?;
     let mut tmp = tempfile::NamedTempFile::new_in(cache).map_err(err)?;
     tmp.write_all(&bytes).map_err(err)?;
     tmp.flush().map_err(err)?;
@@ -258,8 +295,13 @@ mod tests {
         f
     }
     #[test]
-    fn model_requires_explicit_v3_preview_and_preserves_old_capabilities() {
+    fn model_requires_explicit_v3_or_v4_preview_and_preserves_old_capabilities() {
         let mut raw = serde_json::json!({"schemaVersion":1,"id":"io.filelane.test.model","name":"Model","version":"1.0.0","worker":{"entry":"worker.exe","protocolVersion":3},"capabilities":[{"kind":"preview","previewMode":"mesh","extensions":["obj"]},{"kind":"inspector","extensions":["obj"]}]});
+        let m: super::super::package::Manifest = serde_json::from_value(raw.clone()).unwrap();
+        m.validate().unwrap();
+        assert!(m.supports_mesh("obj"));
+        assert!(m.supports_reports());
+        raw["worker"]["protocolVersion"] = serde_json::json!(4);
         let m: super::super::package::Manifest = serde_json::from_value(raw.clone()).unwrap();
         m.validate().unwrap();
         assert!(m.supports_mesh("obj"));

@@ -13,7 +13,7 @@ export function mediaChild(record: ExtensionRecord, runner: ExtensionToolRunner)
   const version = record.manifest.version;
   const thumbnailExtensions = capabilityExtensions(record, 'thumbnail');
   const previewExtensions = capabilityExtensions(record, 'preview');
-  const interactivePreviewExtensions = record.manifest.worker.protocolVersion === 3
+  const interactivePreviewExtensions = (record.manifest.worker.protocolVersion ?? 1) >= 3
     ? record.manifest.capabilities.filter(c => c.kind === 'preview' && c.previewMode === 'mesh')
       .flatMap(c => c.extensions ?? []).map(normalizedFileExtension).filter(Boolean) : [];
   return {

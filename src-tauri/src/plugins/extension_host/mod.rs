@@ -3,6 +3,7 @@ mod actions;
 mod background;
 mod catalog;
 mod model;
+mod model_format;
 mod package;
 mod report;
 mod worker;

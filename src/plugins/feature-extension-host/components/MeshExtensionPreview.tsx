@@ -5,6 +5,7 @@ import { FloatingPanel } from '@core/floating-panel';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { EyeIcon, TriangleAlertIcon } from '@shared/icons';
 import { ExtensionPreview } from './ExtensionPreview';
+import { MaterialViewport } from './MaterialViewport';
 import { ModelViewport } from './ModelViewport';
 import { defaultModelCamera, modelAssetUrl, readModelMesh, type ModelMesh } from '../logic/modelMesh';
 import './modelPreview.css';
@@ -17,6 +18,7 @@ export function MeshExtensionPreview({ ctx, ...props }: Props) {
   const bridge = ctx.bridge;
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [expanded, setExpanded] = useState(false);
+  const [material,setMaterial] = useState(false);
   const camera = useRef(defaultModelCamera());
   const compact = !!props.className;
   useEffect(() => {
@@ -54,15 +56,17 @@ export function MeshExtensionPreview({ ctx, ...props }: Props) {
       {state.kind === 'loading' ? '正在读取 3D 模型…' : '交互模型不可用，显示静态预览'}
     </span>
   </div>;
-  const large = <ModelViewport mesh={state.mesh} title={props.title} compact={false} camera={camera} onError={failed} />;
+  const show = (small: boolean) => material ? <MaterialViewport {...props} bridge={bridge} compact={small}
+    onInteractive={()=>setMaterial(false)} onExpand={small?()=>setExpanded(true):undefined} /> :
+    <ModelViewport mesh={state.mesh} title={props.title} compact={small} camera={camera}
+      onMaterial={()=>setMaterial(true)} onExpand={small?()=>setExpanded(true):undefined} onError={failed} />;
   if (expanded) return <>
     <div className="fl-model-placeholder is-compact">{props.fallback}</div>
     <FloatingPanel ctx={ctx} panelId="extension-model-preview" ariaLabel="3D 模型预览" mode="native-modal"
       header={props.title} onClose={() => setExpanded(false)} initialSize={{ width: 850, height: 640 }}
       className="fl-extension-model-panel">
-      {large}
+      {show(false)}
     </FloatingPanel>
   </>;
-  return compact ? <ModelViewport mesh={state.mesh} title={props.title} compact camera={camera}
-    onExpand={() => setExpanded(true)} onError={failed} /> : large;
+  return show(compact);
 }

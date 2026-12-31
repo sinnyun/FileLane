@@ -5,7 +5,7 @@ export interface ExtensionCapability {
   kind: ExtensionCapabilityKind;
   id?: string | null;
   label?: string | null;
-  /** Mesh viewer opt-in; only valid for preview capabilities with protocol version 3. */
+  /** Mesh viewer opt-in; only valid for preview capabilities with protocol version 3 or 4. */
   previewMode?: 'mesh' | null;
   /** File extensions, lowercase, no leading period in installed manifests. */
   extensions?: string[];
@@ -17,7 +17,7 @@ export interface ExtensionManifest {
   name: string;
   version: string;
   description?: string | null;
-  worker: { entry: string; protocolVersion?: 1 | 2 | 3 | null };
+  worker: { entry: string; protocolVersion?: 1 | 2 | 3 | 4 | null };
   capabilities: ExtensionCapability[];
 }
 

@@ -145,7 +145,7 @@ impl Manifest {
             || self.name.trim().is_empty()
             || self.name.len() > 256
             || self.description.as_ref().is_some_and(|s| s.len() > 8192)
-            || !matches!(self.worker.protocol_version, None | Some(1 | 2 | 3))
+            || !matches!(self.worker.protocol_version, None | Some(1 | 2 | 3 | 4))
             || self.capabilities.is_empty()
             || self.capabilities.len() > 32
         {
@@ -172,9 +172,9 @@ impl Manifest {
                 return Err("扩展能力 ID 不合法、重复或名称超限".into());
             }
             if c.preview_mode.is_some()
-                && (c.kind != Kind::Preview || self.worker.protocol_version != Some(3))
+                && (c.kind != Kind::Preview || !matches!(self.worker.protocol_version, Some(3 | 4)))
             {
-                return Err("Mesh 预览需要协议3及 preview 能力".into());
+                return Err("Mesh 预览需要协议3或4及 preview 能力".into());
             }
             let media = matches!(c.kind, Kind::Thumbnail | Kind::Preview);
             if (media && c.extensions.is_empty())
@@ -193,13 +193,13 @@ impl Manifest {
         Ok(())
     }
     pub fn supports_reports(&self) -> bool {
-        matches!(self.worker.protocol_version, Some(2 | 3))
+        matches!(self.worker.protocol_version, Some(2 | 3 | 4))
     }
     pub fn enabled_kind(&self, k: Kind) -> bool {
         matches!(k, Kind::Thumbnail | Kind::Preview) || self.supports_reports()
     }
     pub fn supports_mesh(&self, ext: &str) -> bool {
-        self.worker.protocol_version == Some(3)
+        matches!(self.worker.protocol_version, Some(3 | 4))
             && self.capabilities.iter().any(|c| {
                 c.kind == Kind::Preview
                     && c.preview_mode == Some(PreviewMode::Mesh)

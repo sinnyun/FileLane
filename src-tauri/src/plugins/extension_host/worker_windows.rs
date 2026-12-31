@@ -94,6 +94,7 @@ impl Child {
         stdin: &Path,
         stdout: &Path,
         low_priority: bool,
+        memory_limit: Option<usize>,
     ) -> R<Self> {
         super::worker::allowed()?;
         let h = unsafe { CreateJobObjectW(null(), null()) };
@@ -105,6 +106,10 @@ impl Child {
         limits.BasicLimitInformation.LimitFlags =
             JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
         limits.BasicLimitInformation.ActiveProcessLimit = 1;
+        if let Some(max) = memory_limit {
+            limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+            limits.ProcessMemoryLimit = max;
+        }
         if unsafe {
             SetInformationJobObject(
                 h,

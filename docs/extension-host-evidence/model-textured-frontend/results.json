@@ -1,0 +1,9 @@
+{
+  "checks": [
+    "真实 Three.js 渲染两个不同纹理颜色；旋转缩放不重新解码",
+    "同一预览显式切换原生材质 PNG 和交互模型，保留几何和当前视角",
+    "共享大预览复用多材质几何及实际纹理，不新建原生渲染任务",
+    "V4 通过原有浏览及画布检查器，共享真实材质互动"
+  ],
+  "scope": "real headless FileLane/Three.js, synthetic FLMESH02 and original native PNG mock"
+}

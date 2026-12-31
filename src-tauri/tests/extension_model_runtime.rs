@@ -121,7 +121,16 @@ fn terrain(root: &Path) -> Vec<PathBuf> {
 #[ignore = "requires independently packaged model-preview ZIP, ordinary Windows token"]
 async fn native_model_thumbs_mesh_inspection_privacy_and_revision() {
     let t = tempfile::tempdir().unwrap();
-    let files = terrain(t.path());
+    let mut files = terrain(t.path());
+    // Optional independent SDK-generated extra Assimp format fixtures. Copied into the private test root.
+    if let Some(path) = std::env::var_os("FILELANE_MODEL_EXTRA_FIXTURES") {
+        for ext in ["fbx", "3ds", "dae", "ply"] {
+            let source = PathBuf::from(&path).join(format!("tetra.{ext}"));
+            let target = t.path().join(format!("独立样本.{ext}"));
+            fs::copy(source, &target).unwrap();
+            files.push(target);
+        }
+    }
     let originals = files
         .iter()
         .map(fs::read)
@@ -130,7 +139,10 @@ async fn native_model_thumbs_mesh_inspection_privacy_and_revision() {
     let k = boot(&t).await;
     let zip = std::env::var("FILELANE_MODEL_TEST_ZIP").expect("set FILELANE_MODEL_TEST_ZIP");
     let installed = ipc(&k, commands::EXTENSION_HOST_INSTALL, json!({"path":zip})).await;
-    assert_eq!(installed["manifest"]["worker"]["protocolVersion"], 3);
+    let protocol = installed["manifest"]["worker"]["protocolVersion"]
+        .as_u64()
+        .unwrap();
+    assert!(matches!(protocol, 3 | 4));
     assert_eq!(installed["enabled"], false);
     let ask = |file: &Path| json!({"path":file});
     assert!(ipc(&k, commands::EXTENSION_HOST_LOAD_MODEL, ask(&files[0])).await["path"].is_null());
@@ -171,9 +183,20 @@ async fn native_model_thumbs_mesh_inspection_privacy_and_revision() {
         let r = ipc(&k, commands::EXTENSION_HOST_LOAD_MODEL, ask(source)).await;
         let path = mesh_path(t.path(), &r);
         let bytes = fs::read(&path).unwrap();
-        assert_eq!(&bytes[..8], b"FLMESH01");
+        assert_eq!(
+            &bytes[..8],
+            if protocol == 4 {
+                b"FLMESH02"
+            } else {
+                b"FLMESH01"
+            }
+        );
         assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 4);
-        assert_eq!(bytes.len(), 12 + 4 * 84);
+        if protocol == 3 {
+            assert_eq!(bytes.len(), 12 + 4 * 84);
+        } else {
+            assert!(bytes.len() >= 24 + 24 + 4 * 108);
+        }
         let ms = start.elapsed().as_millis();
         let cached = fs::metadata(&path).unwrap().modified().unwrap();
         let start = std::time::Instant::now();
@@ -270,7 +293,14 @@ async fn native_model_thumbs_mesh_inspection_privacy_and_revision() {
     fs::write(&cache, b"malformed local cache").unwrap();
     let restored = ipc(&k, commands::EXTENSION_HOST_LOAD_MODEL, ask(source)).await;
     assert_eq!(restored, old);
-    assert_eq!(&fs::read(&cache).unwrap()[..8], b"FLMESH01");
+    assert_eq!(
+        &fs::read(&cache).unwrap()[..8],
+        if protocol == 4 {
+            b"FLMESH02"
+        } else {
+            b"FLMESH01"
+        }
+    );
     assert_eq!(
         files
             .iter()
@@ -301,6 +331,233 @@ async fn native_model_thumbs_mesh_inspection_privacy_and_revision() {
     enable(&k, ID, false).await;
     assert!(ipc(&k, commands::EXTENSION_HOST_LOAD_MODEL, ask(source)).await["path"].is_null());
     ipc(&k, commands::EXTENSION_HOST_UNINSTALL, json!({"id":ID})).await;
+    k.shutdown().await;
+}
+fn textured_model(root: &Path) -> PathBuf {
+    let p = root.join("embedded texture.gltf");
+    let vertices = [[-1f32, -1., 0.], [1., -1., 0.], [1., 1., 0.], [-1., 1., 0.]];
+    let uvs = [[0f32, 0.], [1., 0.], [1., 1.], [0., 1.]];
+    let mut bin = vec![];
+    for point in vertices {
+        for f in point {
+            bin.extend(f.to_le_bytes());
+        }
+    }
+    for _ in vertices {
+        for f in [0f32, 0., 1.] {
+            bin.extend(f.to_le_bytes());
+        }
+    }
+    for uv in uvs {
+        for f in uv {
+            bin.extend(f.to_le_bytes());
+        }
+    }
+    for i in [0u16, 1, 2, 0, 2, 3] {
+        bin.extend(i.to_le_bytes());
+    }
+    let mut texture = image::RgbaImage::new(8, 8);
+    for y in 0..8 {
+        for x in 0..8 {
+            let color = match (x < 4, y < 4) {
+                (true, true) => [250, 0, 0, 255],
+                (false, true) => [0, 244, 0, 255],
+                (true, false) => [0, 0, 240, 255],
+                (false, false) => [245, 245, 0, 255],
+            };
+            texture.put_pixel(x, y, image::Rgba(color));
+        }
+    }
+    let mut png = std::io::Cursor::new(vec![]);
+    image::DynamicImage::ImageRgba8(texture)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let doc = json!({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+      "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],
+      "buffers":[{"byteLength":140,"uri":format!("data:application/octet-stream;base64,{}",STANDARD.encode(bin))}],
+      "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963}],
+      "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},
+        {"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},
+        {"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},
+        {"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],
+      "images":[{"uri":format!("data:image/png;base64,{}",STANDARD.encode(png.into_inner()))}],
+      "textures":[{"source":0}],
+      "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1,1,1,1],"metallicFactor":0.25,"roughnessFactor":0.7}}]});
+    fs::write(&p, serde_json::to_vec(&doc).unwrap()).unwrap();
+    p
+}
+#[tokio::test]
+#[ignore = "requires independently packaged V4 model-preview ZIP and ordinary token"]
+async fn v4_embedded_texture_runs_and_png_are_authentic() {
+    let t = tempfile::tempdir().unwrap();
+    let source = textured_model(t.path());
+    let original = fs::read(&source).unwrap();
+    let k = boot(&t).await;
+    let zip = std::env::var("FILELANE_MODEL_TEST_ZIP").expect("set FILELANE_MODEL_TEST_ZIP");
+    let installed = ipc(&k, commands::EXTENSION_HOST_INSTALL, json!({"path":zip})).await;
+    assert_eq!(installed["manifest"]["worker"]["protocolVersion"], 4);
+    enable(&k, ID, true).await;
+    let mesh = ipc(
+        &k,
+        commands::EXTENSION_HOST_LOAD_MODEL,
+        json!({"path":source}),
+    )
+    .await;
+    let f = fs::read(mesh_path(t.path(), &mesh)).unwrap();
+    assert_eq!(&f[..8], b"FLMESH02");
+    let number = |n: usize| u32::from_le_bytes(f[n..n + 4].try_into().unwrap()) as usize;
+    let count = number(8);
+    let materials = number(12);
+    let texture_count = number(16);
+    assert_eq!(count, 2);
+    assert!(materials >= 1 && texture_count >= 1);
+    let mut active = false;
+    for i in 0..materials {
+        let start = 24 + i * 24;
+        if number(start + 8) < texture_count {
+            let metallic = f32::from_le_bytes(f[start + 12..start + 16].try_into().unwrap());
+            let roughness = f32::from_le_bytes(f[start + 16..start + 20].try_into().unwrap());
+            assert!(
+                (metallic - 0.25).abs() < 0.01,
+                "missing embedded material metallic: {metallic}"
+            );
+            assert!(
+                (roughness - 0.7).abs() < 0.01,
+                "missing embedded material roughness: {roughness}"
+            );
+            active = true;
+        }
+    }
+    assert!(active, "no material references texture");
+    let mut off = 24 + materials * 24 + count * 108;
+    let mut distinct = std::collections::HashSet::new();
+    for _ in 0..texture_count {
+        let size = number(off) * number(off + 4) * 4;
+        off += 8;
+        assert!(size >= 4 && off + size <= f.len());
+        for pixel in f[off..off + size].chunks_exact(4) {
+            if pixel[0] > 200 && pixel[1] < 30 && pixel[2] < 30 {
+                distinct.insert("red");
+            }
+            if pixel[1] > 200 && pixel[0] < 30 && pixel[2] < 30 {
+                distinct.insert("green");
+            }
+            if pixel[2] > 200 && pixel[0] < 30 && pixel[1] < 30 {
+                distinct.insert("blue");
+            }
+            if pixel[0] > 200 && pixel[1] > 200 && pixel[2] < 30 {
+                distinct.insert("yellow");
+            }
+        }
+        off += size;
+    }
+    assert_eq!(off, f.len());
+    assert_eq!(distinct.len(), 4, "texture color coverage: {distinct:?}");
+    let preview = ipc(
+        &k,
+        commands::EXTENSION_HOST_RENDER_PREVIEW,
+        json!({"path":source,"maxSize":512}),
+    )
+    .await;
+    let image = image::open(preview["path"].as_str().unwrap())
+        .unwrap()
+        .to_rgba8();
+    let mut shades = std::collections::HashSet::new();
+    for p in image.pixels().filter(|p| p.0[3] > 200) {
+        let [r, g, b, _] = p.0.map(|c| c as i32);
+        if r > g + 20 && r > b + 20 {
+            shades.insert("red");
+        }
+        if g > r + 20 && g > b + 20 {
+            shades.insert("green");
+        }
+        if b > r + 20 && b > g + 20 {
+            shades.insert("blue");
+        }
+        if r > b + 20 && g > b + 20 && (r - g).abs() < 30 {
+            shades.insert("yellow");
+        }
+    }
+    assert!(
+        shades.len() >= 3,
+        "render PNG material colors missing: {shades:?}"
+    );
+    assert_eq!(fs::read(&source).unwrap(), original);
+    // A valid existing external buffer must not be loaded even if model JSON gives an absolute path.
+    let mut external: Value = serde_json::from_slice(&original).unwrap();
+    let embedded = external["buffers"][0]["uri"]
+        .as_str()
+        .unwrap()
+        .split_once(',')
+        .unwrap()
+        .1;
+    let outside = t.path().join("outside-sentinel.bin");
+    let sentinel = STANDARD.decode(embedded).unwrap();
+    fs::write(&outside, &sentinel).unwrap();
+    external["buffers"][0]["uri"] = json!(outside.to_string_lossy().replace('\\', "/"));
+    let malicious = t.path().join("external-buffer.gltf");
+    fs::write(&malicious, serde_json::to_vec(&external).unwrap()).unwrap();
+    assert!(
+        k.bridge()
+            .invoke(
+                commands::EXTENSION_HOST_LOAD_MODEL,
+                json!({"path":malicious})
+            )
+            .await
+            .is_err(),
+        "Assimp unexpectedly opened an out-of-scope buffer with valid geometry"
+    );
+    assert_eq!(fs::read(&outside).unwrap(), sentinel);
+    // No automatic MTL sidecars: existing and absent referenced file must behave identically.
+    let mtl = t.path().join("outside.mtl");
+    fs::write(&mtl, b"newmtl external\nKd 1 0 0\n").unwrap();
+    let geometry = "v -1 -1 0\nv 1 -1 0\nv 0 1 0\nusemtl external\nf 1 2 3\n";
+    let with = t.path().join("with-reference.obj");
+    let without = t.path().join("absent-reference.obj");
+    fs::write(
+        &with,
+        format!(
+            "mtllib {}\n{geometry}",
+            mtl.to_string_lossy().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    fs::write(
+        &without,
+        format!(
+            "mtllib {}\n{geometry}",
+            t.path()
+                .join("nonexistent.mtl")
+                .to_string_lossy()
+                .replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    let mut outputs = vec![];
+    for reference in [&with, &without] {
+        let result = k
+            .bridge()
+            .invoke(
+                commands::EXTENSION_HOST_LOAD_MODEL,
+                json!({"path":reference}),
+            )
+            .await;
+        outputs.push(
+            result
+                .ok()
+                .map(|r| fs::read(mesh_path(t.path(), &r)).unwrap()),
+        );
+    }
+    assert_eq!(
+        outputs[0], outputs[1],
+        "outside .mtl changed the imported model"
+    );
+    assert_eq!(fs::read(&mtl).unwrap(), b"newmtl external\nKd 1 0 0\n");
+    println!(
+        "V4 texture={texture_count}, material={materials}, PNG {}x{}, shades={shades:?}",
+        image.width(),
+        image.height()
+    );
     k.shutdown().await;
 }
 fn fake_package(root: &Path, id: &str) -> (PathBuf, String) {

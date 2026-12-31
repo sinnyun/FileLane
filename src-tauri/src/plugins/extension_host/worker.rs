@@ -250,8 +250,14 @@ impl Runtime {
         permissions.set_readonly(true);
         fs::set_permissions(&input, permissions).map_err(err)?;
         let _cleanup = ReadOnlyCleanup(vec![input.clone()]);
+        let protocol = self
+            .row
+            .manifest
+            .worker
+            .protocol_version
+            .ok_or("模型协议缺失")?;
         let request = ModelRequest {
-            protocol_version: 3,
+            protocol_version: protocol,
             operation: "model",
             path: &input,
             output_path: &output,
@@ -260,7 +266,7 @@ impl Runtime {
             &exe,
             work.path(),
             &request,
-            Some((&output, super::model::MAX_MESH)),
+            Some((&output, super::model::max_mesh(protocol))),
             false,
             cancel,
         )?;
@@ -270,7 +276,7 @@ impl Runtime {
                 .error
                 .unwrap_or_else(|| "扩展模型 worker 返回失败".into()));
         }
-        let data = super::model::read_mesh(&output)?;
+        let data = super::model::read_mesh(&output, Some(protocol))?;
         self.check()?;
         if cancel.load(Ordering::Acquire) {
             return Err("模型加载已取消".into());
@@ -307,8 +313,18 @@ impl Runtime {
         return Err("仅支持 Windows".into());
         #[cfg(windows)]
         {
-            let child =
-                super::worker_windows::Child::launch(exe, work, &stdin, &stdout, low_priority)?;
+            // Protocol 4 may invoke complex native decoders, so cap each process's
+            // committed memory before it starts; older protocol limits are unchanged.
+            let memory_limit =
+                (self.row.manifest.worker.protocol_version == Some(4)).then_some(768usize << 20);
+            let child = super::worker_windows::Child::launch(
+                exe,
+                work,
+                &stdin,
+                &stdout,
+                low_priority,
+                memory_limit,
+            )?;
             let start = Instant::now();
             let status = loop {
                 if !self.alive.load(Ordering::Acquire)
