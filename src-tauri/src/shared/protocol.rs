@@ -95,6 +95,8 @@ pub mod commands {
     pub const PUBLIC_ARCHIVE_PICK_FILE: &str = "public-archive:pick-file";
 
     pub const EXTENSION_HOST_LIST: &str = "extension-host:list";
+    pub const EXTENSION_HOST_CATALOG: &str = "extension-host:catalog";
+    pub const EXTENSION_HOST_INSTALL_REMOTE: &str = "extension-host:install-remote";
     pub const EXTENSION_HOST_INSTALL: &str = "extension-host:install";
     pub const EXTENSION_HOST_SET_ENABLED: &str = "extension-host:set-enabled";
     pub const EXTENSION_HOST_UNINSTALL: &str = "extension-host:uninstall";

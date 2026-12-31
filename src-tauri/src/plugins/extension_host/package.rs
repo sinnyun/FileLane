@@ -89,7 +89,7 @@ pub fn version(v: &str) -> Option<[u32; 3]> {
         .collect::<Option<Vec<u32>>>()?;
     ns.try_into().ok()
 }
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     id.len() <= 128
         && id.split('.').count() >= 2
         && id.split('.').all(|s| {
@@ -194,7 +194,7 @@ pub struct Installed {
     pub digest: String,
     pub enabled: bool,
 }
-const MAX_PACKAGE: u64 = 256 << 20;
+pub(super) const MAX_PACKAGE: u64 = 256 << 20;
 const MAX_ENTRY: u64 = 128 << 20;
 const MAX_HEADER: u64 = 64 << 10;
 fn read_json<T: serde::de::DeserializeOwned>(p: &Path, max: u64) -> R<T> {
@@ -348,6 +348,14 @@ pub fn import(root: &Path, path: &Path) -> R<Installed> {
     }
     check_library_ancestors(path).map_err(err)?;
     let source = fs::File::open(path).map_err(err)?;
+    import_file(root, source, None)
+}
+/// Use the same open, private download handle whose exact ZIP bytes were verified.
+pub(super) fn import_file(
+    root: &Path,
+    source: fs::File,
+    identity: Option<(&str, &str)>,
+) -> R<Installed> {
     if source.metadata().map_err(err)?.len() > MAX_PACKAGE {
         return Err("扩展包大于256MiB".into());
     }
@@ -398,6 +406,9 @@ pub fn import(root: &Path, path: &Path) -> R<Installed> {
     }
     let manifest: Manifest = read_json(&stage.path().join("manifest.json"), MAX_HEADER)?;
     manifest.validate()?;
+    if identity.is_some_and(|(id, version)| manifest.id != id || manifest.version != version) {
+        return Err("扩展包内身份或版本与官方目录不符；未安装".into());
+    }
     check_executable(&stage.path().join(&manifest.worker.entry))?;
     let row = Installed {
         manifest,

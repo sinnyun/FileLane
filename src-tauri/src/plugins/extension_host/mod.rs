@@ -1,6 +1,7 @@
 //! The sole built-in extension host. Every enabled local extension is a real Cordis child fiber.
 mod actions;
 mod background;
+mod catalog;
 mod package;
 mod report;
 mod worker;
@@ -51,6 +52,13 @@ struct PreviewRequest {
     path: String,
     max_size: Option<u32>,
 }
+enum InstallSource {
+    Local(InstallRequest),
+    Remote {
+        archive: std::fs::File,
+        entry: catalog::Entry,
+    },
+}
 struct Active {
     handle: FiberHandle,
     runtime: Arc<Runtime>,
@@ -66,6 +74,7 @@ struct Host {
     ctx: Context,
     inner: tokio::sync::Mutex<Inner>,
     actions: actions::Actions,
+    catalog: catalog::Store,
 }
 impl Host {
     fn record(i: &Inner, row: &Installed) -> Record {
@@ -130,13 +139,38 @@ impl Host {
             serde_json::json!({"extensions":i.rows.iter().map(|r|Self::record(&i,r)).collect::<Vec<_>>() }),
         )
     }
-    async fn install(&self, req: InstallRequest) -> R<Record> {
+    async fn install_remote(&self, req: catalog::Selection) -> R<Record> {
+        let _slot = self
+            .catalog
+            .downloads
+            .try_acquire()
+            .map_err(|_| "另一个扩展正在下载，请稍后再试")?;
+        let entry = self.catalog.current_selection(&self.root, &req).await?;
+        {
+            let i = self.inner.lock().await;
+            Self::check(&i)?;
+            if i.rows.iter().any(|r| {
+                r.manifest.id == entry.id
+                    && package::version(&r.manifest.version) > package::version(&entry.version)
+            }) {
+                return Err("本机扩展版本较新，未下载或降级".into());
+            }
+        }
+        let archive = catalog::download(&self.root, &entry).await?;
+        self.install(InstallSource::Remote { archive, entry }).await
+    }
+    async fn install(&self, source: InstallSource) -> R<Record> {
         let mut i = self.inner.lock().await;
         Self::check(&i)?;
         let root = self.root.clone();
-        let row = tokio::task::spawn_blocking(move || package::import(&root, Path::new(&req.path)))
-            .await
-            .map_err(err)??;
+        let row = tokio::task::spawn_blocking(move || match source {
+            InstallSource::Local(req) => package::import(&root, Path::new(&req.path)),
+            InstallSource::Remote { archive, entry } => {
+                package::import_file(&root, archive, Some((&entry.id, &entry.version)))
+            }
+        })
+        .await
+        .map_err(err)??;
         let id = row.manifest.id.clone();
         let old_idx = i.rows.iter().position(|r| r.manifest.id == id);
         let mut next = i.rows.clone();
@@ -318,6 +352,7 @@ impl Plugin for ExtensionHostPlugin {
         let host = Arc::new(Host {
             root,
             actions,
+            catalog: catalog::Store::new(),
             ctx: ctx.clone(),
             inner: tokio::sync::Mutex::new(Inner {
                 rows: rows.clone(),
@@ -352,7 +387,7 @@ impl Plugin for ExtensionHostPlugin {
             commands::EXTENSION_HOST_INSTALL,
             move |r: InstallRequest| {
                 let h = install.clone();
-                async move { h.install(r).await }
+                async move { h.install(InstallSource::Local(r)).await }
             },
         )));
         d.push(Box::new(bridge.register_typed(
@@ -367,6 +402,22 @@ impl Plugin for ExtensionHostPlugin {
             move |r: Remove| {
                 let h = remove.clone();
                 async move { h.remove(r).await }
+            },
+        )));
+        let catalog_query = host.clone();
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_CATALOG,
+            move |r: catalog::Query| {
+                let h = catalog_query.clone();
+                async move { h.catalog.query(&h.root, r.force).await }
+            },
+        )));
+        let remote = host.clone();
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_INSTALL_REMOTE,
+            move |r: catalog::Selection| {
+                let h = remote.clone();
+                async move { h.install_remote(r).await }
             },
         )));
         let tool = host.clone();

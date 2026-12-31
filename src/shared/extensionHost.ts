@@ -62,4 +62,21 @@ export interface ExtensionBackgroundJob extends ExtensionGroup, ExtensionBackgro
   lastReport?: ExtensionReport | null;
   error?: string | null;
 }
+export interface ExtensionCatalogEntry {
+  id: string;
+  name: string;
+  version: string;
+  platform: string;
+  sha256: string;
+  sizeBytes: number;
+  tag: string;
+  asset: string;
+}
+export interface ExtensionCatalog {
+  repositoryUrl: string;
+  checkedAt: number;
+  stale: boolean;
+  warning?: string | null;
+  extensions: ExtensionCatalogEntry[];
+}
 export interface ExtensionFileTarget { path: string; name: string }

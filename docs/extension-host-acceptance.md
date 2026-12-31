@@ -2,6 +2,8 @@
 
 功能扩展包与内置 Cordis 程序插件不同：外部扩展按 SDK 协议产出本地 ZIP，FileLane 的 `extension_host` 管理包、授权启停及运行，借由原有媒体服务接入浏览、画布、资产库。独立包不需要进入 Vite 源码发现或重构主程序。
 
+在线获取与升级：[GitHub 扩展目录：使用、发布与定向复测](extension-host-online.md)。
+
 ## 复测方法（Windows）
 
 1. 在独立 `FileLane-Extensions` SDK 项目中构建 SVG 与 Netpbm（PNM）、文本分析（Text Lens）、文件完整性（File Integrity）和 WAV 波形（Waveform）的正式 ZIP，以及下一版本 PNM ZIP。不要把仓库源代码 ZIP 当作扩展包。

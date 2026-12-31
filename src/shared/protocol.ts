@@ -30,7 +30,7 @@ import type {
   WorkspaceDocument,
 } from './domain';
 
-import type { ExtensionRecord, ExtensionToolResult, ExtensionInspectorGroup, ExtensionBackgroundJob, ExtensionBackgroundConfig } from './extensionHost';
+import type { ExtensionCatalog, ExtensionRecord, ExtensionToolResult, ExtensionInspectorGroup, ExtensionBackgroundJob, ExtensionBackgroundConfig } from './extensionHost';
 
 export const IPC_COMMANDS = {
   HOST_GET_INFO: 'host:get-info',
@@ -134,6 +134,8 @@ export const IPC_COMMANDS = {
   ORDER_MCP_CONFIG: 'order:mcp-config',
   APPS_MANAGE: 'apps:manage',
   EXTENSION_HOST_LIST: 'extension-host:list',
+  EXTENSION_HOST_CATALOG: 'extension-host:catalog',
+  EXTENSION_HOST_INSTALL_REMOTE: 'extension-host:install-remote',
   EXTENSION_HOST_INSTALL: 'extension-host:install',
   EXTENSION_HOST_SET_ENABLED: 'extension-host:set-enabled',
   EXTENSION_HOST_UNINSTALL: 'extension-host:uninstall',
@@ -204,6 +206,14 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.EXTENSION_HOST_LIST]: {
     request: EmptyRequest;
     response: { extensions: ExtensionRecord[] };
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_CATALOG]: {
+    request: { force?: boolean };
+    response: ExtensionCatalog;
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_INSTALL_REMOTE]: {
+    request: { id: string; version: string; sha256: string };
+    response: ExtensionRecord;
   };
   [IPC_COMMANDS.EXTENSION_HOST_INSTALL]: {
     request: { path: string };

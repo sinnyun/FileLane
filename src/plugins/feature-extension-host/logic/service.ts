@@ -1,8 +1,9 @@
 import type { Context } from 'cordis';
-import type { ExtensionRecord } from '@shared/extensionHost';
+import type { ExtensionCatalogEntry, ExtensionRecord } from '@shared/extensionHost';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { mountCordisPlugin } from '@core/kernel';
 import type { ExtensionSnapshot } from '../types';
+import { ExtensionRepository } from './repository';
 import { BackgroundJobStore } from './backgroundJobs';
 import { ExtensionToolRunner } from './toolRunner';
 import { mediaChild } from './mediaChild';
@@ -20,10 +21,12 @@ export class ExtensionHostService {
   private readonly ctx: Context;
   readonly toolRunner: ExtensionToolRunner;
   readonly background: BackgroundJobStore;
+  readonly repository: ExtensionRepository;
   constructor(ctx: Context) {
     this.ctx = ctx;
     this.toolRunner = new ExtensionToolRunner(ctx);
     this.background = new BackgroundJobStore(ctx);
+    this.repository = new ExtensionRepository(ctx);
   }
 
   getSnapshot = () => this.state;
@@ -111,6 +114,16 @@ export class ExtensionHostService {
     this.replace(record);
   });
 
+  installRemote = (entry: ExtensionCatalogEntry) => this.perform('remote:' + entry.id, async () => {
+    if (!this.repository.canInstall(entry, this.state.records.find(r => r.manifest.id === entry.id))) {
+      throw new Error('仓库版本已改变或目录不可用，请重新检查更新。');
+    }
+    const record = await this.ctx.bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_INSTALL_REMOTE, {
+      id: entry.id, version: entry.version, sha256: entry.sha256,
+    });
+    this.replace(record);
+  });
+
   setEnabled = (id: string, enabled: boolean) => this.perform(id, async () => {
     const record = await this.ctx.bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_SET_ENABLED, { id, enabled });
     this.replace(record);
@@ -127,6 +140,7 @@ export class ExtensionHostService {
     this.disposed = true;
     this.toolRunner.dispose();
     this.background.dispose();
+    this.repository.dispose();
     for (const child of this.fibers.values()) child.fiber.dispose();
     this.fibers.clear();
     this.listeners.clear();

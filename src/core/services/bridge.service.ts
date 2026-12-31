@@ -215,6 +215,8 @@ export class BridgeService extends Service {
         throw new Error('功能扩展执行需要 Windows 桌面端');
       case IPC_COMMANDS.EXTENSION_HOST_LIST:
         return { extensions: [] } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.EXTENSION_HOST_CATALOG:
+      case IPC_COMMANDS.EXTENSION_HOST_INSTALL_REMOTE:
       case IPC_COMMANDS.EXTENSION_HOST_INSTALL:
       case IPC_COMMANDS.EXTENSION_HOST_SET_ENABLED:
       case IPC_COMMANDS.EXTENSION_HOST_UNINSTALL:

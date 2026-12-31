@@ -1,14 +1,16 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import {
-  CheckIcon, DownloadIcon, EyeIcon, ImageIcon, InfoIcon, PauseIcon,
+  CheckIcon, DownloadIcon, EyeIcon, LinkIcon, ImageIcon, InfoIcon, PauseIcon,
   PlayIcon, PuzzleIcon, RotateCwIcon, ShieldIcon, TrashIcon, TriangleAlertIcon, XIcon,
 } from '@shared/icons';
-import type { ExtensionCapabilityKind, ExtensionRecord } from '@shared/extensionHost';
+import type { ExtensionCapabilityKind, ExtensionCatalogEntry, ExtensionRecord } from '@shared/extensionHost';
 import type { ExtensionHostService } from '../logic/service';
 import { capabilityDescriptors } from '../logic/capabilities';
 import { backgroundKey } from '../logic/backgroundJobs';
 import { BackgroundSettings } from './BackgroundSettings';
+import { ExtensionCatalogView } from './ExtensionCatalogView';
+import { releaseState } from '../logic/repository';
 import '../extensionSettings.css';
 
 const CAPABILITIES = {
@@ -21,6 +23,7 @@ const CAPABILITIES = {
 
 type Confirmation =
   | { kind: 'install'; path: string }
+  | { kind: 'remote'; entry: ExtensionCatalogEntry; replacing: boolean }
   | { kind: 'enable' | 'uninstall'; record: ExtensionRecord };
 
 function Status({ record }: { record: ExtensionRecord }) {
@@ -44,7 +47,14 @@ export function ExtensionSettings({ ctx }: { ctx: Context }) {
 
 function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; native: boolean }) {
   const state = useSyncExternalStore(host.subscribe, host.getSnapshot);
-  useEffect(() => { void host.refresh(); }, []);
+  const repository = useSyncExternalStore(host.repository.subscribe, host.repository.getSnapshot);
+  useEffect(() => {
+    void host.refresh();
+    if (native) void host.repository.refresh(false);
+  }, [host, native]);
+  const [view, setView] = useState<'installed' | 'repository' | null>(null);
+  const showRepository = native && (view === 'repository' || (view === null && state.loaded && !state.records.length));
+  const updates = repository.catalog?.extensions.filter(entry => releaseState(entry, state.records.find(r => r.manifest.id === entry.id)) === 'update').length ?? 0;
   const background = useSyncExternalStore(host.background.subscribe, host.background.getSnapshot);
   const hasBackground = state.records.some(record => capabilityDescriptors(record, 'background').length > 0);
   useEffect(() => {
@@ -55,6 +65,9 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
     return () => window.clearInterval(timer);
   }, [native, hasBackground]);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
+  const confirmBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (confirm) confirmBox.current?.focus(); }, [confirm]);
+  const [message, setMessage] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [pickError, setPickError] = useState<string | null>(null);
   const busy = Boolean(state.pending || picking);
@@ -74,10 +87,19 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
   const execute = async () => {
     if (!confirm || !ready) return;
     let success: boolean;
-    if (confirm.kind === 'install') success = await host.install(confirm.path);
+    setMessage(null);
+    if (confirm.kind === 'remote') success = await host.installRemote(confirm.entry);
+    else if (confirm.kind === 'install') success = await host.install(confirm.path);
     else if (confirm.kind === 'enable') success = await host.setEnabled(confirm.record.manifest.id, true);
     else success = await host.uninstall(confirm.record.manifest.id);
-    if (success) setConfirm(null);
+    if (success) {
+      if (confirm.kind === 'uninstall') setView('installed');
+      if (confirm.kind === 'install' || confirm.kind === 'remote') {
+        setView('installed');
+        if (confirm.kind === 'remote') setMessage(confirm.entry.name + ' v' + confirm.entry.version + ' 已安装，尚未启用。');
+      }
+      setConfirm(null);
+    }
   };
 
   return (
@@ -90,26 +112,34 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
       <div className="fl-extension-actions">
         <strong>已安装 {state.records.length} 个 · 已启用 {state.records.filter(record => record.active && record.enabled && !record.error).length} 个</strong>
         <div>
-          <button type="button" className="fl-setting-action" disabled={locked} onClick={() => void host.refresh()}>
+          {!showRepository && <button type="button" className="fl-setting-action" disabled={locked} onClick={() => void host.refresh()}>
             <RotateCwIcon size={14} /> 刷新列表
-          </button>
-          <button type="button" className="fl-setting-action is-primary" disabled={locked} onClick={() => void pick()}>
+          </button>}
+          <button type="button" className="fl-setting-action" disabled={locked} onClick={() => void pick()}>
             <DownloadIcon size={14} /> 安装 / 更新 ZIP
           </button>
         </div>
       </div>
-      <p className="fl-extension-note"><ShieldIcon size={16} /> 独立扩展仓库发布 ZIP 包，先下载再安装；仅启用你信任的扩展。新安装和更新后的包默认关闭，启用后扩展在宿主外运行，但不是系统权限沙箱。</p>
+      {native && <div role="group" aria-label="扩展管理视图" className="fl-extension-switch">
+        <button className="fl-setting-action" type="button" aria-pressed={showRepository} disabled={Boolean(confirm)}
+          onClick={() => { setView('repository'); setMessage(null); }}><LinkIcon size={15} /> 扩展仓库{updates > 0 && <small>{updates} 可更新</small>}</button>
+        <button className="fl-setting-action" type="button" aria-pressed={!showRepository} disabled={Boolean(confirm)}
+          onClick={() => { setView('installed'); setMessage(null); }}><PuzzleIcon size={15} /> 已安装扩展</button>
+      </div>}
+      <p className="fl-extension-note"><ShieldIcon size={16} /> 安装或更新不会自动启用。仅启用你信任的扩展，它们以当前用户权限运行。</p>
+      {message && <p className="fl-settings-note" role="status">{message}</p>}
       {!native && <p className="fl-settings-note">当前为网页模式，请在桌面端安装和管理扩展。</p>}
       {hasBackground && background.error && <div role="alert" className="fl-extension-error"><TriangleAlertIcon size={15} /> 后台任务状态：{background.error}</div>}
       {(state.error || pickError) && <div role="alert" className="fl-extension-error">
         <TriangleAlertIcon size={15} /> {state.error || pickError}
       </div>}
       {confirm && (
-        <div className="fl-settings-confirm fl-extension-confirm" role="group" aria-label="确认扩展操作">
+        <div className="fl-settings-confirm fl-extension-confirm" ref={confirmBox} tabIndex={-1} role="group" aria-label="确认扩展操作">
           <div>
-            <strong>{confirm.kind === 'install' ? '安装或更新扩展' :
+            <strong>{confirm.kind === 'remote' ? (confirm.replacing ? '更新 ' : '安装 ') + confirm.entry.name + ' v' + confirm.entry.version :
+              confirm.kind === 'install' ? '安装或更新扩展' :
               confirm.kind === 'enable' ? '启用 ' + confirm.record.manifest.name : '卸载 ' + confirm.record.manifest.name}</strong>
-            {confirm.kind === 'install' ? (
+            {confirm.kind === 'remote' ? <p>{confirm.replacing ? '将下载并校验此版本，成功后替换本机旧版本。更新后需要重新启用。' : '将从内置 GitHub 仓库下载并校验该版本，安装后由你决定是否启用。'}</p> : confirm.kind === 'install' ? (
               <><p title={confirm.path}>{confirm.path}</p><p>同 ID 的更高版本将替换旧版本，功能需要重新启用。</p></>
             ) : confirm.kind === 'enable' ? (
               <p>扩展的程序会获得当前用户权限。仅对可信来源启用。</p>
@@ -121,19 +151,23 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
             <XIcon size={14} /> 取消
           </button>
           <button type="button" className="fl-setting-action is-primary" disabled={!ready} onClick={() => void execute()}>
-            <CheckIcon size={14} /> 确认{confirm.kind === 'install' ? '安装' : confirm.kind === 'enable' ? '启用' : '卸载'}
+            <CheckIcon size={14} /> 确认{confirm.kind === 'remote' ? (confirm.replacing ? '更新' : '安装') : confirm.kind === 'install' ? '安装' : confirm.kind === 'enable' ? '启用' : '卸载'}
           </button>
         </div>
       )}
-      {busy && <p role="status" className="fl-settings-note">正在处理…</p>}
-      {!state.records.length && state.loaded && !state.error && <div className="fl-extension-empty">
+      {busy && <p role="status" className="fl-settings-note">{state.pending?.startsWith('remote:') ? '正在下载、校验并安装扩展…' : '正在处理…'}</p>}
+      {showRepository && <ExtensionCatalogView state={repository} records={state.records} locked={locked}
+        pending={state.pending} onRefresh={() => { setMessage(null); void host.repository.refresh(true); }}
+        onPick={entry => setConfirm({ kind: 'remote', entry, replacing: state.records.some(r => r.manifest.id === entry.id) })} />}
+      {!showRepository && !state.records.length && state.loaded && !state.error && <div className="fl-extension-empty">
         <PuzzleIcon size={28} />
         <strong>还没有安装功能扩展</strong>
-        <span>选择扩展 ZIP 开始安装；常规文件浏览仍可正常使用。</span>
+        <span>{native ? '选择仓库中的扩展，或从本地 ZIP 安装。' : '请在桌面端安装扩展。'}</span>
       </div>}
-      <ul className="fl-extension-list">
+      {!showRepository && <ul className="fl-extension-list">
         {state.records.map(record => {
           const manifest = record.manifest;
+          const newest = repository.catalog?.extensions.find(entry => entry.id === manifest.id && releaseState(entry, record) === 'update');
           return (
             <li key={manifest.id} data-extension-id={manifest.id} className="fl-extension-card">
               <div className="fl-extension-main">
@@ -167,6 +201,10 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
               })}
               {record.error && <div className="fl-extension-error"><TriangleAlertIcon size={14} /> {record.error}</div>}
               <div className="fl-extension-card-actions">
+                {newest && <button type="button" className="fl-setting-action" disabled={locked || !host.repository.canInstall(newest, record)}
+                  aria-label={'更新 ' + manifest.name} onClick={() => setConfirm({ kind: 'remote', entry: newest, replacing: true })}>
+                  <DownloadIcon size={14} /> 更新到 v{newest.version}
+                </button>}
                 {record.enabled ? (
                   <button type="button" className="fl-setting-action" disabled={locked}
                     aria-label={'禁用 ' + manifest.name} onClick={() => void host.setEnabled(manifest.id, false)}>
@@ -186,7 +224,7 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
             </li>
           );
         })}
-      </ul>
+      </ul>}
     </div>
   );
 }

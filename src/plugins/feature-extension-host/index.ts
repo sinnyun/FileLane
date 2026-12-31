@@ -40,8 +40,8 @@ export const featureExtensionHost: FrontendPluginDefinition = {
       title: '功能扩展',
       icon: PuzzleIcon,
       order: 48,
-      description: '安装独立发布的扩展，管理缩略图、预览、文件工具、检查器和后台任务。',
-      keywords: ['ZIP', '扩展', '安装', '插件', '预览', '缩略图', '卸载', '更新', '后台任务', '检查器', '文件工具'],
+      description: '从内置 GitHub 仓库安装、更新，也可管理本地 ZIP 扩展。',
+      keywords: ['GitHub', '扩展仓库', 'ZIP', '扩展', '安装', '插件', '预览', '缩略图', '卸载', '更新', '后台任务', '检查器', '文件工具'],
       component: ExtensionSettings,
     }));
     void host.refresh();
