@@ -4,7 +4,7 @@ FileLane 是一款运行在桌面端的空间文件画布与项目文件管理�
 
 它让你使用同一套磁盘文件，在常规浏览、空间画布和项目库之间切换，保留外部设计软件的工作习惯，并通过项目智能分析、版本组和文件关系找出最新稿与相关文件。
 
-当前版本：`0.1.13`（主要面向 Windows 桌面端）。
+当前版本：`0.1.14`（主要面向 Windows 桌面端）。
 
 **[文档中心](docs/README.md)** · [现行功能与操作手册](docs/CURRENT_FEATURES.md) · [架构和代码索引](docs/ARCHITECTURE_CURRENT.md) · [工作空间与图标契约](docs/workspace-architecture.md) · [归档与专题索引](docs/archive/README.md)
 
