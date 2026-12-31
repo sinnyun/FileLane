@@ -1,5 +1,6 @@
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { createElement } from 'react';
+import { InteractivePreviewOutlet } from './components/InteractivePreviewOutlet';
 import { FileInspectorOutlet } from '@core/file-tools/FileInspectorOutlet';
 import { fileExtensionOf } from '@core/services/assetMedia.service';
 import { isDiskEntry } from '@shared/diskEntry';
@@ -29,6 +30,11 @@ export const featureExtensionHost: FrontendPluginDefinition = {
     }));
     // Canvas inspector is optional. Its own Cordis service controls this slot's lifetime.
     ctx.inject(['inspectorFields'], scope => {
+      scope.effect(() => scope.inspectorFields.register({
+        id: 'extension-host-interactive-previews', order: 199,
+        component: ({ ctx, item }) => item.kind !== 'folder' && isDiskEntry(item)
+          ? createElement(InteractivePreviewOutlet, { ctx, path: item.sourcePath, title: item.title, revision: String(item.metadata.mtimeMs ?? 0) }) : null,
+      }));
       scope.effect(() => scope.inspectorFields.register({
         id: 'extension-host-file-inspectors', order: 200,
         component: ({ ctx, item }) => item.kind !== 'folder' && isDiskEntry(item)

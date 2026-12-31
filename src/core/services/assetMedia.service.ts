@@ -65,6 +65,8 @@ export interface FileMediaContribution {
   version: string;
   thumbnailExtensions: readonly string[];
   previewExtensions: readonly string[];
+  /** Host-owned interactive presentation types for explicit preview surfaces. */
+  interactivePreviewExtensions?: readonly string[];
   preview: (props: FileMediaPreviewProps) => ReactNode;
 }
 

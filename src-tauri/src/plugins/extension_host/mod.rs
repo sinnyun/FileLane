@@ -2,6 +2,7 @@
 mod actions;
 mod background;
 mod catalog;
+mod model;
 mod package;
 mod report;
 mod worker;
@@ -480,6 +481,18 @@ impl Plugin for ExtensionHostPlugin {
                 h.background_tick().await;
             }
         });
+        let model_host = host.clone();
+        let model_cache = paths.cache_dir.join(model::CACHE_DIR);
+        let model_media = media.clone();
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_LOAD_MODEL,
+            move |r: model::LoadRequest| {
+                let h = model_host.clone();
+                let cache = model_cache.clone();
+                let media = model_media.clone();
+                async move { h.load_model(&media, &cache, r).await }
+            },
+        )));
         let cache = paths.cache_dir.join("extension-preview");
         d.push(Box::new(bridge.register_typed(
             commands::EXTENSION_HOST_RENDER_PREVIEW,
@@ -591,6 +604,7 @@ fn render_preview(
     }
     Ok(serde_json::json!({"path":saved}))
 }
+pub(crate) use model::serve_cache;
 pub fn spawn(ctx: &Context) -> BoxFuture<R<FiberHandle>> {
     let ctx = ctx.clone();
     Box::pin(async move {

@@ -184,10 +184,10 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
                   const def = CAPABILITIES[capability.kind];
                   if (!def) return null;
                   const Icon = def.icon;
-                  const integrated = def.integrated || manifest.worker.protocolVersion === 2;
+                  const integrated = def.integrated || (manifest.worker.protocolVersion ?? 1) >= 2;
                   return <span key={capability.id || capability.kind + index}
                     title={integrated ? '已接入宿主' : '旧版协议仅声明；升级到 V2 后启用此能力'}>
-                    <Icon size={14} /> {capability.label || def.label}{capability.extensions?.length ? ' · ' + capability.extensions.join(', ') : ''}
+                    <Icon size={14} /> {capability.label || (capability.previewMode === 'mesh' ? '交互 3D 预览' : def.label)}{capability.extensions?.length ? ' · ' + capability.extensions.join(', ') : ''}
                     {!integrated && <small>仅声明</small>}
                   </span>;
                 })}

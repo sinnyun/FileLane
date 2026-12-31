@@ -140,6 +140,7 @@ export const IPC_COMMANDS = {
   EXTENSION_HOST_SET_ENABLED: 'extension-host:set-enabled',
   EXTENSION_HOST_UNINSTALL: 'extension-host:uninstall',
   EXTENSION_HOST_RENDER_PREVIEW: 'extension-host:render-preview',
+  EXTENSION_HOST_LOAD_MODEL: 'extension-host:load-model',
   EXTENSION_HOST_RUN_TOOL: 'extension-host:run-tool',
   EXTENSION_HOST_INSPECT: 'extension-host:inspect',
   EXTENSION_HOST_LIST_BACKGROUND: 'extension-host:list-background',
@@ -226,6 +227,11 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.EXTENSION_HOST_UNINSTALL]: {
     request: { id: string };
     response: { removed: boolean };
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_LOAD_MODEL]: {
+    request: { path: string; requestId?: string };
+    /** A validated opaque mesh cache token, not a filesystem path. */
+    response: { path: string | null };
   };
   [IPC_COMMANDS.EXTENSION_HOST_RENDER_PREVIEW]: {
     request: { path: string; maxSize?: number };

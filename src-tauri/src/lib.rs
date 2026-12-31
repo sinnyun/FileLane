@@ -309,6 +309,46 @@ pub fn run() {
                 }
             });
         })
+        .register_asynchronous_uri_scheme_protocol("model", |ctx, request, responder| {
+            #[cfg(feature = "plugin-extension-host")]
+            {
+                let app = ctx.app_handle().clone();
+                // Wry WebView2 maps each custom scheme to its own http(s)://<scheme>.localhost
+                // origin, and forwards the browser's Origin header unchanged.
+                // Permit only this app's production origin or its exact configured dev origin.
+                let dev_origin = if cfg!(debug_assertions) {
+                    app.config().build.dev_url.as_ref().map(|url| url.origin().ascii_serialization())
+                } else {
+                    None
+                };
+                let valid_origin = |origin: &str| {
+                    matches!(origin, "http://tauri.localhost" | "https://tauri.localhost" | "tauri://localhost")
+                        || dev_origin.as_deref() == Some(origin)
+                };
+                let origin = request.headers().get("Origin").and_then(|v| v.to_str().ok()).filter(|v| valid_origin(v)).map(str::to_owned);
+                let token=request.uri().path().strip_prefix('/').unwrap_or("").to_owned();
+                let valid=request.method()==tauri::http::Method::GET && request.uri().query().is_none() && origin.is_some();
+                tauri::async_runtime::spawn(async move {
+                    let mut response=tauri::http::Response::builder().header("Cache-Control","no-store");
+                    if let Some(origin)=origin { response=response.header("Access-Control-Allow-Origin",origin).header("Vary","Origin"); }
+                    let bytes=if valid {
+                        let cache=app.try_state::<Arc<BackendKernel>>().map(|k| k.paths().cache_dir.clone());
+                        if let Some(cache)=cache {
+                            tauri::async_runtime::spawn_blocking(move|| crate::plugins::extension_host::serve_cache(&cache,&token))
+                                .await.ok().and_then(Result::ok)
+                        } else {None}
+                    } else {None};
+                    let (code,body)=bytes.map_or((404,Vec::new()),|bytes|(200,bytes));
+                    responder.respond(response.status(code).header("Content-Type","application/octet-stream")
+                        .header("X-Content-Type-Options","nosniff").header("Content-Length",body.len().to_string()).body(body).unwrap());
+                });
+            }
+            #[cfg(not(feature = "plugin-extension-host"))]
+            {
+                let _=(ctx,request);
+                responder.respond(tauri::http::Response::builder().status(404).body(Vec::new()).unwrap());
+            }
+        })
         .setup(move |app| {
             let cache_dir = app
                 .path()

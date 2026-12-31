@@ -100,6 +100,7 @@ pub mod commands {
     pub const EXTENSION_HOST_INSTALL: &str = "extension-host:install";
     pub const EXTENSION_HOST_SET_ENABLED: &str = "extension-host:set-enabled";
     pub const EXTENSION_HOST_UNINSTALL: &str = "extension-host:uninstall";
+    pub const EXTENSION_HOST_LOAD_MODEL: &str = "extension-host:load-model";
     pub const EXTENSION_HOST_RENDER_PREVIEW: &str = "extension-host:render-preview";
     pub const EXTENSION_HOST_RUN_TOOL: &str = "extension-host:run-tool";
     pub const EXTENSION_HOST_INSPECT: &str = "extension-host:inspect";

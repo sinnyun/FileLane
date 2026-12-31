@@ -6,15 +6,19 @@ import { FileIcon } from '@shared/icons';
 import type { ExtensionToolRunner } from './toolRunner';
 import { capabilityDescriptors, capabilityExtensions } from './capabilities';
 import { ExtensionPreview } from '../components/ExtensionPreview';
+import { MeshExtensionPreview } from '../components/MeshExtensionPreview';
 
 export function mediaChild(record: ExtensionRecord, runner: ExtensionToolRunner) {
   const id = record.manifest.id;
   const version = record.manifest.version;
   const thumbnailExtensions = capabilityExtensions(record, 'thumbnail');
   const previewExtensions = capabilityExtensions(record, 'preview');
+  const interactivePreviewExtensions = record.manifest.worker.protocolVersion === 3
+    ? record.manifest.capabilities.filter(c => c.kind === 'preview' && c.previewMode === 'mesh')
+      .flatMap(c => c.extensions ?? []).map(normalizedFileExtension).filter(Boolean) : [];
   return {
     name: 'extension-host:' + id,
-    inject: ['assetMedia', 'bridge', 'ui'],
+    inject: ['assetMedia', 'bridge', 'ui', 'floatingPanels'],
     apply(ctx: Context) {
       let active = true;
       ctx.effect(() => () => { active = false; runner.cancelOwner(id); });
@@ -32,14 +36,18 @@ export function mediaChild(record: ExtensionRecord, runner: ExtensionToolRunner)
         }));
       }
 
-      const preview = (props: FileMediaPreviewProps) => createElement(ExtensionPreview, {
-        ...props,
-        key: JSON.stringify([id, version, props.path, props.revision, props.maxSize]),
-        providerKey: id + '@' + version,
-        bridge: ctx.bridge,
-      });
+      const preview = (props: FileMediaPreviewProps) => {
+        const sharedProps = {
+          ...props,
+          key: JSON.stringify([id, version, props.path, props.revision, props.maxSize]),
+          providerKey: id + '@' + version,
+        };
+        return interactivePreviewExtensions.includes(fileExtensionOf(props.path))
+          ? createElement(MeshExtensionPreview, { ...sharedProps, ctx })
+          : createElement(ExtensionPreview, { ...sharedProps, bridge: ctx.bridge });
+      };
       if (thumbnailExtensions.length || previewExtensions.length) ctx.effect(() => ctx.assetMedia.registerFileMedia({
-        id, version, thumbnailExtensions, previewExtensions, preview,
+        id, version, thumbnailExtensions, previewExtensions, interactivePreviewExtensions, preview,
       }));
 
       if (!previewExtensions.length) return;

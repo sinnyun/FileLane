@@ -41,6 +41,14 @@ struct Request<'a> {
     max_width: u32,
     max_height: u32,
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelRequest<'a> {
+    protocol_version: u32,
+    operation: &'static str,
+    path: &'a Path,
+    output_path: &'a Path,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reply {
@@ -128,7 +136,7 @@ impl Runtime {
             &exe,
             work.path(),
             &request,
-            Some(&output),
+            Some((&output, MAX_PNG)),
             false,
             &AtomicBool::new(false),
         )?;
@@ -175,12 +183,109 @@ impl Runtime {
         }
         image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).map_err(err)
     }
+    pub fn render_model(&self, p: &Path, cancel: &AtomicBool) -> R<Vec<u8>> {
+        let started = Instant::now();
+        let _one = loop {
+            self.check()?;
+            if cancel.load(Ordering::Acquire) {
+                return Err("模型加载已取消".into());
+            }
+            match self.concurrency.try_lock() {
+                Ok(guard) => break guard,
+                Err(std::sync::TryLockError::WouldBlock) if started.elapsed() < WAIT => {
+                    std::thread::sleep(Duration::from_millis(25))
+                }
+                _ => return Err(BUSY.into()),
+            }
+        };
+        if !p.is_absolute() {
+            return Err("必须提供本地绝对文件路径".into());
+        }
+        check_library_ancestors(p).map_err(err)?;
+        let ext = p
+            .extension()
+            .and_then(|x| x.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !self.row.manifest.supports_mesh(&ext) {
+            return Err("扩展未声明此模型预览格式".into());
+        }
+        let exe = package::verify(&self.root, &self.row)?;
+        let meta = fs::metadata(p).map_err(err)?;
+        if !meta.is_file() || meta.len() > INPUT_LIMIT {
+            return Err("输入必须为本地普通文件且不大于512MiB".into());
+        }
+        let rev = crate::core::thumb_revision::SourceRevision::read(p).ok_or("模型源文件不可读")?;
+        let work = tempfile::Builder::new()
+            .prefix("worker-model-")
+            .tempdir_in(&self.root)
+            .map_err(err)?;
+        let input = work.path().join(format!("input.{ext}"));
+        let output = work.path().join("output.flmesh");
+        let mut src = fs::File::open(p).map_err(err)?;
+        let mut out = fs::File::create_new(&input).map_err(err)?;
+        let mut buf = [0u8; 128 * 1024];
+        let mut copied = 0u64;
+        loop {
+            self.check()?;
+            if cancel.load(Ordering::Acquire) {
+                return Err("模型加载已取消".into());
+            }
+            let n = src.read(&mut buf).map_err(err)?;
+            if n == 0 {
+                break;
+            }
+            copied += n as u64;
+            if copied > meta.len() {
+                return Err("模型源文件在复制时变化".into());
+            }
+            out.write_all(&buf[..n]).map_err(err)?;
+        }
+        drop(out);
+        if copied != meta.len() || crate::core::thumb_revision::SourceRevision::read(p) != Some(rev)
+        {
+            return Err("模型源文件在复制时变化".into());
+        }
+        let mut permissions = fs::metadata(&input).map_err(err)?.permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&input, permissions).map_err(err)?;
+        let _cleanup = ReadOnlyCleanup(vec![input.clone()]);
+        let request = ModelRequest {
+            protocol_version: 3,
+            operation: "model",
+            path: &input,
+            output_path: &output,
+        };
+        let (bytes, status) = self.execute(
+            &exe,
+            work.path(),
+            &request,
+            Some((&output, super::model::MAX_MESH)),
+            false,
+            cancel,
+        )?;
+        let reply: Reply = serde_json::from_slice(&bytes).map_err(err)?;
+        if !status || !reply.ok {
+            return Err(reply
+                .error
+                .unwrap_or_else(|| "扩展模型 worker 返回失败".into()));
+        }
+        let data = super::model::read_mesh(&output)?;
+        self.check()?;
+        if cancel.load(Ordering::Acquire) {
+            return Err("模型加载已取消".into());
+        }
+        if crate::core::thumb_revision::SourceRevision::read(p) != Some(rev) {
+            return Err("模型源文件在加载期间发生变化，旧结果已丢弃".into());
+        }
+        Ok(data)
+    }
     fn execute<T: Serialize>(
         &self,
         exe: &Path,
         work: &Path,
         request: &T,
-        output: Option<&Path>,
+        output: Option<(&Path, u64)>,
         low_priority: bool,
         cancel: &AtomicBool,
     ) -> R<(Vec<u8>, bool)> {
@@ -210,7 +315,7 @@ impl Runtime {
                     || cancel.load(Ordering::Acquire)
                     || start.elapsed() > WAIT
                     || fs::metadata(&stdout).is_ok_and(|m| m.len() > MAX_REPLY)
-                    || output.is_some_and(|p| fs::metadata(p).is_ok_and(|m| m.len() > MAX_PNG))
+                    || output.is_some_and(|(p, max)| fs::metadata(p).is_ok_and(|m| m.len() > max))
                 {
                     child.kill();
                     return Err("扩展超时、任务已取消、已禁用或输出超限".into());

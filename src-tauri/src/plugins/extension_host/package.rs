@@ -41,6 +41,12 @@ pub enum Kind {
     Inspector,
     Background,
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewMode {
+    Mesh,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Capability {
@@ -49,6 +55,12 @@ pub struct Capability {
     pub id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    #[serde(
+        rename = "previewMode",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub preview_mode: Option<PreviewMode>,
     #[serde(default)]
     pub extensions: Vec<String>,
 }
@@ -133,7 +145,7 @@ impl Manifest {
             || self.name.trim().is_empty()
             || self.name.len() > 256
             || self.description.as_ref().is_some_and(|s| s.len() > 8192)
-            || !matches!(self.worker.protocol_version, None | Some(1 | 2))
+            || !matches!(self.worker.protocol_version, None | Some(1 | 2 | 3))
             || self.capabilities.is_empty()
             || self.capabilities.len() > 32
         {
@@ -159,6 +171,11 @@ impl Manifest {
             {
                 return Err("扩展能力 ID 不合法、重复或名称超限".into());
             }
+            if c.preview_mode.is_some()
+                && (c.kind != Kind::Preview || self.worker.protocol_version != Some(3))
+            {
+                return Err("Mesh 预览需要协议3及 preview 能力".into());
+            }
             let media = matches!(c.kind, Kind::Thumbnail | Kind::Preview);
             if (media && c.extensions.is_empty())
                 || c.extensions.len() > 128
@@ -176,10 +193,18 @@ impl Manifest {
         Ok(())
     }
     pub fn supports_reports(&self) -> bool {
-        self.worker.protocol_version == Some(2)
+        matches!(self.worker.protocol_version, Some(2 | 3))
     }
     pub fn enabled_kind(&self, k: Kind) -> bool {
         matches!(k, Kind::Thumbnail | Kind::Preview) || self.supports_reports()
+    }
+    pub fn supports_mesh(&self, ext: &str) -> bool {
+        self.worker.protocol_version == Some(3)
+            && self.capabilities.iter().any(|c| {
+                c.kind == Kind::Preview
+                    && c.preview_mode == Some(PreviewMode::Mesh)
+                    && c.accepts(ext)
+            })
     }
     pub fn supports(&self, k: Kind, ext: &str) -> bool {
         self.capabilities
