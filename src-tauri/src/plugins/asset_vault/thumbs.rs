@@ -30,11 +30,12 @@ impl ThumbEngine {
         }
     }
 
-    pub fn cache_key(entry_id: &str, mtime_ms: u64, width: u32, provider_sig: &str) -> String {
+    pub fn cache_key(entry_id: &str, mtime_ms: u64, size: u64, width: u32, provider_sig: &str) -> String {
         let mut hasher = Sha256::new();
         hasher.update(entry_id.as_bytes());
         hasher.update(b"|");
         hasher.update(mtime_ms.to_le_bytes());
+        hasher.update(size.to_le_bytes());
         hasher.update(b"|");
         hasher.update(width.to_le_bytes());
         hasher.update(b"|");
@@ -84,7 +85,8 @@ impl ThumbEngine {
             .resolve_thumb_provider(ext)
             .ok_or_else(|| "无可用缩略图提供器".to_string())?;
         let sig = format!("{}@{}", provider.id(), provider.version());
-        let key = Self::cache_key(entry_id, mtime_ms, width, &sig);
+        let size = entry.file_meta.as_ref().and_then(|m| m.size_bytes).unwrap_or(0);
+        let key = Self::cache_key(entry_id, mtime_ms, size, width, &sig);
         let cache_file = Self::cache_path(&db.vault_dir, &key);
 
         if cache_file.exists()

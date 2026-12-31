@@ -352,6 +352,8 @@ pub struct ProjectIntelligenceConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fold_mode: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fold_categories: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expanded_fold_keys: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub separate_members: Option<Vec<String>>,
@@ -371,6 +373,7 @@ impl Default for ProjectIntelligenceConfig {
             version: 1,
             enabled: None,
             fold_mode: None,
+            fold_categories: None,
             expanded_fold_keys: None,
             separate_members: None,
             folder_rules: Vec::new(),

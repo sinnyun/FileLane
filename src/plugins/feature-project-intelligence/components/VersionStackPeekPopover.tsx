@@ -384,7 +384,7 @@ export function VersionStackPeekPopover({ ctx, files, dragging }: VersionStackPe
 
         <div className="fl-vpeek-footer">
           <span>{api.getFoldMode() ? '精简模式' : '全部文件模式'}</span>
-          {api.getFoldMode() && <button type="button" className="fl-toolbar-btn"
+          {api.getFoldMode() && api.canFoldGroup(target.primaryRelPath) && <button type="button" className="fl-toolbar-btn"
             onClick={() => api.toggleFoldGroup(target.primaryRelPath)}>{isExpandedInFolder ? <ChevronUpIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <ChevronDownIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
             {isExpandedInFolder ? '收起此组' : '展开此组'}
           </button>}

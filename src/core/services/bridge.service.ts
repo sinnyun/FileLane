@@ -183,6 +183,15 @@ export class BridgeService extends Service {
           payload as IpcEventMap['intel:snapshot-ready'],
         );
         break;
+      case 'asset-vault:entries-changed':
+        this.ctx.emit('asset-vault:entries-changed', payload as IpcEventMap['asset-vault:entries-changed']);
+        break;
+      case 'asset-vault:scan-progress':
+        this.ctx.emit('asset-vault:scan-progress', payload as IpcEventMap['asset-vault:scan-progress']);
+        break;
+      case 'asset-vault:vault-switched':
+        this.ctx.emit('asset-vault:vault-switched', payload as IpcEventMap['asset-vault:vault-switched']);
+        break;
       case 'library:progress':
         this.ctx.emit('library:progress', payload as IpcEventMap['library:progress']);
         break;

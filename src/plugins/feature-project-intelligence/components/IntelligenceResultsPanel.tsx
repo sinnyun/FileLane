@@ -260,7 +260,7 @@ export function IntelligenceResultsPanel({ ctx }: IntelligenceResultsPanelProps)
                         <button
                           type="button"
                           className="fl-toolbar-btn shrink-0 text-[10px]"
-                          disabled={!foldMode} onClick={() => api.toggleFoldGroup(group.primary)}
+                          disabled={!foldMode || !api.canFoldGroup(group.primary)} onClick={() => api.toggleFoldGroup(group.primary)}
                         >{expanded ? <ChevronUpIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <ChevronDownIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}
                           {expanded ? '收起' : '展开'}
                         </button>

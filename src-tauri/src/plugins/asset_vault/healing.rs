@@ -262,6 +262,7 @@ pub fn watch_source(
     source: &AssetSourceRoot,
     db: Arc<VaultDb>,
     events: Arc<EventBus>,
+    media: Arc<crate::core::services::AssetMediaRegistry>,
 ) -> Option<SourceWatcherHandle> {
     let root_str = source.root_path.as_deref()?;
     let root = PathBuf::from(root_str);
@@ -269,6 +270,7 @@ pub fn watch_source(
         return None;
     }
 
+    let source = source.clone();
     let vault_id = db.vault_id.clone();
     let mut debouncer = new_debouncer(
         Duration::from_millis(300),
@@ -278,21 +280,35 @@ pub fn watch_source(
                 _ => return,
             };
             let mut changed_ids = Vec::new();
+            let mut records = Vec::new();
+            let now = super::db::now_rfc3339();
+            let mut seen = HashSet::new();
             for ev in evts {
-                if !matches!(ev.kind, DebouncedEventKind::Any) {
+                if !matches!(ev.kind, DebouncedEventKind::Any) { continue; }
+                let p = ev.path;
+                if !p.exists() {
+                    let id = super::pipeline::stable_indexed_id(&source.id, &p.to_string_lossy());
+                    if let Ok(Some(entry)) = db.get_entry(&id)
+                        && entry.source_path.as_deref().is_some_and(|path| !Path::new(path).exists())
+                    {
+                        let _ = db.set_entry_status(&id, AssetOnlineStatus::Missing);
+                        changed_ids.push(id);
+                    }
                     continue;
                 }
-                let p = ev.path;
-                let path_str = p.to_string_lossy().into_owned();
-                if let Ok(Some(entry_id)) = db.find_entry_by_path(&path_str) {
-                    let new_status = if p.exists() {
-                        AssetOnlineStatus::Online
-                    } else {
-                        AssetOnlineStatus::Missing
-                    };
-                    let _ = db.set_entry_status(&entry_id, new_status);
-                    changed_ids.push(entry_id);
+                for item in ignore::WalkBuilder::new(&p).hidden(false).git_ignore(false).follow_links(false).build().flatten() {
+                    let path = item.path();
+                    if !path.is_file() || path.starts_with(db.vault_dir.join(".thumbs"))
+                        || matches!(path.file_name().and_then(|n| n.to_str()), Some("vault.db" | "vault.db-wal" | "vault.db-shm" | "vault.json"))
+                        || !seen.insert(path.to_path_buf()) { continue; }
+                    if let Some(rec) = super::pipeline::build_indexed_record(path, &source.id,
+                        source.volume_serial.as_deref(), &media, &[], "", &[], &now) {
+                        records.push(rec);
+                    }
                 }
+            }
+            for chunk in records.chunks(1000) {
+                if let Ok(ids) = db.merge_indexed(chunk) { changed_ids.extend(ids); }
             }
             if !changed_ids.is_empty() {
                 events.emit(

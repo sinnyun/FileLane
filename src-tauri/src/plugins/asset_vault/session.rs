@@ -37,7 +37,7 @@ pub struct VaultRegistryFile {
 pub struct ActiveVaultSession {
     pub db: Arc<VaultDb>,
     pub cancel: Arc<AtomicBool>,
-    _watchers: Vec<SourceWatcherHandle>,
+    pub(super) watchers: Mutex<std::collections::HashMap<String, SourceWatcherHandle>>,
 }
 
 pub struct VaultManager {
@@ -296,12 +296,14 @@ impl VaultManager {
         let _ = db.reset_stale_thumbs_for_providers(|ext| media_for_reset.provider_signature_for_ext(ext));
 
         // Mount watchers for enabled watch_folder sources
-        let mut watchers = Vec::new();
+        let mut watchers = std::collections::HashMap::new();
+        let mut watched = Vec::new();
         if let Ok(sources) = db.list_sources() {
             for s in sources {
-                if s.watch_enabled.unwrap_or(false) && s.root_path.is_some() {
-                    if let Some(handle) = watch_source(&s, Arc::clone(&db), Arc::clone(&self.events)) {
-                        watchers.push(handle);
+                if s.mode == crate::shared::domain::AssetStorageMode::Indexed && s.watch_enabled.unwrap_or(false) && s.root_path.is_some() {
+                    if let Some(handle) = watch_source(&s, Arc::clone(&db), Arc::clone(&self.events), Arc::clone(&self.media)) {
+                        watchers.insert(s.id.clone(), handle);
+                        watched.push(s);
                     }
                 }
             }
@@ -310,8 +312,8 @@ impl VaultManager {
         let cancel = Arc::new(AtomicBool::new(false));
         let session = Arc::new(ActiveVaultSession {
             db: Arc::clone(&db),
-            cancel,
-            _watchers: watchers,
+            cancel: cancel.clone(),
+            watchers: Mutex::new(watchers),
         });
         if let Ok(mut guard) = self.active.write() {
             *guard = Some(session);
@@ -319,10 +321,21 @@ impl VaultManager {
 
         // Kick off offline volume check / missing status refresh in background
         let db_bg = Arc::clone(&db);
+        let media = self.media.clone();
+        let events = self.events.clone();
         std::thread::Builder::new()
             .name("asset-vault-health".into())
             .spawn(move || {
                 let _ = health_check_and_relink(&db_bg, &[]);
+                // Reconcile changes made while the application was closed.
+                for source in watched {
+                    if cancel.load(Ordering::Relaxed) { break; }
+                    let _ = super::pipeline::scan_indexed_source(
+                        db_bg.clone(), media.clone(), events.clone(), source,
+                        format!("scan-{}", uuid::Uuid::new_v4().simple()),
+                        Vec::new(), String::new(), Vec::new(), cancel.clone(),
+                    );
+                }
             })
             .ok();
 

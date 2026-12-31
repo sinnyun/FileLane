@@ -308,6 +308,11 @@ impl Plugin for AssetVaultPlugin {
                             watch_enabled: Some(req.watch_enabled.unwrap_or(true)),
                         };
                         session.db.upsert_source(&source)?;
+                        if source.mode == AssetStorageMode::Indexed && source.watch_enabled == Some(true)
+                            && let Some(handle) = healing::watch_source(&source, session.db.clone(), events.clone(), media.clone())
+                        {
+                            session.watchers.lock().map_err(|e| e.to_string())?.insert(source.id.clone(), handle);
+                        }
                         let task_id = format!("scan-{}", uuid::Uuid::new_v4().simple());
 
                         let db_scan = Arc::clone(&session.db);
@@ -345,7 +350,9 @@ impl Plugin for AssetVaultPlugin {
                     let mgr = Arc::clone(&mgr);
                     let events = Arc::clone(&events);
                     async move {
-                        let db = mgr.require_active_db()?;
+                        let session = mgr.active_session().ok_or("未打开资产库")?;
+                        let db = session.db.clone();
+                        session.watchers.lock().map_err(|e| e.to_string())?.remove(&req.source_id);
                         let (removed, count) = tokio::task::spawn_blocking(move || {
                             db.remove_source(&req.source_id, req.remove_entries.unwrap_or(true))
                         })

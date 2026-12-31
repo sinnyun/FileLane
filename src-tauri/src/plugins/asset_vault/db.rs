@@ -538,6 +538,38 @@ impl VaultDb {
         Ok((removed, removed_entries))
     }
 
+    // Scanning only owns disk metadata. Never replace labels or virtual folder memberships.
+    pub fn merge_indexed(&self, records: &[NewEntryRecord]) -> Result<Vec<String>, String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut changed = Vec::new();
+        for rec in records {
+            let e = &rec.entry;
+            let Some(m) = &e.file_meta else { continue };
+            let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM entries WHERE id=?1)",
+                [&e.id], |r| r.get(0)).map_err(|e| e.to_string())?;
+            if !exists {
+                upsert_entry_in_tx(&tx, e, &rec.path_tokens)?;
+            } else {
+                let count = tx.execute("UPDATE entries SET size_bytes=?2, mtime_ms=?3, width_px=?4,
+                    height_px=?5, aspect_ratio=?6, thumb_state=?7, thumb_provider_ver=?8,
+                    thumb_key=NULL, fast_hash=NULL, dominant_colors_json=NULL, updated_at=?9,
+                    status='online', file_id=?10
+                    WHERE id=?1 AND (size_bytes!=?2 OR mtime_ms!=?3 OR status!='online'
+                    OR thumb_state='failed' OR thumb_provider_ver IS NOT ?8 OR file_id IS NOT ?10)",
+                    params![e.id, m.size_bytes.unwrap_or_default() as i64, m.mtime_ms.unwrap_or_default() as i64,
+                        m.width_px, m.height_px, m.aspect_ratio, thumb_state_str(m.thumb_state.unwrap_or(AssetThumbState::None)),
+                        m.thumb_provider_ver, e.updated_at, e.disk_identity.as_ref().and_then(|d| d.file_id.as_ref())])
+                    .map_err(|e| e.to_string())?;
+                if count == 0 { continue; }
+                tx.execute("DELETE FROM entry_colors WHERE entry_id=?1", [&e.id]).map_err(|e| e.to_string())?;
+            }
+            changed.push(e.id.clone());
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(changed)
+    }
+
     pub fn batch_upsert_entries(&self, records: &[NewEntryRecord]) -> Result<usize, String> {
         if records.is_empty() {
             return Ok(0);

@@ -1,6 +1,7 @@
 import { createEmptyIntelligenceConfig } from '@shared/domain';
 export { createEmptyIntelligenceConfig } from '@shared/domain';
 import type {
+  FoldCategory,
   FolderRule,
   IntelligenceSnapshot,
   ProjectIntelligenceConfig,
@@ -95,6 +96,39 @@ export function fileGroups(snapshot: IntelligenceSnapshot, folder: IntelligenceS
   return new Map([...keys].map(k=>[k,groups!.get(k)!]));
 }
 
+export const allFoldCategories: readonly FoldCategory[] = ['version', 'backup', 'related', 'atlas'];
+
+// Classify members separately because one primary can have both revisions and backups.
+const foldCache = new WeakMap<IntelligenceSnapshot, {
+  categories: readonly FoldCategory[];
+  members: Map<string, Set<string>>;
+}>();
+
+export function foldCandidates(snapshot: IntelligenceSnapshot, categories = allFoldCategories) {
+  const cached = foldCache.get(snapshot);
+  if (cached?.categories === categories) return cached.members;
+  const members = new Map<string, Set<string>>();
+  const versions = new Set(snapshot.edges.filter(e => e.kind === 'version').map(e => e.sourceRelPath));
+  const backups = new Set(snapshot.files.filter(f => f.isBackup).map(f => f.relPath));
+  function add(primary: string, path: string, category: FoldCategory) {
+    if (primary === path || !categories.includes(category)) return;
+    if (!members.has(primary)) members.set(primary, new Set());
+    members.get(primary)!.add(path);
+  }
+  for (const folder of snapshot.folderFolds) {
+    for (const group of folder.foldedGroups) {
+      for (const path of group.hiddenRelPaths) {
+        add(group.primaryRelPath, path, backups.has(path) ? 'backup' : versions.has(path) ? 'version' : 'related');
+      }
+    }
+    for (const atlas of folder.atlasGroups) {
+      for (const path of atlas.memberRelPaths) add(atlas.coverRelPath, path, 'atlas');
+    }
+  }
+  foldCache.set(snapshot, { categories, members });
+  return members;
+}
+
 export function computeFolderView(
   snapshot: IntelligenceSnapshot | null,
   folderAbsPath: string | null,
@@ -103,6 +137,7 @@ export function computeFolderView(
   activeMaterialLens: string | null = null,
   separateMembers: ReadonlySet<string> = new Set(),
   inspectedRelPath: string | null = null,
+  categories = allFoldCategories,
 ): FolderFoldView | null {
   if (!snapshot || !folderAbsPath) {
     return null;
@@ -120,22 +155,19 @@ export function computeFolderView(
   const atlasByCover = new Map<string, SequenceAtlasGroup>();
   const hiddenRelPaths = new Set<string>();
 
+  const groups = fileGroups(snapshot, foldSummary);
   for (const grp of foldSummary.foldedGroups) {
     foldHiddenByPrimary.set(grp.primaryRelPath, grp.hiddenRelPaths);
-    if (foldMode && !expandedFoldKeys.has(grp.primaryRelPath)) {
-      for (const rel of grp.hiddenRelPaths) {
-        if (!separateMembers.has(rel)) hiddenRelPaths.add(rel);
-      }
-    }
   }
-
   for (const atlas of foldSummary.atlasGroups) {
     atlasByCover.set(atlas.coverRelPath, atlas);
-    if (foldMode && !expandedFoldKeys.has(atlas.coverRelPath)) {
-      for (const rel of atlas.memberRelPaths) {
-        if (rel !== atlas.coverRelPath && !separateMembers.has(rel)) {
-          hiddenRelPaths.add(rel);
-        }
+  }
+  if (foldMode) {
+    const candidates = foldCandidates(snapshot, categories);
+    for (const primary of groups.keys()) {
+      if (expandedFoldKeys.has(primary)) continue;
+      for (const rel of candidates.get(primary) ?? []) {
+        if (!separateMembers.has(rel)) hiddenRelPaths.add(rel);
       }
     }
   }
@@ -183,7 +215,7 @@ export function computeFolderView(
     visibleCount: Math.max(0, foldSummary.totalCount - hiddenRelPaths.size),
     hiddenCount: hiddenRelPaths.size,
     hiddenRelPaths,
-    groups: fileGroups(snapshot,foldSummary),
+    groups,
     foldHiddenByPrimary,
     separateMembers,
     atlasByCover,

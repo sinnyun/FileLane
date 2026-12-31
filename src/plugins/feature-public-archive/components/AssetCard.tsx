@@ -68,7 +68,8 @@ export const AssetCard = memo(function AssetCard({
   onDoubleClick,
   onContextMenu,
 }: AssetCardProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const thumbUrl = vaultId ? buildAssetThumbUrl(vaultId, layoutItem.id, thumbWidth, layoutItem.rev) : '';
   const mediaVersion = useSyncExternalStore(
     ctx.assetMedia.subscribe,
     ctx.assetMedia.getVersion,
@@ -81,7 +82,7 @@ export const AssetCard = memo(function AssetCard({
     !layoutItem.isDir &&
     Boolean(vaultId) &&
     (layoutItem.thumbState === 'ready' || layoutItem.thumbState === 'pending') &&
-    !imgFailed;
+    failedUrl !== thumbUrl;
 
   const title = entry?.title ?? (layoutItem.ext ? `${layoutItem.id}.${layoutItem.ext}` : layoutItem.id);
   const badgeText =
@@ -122,12 +123,12 @@ export const AssetCard = memo(function AssetCard({
           </div>
         ) : canTryThumb ? (
           <img
-            src={buildAssetThumbUrl(vaultId!, layoutItem.id, thumbWidth, layoutItem.rev)}
+            src={thumbUrl}
             alt={title}
             loading="lazy"
             decoding="async"
             draggable={false}
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedUrl(thumbUrl)}
           />
         ) : (
           <div className="fl-vault-icon-fallback">

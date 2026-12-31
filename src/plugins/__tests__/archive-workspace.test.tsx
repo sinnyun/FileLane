@@ -109,6 +109,37 @@ afterEach(async () => {
   await kernel?.dispose();
   vi.restoreAllMocks();
 });
+it('refreshes the visible index on desktop pushes and retries a failed thumbnail on replacement', async () => {
+  await setup();
+  const Workspace = kernel.workspace.listEngines().find((e) => e.id === featurePublicArchivePlugin.manifest.id)!.component;
+  const view = render(
+    <FileOperationsScope kernel={kernel}>
+      <WorkspaceScope kernel={kernel} active workspace="archive">
+        <Workspace ctx={kernel.ctx} />
+      </WorkspaceScope>
+    </FileOperationsScope>,
+  );
+  const center = within(view.container.querySelector<HTMLElement>('.fl-vault-viewport')!);
+  await center.findByText('平面图');
+  let rev = 'before';
+  kernel.bridge.setMockHandler('asset-vault:query-layout', () => ({
+    vaultId: 'vault-1', totalCount: 1, elapsedMs: 1,
+    items: [{ id: 'b', aspectRatio: 1, thumbState: 'pending', isDir: false, ext: 'jpg',
+      kind: 'asset', storageMode: 'indexed', status: 'online', rev } as const],
+  }));
+  const notify = () => kernel.bridge['dispatchPushEvent']('asset-vault:entries-changed', {
+    vaultId: 'vault-1', reason: 'watch', ids: ['b'],
+  });
+  const image = () => view.container.querySelector<HTMLImageElement>('.fl-vault-card img');
+  notify();
+  await waitFor(() => expect(image()?.src).toContain('before'));
+  fireEvent.error(image()!);
+  expect(image()).toBeNull();
+  rev = 'after';
+  notify();
+  await waitFor(() => expect(image()?.src).toContain('after'));
+});
+
 it('lists project folders, searches nested photos and filters common source formats', () => {
   const files = entries.map(archiveItem);
   const filter = {

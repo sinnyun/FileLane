@@ -67,7 +67,8 @@ export function useAssetVault(ctx: Context): VaultController {
   const [entriesVersion, setEntriesVersion] = useState(0);
 
   const cacheRef = useRef(new Map<string, PublicArchiveEntry>());
-  const inFlightRef = useRef(new Set<string>());
+  const inFlightRef = useRef(new Map<string, symbol>());
+  const layoutRequest = useRef(0);
   const queryRef = useRef(query);
   queryRef.current = query;
 
@@ -88,15 +89,18 @@ export function useAssetVault(ctx: Context): VaultController {
 
   const refreshLayout = useCallback(async () => {
     if (!isDesktop) return;
+    const request = ++layoutRequest.current;
     try {
       const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_QUERY_LAYOUT, {
         query: queryRef.current,
       });
+      if (request !== layoutRequest.current) return;
       setLayout(res.items);
       setTotalCount(res.totalCount);
       setElapsedMs(res.elapsedMs);
       setError(null);
     } catch (err) {
+      if (request !== layoutRequest.current) return;
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [ctx, isDesktop]);
@@ -164,7 +168,10 @@ export function useAssetVault(ctx: Context): VaultController {
     });
     const offChanged = ctx.on('asset-vault:entries-changed', (payload) => {
       if (payload.ids?.length) {
-        for (const id of payload.ids) cacheRef.current.delete(id);
+        for (const id of payload.ids) {
+          cacheRef.current.delete(id);
+          inFlightRef.current.delete(id);
+        }
       } else {
         clearCache();
       }
@@ -187,38 +194,44 @@ export function useAssetVault(ctx: Context): VaultController {
   const ensureWindow = useCallback(
     (ids: string[]) => {
       if (!isDesktop || !activeVaultId || ids.length === 0) return;
+      const token = Symbol();
       const missing: string[] = [];
       for (const id of ids) {
         if (!cacheRef.current.has(id) && !inFlightRef.current.has(id)) {
           missing.push(id);
-          inFlightRef.current.add(id);
+          inFlightRef.current.set(id, token);
         }
       }
       if (missing.length === 0) return;
 
-      void ctx.bridge
-        .invoke(IPC_COMMANDS.ASSET_VAULT_FETCH_WINDOW, { ids: missing.slice(0, 200) })
-        .then((res) => {
-          if (res.vaultId !== activeVaultId) return;
-          const cache = cacheRef.current;
-          for (const entry of res.entries) {
-            cache.set(entry.id, entry);
-          }
-          // Evict oldest keys if LRU exceeds cap
-          if (cache.size > DEFAULT_MAX_CACHE) {
-            const overflow = cache.size - DEFAULT_MAX_CACHE;
-            const iter = cache.keys();
-            for (let i = 0; i < overflow; i++) {
-              const k = iter.next().value;
-              if (k !== undefined) cache.delete(k);
+      for (let offset = 0; offset < missing.length; offset += 200) {
+        const batch = missing.slice(offset, offset + 200);
+        void ctx.bridge
+          .invoke(IPC_COMMANDS.ASSET_VAULT_FETCH_WINDOW, { ids: batch })
+          .then((res) => {
+            if (res.vaultId !== activeVaultId) return;
+            const cache = cacheRef.current;
+            for (const entry of res.entries) {
+              if (inFlightRef.current.get(entry.id) === token) cache.set(entry.id, entry);
             }
-          }
-          setEntriesVersion((v) => v + 1);
-        })
-        .catch(() => {})
-        .finally(() => {
-          for (const id of missing) inFlightRef.current.delete(id);
-        });
+            // Evict oldest keys if LRU exceeds cap
+            if (cache.size > DEFAULT_MAX_CACHE) {
+              const overflow = cache.size - DEFAULT_MAX_CACHE;
+              const iter = cache.keys();
+              for (let i = 0; i < overflow; i++) {
+                const k = iter.next().value;
+                if (k !== undefined) cache.delete(k);
+              }
+            }
+            setEntriesVersion((v) => v + 1);
+          })
+          .catch(() => {})
+          .finally(() => {
+            for (const id of batch) {
+              if (inFlightRef.current.get(id) === token) inFlightRef.current.delete(id);
+            }
+          });
+      }
     },
     [ctx, isDesktop, activeVaultId],
   );

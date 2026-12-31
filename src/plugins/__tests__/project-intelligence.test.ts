@@ -1,3 +1,4 @@
+import { FoldModeToolbarButton } from '../feature-project-intelligence/components/FoldModeToolbarButton';
 import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
@@ -122,6 +123,43 @@ function makeSnapshot(): IntelligenceSnapshot {
 }
 
 describe('feature-project-intelligence', () => {
+  it('selects individual categories within a mixed group and restores them after showing all', async () => {
+    const kernel = new FrontendKernel();
+    kernel.registerPlugin(featureProjectIntelligencePlugin);
+    await kernel.boot({ loadConfig: false });
+    const api = kernel.ctx.get('projectIntelligence') as ProjectIntelligenceApi;
+    const snap = makeSnapshot();
+    const folder = snap.folderFolds[0];
+    const group = folder.foldedGroups[0];
+    const [backup, related] = group.hiddenRelPaths;
+    const old = folder.folderRelPath + '/old.cdr';
+    group.hiddenRelPaths.push(old);
+    snap.files.push({ ...snap.files[0], relPath: backup, isBackup: true });
+    snap.edges.push({ sourceRelPath: old, targetRelPath: group.primaryRelPath,
+      kind: 'version', confidence: 'confirmed', evidence: 'test' });
+    kernel.ctx.emit('intel:snapshot-ready', { rootPath: snap.rootPath, snapshot: snap });
+    const ui = render(createElement(FoldModeToolbarButton, { api }));
+    fireEvent.click(ui.getByText('折叠设置'));
+    const toggle = (label: string) => fireEvent.click(ui.getByLabelText(label));
+    const hidden = () => api.getFolderView('P:/Huawei/' + folder.folderRelPath)?.hiddenRelPaths;
+    toggle('备份文件');
+    expect(hidden()).toEqual(new Set([old, related]));
+    toggle('其他相关文件');
+    toggle('连号图集');
+    expect(hidden()).toEqual(new Set([old]));
+    expect(api.getFolderView('P:/Huawei/xuan/301')?.hiddenRelPaths.size).toBe(0);
+    expect(kernel.ctx.canvasState.getState().intelligence?.foldCategories).toEqual(['version']);
+    fireEvent.click(ui.getByTestId('fold-mode-toggle'));
+    expect(hidden()?.size).toBe(0);
+    fireEvent.click(ui.getByTestId('fold-mode-toggle'));
+    expect(hidden()).toEqual(new Set([old]));
+    toggle('版本文件');
+    expect(api.getFoldMode()).toBe(false);
+    toggle('备份文件');
+    expect(hidden()).toEqual(new Set([backup]));
+    ui.unmount();
+  });
+
   it('computes folded views and respects inline expansion for versions and atlases', () => {
     const snap = makeSnapshot();
 

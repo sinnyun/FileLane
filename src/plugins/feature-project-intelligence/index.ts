@@ -20,6 +20,7 @@ import {
   createEmptyIntelligenceConfig,
   createIntelligenceStore,
   fileStatuses,
+  foldCandidates,
   normalizePath,
   removeFolderRule,
   toProjectRelPath,
@@ -205,18 +206,24 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
         },
         getDefaultRules: () => store.defaultRules,
         getFoldMode: () => store.foldMode,
+        canFoldGroup: key => !!store.snapshot && foldCandidates(store.snapshot, store.config.foldCategories).has(key),
+        setFoldCategories: categories => {
+          store.config = { ...store.config, foldCategories: categories };
+          store.foldMode = categories.length > 0;
+          persistUiLayoutState();
+          store.notify();
+        },
         setFoldMode: (enabled) => {
+          if (enabled && store.config.foldCategories?.length === 0) {
+            store.config = { ...store.config, foldCategories: undefined };
+          }
           if (store.foldMode !== enabled) {
             store.foldMode = enabled;
             persistUiLayoutState();
             store.notify();
           }
         },
-        toggleFoldMode: () => {
-          store.foldMode = !store.foldMode;
-          persistUiLayoutState();
-          store.notify();
-        },
+        toggleFoldMode: () => api.setFoldMode(!store.foldMode),
         getRevision: () => store.revision,
         subscribe: (listener) => {
           store.listeners.add(listener);
@@ -242,11 +249,12 @@ export const featureProjectIntelligencePlugin: FrontendPluginDefinition = {
             store.activeMaterialLens,
             store.separateMembers,
             store.inspectedFileRelPath,
+            store.config.foldCategories,
           );
           folderViews.set(folderAbsPath, view);
           return view;
         },
-        isFoldGroupExpanded: (key) => !store.foldMode || store.expandedFoldKeys.has(key),
+        isFoldGroupExpanded: (key) => !store.foldMode || !api.canFoldGroup(key) || store.expandedFoldKeys.has(key),
         getExpandedFoldKeys: () => store.expandedFoldKeys,
         getSeparateMembers: () => store.separateMembers,
         toggleSeparateMember: (key) => {

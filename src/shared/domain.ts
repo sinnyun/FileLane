@@ -226,10 +226,13 @@ export interface DeliveryRecord {
   files: DeliveryFileSnapshot[];
 }
 
+export type FoldCategory = 'version' | 'backup' | 'related' | 'atlas';
+
 export interface ProjectIntelligenceConfig {
   version: number;
   enabled?: boolean;
   foldMode?: boolean;
+  foldCategories?: FoldCategory[];
   expandedFoldKeys?: string[];
   separateMembers?: string[];
   folderRules: FolderRule[];

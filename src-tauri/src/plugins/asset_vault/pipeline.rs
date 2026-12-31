@@ -77,12 +77,13 @@ pub fn scan_indexed_source(
         .follow_links(false)
         .build();
 
+    let thumbs = db.vault_dir.join(".thumbs");
     for dent in walker.flatten() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         let path = dent.path();
-        if !path.is_file() {
+        if !path.is_file() || path.starts_with(&thumbs) {
             continue;
         }
         if let Some(name) = path.file_name().and_then(|n| n.to_str())
@@ -108,7 +109,7 @@ pub fn scan_indexed_source(
         processed += 1;
 
         if batch.len() >= BATCH_SIZE {
-            db.batch_upsert_entries(&batch)?;
+            db.merge_indexed(&batch)?;
             batch.clear();
             emit_progress("scanning", processed, None);
             events.emit(
@@ -123,7 +124,7 @@ pub fn scan_indexed_source(
     }
 
     if !batch.is_empty() {
-        db.batch_upsert_entries(&batch)?;
+        db.merge_indexed(&batch)?;
         batch.clear();
     }
 
@@ -152,7 +153,7 @@ pub fn scan_indexed_source(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_indexed_record(
+pub(super) fn build_indexed_record(
     path: &Path,
     source_id: &str,
     vol_serial: Option<&str>,
@@ -260,7 +261,7 @@ fn build_indexed_record(
     })
 }
 
-fn stable_indexed_id(source_id: &str, path: &str) -> String {
+pub(super) fn stable_indexed_id(source_id: &str, path: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     h.update(source_id.as_bytes());

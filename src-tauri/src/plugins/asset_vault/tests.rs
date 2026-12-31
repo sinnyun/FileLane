@@ -437,3 +437,56 @@ fn multi_vault_switch_and_oklab_color_filter() {
     assert_eq!(switched.id, info1.id);
     assert_eq!(mgr.active_db().unwrap().entry_count(), 0);
 }
+
+#[test]
+fn watch_nested_add_and_replace_preserves_sibling_thumbnail_and_labels() {
+    use std::time::{Duration, Instant};
+    let vault = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(VaultDb::open_or_create(vault.path(), None).unwrap().0);
+    let media = Arc::new(AssetMediaRegistry::new());
+    media.register_thumb_provider(Arc::new(DummyVideoThumbProvider));
+    let source = AssetSourceRoot {
+        id: "watch-test".into(),
+        mode: AssetStorageMode::Indexed,
+        kind: AssetSourceKind::WatchFolder,
+        name: "nested".into(),
+        root_path: Some(root.path().to_string_lossy().into_owned()),
+        volume_serial: None,
+        watch_enabled: Some(true),
+    };
+    db.upsert_source(&source).unwrap();
+    let _watcher = super::healing::watch_source(&source, db.clone(),
+        Arc::new(crate::core::EventBus::new()), media.clone()).unwrap();
+    let nested = root.path().join("nested");
+    fs::create_dir(&nested).unwrap();
+    let first = nested.join("first.mp4");
+    let second = nested.join("second.mp4");
+    fs::write(&first, b"abc").unwrap();
+    fs::write(&second, b"abc").unwrap();
+    let wait_for = |path: &Path, len| {
+        let id = super::pipeline::stable_indexed_id(&source.id, &path.to_string_lossy());
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            if let Some(entry) = db.get_entry(&id).unwrap()
+                && entry.file_meta.as_ref().unwrap().size_bytes == Some(len)
+            { break entry; }
+            assert!(Instant::now() < deadline, "no update for {:?}", path);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let a = wait_for(&first, 3);
+    let b = wait_for(&second, 3);
+    for entry in [&a, &b] {
+        db.update_thumb_and_colors(&entry.id, AssetThumbState::Ready, Some("cached"),
+            None, None, None, None).unwrap();
+    }
+    db.batch_mutate(&AssetBatchMutation { ids: vec![a.id.clone()], add_tags: Some(vec!["keep".into()]), ..Default::default() }).unwrap();
+    fs::write(&first, b"changed").unwrap();
+    let changed = wait_for(&first, 7);
+    assert_eq!(changed.tags, vec!["keep"]);
+    assert_eq!(changed.file_meta.unwrap().thumb_state, Some(AssetThumbState::Pending));
+    let sibling = db.get_entry(&b.id).unwrap().unwrap().file_meta.unwrap();
+    assert_eq!(sibling.thumb_state, Some(AssetThumbState::Ready));
+    assert_eq!(sibling.thumb_key.as_deref(), Some("cached"));
+}

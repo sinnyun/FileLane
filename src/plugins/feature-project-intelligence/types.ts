@@ -104,6 +104,8 @@ export interface ProjectIntelligenceApi {
   getConfig(): ProjectIntelligenceConfig;
   getDefaultRules(): FolderRule[];
   getFoldMode(): boolean;
+  setFoldCategories(categories: NonNullable<ProjectIntelligenceConfig['foldCategories']>): void;
+  canFoldGroup(key: string): boolean;
   setFoldMode(enabled: boolean): void;
   toggleFoldMode(): void;
   getRevision(): number;
