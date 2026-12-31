@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "description": "Windows actual production host cold/hot native batch events, scratch configuration. Local baseline and independent adaptive worker candidate; not official releases at test time.",
+  "timestampLocal": "2026-12-31T22:53:00+08:00",
+  "hostRevision": "e1704f7",
+  "fixture": "FileLane-Extensions/extensions/model-preview/sample.obj",
+  "fixtureSha256": "9c331c1e2e945a2ba8eebdade27e76b85c3a513c19e4192520a79e24f3192695",
+  "baselineZipSha256": "d9f89e96988e735792b07bf0158a78dceee38eb6a336d1778e9c4f6e00cf4e8f",
+  "candidateZipSha256": "9c13ebf2340a1fd003ac9b31b733ba13799e5474b718d97df56b5d9e2a1afb13",
+  "candidateExecutableSha256": "ed3d7b859264490d413e382c6f61bfc8e7fd484e3c8f3ed63a65203615f8f671",
+  "trialPerVersionPerLod": 8,
+  "coldRequests": 32,
+  "hotRequests": 32,
+  "testElapsedSec": 42.06,
+  "verified": [
+    "same source/LOD/version cache token identical on hit",
+    "cache mtime and SHA-256 unchanged on hit",
+    "new version cache tokens differ",
+    "install and update default disabled; explicit enable switches provider",
+    "downgrade refused and original source bytes unchanged"
+  ],
+  "results": [
+    {
+      "version": "1.1.0",
+      "lod": "lod0/64",
+      "cold": {
+        "ms": [
+          1175.6775,
+          1059.2248,
+          1090.0033,
+          1089.9541,
+          1092.5833,
+          1104.6914,
+          1091.0848,
+          1094.7364
+        ],
+        "medianMs": 1091.83405,
+        "p95Ms": 1175.6775
+      },
+      "hot": {
+        "ms": [
+          44.7804,
+          44.5585,
+          44.3157,
+          44.6185,
+          45.4739,
+          44.8651,
+          44.9688,
+          46.1035
+        ],
+        "medianMs": 44.82275,
+        "p95Ms": 46.1035
+      }
+    },
+    {
+      "version": "1.1.0",
+      "lod": "lod1/256",
+      "cold": {
+        "ms": [
+          1186.6162,
+          1233.5485,
+          1089.6958,
+          1107.5313,
+          1058.5803,
+          1087.6746,
+          1139.0454,
+          1286.0015
+        ],
+        "medianMs": 1123.28835,
+        "p95Ms": 1286.0015
+      },
+      "hot": {
+        "ms": [
+          41.2443,
+          54.7545,
+          54.0434,
+          42.0788,
+          44.4391,
+          42.2083,
+          54.763,
+          52.6634
+        ],
+        "medianMs": 48.55125,
+        "p95Ms": 54.763
+      }
+    },
+    {
+      "version": "1.1.1",
+      "lod": "lod0/64",
+      "cold": {
+        "ms": [
+          976.7615,
+          904.0636,
+          904.0258,
+          923.3746,
+          907.1048,
+          902.2404,
+          920.8232,
+          918.355
+        ],
+        "medianMs": 912.7299,
+        "p95Ms": 976.7615
+      },
+      "hot": {
+        "ms": [
+          45.3624,
+          45.2244,
+          44.6363,
+          45.0119,
+          45.5211,
+          45.1809,
+          43.8528,
+          44.7456
+        ],
+        "medianMs": 45.0964,
+        "p95Ms": 45.5211
+      }
+    },
+    {
+      "version": "1.1.1",
+      "lod": "lod1/256",
+      "cold": {
+        "ms": [
+          948.7908,
+          915.8835,
+          964.9893,
+          916.0379,
+          915.2789,
+          952.0389,
+          934.4411,
+          902.9113
+        ],
+        "medianMs": 925.2395,
+        "p95Ms": 964.9893
+      },
+      "hot": {
+        "ms": [
+          43.1586,
+          42.1412,
+          42.9879,
+          41.019,
+          43.8812,
+          43.0776,
+          42.069,
+          42.7526
+        ],
+        "medianMs": 42.87025,
+        "p95Ms": 43.8812
+      }
+    }
+  ]
+}

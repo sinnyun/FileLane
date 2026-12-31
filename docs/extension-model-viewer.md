@@ -78,4 +78,26 @@ cargo test --offline --test extension_model_runtime -- --ignored --nocapture --t
 
 更新扩展仍须用户点击「安装/更新」并明确重新启用；不静默激活。已经安装旧宿主的用户先升级 FileLane 主程序，再安装 1.1.0。仅受信扩展包可用。发布的远端 ZIP 可能由独立 CI 构建，按正式目录对应 SHA 核对，不要求与本地编译包同一摘要。
 
+### 1.1.1 小缩略图加速候选版：实际宿主 A/B
+
+不改协议 4。仅在普通 thumbnail 请求中，宽高均≤256、三角形≤100000、材质≤16、总解码纹理≤4 MiB 的模型优先 WARP；大型缩略图、复杂模型及 PNG 材质预览保留硬件优先并受原有回退策略控制。
+
+此次为独立本地 1.1.0 基线与自适应 renderer 候选 EXE（临时封装 manifest 版本 1.1.1，非正式发布包）的比较；用户配置未改动。相同的合成 `sample.obj` 做 8 个不同源路径，每版本、每 LOD 各 8 次实际冷生成和立即重复缓存命中（32 冷 + 32 热）。计时从生产 `thumb:request-batch` 发起至真实 `thumb:batch-ready`，包括 worker、校验、排队和事件合并。
+
+| 缩略图 | 基线冷中位 | 候选冷中位 | 基线→候选 P95 | 热缓存中位 |
+|---|---:|---:|---:|---:|
+| LOD0／64 px | 1091.83 ms | 912.73 ms（−16.4%） | 1175.68 → 976.76 ms | 44.82 → 45.10 ms |
+| LOD1／256 px | 1123.29 ms | 925.24 ms（−17.6%） | 1286.00 → 964.99 ms | 48.55 → 42.87 ms |
+
+所有图片均实际加载为对应尺寸 PNG。相同来源、LOD、版本缓存路径/文件 SHA-256/mtime 保持，切换扩展版本则缓存键不同；更新仍先禁用后明确启用，降级无效，原始文件不变。测试 1/1 通过，42.06 秒。完整原始样本及包校验值见 [extension-model-thumbnail-tier-benchmark.json](extension-model-thumbnail-tier-benchmark.json)。这里不把宿主小文件冷响应等同整个资产库吞吐量，不推断未测试机型或大型模型。
+
+复测无需完整项目回归，使用任意独立正式/候选验收 ZIP：
+
+```powershell
+$env:FILELANE_MODEL_BASELINE_ZIP = '<1.1.0 ZIP 绝对路径>'
+$env:FILELANE_MODEL_UPDATE_ZIP = '<1.1.1 ZIP 绝对路径>'
+$env:FILELANE_MODEL_BENCH_SOURCE = 'F:\AI\geren\FileLane-Extensions\extensions\model-preview\sample.obj'
+cargo test --offline --test extension_model_thumbnail_tier model_thumbnail_version_switch_cache_benchmark -- --ignored --nocapture
+```
+
 该集成测试通过与主程序相同的 headless Cordis kernel、BridgeRegistry 与旧媒体服务，用临时配置及多个原创模型实测 PNG、mesh、V2 检查器、普通文件网格/画布共享批量缩略图、资产库 WebP、缓存复用/损坏重建、源变化及停用，并检查真实内嵌 RGBA 材质与合法的外部现存文件仍无法访问。可选环境变量 `FILELANE_MODEL_EXTRA_FIXTURES` 指向独立扩展仓库 `fixtures.py::make_extra_formats` 生成的四份测试文件目录，扩展真实宿主覆盖至 FBX/3DS/DAE/PLY。额外生成专用测试 worker 验证坏 mesh、超时/取消、进程回收。它不进入真实桌面、修改真实项目数据或安装到个人配置。WebView 交互和真实视角效果由独立浏览器定向测试覆盖。
