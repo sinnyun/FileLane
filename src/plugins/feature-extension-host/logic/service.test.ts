@@ -108,3 +108,46 @@ it('accepts only local rendered PNG paths, not web/data/blob URLs or worker mark
     expect(isLocalPreviewPng(rejected)).toBe(false);
   }
 });
+
+
+function extended(id: string, enabled = true, protocol: 1 | 2 = 2): ExtensionRecord {
+  const result = record(id, '1.0.0', enabled);
+  result.manifest.worker.protocolVersion = protocol;
+  result.manifest.capabilities = [
+    { kind: 'tool', id: 'calculate', label: '计算', extensions: ['txt'] },
+    { kind: 'inspector', id: 'details', label: '属性', extensions: ['txt'] },
+    { kind: 'background', id: 'watch', label: '持续检查' },
+  ];
+  return result;
+}
+
+it('V2 contributes tools and inspectors, v1 legacy declarations stay inert, disable removes only selected owner', async () => {
+  await boot([extended('test.first'), extended('test.second'), extended('test.legacy', true, 1)]);
+  const host = kernel.ctx.extensionHost!;
+  await waitFor(() => expect(kernel.ui.getSnapshot().fileTools.map(tool => tool.id)).toEqual(['test.first:calculate', 'test.second:calculate']));
+  expect(kernel.ctx.assetMedia.getFileInspectors('txt').map(group => group.id)).toEqual(['test.first:details', 'test.second:details']);
+  expect(kernel.ctx.assetMedia.getFileInspectors('png')).toEqual([]);
+  let finish!: (res: {extensionId:string;capabilityId:string;label:string;report:{fields:[]}})=>void;
+  const cancels: string[] = [], calls: string[] = [];
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_RUN_TOOL, request => {
+    calls.push(request.requestId!);
+    return new Promise(resolve => { finish = resolve; });
+  });
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_CANCEL_TASK, request => {
+    cancels.push(request.requestId); return { cancelled: true };
+  });
+  const first = kernel.ui.getSnapshot().fileTools[0]!;
+  first.run([{path:'D:/fixture/a.txt',name:'a.txt'}]);
+  first.run([{path:'D:/fixture/b.txt',name:'b.txt'}]);
+  expect(calls).toHaveLength(1);
+  expect(host.toolRunner.getSnapshot()?.status).toBe('running');
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_SET_ENABLED, ({id, enabled}) => extended(id, enabled));
+  await host.setEnabled('test.first', false);
+  await waitFor(() => expect(host.toolRunner.getSnapshot()).toBeNull());
+  expect(cancels).toEqual(calls);
+  finish({extensionId:'test.first',capabilityId:'calculate',label:'old',report:{fields:[]}});
+  await Promise.resolve();
+  expect(host.toolRunner.getSnapshot()).toBeNull();
+  expect(kernel.ui.getSnapshot().fileTools.map(tool=>tool.id)).toEqual(['test.second:calculate']);
+  expect(kernel.ctx.assetMedia.getFileInspectors('txt').map(group=>group.id)).toEqual(['test.second:details']);
+});

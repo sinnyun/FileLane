@@ -7,6 +7,7 @@ export type {
   AssetViewerProps,
   AssetViewerSlot,
   FileMediaContribution,
+  FileInspectorContribution,
   FileMediaPreviewProps,
 } from './assetMedia.service';
 export { AssistService } from './assist.service';

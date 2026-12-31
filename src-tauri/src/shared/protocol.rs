@@ -99,6 +99,12 @@ pub mod commands {
     pub const EXTENSION_HOST_SET_ENABLED: &str = "extension-host:set-enabled";
     pub const EXTENSION_HOST_UNINSTALL: &str = "extension-host:uninstall";
     pub const EXTENSION_HOST_RENDER_PREVIEW: &str = "extension-host:render-preview";
+    pub const EXTENSION_HOST_RUN_TOOL: &str = "extension-host:run-tool";
+    pub const EXTENSION_HOST_INSPECT: &str = "extension-host:inspect";
+    pub const EXTENSION_HOST_LIST_BACKGROUND: &str = "extension-host:list-background";
+    pub const EXTENSION_HOST_CONFIGURE_BACKGROUND: &str = "extension-host:configure-background";
+    pub const EXTENSION_HOST_RUN_BACKGROUND: &str = "extension-host:run-background";
+    pub const EXTENSION_HOST_CANCEL_TASK: &str = "extension-host:cancel-task";
     pub const ASSET_VAULT_LIST: &str = "asset-vault:list";
     pub const ASSET_VAULT_CREATE_OR_OPEN: &str = "asset-vault:create-or-open";
     pub const ASSET_VAULT_SWITCH: &str = "asset-vault:switch";

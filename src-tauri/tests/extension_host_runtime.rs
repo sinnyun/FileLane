@@ -309,9 +309,11 @@ async fn independent_sdk_packages_use_real_runtime_and_existing_media_services()
     let future_zip=root.path().join("future-tool.zip");
     rewrite_zip(&pnm_zip,&future_zip,|m|{m["id"]=json!(future_id);m["capabilities"]=json!([{"kind":"tool"}]);});
     install(&k,&future_zip).await;
+    // A v1 media worker with a forged tool declaration cannot execute the v2 report ABI.
     let reserved=toggle(&k,future_id,true).await;
-    assert_eq!(reserved["active"],false,"reserved non-media capability falsely reported active");
+    assert_eq!(reserved["active"],false,"legacy ABI declarations falsely reported active");
     assert!(reserved["error"].as_str().is_some_and(|s|!s.is_empty()));
+    assert!(k.bridge().invoke("extension-host:run-tool",json!({"id":future_id,"paths":[source],"requestId":"legacy-forged-tool"})).await.is_err());
     invoke(&k,UNINSTALL,json!({"id":future_id})).await;
 
     // Disable the internal bridge host; every independent extension fiber/provider owned by it must disappear.

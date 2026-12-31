@@ -1,8 +1,10 @@
-/** Declarative package contract. Only thumbnail/preview are wired in host v1. */
+/** Declarative package contract shared by the native host and safe WebView contributions. */
 export type ExtensionCapabilityKind = 'thumbnail' | 'preview' | 'tool' | 'inspector' | 'background';
 
 export interface ExtensionCapability {
   kind: ExtensionCapabilityKind;
+  id?: string | null;
+  label?: string | null;
   /** File extensions, lowercase, no leading period in installed manifests. */
   extensions?: string[];
 }
@@ -13,7 +15,7 @@ export interface ExtensionManifest {
   name: string;
   version: string;
   description?: string | null;
-  worker: { entry: string };
+  worker: { entry: string; protocolVersion?: 1 | 2 | null };
   capabilities: ExtensionCapability[];
 }
 
@@ -23,3 +25,41 @@ export interface ExtensionRecord {
   active: boolean;
   error?: string | null;
 }
+
+
+export interface ExtensionField {
+  label: string;
+  value: string | number | boolean | null;
+  unit?: string | null;
+}
+export interface ExtensionReport {
+  summary?: string | null;
+  fields: ExtensionField[];
+}
+export interface ExtensionGroup {
+  extensionId: string;
+  capabilityId: string;
+  label: string;
+}
+export interface ExtensionInspectorGroup extends ExtensionGroup {
+  report?: ExtensionReport | null;
+  error?: string | null;
+  cached?: boolean;
+}
+export interface ExtensionToolResult extends ExtensionGroup {
+  report: ExtensionReport;
+}
+export type BackgroundTrigger = 'interval' | 'on_change' | 'manual';
+export interface ExtensionBackgroundConfig {
+  enabled: boolean;
+  paths: string[];
+  intervalSeconds: number;
+  trigger: BackgroundTrigger;
+}
+export interface ExtensionBackgroundJob extends ExtensionGroup, ExtensionBackgroundConfig {
+  running: boolean;
+  lastRunAt?: string | null;
+  lastReport?: ExtensionReport | null;
+  error?: string | null;
+}
+export interface ExtensionFileTarget { path: string; name: string }

@@ -3,6 +3,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { Service, type Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, Point2D, Size2D } from '@shared/domain';
 import type { RouteCanvasEdge } from '@shared/edgeAppearance';
+import type { ExtensionFileTarget } from '@shared/extensionHost';
 
 /** Shared icon component for registered UI actions; names remain text for accessibility. */
 export type UiIcon = ComponentType<{ size?: number }>;
@@ -91,6 +92,15 @@ export interface ContextMenuContext {
   hasFileMenu?: boolean;
   /** Total number of items currently on the canvas. */
   allItemCount: number;
+}
+
+/** Shared read-only file action, available from the native-file menu in each workspace. */
+export interface FileToolSlot {
+  id: string;
+  label: string;
+  extensionName: string;
+  extensions: readonly string[];
+  run: (targets: readonly ExtensionFileTarget[]) => void;
 }
 
 export interface ContextMenuItemSlot {
@@ -205,6 +215,7 @@ export interface UISnapshot {
   sidebarPanels: SidebarPanelSlot[];
   leftTreeTabs: LeftTreeTabSlot[];
   contextMenuItems: ContextMenuItemSlot[];
+  fileTools: FileToolSlot[];
   contextMenu: OpenContextMenuState | null;
   canvasOverlays: CanvasOverlaySlot[];
   omniModals: OmniModalSlot[];
@@ -248,6 +259,7 @@ export class UIService extends Service {
   private readonly sidebarPanels: Map<string, SidebarPanelSlot> = new Map();
   private readonly leftTreeTabs: Map<string, LeftTreeTabSlot> = new Map();
   private readonly contextMenuItems: Map<string, ContextMenuItemSlot> = new Map();
+  private readonly fileTools = new Map<string, FileToolSlot>();
   private readonly canvasOverlays: Map<string, CanvasOverlaySlot> = new Map();
   private readonly omniModals: Map<string, OmniModalSlot> = new Map();
   private readonly listeners: Set<UIChangeListener> = new Set();
@@ -270,6 +282,7 @@ export class UIService extends Service {
     sidebarPanels: [],
     leftTreeTabs: [],
     contextMenuItems: [],
+    fileTools: [],
     contextMenu: null,
     canvasOverlays: [],
     omniModals: [],
@@ -410,6 +423,16 @@ export class UIService extends Service {
     };
   }
 
+  registerFileTool(slot: FileToolSlot): () => void {
+    this.fileTools.set(slot.id, slot);
+    this.invalidate();
+    return () => {
+      if (this.fileTools.get(slot.id) !== slot) return;
+      this.fileTools.delete(slot.id);
+      this.invalidate();
+    };
+  }
+
   registerContextMenuItem(slot: ContextMenuItemSlot): () => void {
     this.contextMenuItems.set(slot.id, slot);
     this.invalidate();
@@ -526,6 +549,7 @@ export class UIService extends Service {
       sidebarPanels: sortByOrder(this.sidebarPanels.values()),
       leftTreeTabs: sortByOrder(this.leftTreeTabs.values()),
       contextMenuItems: sortByOrder(this.contextMenuItems.values()),
+      fileTools: [...this.fileTools.values()].sort((a, b) => a.id.localeCompare(b.id)),
       contextMenu: this.contextMenu,
       canvasOverlays: sortByOrder(this.canvasOverlays.values()),
       omniModals: sortByOrder(this.omniModals.values()),

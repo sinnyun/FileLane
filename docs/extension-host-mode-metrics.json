@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-31",
+  "environment": "Windows, Medium integrity; isolated headless production backend kernel",
+  "fixture": "Synthetic local text/PCM sources; eight independent cold and same-source warm samples; no real assets",
+  "packageVersions": {
+    "io.filelane.extensions.svg": "1.0.0",
+    "io.filelane.extensions.pnm": ["1.0.0", "1.1.0"],
+    "io.filelane.extensions.text-lens": ["1.0.0", "1.1.0"],
+    "io.filelane.extensions.file-integrity": "1.0.0",
+    "io.filelane.extensions.waveform": "1.0.0"
+  },
+  "metrics": {
+    "bootMs": 8.4357,
+    "inspectCacheHit": {"count": 8, "maxMs": 1.6302, "medianMs": 1.4075, "minMs": 1.2471, "p95Ms": 1.6302},
+    "inspectCold": {"count": 8, "maxMs": 298.3981, "medianMs": 293.8308, "minMs": 287.9522, "p95Ms": 298.3981},
+    "installAndEnableMs": [216.9259, 310.7059],
+    "manualBackgroundMs": [133.1252, 172.5537],
+    "media": {
+      "waveformCacheHit": {"count": 8, "maxMs": 3.8285, "medianMs": 3.2368, "minMs": 2.9282, "p95Ms": 3.8285},
+      "waveformColdPreview": {"count": 8, "maxMs": 337.1925, "medianMs": 269.9459, "minMs": 252.3301, "p95Ms": 337.1925}
+    },
+    "pausedHostIdle": {"processCpuMs": 0.0, "wallMs": 2005.1218},
+    "toolColdMs": [157.0383, 194.1663],
+    "uninstalledHostIdle": {"processCpuMs": 0.0, "wallMs": 2015.8604}
+  },
+  "faultProbe": {
+    "backgroundMaxRunningObserved": 1,
+    "hostDisableMs": 504.0912,
+    "overloadEarlyRejections": 3,
+    "parallelRequestsTested": 7,
+    "v2TimeoutMs": 15040.1034,
+    "workerProcessesRemaining": 0
+  },
+  "notes": "Measured process CPU excludes external processes and is limited by Windows timer granularity. Small fixtures do not establish performance for large design assets or whole-vault throughput."
+}

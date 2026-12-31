@@ -203,6 +203,16 @@ export class BridgeService extends Service {
     request: IpcCommandMap[K]['request'],
   ): Promise<IpcCommandMap[K]['response']> {
     switch (command) {
+      case IPC_COMMANDS.EXTENSION_HOST_INSPECT:
+        return { groups: [] } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.EXTENSION_HOST_LIST_BACKGROUND:
+        return { jobs: [] } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.EXTENSION_HOST_CANCEL_TASK:
+        return { cancelled: false } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.EXTENSION_HOST_RUN_TOOL:
+      case IPC_COMMANDS.EXTENSION_HOST_CONFIGURE_BACKGROUND:
+      case IPC_COMMANDS.EXTENSION_HOST_RUN_BACKGROUND:
+        throw new Error('功能扩展执行需要 Windows 桌面端');
       case IPC_COMMANDS.EXTENSION_HOST_LIST:
         return { extensions: [] } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.EXTENSION_HOST_INSTALL:

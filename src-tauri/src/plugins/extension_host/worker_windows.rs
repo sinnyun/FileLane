@@ -88,7 +88,13 @@ pub struct Child {
     _job: OwnedHandle,
 }
 impl Child {
-    pub fn launch(exe: &Path, work: &Path, stdin: &Path, stdout: &Path) -> R<Self> {
+    pub fn launch(
+        exe: &Path,
+        work: &Path,
+        stdin: &Path,
+        stdout: &Path,
+        low_priority: bool,
+    ) -> R<Self> {
         super::worker::allowed()?;
         let h = unsafe { CreateJobObjectW(null(), null()) };
         if h.is_null() {
@@ -148,6 +154,11 @@ impl Child {
                 null(),
                 1,
                 CREATE_NO_WINDOW
+                    | if low_priority {
+                        BELOW_NORMAL_PRIORITY_CLASS
+                    } else {
+                        0
+                    }
                     | CREATE_SUSPENDED
                     | CREATE_UNICODE_ENVIRONMENT
                     | EXTENDED_STARTUPINFO_PRESENT,

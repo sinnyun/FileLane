@@ -6,12 +6,15 @@ import {
 } from '@shared/icons';
 import type { ExtensionCapabilityKind, ExtensionRecord } from '@shared/extensionHost';
 import type { ExtensionHostService } from '../logic/service';
+import { capabilityDescriptors } from '../logic/capabilities';
+import { backgroundKey } from '../logic/backgroundJobs';
+import { BackgroundSettings } from './BackgroundSettings';
 import '../extensionSettings.css';
 
 const CAPABILITIES = {
   thumbnail: { label: '缩略图', icon: ImageIcon, integrated: true },
   preview: { label: '文件预览', icon: EyeIcon, integrated: true },
-  tool: { label: '工具', icon: PuzzleIcon, integrated: false },
+  tool: { label: '文件工具', icon: PuzzleIcon, integrated: false },
   inspector: { label: '检查器', icon: InfoIcon, integrated: false },
   background: { label: '后台任务', icon: RotateCwIcon, integrated: false },
 } satisfies Record<ExtensionCapabilityKind, { label: string; icon: typeof PuzzleIcon; integrated: boolean }>;
@@ -42,6 +45,15 @@ export function ExtensionSettings({ ctx }: { ctx: Context }) {
 function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; native: boolean }) {
   const state = useSyncExternalStore(host.subscribe, host.getSnapshot);
   useEffect(() => { void host.refresh(); }, []);
+  const background = useSyncExternalStore(host.background.subscribe, host.background.getSnapshot);
+  const hasBackground = state.records.some(record => capabilityDescriptors(record, 'background').length > 0);
+  useEffect(() => {
+    if (!native || !hasBackground) return;
+    const refresh = () => { void host.background.refresh(); };
+    refresh();
+    const timer = window.setInterval(refresh, 1500);
+    return () => window.clearInterval(timer);
+  }, [native, hasBackground]);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [picking, setPicking] = useState(false);
   const [pickError, setPickError] = useState<string | null>(null);
@@ -88,6 +100,7 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
       </div>
       <p className="fl-extension-note"><ShieldIcon size={16} /> 独立扩展仓库发布 ZIP 包，先下载再安装；仅启用你信任的扩展。新安装和更新后的包默认关闭，启用后扩展在宿主外运行，但不是系统权限沙箱。</p>
       {!native && <p className="fl-settings-note">当前为网页模式，请在桌面端安装和管理扩展。</p>}
+      {hasBackground && background.error && <div role="alert" className="fl-extension-error"><TriangleAlertIcon size={15} /> 后台任务状态：{background.error}</div>}
       {(state.error || pickError) && <div role="alert" className="fl-extension-error">
         <TriangleAlertIcon size={15} /> {state.error || pickError}
       </div>}
@@ -137,12 +150,21 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
                   const def = CAPABILITIES[capability.kind];
                   if (!def) return null;
                   const Icon = def.icon;
-                  return <span key={capability.kind + index} title={def.integrated ? '已接入宿主' : '仅声明，当前宿主尚未开放'}>
-                    <Icon size={14} /> {def.label}{capability.extensions?.length ? ' · ' + capability.extensions.join(', ') : ''}
-                    {!def.integrated && <small>仅声明</small>}
+                  const integrated = def.integrated || manifest.worker.protocolVersion === 2;
+                  return <span key={capability.id || capability.kind + index}
+                    title={integrated ? '已接入宿主' : '旧版协议仅声明；升级到 V2 后启用此能力'}>
+                    <Icon size={14} /> {capability.label || def.label}{capability.extensions?.length ? ' · ' + capability.extensions.join(', ') : ''}
+                    {!integrated && <small>仅声明</small>}
                   </span>;
                 })}
               </div>
+              {capabilityDescriptors(record, 'background').map(capability => {
+                const job = background.jobs.find(value => value.extensionId === manifest.id && value.capabilityId === capability.capabilityId);
+                return job ? <BackgroundSettings key={backgroundKey(job) + JSON.stringify([job.paths, job.trigger, job.intervalSeconds])}
+                  store={host.background} job={job} state={background} active={record.active && record.enabled && !record.error}
+                  locked={locked} extensions={capability.extensions} /> :
+                  <p className="fl-settings-note" key={capability.capabilityId}>等待后台任务配置：{capability.label}</p>;
+              })}
               {record.error && <div className="fl-extension-error"><TriangleAlertIcon size={14} /> {record.error}</div>}
               <div className="fl-extension-card-actions">
                 {record.enabled ? (

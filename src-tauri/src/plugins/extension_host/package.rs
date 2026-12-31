@@ -26,9 +26,11 @@ pub struct Manifest {
     pub capabilities: Vec<Capability>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Worker {
     pub entry: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol_version: Option<u32>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -43,8 +45,32 @@ pub enum Kind {
 #[serde(deny_unknown_fields)]
 pub struct Capability {
     pub kind: Kind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     #[serde(default)]
     pub extensions: Vec<String>,
+}
+
+impl Kind {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Thumbnail => "thumbnail",
+            Self::Preview => "preview",
+            Self::Tool => "tool",
+            Self::Inspector => "inspector",
+            Self::Background => "background",
+        }
+    }
+}
+impl Capability {
+    pub fn key(&self) -> &str {
+        self.id.as_deref().unwrap_or(self.kind.key())
+    }
+    pub fn accepts(&self, ext: &str) -> bool {
+        self.extensions.is_empty() || self.extensions.iter().any(|e| e == ext)
+    }
 }
 
 pub fn version(v: &str) -> Option<[u32; 3]> {
@@ -107,6 +133,7 @@ impl Manifest {
             || self.name.trim().is_empty()
             || self.name.len() > 256
             || self.description.as_ref().is_some_and(|s| s.len() > 8192)
+            || !matches!(self.worker.protocol_version, None | Some(1 | 2))
             || self.capabilities.is_empty()
             || self.capabilities.len() > 32
         {
@@ -117,7 +144,21 @@ impl Manifest {
         {
             return Err("worker 必须是包内相对路径的 Windows EXE".into());
         }
+        let mut keys = HashSet::new();
         for c in &self.capabilities {
+            if c.key().is_empty()
+                || c.key().len() > 80
+                || !c
+                    .key()
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+                || !keys.insert((c.kind.key(), c.key()))
+                || c.label.as_ref().is_some_and(|s| {
+                    s.trim().is_empty() || s.len() > 160 || s.chars().any(char::is_control)
+                })
+            {
+                return Err("扩展能力 ID 不合法、重复或名称超限".into());
+            }
             let media = matches!(c.kind, Kind::Thumbnail | Kind::Preview);
             if (media && c.extensions.is_empty())
                 || c.extensions.len() > 128
@@ -133,6 +174,12 @@ impl Manifest {
             }
         }
         Ok(())
+    }
+    pub fn supports_reports(&self) -> bool {
+        self.worker.protocol_version == Some(2)
+    }
+    pub fn enabled_kind(&self, k: Kind) -> bool {
+        matches!(k, Kind::Thumbnail | Kind::Preview) || self.supports_reports()
     }
     pub fn supports(&self, k: Kind, ext: &str) -> bool {
         self.capabilities

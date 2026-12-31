@@ -51,6 +51,15 @@ export interface FileMediaPreviewProps {
 /** Common browser and vault capabilities. Thumbnail bytes still come from the existing
  * native batch worker / thumb protocol; registration only determines eligibility and
  * the revision boundary. Preview renders use host-created UI, never extension JS. */
+export interface FileInspectorContribution {
+  id: string;
+  extensionId: string;
+  capabilityId: string;
+  version: string;
+  label: string;
+  extensions: readonly string[];
+}
+
 export interface FileMediaContribution {
   id: string;
   version: string;
@@ -77,6 +86,7 @@ export function fileExtensionOf(path: string): string {
  * (`AssetLayoutItem`) and MUST NOT initiate per-card IPC calls on mount.
  */
 export class AssetMediaService {
+  private readonly fileInspectors = new Map<string, FileInspectorContribution>();
   private readonly fileMedia = new Map<string, FileMediaContribution>();
   private readonly viewers = new Map<string, AssetViewerContribution>();
   private readonly overlays = new Map<string, AssetCardOverlayContribution>();
@@ -84,6 +94,7 @@ export class AssetMediaService {
   private readonly listeners = new Set<() => void>();
   private version = 0;
   private fileMediaVersion = 0;
+  private inspectorVersion = 0;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -94,12 +105,32 @@ export class AssetMediaService {
 
   getVersion = (): number => this.version;
   getFileMediaVersion = (): number => this.fileMediaVersion;
+  getInspectorVersion = (): number => this.inspectorVersion;
 
   private notify(): void {
     this.version += 1;
     for (const listener of this.listeners) {
       listener();
     }
+  }
+
+  registerFileInspector(contribution: FileInspectorContribution): () => void {
+    this.fileInspectors.set(contribution.id, contribution);
+    this.inspectorVersion += 1;
+    this.notify();
+    return () => {
+      if (this.fileInspectors.get(contribution.id) !== contribution) return;
+      this.fileInspectors.delete(contribution.id);
+      this.inspectorVersion += 1;
+      this.notify();
+    };
+  }
+
+  getFileInspectors(ext: string): FileInspectorContribution[] {
+    const normalized = normalizedFileExtension(ext);
+    return [...this.fileInspectors.values()]
+      .filter(item => !item.extensions.length || item.extensions.includes(normalized))
+      .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   }
 
   registerFileMedia(contribution: FileMediaContribution): () => void {

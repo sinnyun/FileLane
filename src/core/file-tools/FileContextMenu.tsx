@@ -4,6 +4,7 @@ import { menu, shortcuts } from '../services/filePreferences';
 import { syncDisk } from './sync';
 import { copyFilePaths } from './copyFilePaths';
 import { addToShelf } from './shelf';
+import { ExtensionToolActions } from './ExtensionToolActions';
 import './file-menu.css';
 import { openClassicNativeMenu } from './nativeMenu';
 import {
@@ -194,7 +195,11 @@ function clampRootPosition(
   const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 768;
   const maxHeight = Math.max(160, vh - EDGE_GAP * 2);
   const width = menuEl?.offsetWidth || APP_MENU_WIDTH;
-  const height = Math.min(menuEl?.offsetHeight || 340, maxHeight);
+  // Initial max-height may be smaller than the viewport. Measure the full
+  // scroll content rather than the already-clipped box to avoid bottom overflow
+  // when a long canvas menu (including plugin actions) expands.
+  const naturalHeight = menuEl ? Math.max(menuEl.offsetHeight, menuEl.scrollHeight + menuEl.offsetHeight - menuEl.clientHeight) : 340;
+  const height = Math.min(naturalHeight, maxHeight);
   return {
     left: Math.max(EDGE_GAP, Math.min(x, vw - width - EDGE_GAP)),
     top: Math.max(EDGE_GAP, Math.min(y, vh - height - EDGE_GAP)),
@@ -601,10 +606,18 @@ function MenuSession(props: FileContextMenuProps) {
     }
   }, [kernel.bridge]);
 
-  // Reposition root panel immediately after mount or size changes.
+  // Reposition when async menu contributions or viewport size change.
   useLayoutEffect(() => {
     if (!request) return;
-    setRootPos(clampRootPosition(request.x, request.y, rootRef.current));
+    const reposition = () => {
+      const next = clampRootPosition(request.x, request.y, rootRef.current);
+      setRootPos(prev => prev.left === next.left && prev.top === next.top && prev.maxHeight === next.maxHeight ? prev : next);
+    };
+    reposition();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reposition);
+    if (rootRef.current) observer?.observe(rootRef.current);
+    window.addEventListener('resize', reposition);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', reposition); };
   }, [request]);
 
   // Kick off background native shell menu + Open With preloading the instant app panel opens.
@@ -1868,6 +1881,8 @@ function MenuSession(props: FileContextMenuProps) {
 
       </>}
       {viewActions}
+      {!request.fileActionsUnavailable && !isBackground && kernel.bridge.isTauri() &&
+        <ExtensionToolActions ui={kernel.ui} items={request.items} onClose={onClose} />}
 
       {!request.fileActionsUnavailable && !readOnly && !protectTarget && (
         <>

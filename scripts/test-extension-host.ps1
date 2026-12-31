@@ -2,6 +2,10 @@ param(
     [Parameter(Mandatory = $true)][string]$SvgZip,
     [Parameter(Mandatory = $true)][string]$PnmZip,
     [string]$PnmUpdateZip,
+    [string]$Report1Zip,
+    [string]$Report2Zip,
+    [string]$ReportUpdateZip,
+    [string]$WaveformZip,
     [switch]$SkipTimeoutProbe
 )
 
@@ -20,6 +24,15 @@ if ($PnmUpdateZip) {
 } else {
     [Environment]::SetEnvironmentVariable('FILELANE_EXTENSION_TEST_PNM_UPDATE_ZIP', $null, 'Process')
 }
+if ([bool]$Report1Zip -ne [bool]$Report2Zip) { throw '全模式测试需要同时指定 Report1Zip 与 Report2Zip。' }
+if ($Report1Zip) {
+    $env:FILELANE_EXTENSION_TEST_REPORT1_ZIP = (Resolve-Path -LiteralPath $Report1Zip).Path
+    $env:FILELANE_EXTENSION_TEST_REPORT2_ZIP = (Resolve-Path -LiteralPath $Report2Zip).Path
+    if ($ReportUpdateZip) { $env:FILELANE_EXTENSION_TEST_REPORT_UPDATE_ZIP = (Resolve-Path -LiteralPath $ReportUpdateZip).Path }
+    else { [Environment]::SetEnvironmentVariable('FILELANE_EXTENSION_TEST_REPORT_UPDATE_ZIP', $null, 'Process') }
+    if ($WaveformZip) { $env:FILELANE_EXTENSION_TEST_WAVEFORM_ZIP = (Resolve-Path -LiteralPath $WaveformZip).Path }
+    else { [Environment]::SetEnvironmentVariable('FILELANE_EXTENSION_TEST_WAVEFORM_ZIP', $null, 'Process') }
+}
 Push-Location -LiteralPath (Join-Path $projectRoot 'src-tauri')
 try {
     cargo test --offline --test extension_host_runtime -- --nocapture
@@ -29,6 +42,14 @@ try {
     if (-not $SkipTimeoutProbe) {
         cargo test --offline --test extension_host_runtime timed_out_and_disabled_workers_release_processes -- --ignored --nocapture
         if ($LASTEXITCODE -ne 0) { throw '扩展 worker 超时和宿主停止验收失败' }
+    }
+    if ($Report1Zip) {
+        cargo test --offline --test extension_host_modes real_tool_inspector_and_background_modes_with_cache_and_performance -- --ignored --nocapture
+        if ($LASTEXITCODE -ne 0) { throw '工具、检查器、后台任务与性能验收失败' }
+        if (-not $SkipTimeoutProbe) {
+            cargo test --offline --test extension_host_modes v2_probe_observes_bounded_queue_duplicate_ids_cache_timeout_and_cleanup -- --ignored --nocapture
+            if ($LASTEXITCODE -ne 0) { throw '报告模式队列、缓存、超时和清理验收失败' }
+        }
     }
 } finally {
     Pop-Location

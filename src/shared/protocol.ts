@@ -30,7 +30,7 @@ import type {
   WorkspaceDocument,
 } from './domain';
 
-import type { ExtensionRecord } from './extensionHost';
+import type { ExtensionRecord, ExtensionToolResult, ExtensionInspectorGroup, ExtensionBackgroundJob, ExtensionBackgroundConfig } from './extensionHost';
 
 export const IPC_COMMANDS = {
   HOST_GET_INFO: 'host:get-info',
@@ -138,6 +138,12 @@ export const IPC_COMMANDS = {
   EXTENSION_HOST_SET_ENABLED: 'extension-host:set-enabled',
   EXTENSION_HOST_UNINSTALL: 'extension-host:uninstall',
   EXTENSION_HOST_RENDER_PREVIEW: 'extension-host:render-preview',
+  EXTENSION_HOST_RUN_TOOL: 'extension-host:run-tool',
+  EXTENSION_HOST_INSPECT: 'extension-host:inspect',
+  EXTENSION_HOST_LIST_BACKGROUND: 'extension-host:list-background',
+  EXTENSION_HOST_CONFIGURE_BACKGROUND: 'extension-host:configure-background',
+  EXTENSION_HOST_RUN_BACKGROUND: 'extension-host:run-background',
+  EXTENSION_HOST_CANCEL_TASK: 'extension-host:cancel-task',
 } as const;
 
 export const IPC_EVENTS = {
@@ -171,6 +177,30 @@ export interface AdminModeStatus {
 }
 
 export interface IpcCommandMap {
+  [IPC_COMMANDS.EXTENSION_HOST_RUN_TOOL]: {
+    request: { id: string; capabilityId?: string; paths: string[]; requestId?: string };
+    response: ExtensionToolResult;
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_INSPECT]: {
+    request: { path: string; requestId?: string };
+    response: { groups: ExtensionInspectorGroup[] };
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_LIST_BACKGROUND]: {
+    request: EmptyRequest;
+    response: { jobs: ExtensionBackgroundJob[] };
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_CONFIGURE_BACKGROUND]: {
+    request: ExtensionBackgroundConfig & { id: string; capabilityId?: string };
+    response: ExtensionBackgroundJob;
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_RUN_BACKGROUND]: {
+    request: { id: string; capabilityId?: string; requestId?: string };
+    response: ExtensionBackgroundJob;
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_CANCEL_TASK]: {
+    request: { requestId: string };
+    response: { cancelled: boolean };
+  };
   [IPC_COMMANDS.EXTENSION_HOST_LIST]: {
     request: EmptyRequest;
     response: { extensions: ExtensionRecord[] };
@@ -526,7 +556,7 @@ export interface IpcCommandMap {
     };
   };
   [IPC_COMMANDS.PUBLIC_ARCHIVE_PICK_FILE]: {
-    request: { kind?: PublicArchiveKind | 'eaglepack' | 'extensionzip' };
+    request: { kind?: PublicArchiveKind | 'eaglepack' | 'extensionzip' | 'extensioninput' };
     response: { cancelled: boolean; path: string | null };
   };
   [IPC_COMMANDS.ASSET_VAULT_LIST]: {

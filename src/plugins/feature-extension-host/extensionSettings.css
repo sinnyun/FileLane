@@ -38,3 +38,28 @@
 .fl-extension-card-actions { justify-content:flex-end; }
 .fl-extension-confirm > div { flex: 1 1 180px; min-width: 0; }
 .fl-extension-confirm p { margin: 5px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+
+.fl-extension-tool-panel {
+  background:var(--fl-surface-elevated); color:var(--fl-text); border:1px solid var(--fl-border);
+  border-radius:10px; box-shadow:0 14px 40px #0004;
+}
+.fl-extension-tool-body { padding:14px; display:flex; flex-direction:column; gap:12px; overflow:auto; min-height:0; flex:1; }
+.fl-extension-tool-body small, .fl-extension-tool-targets { color:var(--fl-text-muted); font-size:12px; }
+.fl-extension-tool-targets code { display:block; margin-top:4px; overflow-wrap:anywhere; }
+.fl-extension-tool-status, .fl-extension-report-head { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+
+.fl-extension-background { min-width:0; display:flex; flex-direction:column; gap:9px; padding:10px; border:1px solid var(--fl-border); border-radius:7px; }
+.fl-extension-background-head, .fl-extension-background-head > strong, .fl-extension-background-actions {
+  display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;
+}
+.fl-extension-background-inputs, .fl-extension-background-result { display:grid; gap:6px; min-width:0; }
+.fl-extension-background-inputs { border:1px solid var(--fl-border); border-radius:6px; padding:7px; }
+.fl-extension-background-path { display:flex; align-items:center; min-width:0; gap:5px; }
+.fl-extension-background-path > svg { flex-shrink:0; }
+.fl-extension-background-path > code { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; cursor:default; }
+.fl-extension-background-options { display:flex; gap:8px; flex-wrap:wrap; }
+.fl-extension-background-options label { display:flex; flex:1 1 130px; flex-direction:column; gap:5px; font-size:12px; color:var(--fl-text-muted); }
+.fl-extension-background-options input { color:var(--fl-text); background:var(--fl-surface-elevated); border:1px solid var(--fl-border); border-radius:6px; padding:5px 9px; min-width:0; }
+.fl-extension-background-actions { justify-content:flex-end; }
+.fl-extension-background-result > small { color:var(--fl-text-muted); }
+.fl-extension-background-result { border-top:1px solid var(--fl-border); padding-top:7px; }

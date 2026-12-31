@@ -1,5 +1,7 @@
 import { ArchiveIcon, ArrowLeftIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, EyeIcon, FileIcon, FileTextIcon, FolderIcon, FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, HistoryIcon, ImageIcon, LayersIcon, LayoutDashboardIcon, ListChecksIcon, LockIcon, LockOpenIcon, MinusIcon, MoreHorizontalIcon, PauseIcon, PencilIcon, PlayIcon, PlusIcon, RotateCwIcon, SaveIcon, SearchIcon, SettingsIcon, ShieldIcon, SparklesIcon, SquareIcon, TagIcon, TrashIcon, TriangleAlertIcon, UndoIcon, XIcon } from '@shared/icons';
 import { CommandMenu, RailToggle } from '@core/shell/WorkspaceControls';
+import { FileInspectorOutlet } from '@core/file-tools/FileInspectorOutlet';
+import { ExtensionToolActions } from '@core/file-tools/ExtensionToolActions';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
@@ -555,6 +557,10 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
           </button>
         ) : null}
         <CommandMenu label="更多操作" icon={<MoreHorizontalIcon size={14} aria-hidden="true" />} align="end">
+          {!f.offline && !f.blob && kernel.bridge.isTauri() && <ExtensionToolActions ui={kernel.ui} variant="buttons" items={[{
+            id: f.relPath, name: leaf(f.relPath), path: join(p.path, f.relPath),
+            isDir: false, size: f.size, mtimeMs: f.mtimeMs, ext: leaf(f.relPath).split('.').pop() || '', category: mediaCategoryOf(f.relPath),
+          }]} />}
           {f.offline && !f.blob && modes.forProject(p) !== 'auto' && (
             <button
               type="button"
@@ -626,6 +632,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
           )}
         </CommandMenu>
       </div>
+      {!f.offline && !f.blob && <FileInspectorOutlet ctx={kernel} path={join(p.path, f.relPath)} revision={f.mtimeMs} />}
       <TagField
         key={p.path + f.relPath}
         label="文件标签"

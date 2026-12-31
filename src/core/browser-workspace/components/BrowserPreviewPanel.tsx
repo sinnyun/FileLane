@@ -18,6 +18,7 @@ import {
 } from '../../file-browser';
 import type { BridgeService } from '../../services/bridge.service';
 import { fileExtensionOf } from '../../services/assetMedia.service';
+import { FileInspectorOutlet } from '../../file-tools/FileInspectorOutlet';
 
 const noMediaSubscription = () => () => {};
 const noMediaVersion = () => 0;
@@ -149,6 +150,8 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
                 ) : null}
               </dd>
             </dl>}
+            {!single.isDir && !single.offline && !single.blob && <FileInspectorOutlet ctx={ctx}
+              path={single.path} revision={single.mtimeMs} />}
           </>
         ) : selectedItems.length > 1 ? (
           <>

@@ -1,5 +1,8 @@
 //! The sole built-in extension host. Every enabled local extension is a real Cordis child fiber.
+mod actions;
+mod background;
 mod package;
+mod report;
 mod worker;
 #[cfg(windows)]
 mod worker_windows;
@@ -62,6 +65,7 @@ struct Host {
     root: PathBuf,
     ctx: Context,
     inner: tokio::sync::Mutex<Inner>,
+    actions: actions::Actions,
 }
 impl Host {
     fn record(i: &Inner, row: &Installed) -> Record {
@@ -78,11 +82,9 @@ impl Host {
             .manifest
             .capabilities
             .iter()
-            .any(|c| matches!(c.kind, Kind::Thumbnail | Kind::Preview))
+            .any(|c| row.manifest.enabled_kind(c.kind))
         {
-            return Err(
-                "此版本只执行 thumbnail / preview；tool、inspector、background 是预留契约".into(),
-            );
+            return Err("旧版本 worker 只支持媒体能力，请更新支持协议2的扩展".into());
         }
         let path = self.root.clone();
         let work = row.clone();
@@ -152,6 +154,10 @@ impl Host {
             next.push(row.clone())
         }
         // Persist first. A restart after a crash will see the new, disabled version.
+        if old_idx.is_some() {
+            self.actions.background.pause_extension(&id, false)?;
+        }
+        self.actions.invalidate(&id);
         package::save(&self.root, &next)?;
         let old = old_idx.map(|n| i.rows[n].clone());
         i.rows = next;
@@ -175,6 +181,10 @@ impl Host {
             .ok_or("扩展不存在")?;
         let mut next = i.rows.clone();
         next[n].enabled = req.enabled;
+        if !req.enabled {
+            self.actions.background.pause_extension(&req.id, false)?;
+            self.actions.invalidate(&req.id);
+        }
         package::save(&self.root, &next)?;
         i.rows = next;
         let row = i.rows[n].clone();
@@ -196,6 +206,8 @@ impl Host {
         };
         let mut next = i.rows.clone();
         let row = next.remove(n);
+        self.actions.background.pause_extension(&req.id, true)?;
+        self.actions.invalidate(&req.id);
         Self::stop(&mut i, &req.id).await?;
         package::save(&self.root, &next)?;
         i.rows = next;
@@ -206,6 +218,7 @@ impl Host {
     async fn close(&self) {
         let mut i = self.inner.lock().await;
         i.closing = true;
+        self.actions.stop();
         let handles = std::mem::take(&mut i.live);
         // Stop current requests before awaiting cleanup. Old cloned providers cannot publish new results.
         for a in handles.values() {
@@ -301,8 +314,10 @@ impl Plugin for ExtensionHostPlugin {
         std::fs::create_dir_all(&root)?;
         crate::core::fs_walk::check_library_ancestors(&root).map_err(io::Error::other)?;
         let rows = package::index(&root).map_err(io::Error::other)?;
+        let actions = actions::Actions::new(&root).map_err(io::Error::other)?;
         let host = Arc::new(Host {
             root,
+            actions,
             ctx: ctx.clone(),
             inner: tokio::sync::Mutex::new(Inner {
                 rows: rows.clone(),
@@ -354,6 +369,66 @@ impl Plugin for ExtensionHostPlugin {
                 async move { h.remove(r).await }
             },
         )));
+        let tool = host.clone();
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_RUN_TOOL,
+            move |r: actions::RunTool| {
+                let h = tool.clone();
+                async move { h.run_tool(r).await }
+            },
+        )));
+        let inspect = host.clone();
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_INSPECT,
+            move |r: actions::Inspect| {
+                let h = inspect.clone();
+                async move { h.inspect(r).await }
+            },
+        )));
+        let bg_list = host.clone();
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_LIST_BACKGROUND,
+            move |_: serde_json::Value| {
+                let h = bg_list.clone();
+                async move { h.background_list().await }
+            },
+        )));
+        let bg_config = host.clone();
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_CONFIGURE_BACKGROUND,
+            move |r: background::Configure| {
+                let h = bg_config.clone();
+                async move { h.background_configure(r).await }
+            },
+        )));
+        let bg_run = host.clone();
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_RUN_BACKGROUND,
+            move |r: background::Run| {
+                let h = bg_run.clone();
+                async move { h.background_run(r).await }
+            },
+        )));
+        let cancel = host.clone();
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_CANCEL_TASK,
+            move |r: actions::Cancel| {
+                let h = cancel.clone();
+                async move { Ok(serde_json::json!({"cancelled":h.actions.cancel(&r.request_id)})) }
+            },
+        )));
+        // Exactly one scheduler for the actual host fiber. Keep only a Weak reference between ticks.
+        let weak = Arc::downgrade(&host);
+        let scheduler = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                let Some(h) = weak.upgrade() else { break };
+                if h.inner.lock().await.closing {
+                    break;
+                }
+                h.background_tick().await;
+            }
+        });
         let cache = paths.cache_dir.join("extension-preview");
         d.push(Box::new(bridge.register_typed(
             commands::EXTENSION_HOST_RENDER_PREVIEW,
@@ -373,6 +448,7 @@ impl Plugin for ExtensionHostPlugin {
                     dispose()
                 }
                 host.close().await;
+                let _ = scheduler.await;
             })
             .map_err(io::Error::other)?;
         Ok(())

@@ -3,6 +3,8 @@ import type { ExtensionRecord } from '@shared/extensionHost';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { mountCordisPlugin } from '@core/kernel';
 import type { ExtensionSnapshot } from '../types';
+import { BackgroundJobStore } from './backgroundJobs';
+import { ExtensionToolRunner } from './toolRunner';
 import { mediaChild } from './mediaChild';
 
 type Fiber = ReturnType<Context['plugin']>;
@@ -16,7 +18,13 @@ export class ExtensionHostService {
   private fibers = new Map<string, { signature: string; fiber: Fiber }>();
 
   private readonly ctx: Context;
-  constructor(ctx: Context) { this.ctx = ctx; }
+  readonly toolRunner: ExtensionToolRunner;
+  readonly background: BackgroundJobStore;
+  constructor(ctx: Context) {
+    this.ctx = ctx;
+    this.toolRunner = new ExtensionToolRunner(ctx);
+    this.background = new BackgroundJobStore(ctx);
+  }
 
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -44,7 +52,7 @@ export class ExtensionHostService {
     for (const [id, record] of active) {
       if (this.fibers.has(id)) continue;
       // Unique plugin object: separate Cordis runtime / effects for each version of each package.
-      const fiber = mountCordisPlugin(this.ctx, mediaChild(record));
+      const fiber = mountCordisPlugin(this.ctx, mediaChild(record, this.toolRunner));
       this.fibers.set(id, { signature: JSON.stringify(record.manifest), fiber });
     }
   }
@@ -117,6 +125,8 @@ export class ExtensionHostService {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.toolRunner.dispose();
+    this.background.dispose();
     for (const child of this.fibers.values()) child.fiber.dispose();
     this.fibers.clear();
     this.listeners.clear();

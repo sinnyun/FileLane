@@ -7,3 +7,12 @@ export function capabilityExtensions(record: ExtensionRecord, kind: ExtensionCap
     .map(ext => ext.trim().replace(/^\./, '').toLowerCase())
     .filter(Boolean))].sort();
 }
+
+export function capabilityDescriptors(record: ExtensionRecord, kind: ExtensionCapabilityKind) {
+  if (!['thumbnail', 'preview'].includes(kind) && record.manifest.worker.protocolVersion !== 2) return [];
+  return record.manifest.capabilities.filter(capability => capability.kind === kind).map(capability => ({
+    capabilityId: capability.id || kind,
+    label: capability.label || record.manifest.name,
+    extensions: [...new Set((capability.extensions ?? []).map(ext => ext.trim().replace(/^\./, '').toLowerCase()).filter(Boolean))].sort(),
+  }));
+}

@@ -3,25 +3,42 @@ import { createElement } from 'react';
 import type { ExtensionRecord } from '@shared/extensionHost';
 import { fileExtensionOf, normalizedFileExtension, type FileMediaPreviewProps } from '@core/services/assetMedia.service';
 import { FileIcon } from '@shared/icons';
-import { capabilityExtensions } from './capabilities';
+import type { ExtensionToolRunner } from './toolRunner';
+import { capabilityDescriptors, capabilityExtensions } from './capabilities';
 import { ExtensionPreview } from '../components/ExtensionPreview';
 
-export function mediaChild(record: ExtensionRecord) {
+export function mediaChild(record: ExtensionRecord, runner: ExtensionToolRunner) {
   const id = record.manifest.id;
   const version = record.manifest.version;
   const thumbnailExtensions = capabilityExtensions(record, 'thumbnail');
   const previewExtensions = capabilityExtensions(record, 'preview');
   return {
     name: 'extension-host:' + id,
-    inject: ['assetMedia', 'bridge'],
+    inject: ['assetMedia', 'bridge', 'ui'],
     apply(ctx: Context) {
+      let active = true;
+      ctx.effect(() => () => { active = false; runner.cancelOwner(id); });
+      for (const capability of capabilityDescriptors(record, 'tool')) {
+        ctx.effect(() => ctx.ui.registerFileTool({
+          id: id + ':' + capability.capabilityId, label: capability.label, extensionName: record.manifest.name,
+          extensions: capability.extensions,
+          run: targets => { if (active) runner.run(id, capability.capabilityId, capability.label, record.manifest.name, targets); },
+        }));
+      }
+      for (const capability of capabilityDescriptors(record, 'inspector')) {
+        ctx.effect(() => ctx.assetMedia.registerFileInspector({
+          id: id + ':' + capability.capabilityId, extensionId: id, capabilityId: capability.capabilityId,
+          version, label: capability.label, extensions: capability.extensions,
+        }));
+      }
+
       const preview = (props: FileMediaPreviewProps) => createElement(ExtensionPreview, {
         ...props,
         key: JSON.stringify([id, version, props.path, props.revision, props.maxSize]),
         providerKey: id + '@' + version,
         bridge: ctx.bridge,
       });
-      ctx.effect(() => ctx.assetMedia.registerFileMedia({
+      if (thumbnailExtensions.length || previewExtensions.length) ctx.effect(() => ctx.assetMedia.registerFileMedia({
         id, version, thumbnailExtensions, previewExtensions, preview,
       }));
 
