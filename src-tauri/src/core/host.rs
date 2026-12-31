@@ -175,6 +175,7 @@ pub fn register_host_commands(
     #[cfg(windows)]
     super::file_tools::register(&kernel);
 
+    let _ = bridge.register_typed(commands::FS_DROP_KINDS, super::file_drag::drop_kinds);
     let _ = bridge.register_typed(commands::FS_DRAG, super::file_drag::start);
 
     // host:get-info

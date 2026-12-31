@@ -201,7 +201,13 @@ def drive(hwnd, src, start, end):
             wa.keybd_event(wc.VK_ESCAPE,0,wc.KEYEVENTF_KEYUP,0)
         raise
     finally:
-        if pressed: wa.mouse_event(wc.MOUSEEVENTF_LEFTUP,0,0,0,0)
+        if pressed:
+            wa.mouse_event(wc.MOUSEEVENTF_LEFTUP,0,0,0,0)
+            # Give the independent source time to process button-up. Restoring
+            # the cursor first makes its target check cancel a valid release.
+            for _ in range(30):
+                if not wg.IsWindow(src) or wa.GetCursorPos()!=expected: break
+                time.sleep(.02)
         if wa.GetCursorPos()==expected and wg.GetForegroundWindow() in (hwnd,src):
             wa.SetCursorPos(previous)
 
@@ -273,7 +279,7 @@ async def gesture_inside(app, where, path, out, row):
             row['nativeWindows']={name:dict(visible=bool(wg.IsWindowVisible(h)),topmost=bool(wg.GetWindowLong(h,wc.GWL_EXSTYLE)&wc.WS_EX_TOPMOST),rect=wg.GetWindowRect(h)) for name,h in [('source',source),('target',app)]}
             start=wg.ClientToScreen(source,(65,27))
             if '--drive-pointer' in sys.argv:
-                if root_at(start)==source and root_at(dest)==app:
+                if wg.GetForegroundWindow() in (source,app) and root_at(start)==source and root_at(dest)==app:
                     row['gesture']='native mouse press, OLE drag and release'; drive(app,source,start,dest)
                 else:
                     row['gesture']='independent OLE command initiation with real target pointer movement; no mouse button claim'
@@ -320,6 +326,15 @@ async def exercise(page,out,record):
         raise RuntimeError('Not a disposable test run')
     ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
     app=own_target_window()
+    # Identify whether the browser process actually exposes registered drop targets.
+    # Only inspect the presence of the OLE property, never dereference its value.
+    native_targets=[]
+    def native_target(hwnd, _):
+        if wg.IsWindowVisible(hwnd):
+            native_targets.append(dict(windowClass=wg.GetClassName(hwnd),
+                pid=wp.GetWindowThreadProcessId(hwnd)[1],
+                registered=bool(ctypes.windll.user32.GetPropW(ctypes.c_void_p(hwnd),'OleDropTargetInterface'))))
+    wg.EnumChildWindows(app,native_target,None)
     async def ipc(cmd,p=None):
         return await page.evaluate("([command,payload])=>window.__TAURI_INTERNALS__.invoke('ipc_invoke',{command,payload})", [cmd,p or {}])
     initial=await ipc('public-archive:load')
@@ -331,6 +346,7 @@ async def exercise(page,out,record):
     saved=await ipc('public-archive:set-directory',dict(directory=str(vault)))
     assert Path(saved['filePath']).parent.resolve()==vault.resolve()
     report={'driver':('operator-provided Explorer file' if '--explorer' in sys.argv else 'WinForms STA DoDragDrop, CF_HDROP, separate PID, Copy only'),'cases':[]}
+    report['nativeTargets']=native_targets
     report['targetToken']=token_info(wp.GetWindowThreadProcessId(app)[1])
     report['explorerTokens']=[]
     for proc in psutil.process_iter(['name']):
@@ -342,7 +358,7 @@ async def exercise(page,out,record):
     def write():
         (out/'external-ole.json').write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf-8')
     await listen(page)
-    for key in ['browser','archive']:
+    for key in ['browser','archive','link','canvas']:
         name=f'DROP-{key} 中文示例.txt'
         f=source/name
         f.write_bytes(os.urandom(63)); before[f]=SHA(f)
@@ -359,10 +375,16 @@ async def exercise(page,out,record):
                 locator=pane.locator('.fl-fb-scroll').first
                 assert await locator.get_attribute('data-drop-dir')==str(record['ordinary'])
                 where=await point_for(locator,'.fl-fb-scroll')
+            elif key == 'canvas':
+                await live.focused.open_project(page,record,seed=True)
+                await listen(page)
+                locator=page.locator('[data-drop-canvas]').first
+                where=await point_for(locator,'[data-drop-canvas]')
             else:
                 await page.get_by_role('button',name='资产库',exact=True).click()
                 locator=page.locator('.fl-archive')
                 await expect(locator).to_be_visible()
+                await expect(locator.get_by_label('切换资产库')).not_to_have_value('')
                 where=await point_for(locator,'.fl-archive')
             if '--explorer' in sys.argv:
                 row['gesture']='operator-driven; source PID not instrumented'
@@ -375,6 +397,22 @@ async def exercise(page,out,record):
                 await gesture(app,where,f,out,row)
                 assert row['oleResult']=='Copy', 'OLE did not return Copy'
 
+            if key == 'canvas':
+                await expect(locator.locator('[data-item-id^="ext-"][data-item-kind="file"]')).to_have_count(1,timeout=7000)
+            else:
+                choices={'browser':'复制到此处','archive':'复制入库','link':'链接入库'}
+                await page.get_by_role('dialog').get_by_role('button',name=choices[key],exact=True).click(timeout=5000)
+            if key == 'link':
+                await expect(locator.locator('.fl-vault-card-title').filter(has_text=f.stem)).to_be_visible(timeout=7000)
+                layout=await ipc('asset-vault:query-layout',dict(query=dict(storageMode='indexed')))
+                hits=(await ipc('asset-vault:fetch-window',dict(ids=[i['id'] for i in layout['items']])))['entries']
+                assert len(hits)==1 and Path(hits[0]['sourcePath']).resolve()==f.resolve()
+                assert not list(vault.rglob(name))
+            if key in ('link','canvas'):
+                trace=await page.evaluate('()=>window.__oleEvidence.counts')
+                assert trace.get('WebviewWindow/drop')==1
+                row.update(passed=True,visible=True)
+                continue
             for _ in range(50):
                 if key=='browser':
                     copy=record['ordinary']/name
@@ -391,8 +429,7 @@ async def exercise(page,out,record):
             if key=='browser':
                 await expect(live.card(pane,name)).to_be_visible(timeout=6000)
             else:
-                # FileLane middle-ellipsizes visible card text while preserving its full aria label.
-                await expect(locator.locator('[data-item-id]').get_by_label(name,exact=True).first).to_be_visible(timeout=6000)
+                await expect(locator.locator('.fl-vault-card-title').filter(has_text=f.stem)).to_be_visible(timeout=6000)
             trace=await page.evaluate('()=>window.__oleEvidence.counts')
             assert any(v==1 for k,v in trace.items() if k.endswith('/drop')), 'Expected an actual single native drop'
             row.update(passed=True,destSha256=SHA(copy),visible=True)
@@ -415,5 +452,5 @@ if __name__=='__main__':
     live.archive.host.fixture=live.fixture
     live.archive.host.fingerprints=live.fingerprints
     live.archive.host.exercise=exercise
-    live.archive.host.PASS_MESSAGE='PASS actual external process OLE file drag to Browse and global Archive'
+    live.archive.host.PASS_MESSAGE='PASS actual external process OLE file drag to Browse, Archive (copy/link) and Canvas'
     asyncio.run(live.archive.guarded_main())

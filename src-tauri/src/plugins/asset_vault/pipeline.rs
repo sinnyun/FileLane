@@ -25,6 +25,64 @@ use super::healing::{compute_fast_hash, get_file_id, get_volume_serial};
 
 const BATCH_SIZE: usize = 1000;
 
+/// A pinned source has no root watcher. In particular, linking a single file
+/// must never turn into a scan of its siblings on startup or manual refresh.
+pub(super) fn link_paths(
+    db: &VaultDb,
+    media: &AssetMediaRegistry,
+    req: crate::shared::protocol::AssetVaultImportManagedRequest,
+) -> Result<Vec<PublicArchiveEntry>, String> {
+    use crate::shared::{domain::AssetSourceKind, protocol::AssetBatchMutation};
+    use crate::core::{fs_walk::check_library_ancestors, public_archive::storage::collect_files};
+    const PINNED: &str = "pinned-files";
+    let paths = crate::core::file_drag::paths_for_drag(req.paths.unwrap_or_default())?;
+    let root = db.vault_dir.canonicalize().map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    for path in paths {
+        check_library_ancestors(&path).map_err(|e| e.to_string())?;
+        let real = path.canonicalize().map_err(|e| format!("{}：{e}", path.display()))?;
+        if real.starts_with(&root) || root.starts_with(&real) {
+            return Err("不能链接资产库自身、库内文件或上级目录".into());
+        }
+        collect_files(&path, &mut files)?;
+    }
+    let now = now_rfc3339();
+    let mut records = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for file in files {
+        if file.is_dir() { continue; }
+        let path = file.to_string_lossy();
+        if !seen.insert(stable_indexed_id(PINNED, &path)) { continue; }
+        let mut record = build_indexed_record(
+            &file, PINNED, get_volume_serial(&file).as_deref(), media, &req.tags,
+            req.group.as_deref().unwrap_or_default(), &req.folder_ids, &now,
+        ).ok_or_else(|| format!("无法读取：{path}"))?;
+        if let Some(id) = db.find_entry_by_path(&path)? {
+            record.entry.id = id;
+        }
+        records.push(record);
+    }
+    if records.is_empty() { return Err("没有可链接的文件".into()); }
+    db.upsert_source(&AssetSourceRoot {
+        id: PINNED.into(), name: "链接文件".into(), kind: AssetSourceKind::Pinned,
+        mode: AssetStorageMode::Indexed, root_path: None, volume_serial: None,
+        watch_enabled: Some(false),
+    })?;
+    db.merge_indexed(&records)?;
+    let ids: Vec<_> = records.into_iter().map(|r| r.entry.id).collect();
+    if !req.tags.is_empty() || !req.folder_ids.is_empty() {
+        db.batch_mutate(&AssetBatchMutation {
+            ids: ids.clone(), add_tags: Some(req.tags), add_folder_ids: Some(req.folder_ids),
+            ..Default::default()
+        })?;
+    }
+    let mut entries = Vec::with_capacity(ids.len());
+    for chunk in ids.chunks(BATCH_SIZE) {
+        entries.extend(db.fetch_window(chunk)?);
+    }
+    Ok(entries)
+}
+
 /// Run Stage 1 ingestion for an indexed source (`watch_folder` or `pinned`).
 pub fn scan_indexed_source(
     db: Arc<VaultDb>,

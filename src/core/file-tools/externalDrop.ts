@@ -26,6 +26,7 @@ type Receiver = {
 export function resolveExternalDropTarget(x: number, y: number): ExternalDropTarget | null {
   const el = typeof document !== 'undefined' && document.elementFromPoint?.(x, y);
   if (!el || el.closest('[hidden], [inert]')) return null;
+  if (el.closest('.fl-drop-choice')) return null;
   const shelf = el.closest<HTMLElement>('[data-drop-shelf]');
   if (shelf) return { kind: 'shelf', element: shelf };
   const archive = el.closest<HTMLElement>('[data-drop-archive]');
@@ -65,8 +66,14 @@ export function createExternalDropRouter(
       // and React Flow both expect viewport CSS pixels; do not subtract the screen origin.
       const dpr = window.devicePixelRatio || 1;
       const point = { x: payload.position.x / dpr, y: payload.position.y / dpr };
-      const target = resolveExternalDropTarget(point.x, point.y);
-      const receiver = target ? [...receivers].find((r) => r.accepts(target)) : undefined;
+      const hit = resolveExternalDropTarget(point.x, point.y);
+      const candidates = [...receivers];
+      const direct = hit && candidates.find(r => r.accepts(hit));
+      // A directory decoration on a canvas node may have no browser receiver.
+      const canvas = !direct && hit?.kind === 'dir' && !hit.element.closest('[data-external-browser]')
+        ? hit.element.closest<HTMLElement>('[data-drop-canvas]') : null;
+      const target: ExternalDropTarget | null = canvas ? { kind: 'canvas', element: canvas } : hit;
+      const receiver = direct || (target && canvas && candidates.find(r => r.accepts(target)));
       if (payload.type === 'drop') {
         clear();
         if (!payload.paths.length) return;

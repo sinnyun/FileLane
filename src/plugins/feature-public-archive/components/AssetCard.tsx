@@ -1,3 +1,4 @@
+import { formatFileSize } from '@core/file-browser';
 import { memo, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { PublicArchiveEntry } from '@shared/domain';
@@ -46,6 +47,7 @@ export interface AssetCardProps {
   selected: boolean;
   mediaHeight?: number;
   thumbWidth?: number;
+  retryEpoch?: number;
   onSelect: (e: React.MouseEvent) => void;
   onDoubleClick: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
@@ -64,12 +66,14 @@ export const AssetCard = memo(function AssetCard({
   selected,
   mediaHeight,
   thumbWidth = 320,
+  retryEpoch = 0,
   onSelect,
   onDoubleClick,
   onContextMenu,
 }: AssetCardProps) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [failedAttempt, setFailedAttempt] = useState<string | null>(null);
   const thumbUrl = vaultId ? buildAssetThumbUrl(vaultId, layoutItem.id, thumbWidth, layoutItem.rev) : '';
+  const attempt = `${retryEpoch}:${thumbUrl}`;
   const mediaVersion = useSyncExternalStore(
     ctx.assetMedia.subscribe,
     ctx.assetMedia.getVersion,
@@ -82,7 +86,7 @@ export const AssetCard = memo(function AssetCard({
     !layoutItem.isDir &&
     Boolean(vaultId) &&
     (layoutItem.thumbState === 'ready' || layoutItem.thumbState === 'pending') &&
-    failedUrl !== thumbUrl;
+    failedAttempt !== attempt;
 
   const title = entry?.title ?? (layoutItem.ext ? `${layoutItem.id}.${layoutItem.ext}` : layoutItem.id);
   const badgeText =
@@ -128,7 +132,7 @@ export const AssetCard = memo(function AssetCard({
             loading="lazy"
             decoding="async"
             draggable={false}
-            onError={() => setFailedUrl(thumbUrl)}
+            onError={() => setFailedAttempt(attempt)}
           />
         ) : (
           <div className="fl-vault-icon-fallback">
@@ -169,6 +173,9 @@ export const AssetCard = memo(function AssetCard({
         </span>
         <div className="fl-vault-card-sub">
           <span>{badgeText}</span>
+          {entry?.fileMeta?.sizeBytes != null && (
+            <span>{formatFileSize(entry.fileMeta.sizeBytes)}</span>
+          )}
           {entry?.rating ? (
             <span className="fl-vault-card-rating" aria-label={`评分 ${entry.rating}`}>
               <StarIcon size={10} />

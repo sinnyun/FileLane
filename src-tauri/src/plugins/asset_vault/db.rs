@@ -280,6 +280,7 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
             ext_text
         );
 
+        CREATE INDEX IF NOT EXISTS idx_entries_normalized_path ON entries(REPLACE(source_path, '\', '/') COLLATE NOCASE);
         CREATE INDEX IF NOT EXISTS idx_entries_source_status ON entries(source_id, status);
         CREATE INDEX IF NOT EXISTS idx_entries_mode_ext ON entries(storage_mode, ext);
         CREATE INDEX IF NOT EXISTS idx_entries_vol_file ON entries(volume_serial, file_id);
@@ -555,13 +556,23 @@ impl VaultDb {
                     height_px=?5, aspect_ratio=?6, thumb_state=?7, thumb_provider_ver=?8,
                     thumb_key=NULL, fast_hash=NULL, dominant_colors_json=NULL, updated_at=?9,
                     status='online', file_id=?10
-                    WHERE id=?1 AND (size_bytes!=?2 OR mtime_ms!=?3 OR status!='online'
-                    OR thumb_state='failed' OR thumb_provider_ver IS NOT ?8 OR file_id IS NOT ?10)",
+                    WHERE id=?1 AND (size_bytes!=?2 OR mtime_ms!=?3 OR file_id IS NOT ?10)",
                     params![e.id, m.size_bytes.unwrap_or_default() as i64, m.mtime_ms.unwrap_or_default() as i64,
                         m.width_px, m.height_px, m.aspect_ratio, thumb_state_str(m.thumb_state.unwrap_or(AssetThumbState::None)),
                         m.thumb_provider_ver, e.updated_at, e.disk_identity.as_ref().and_then(|d| d.file_id.as_ref())])
                     .map_err(|e| e.to_string())?;
-                if count == 0 { continue; }
+                if count == 0 {
+                    // Coming back online or retrying a decode does not change the file.
+                    let restored = tx.execute("UPDATE entries SET status='online',
+                        thumb_state=CASE WHEN thumb_state='ready' THEN 'ready' ELSE ?2 END,
+                        thumb_provider_ver=COALESCE(?3, thumb_provider_ver)
+                        WHERE id=?1 AND (status!='online' OR thumb_state='failed'
+                            OR (thumb_state='none' AND ?3 IS NOT NULL) OR (?3 IS NOT NULL AND thumb_provider_ver IS NOT ?3))",
+                        params![e.id, thumb_state_str(m.thumb_state.unwrap_or(AssetThumbState::None)), m.thumb_provider_ver])
+                        .map_err(|e| e.to_string())?;
+                    if restored > 0 { changed.push(e.id.clone()); }
+                    continue;
+                }
                 tx.execute("DELETE FROM entry_colors WHERE entry_id=?1", [&e.id]).map_err(|e| e.to_string())?;
             }
             changed.push(e.id.clone());
@@ -1224,7 +1235,7 @@ impl VaultDb {
 
     pub fn update_thumb_and_colors(
         &self,
-        entry_id: &str,
+        snapshot: &PublicArchiveEntry,
         thumb_state: AssetThumbState,
         thumb_key: Option<&str>,
         provider_ver: Option<&str>,
@@ -1243,7 +1254,11 @@ impl VaultDb {
             .transpose()
             .map_err(|e| e.to_string())?;
 
-        tx.execute(
+        // Decode runs outside the DB lock. Do not let an older request overwrite
+        // a replacement file or downgrade another size that succeeded concurrently.
+        let entry_id = &snapshot.id;
+        let meta = snapshot.file_meta.as_ref().ok_or("缺少缩略图元数据")?;
+        let changed = tx.execute(
             "UPDATE entries SET
                thumb_state = ?1,
                thumb_key = COALESCE(?2, thumb_key),
@@ -1251,9 +1266,10 @@ impl VaultDb {
                width_px = COALESCE(?4, width_px),
                height_px = COALESCE(?5, height_px),
                aspect_ratio = COALESCE(?6, aspect_ratio),
-               dominant_colors_json = COALESCE(?7, dominant_colors_json),
-               updated_at = ?8
-             WHERE id = ?9",
+               dominant_colors_json = COALESCE(?7, dominant_colors_json)
+             WHERE id = ?8 AND mtime_ms = ?9 AND size_bytes = ?10
+               AND source_path IS ?11 AND file_id IS ?12
+               AND (?1 != 'failed' OR thumb_state != 'ready')",
             params![
                 thumb_state_str(thumb_state),
                 thumb_key,
@@ -1262,11 +1278,17 @@ impl VaultDb {
                 height_px.map(|v| v as i64),
                 aspect,
                 colors_json,
-                now_rfc3339(),
                 entry_id,
+                meta.mtime_ms.unwrap_or_default() as i64,
+                meta.size_bytes.unwrap_or_default() as i64,
+                snapshot.source_path,
+                snapshot.disk_identity.as_ref().and_then(|d| d.file_id.as_ref()),
             ],
         )
         .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Ok(());
+        }
 
         if let Some(cols) = dominant_colors {
             tx.execute("DELETE FROM entry_colors WHERE entry_id = ?1", params![entry_id])
@@ -1427,7 +1449,7 @@ impl VaultDb {
         let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
         let normalized = path.replace('\\', "/");
         conn.query_row(
-            "SELECT id FROM entries WHERE REPLACE(source_path, '\\', '/') = ?1 LIMIT 1",
+            "SELECT id FROM entries WHERE REPLACE(source_path, '\\', '/') = ?1 COLLATE NOCASE LIMIT 1",
             params![normalized],
             |r| r.get(0),
         )
@@ -1435,8 +1457,7 @@ impl VaultDb {
         .map_err(|e| e.to_string())
     }
 
-    /// Re-queue only `none` / `failed` entries whose extension now has a thumbnail
-    /// provider signature that differs from what was recorded on the row.
+    /// Retry transient failures on open or explicit refresh, including an unchanged decoder.
     pub fn reset_stale_thumbs_for_providers<F>(&self, sig_for_ext: F) -> Result<u64, String>
     where
         F: Fn(&str) -> Option<String>,
@@ -1460,7 +1481,7 @@ impl VaultDb {
                     .execute(
                         "UPDATE entries SET thumb_state = 'pending', thumb_provider_ver = ?1
                          WHERE ext = ?2 AND thumb_state IN ('none', 'failed')
-                           AND (thumb_provider_ver IS NULL OR thumb_provider_ver != ?1)",
+                           AND is_directory = 0 AND source_path IS NOT NULL",
                         params![sig, ext],
                     )
                     .map_err(|e| e.to_string())?;
@@ -1510,7 +1531,11 @@ impl VaultDb {
         })
     }
 
-    pub fn sync_managed_store(&self, store: &PublicArchiveStoreFile) -> Result<PublicArchiveStoreFile, String> {
+    pub fn sync_managed_store(
+        &self,
+        store: &PublicArchiveStoreFile,
+        media: &crate::core::services::AssetMediaRegistry,
+    ) -> Result<PublicArchiveStoreFile, String> {
         let now = now_rfc3339();
         self.set_meta("groups", &serde_json::json!(store.groups))?;
         self.set_meta("tags", &serde_json::json!(store.tags))?;
@@ -1543,11 +1568,26 @@ impl VaultDb {
             })?;
         }
 
-        let records: Vec<NewEntryRecord> = store
-            .entries
-            .iter()
+        self.batch_upsert_entries(&Self::managed_records(&store.entries, media))?;
+        self.export_managed_store()
+    }
+
+    fn managed_records(entries: &[PublicArchiveEntry], media: &crate::core::services::AssetMediaRegistry) -> Vec<NewEntryRecord> {
+        entries.iter()
             .cloned()
             .map(|mut e| {
+                // A legacy store has no authoritative thumbnail state. Seed new or
+                // replaced files here; the upsert keeps the DB state for unchanged ones.
+                if let Some(meta) = e.file_meta.as_mut() {
+                    meta.thumb_key = None;
+                    meta.thumb_provider_ver = media.provider_signature_for_ext(&meta.ext);
+                    meta.thumb_state = Some(if meta.thumb_provider_ver.is_some()
+                        && meta.is_directory != Some(true) && e.source_path.is_some() {
+                        AssetThumbState::Pending
+                    } else {
+                        AssetThumbState::None
+                    });
+                }
                 e.storage_mode = Some(AssetStorageMode::Managed);
                 e.source_id = Some(
                     e.source_id
@@ -1559,9 +1599,47 @@ impl VaultDb {
                     path_tokens: tokens,
                 }
             })
-            .collect();
-        self.batch_upsert_entries(&records)?;
-        self.export_managed_store()
+            .collect()
+    }
+
+    pub(super) fn import_copies(
+        &self,
+        mut req: crate::core::public_archive::ImportRequest,
+        folder_ids: &[String],
+        media: &crate::core::services::AssetMediaRegistry,
+    ) -> Result<Vec<PublicArchiveEntry>, String> {
+        use crate::core::public_archive::storage::{import_paths, stage_import};
+        if Path::new(&req.directory) != self.vault_dir {
+            return Err("资产库已切换，请重新拖入".into());
+        }
+        let paths = import_paths(&mut req);
+        let names = {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let mut stmt = conn.prepare("SELECT DISTINCT collection FROM entries WHERE collection IS NOT NULL")
+                .map_err(|e| e.to_string())?;
+            stmt.query_map([], |r| r.get::<_, String>(0)).map_err(|e| e.to_string())?
+                .collect::<Result<_, _>>().map_err(|e| e.to_string())?
+        };
+        let (mut entries, staged) = stage_import(&req, paths, names)?;
+        for entry in &mut entries {
+            entry.folder_ids = Some(folder_ids.to_vec());
+        }
+        let records = Self::managed_records(&entries, media);
+        // A single transaction lets TempDir roll back every staged file on failure.
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        for rec in &records {
+            upsert_entry_in_tx(&tx, &rec.entry, &rec.path_tokens)?;
+        }
+        if !records.is_empty() {
+            tx.execute(
+                "INSERT OR REPLACE INTO vault_meta (key, value_json) VALUES ('updatedAt', ?1)",
+                [serde_json::to_string(&now_rfc3339()).map_err(|e| e.to_string())?],
+            ).map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        for stage in staged { let _ = stage.keep(); }
+        Ok(records.into_iter().map(|rec| rec.entry).collect())
     }
 }
 
@@ -1775,9 +1853,17 @@ fn upsert_entry_in_tx(
             height_px = COALESCE(excluded.height_px, entries.height_px),
             aspect_ratio = COALESCE(excluded.aspect_ratio, entries.aspect_ratio),
             duration_ms = COALESCE(excluded.duration_ms, entries.duration_ms),
-            thumb_state = excluded.thumb_state,
-            thumb_key = COALESCE(excluded.thumb_key, entries.thumb_key),
-            thumb_provider_ver = COALESCE(excluded.thumb_provider_ver, entries.thumb_provider_ver),
+            thumb_state = CASE WHEN entries.source_path IS excluded.source_path
+                AND entries.mtime_ms = excluded.mtime_ms AND entries.size_bytes = excluded.size_bytes
+                AND entries.thumb_state IN ('ready', 'pending')
+                THEN entries.thumb_state ELSE excluded.thumb_state END,
+            thumb_key = CASE WHEN entries.source_path IS excluded.source_path
+                AND entries.mtime_ms = excluded.mtime_ms AND entries.size_bytes = excluded.size_bytes
+                THEN entries.thumb_key END,
+            thumb_provider_ver = CASE WHEN entries.source_path IS excluded.source_path
+                AND entries.mtime_ms = excluded.mtime_ms AND entries.size_bytes = excluded.size_bytes
+                THEN COALESCE(entries.thumb_provider_ver, excluded.thumb_provider_ver)
+                ELSE excluded.thumb_provider_ver END,
             rating = excluded.rating,
             status = excluded.status,
             volume_serial = COALESCE(excluded.volume_serial, entries.volume_serial),

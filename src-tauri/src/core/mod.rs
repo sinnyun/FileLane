@@ -2,6 +2,8 @@ pub(crate) mod admin_mode;
 pub mod bridge;
 pub mod disk_cache;
 pub mod file_drag;
+#[cfg(windows)]
+pub mod file_drop;
 pub mod fs_walk;
 pub mod host;
 pub mod kernel;

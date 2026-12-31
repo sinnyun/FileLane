@@ -372,3 +372,7 @@
 .fl-bw-modal-actions button,
 .fl-cm-side-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .fl-bw-modal-actions button > svg { flex-shrink: 0; }
+
+.fl-bw-modal-backdrop.fl-drop-choice { z-index: 2147483100; }
+.fl-drop-choice .fl-bw-modal { width: min(440px, 92vw); }
+.fl-drop-choice .fl-bw-modal-actions { flex-wrap: wrap; }

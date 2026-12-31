@@ -4,7 +4,7 @@ import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
 import { RailToggle } from '@core/shell/WorkspaceControls';
 import { WorkspaceOutlet, useActiveWorkspaceId } from '@core/shell/WorkspaceScope';
 import { useFileOperations } from '@core/file-tools/useFileOperations';
-import { useExternalFileDrop } from '@core/file-tools/externalDrop';
+import { ArchiveDrop } from './ArchiveDrop';
 import { VirtualMasonryGrid } from '@shared/VirtualMasonryGrid';
 import { VirtualScrollGrid } from '@shared/VirtualScrollGrid';
 import { formatFileSize, type FileBrowserItem } from '@core/file-browser';
@@ -56,8 +56,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
 
   const [left, setLeft] = useState(true);
   const [right, setRight] = useState(true);
-  const [viewMode, setViewMode] = useState<ViewMode>('masonry');
-  const [cardSize, setCardSize] = useState(210);
+  const [viewMode, setViewMode] = useState<ViewMode>('justified');
+  const [cardSize, setCardSize] = useState(280);
+  const [retryEpoch, setRetryEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [editor, setEditor] = useState<ArchiveDraft | 'labels' | 'remove' | 'delete-disk' | null>(
@@ -241,15 +242,6 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       await handleImportManaged([...paths]);
     });
 
-  useExternalFileDrop(
-    desktop && active,
-    (target) => target.kind === 'archive',
-    (paths) => {
-      if (busy) return;
-      void handleImportManaged(paths);
-    },
-  );
-
   const handleCardSelect = useCallback(
     (index: number, item: AssetLayoutItem, e: React.MouseEvent) => {
       setEditor(null);
@@ -418,7 +410,12 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         aria-label="刷新资产库"
         title="刷新资产库"
         disabled={busy}
-        onClick={() => void run(() => (desktop ? vault.refreshAll() : service.reload()))}
+        onClick={() => void run(async () => {
+          if (!desktop) return service.reload();
+          if (vault.activeVaultId) await vault.rescanSource();
+          await vault.refreshAll();
+          setRetryEpoch((n) => n + 1);
+        })}
       >
         <RotateCwIcon size={14} />
       </button>
@@ -476,7 +473,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             <span>来源</span>
           </div>
           {facets?.sources.map((src) => (
-            <div key={src.id} className="fl-vault-sidebar-row">
+            <div key={src.id} className="fl-vault-sidebar-row" data-drop-archive="" data-drop-source={src.id}>
               <button
                 type="button"
                 className="fl-archive-link"
@@ -492,13 +489,16 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 <span>{src.name}</span>
                 <small>{src.count}</small>
               </button>
-              {src.mode === 'indexed' && (
+              {src.mode === 'indexed' && src.rootPath && (
                 <button
                   type="button"
                   className="fl-vault-mini-btn"
                   aria-label={`重新扫描 ${src.name}`}
                   title="重新扫描"
-                  onClick={() => void run(() => vault.rescanSource(src.id))}
+                  onClick={() => void run(async () => {
+                    await vault.rescanSource(src.id);
+                    setRetryEpoch((n) => n + 1);
+                  })}
                 >
                   <RotateCwIcon size={12} />
                 </button>
@@ -559,7 +559,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             </div>
           )}
           {facets?.virtualFolders.map((vf) => (
-            <div key={vf.id} className="fl-vault-sidebar-row">
+            <div key={vf.id} className="fl-vault-sidebar-row" data-drop-archive="" data-drop-folder={vf.id}>
               <button
                 type="button"
                 className={`fl-archive-link${vf.parentId ? ' is-child' : ''}`}
@@ -639,21 +639,6 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           ))}
         </>
       )}
-
-      <div className="fl-bw-sidebar-title">颜色筛选（OKLab）</div>
-      <ColorFilterBar
-        colorHex={colorHex}
-        tolerance={colorTol}
-        onChange={(hex, tol) => {
-          setColorHex(hex);
-          setColorTol(tol);
-          vault.setQuery((q) => ({
-            ...q,
-            colorHex: hex || null,
-            colorTolerance: hex ? tol : null,
-          }));
-        }}
-      />
 
       <div className="fl-bw-sidebar-title">分组</div>
       {(desktop ? (facets?.categories ?? []) : (store.groups ?? []).map((g) => ({ key: g, count: 0 }))).map(
@@ -846,10 +831,74 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     </aside>
   );
 
+  const locationName = [
+    facets?.sources.find((source) => source.id === vault.query.sourceId)?.name,
+    facets?.virtualFolders.find((folder) => folder.id === vault.query.folderId)?.name,
+    facets?.smartFolders.find((folder) => folder.id === vault.query.smartFolderId)?.name,
+    vault.query.category === '' ? '未分组' : vault.query.category,
+    vault.query.status === 'offline' && '离线资产',
+    vault.query.status === 'missing' && '缺失待重连',
+  ].filter(Boolean).join(' · ') || '全部资产';
+
   const center = (
     <div className="fl-bw-center fl-vault-center">
-      {/* Unified filter & view toolbar */}
-      <div className="fl-vault-filterbar">
+      <div className="fl-vault-heading">
+        <div className="fl-vault-location">
+          <strong title={locationName}>{locationName}</strong>
+          <small>{effectiveLayout.length} 项</small>
+        </div>
+        {viewMode !== 'list' && (
+          <input
+            type="range"
+            aria-label="缩放卡片大小"
+            className="fl-vault-zoom"
+            min={120}
+            max={360}
+            step={10}
+            value={cardSize}
+            onChange={(e) => setCardSize(Number(e.target.value))}
+          />
+        )}
+
+        <div className="fl-vault-view-modes" role="group" aria-label="视图模式">
+          <button
+            type="button"
+            className="fl-bw-btn"
+            aria-label="瀑布流视图"
+            aria-pressed={viewMode === 'masonry'}
+            onClick={() => setViewMode('masonry')}
+          >
+            <LayoutDashboardIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className="fl-bw-btn"
+            aria-label="等高流视图"
+            aria-pressed={viewMode === 'justified'}
+            onClick={() => setViewMode('justified')}
+          >
+            <LayoutGridIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className="fl-bw-btn"
+            aria-label="网格视图"
+            aria-pressed={viewMode === 'grid'}
+            onClick={() => setViewMode('grid')}
+          >
+            <GridIcon size={14} />
+          </button>
+          <button
+            type="button"
+            className="fl-bw-btn"
+            aria-label="列表视图"
+            aria-pressed={viewMode === 'list'}
+            onClick={() => setViewMode('list')}
+          >
+            <ListChecksIcon size={14} />
+          </button>
+        </div>
+
         <div className="fl-vault-search">
           <SearchIcon size={14} />
           <input
@@ -860,6 +909,22 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             onChange={(e) => vault.setQuery((q) => ({ ...q, query: e.target.value }))}
           />
         </div>
+      </div>
+      <div className="fl-vault-filterbar">
+        <span title="颜色筛选（OKLab）">颜色</span>
+        <ColorFilterBar
+          colorHex={colorHex}
+          tolerance={colorTol}
+          onChange={(hex, tol) => {
+            setColorHex(hex);
+            setColorTol(tol);
+            vault.setQuery((q) => ({
+              ...q,
+              colorHex: hex || null,
+              colorTolerance: hex ? tol : null,
+            }));
+          }}
+        />
 
         <select
           aria-label="格式筛选"
@@ -908,58 +973,6 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           <option value="rating:desc">评分高低</option>
         </select>
 
-        <div className="fl-vault-view-modes" role="group" aria-label="视图模式">
-          <button
-            type="button"
-            className="fl-bw-btn"
-            aria-label="瀑布流视图"
-            aria-pressed={viewMode === 'masonry'}
-            onClick={() => setViewMode('masonry')}
-          >
-            <LayoutDashboardIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            aria-label="等高流视图"
-            aria-pressed={viewMode === 'justified'}
-            onClick={() => setViewMode('justified')}
-          >
-            <LayoutGridIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            aria-label="网格视图"
-            aria-pressed={viewMode === 'grid'}
-            onClick={() => setViewMode('grid')}
-          >
-            <GridIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            aria-label="列表视图"
-            aria-pressed={viewMode === 'list'}
-            onClick={() => setViewMode('list')}
-          >
-            <ListChecksIcon size={14} />
-          </button>
-        </div>
-
-        {viewMode !== 'list' && (
-          <input
-            type="range"
-            aria-label="缩放卡片大小"
-            className="fl-vault-zoom"
-            min={120}
-            max={360}
-            step={10}
-            value={cardSize}
-            onChange={(e) => setCardSize(Number(e.target.value))}
-          />
-        )}
-
         {hasFilters && (
           <button type="button" className="fl-bw-btn" onClick={clearFilters}>
             <XIcon size={13} />
@@ -997,7 +1010,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             <p>
               {hasFilters
                 ? '试试调整搜索词、评分、标签或颜色容差。'
-                : '点击上方「添加索引目录」原地索引任意文件夹，或拖入文件进行托管收录。'}
+                : '点击上方「添加索引目录」原地索引任意文件夹，或拖入文件选择复制或链接入库。'}
             </p>
           </div>
         ) : viewMode === 'masonry' || viewMode === 'justified' ? (
@@ -1005,8 +1018,8 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             items={effectiveLayout}
             mode={viewMode}
             cardWidth={cardSize}
-            targetRowHeight={Math.max(110, Math.round(cardSize * 0.85))}
-            gap={10}
+            targetRowHeight={cardSize}
+            gap={8}
             extraHeight={46}
             getKey={(item) => item.id}
             getAspectRatio={(item) => item.aspectRatio || 4 / 3}
@@ -1019,6 +1032,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 entry={resolveEntry(item.id)}
                 selected={selectedIds.has(item.id)}
                 mediaHeight={rect.mediaHeight}
+                retryEpoch={retryEpoch}
                 thumbWidth={cardSize >= 260 ? 512 : 320}
                 onSelect={(e) => handleCardSelect(index, item, e)}
                 onDoubleClick={() => handleCardOpen(item)}
@@ -1079,6 +1093,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                   entry={entry}
                   selected={selectedIds.has(item.id)}
                   mediaHeight={Math.round(cardSize * 0.82)}
+                  retryEpoch={retryEpoch}
                   thumbWidth={cardSize >= 260 ? 512 : 320}
                   onSelect={(e) => handleCardSelect(index, item, e)}
                   onDoubleClick={() => handleCardOpen(item)}
@@ -1133,6 +1148,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     <div className="fl-bw-shell fl-archive" data-drop-archive="" aria-busy={busy}>
       <WorkspaceFrame
         layout="browser"
+        dialogs={desktop && active && (
+          <ArchiveDrop ctx={ctx} vault={vault} busy={busy} copyToFolder={(paths, dir) => ops.handleTransferPaths(paths, dir, 'copy')} />
+        )}
         toolbar={toolbar}
         toolbarEnd={
           <RailToggle

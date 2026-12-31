@@ -2,7 +2,6 @@ import type { Context } from 'cordis';
 import { useRef, useState } from 'react';
 import { isDiskEntry } from '@shared/diskEntry';
 import { FolderInputIcon } from '@shared/icons';
-import { useExternalFileDrop } from '@core/file-tools/externalDrop';
 import type { WorkspaceId } from '@core/services/workspaceIds';
 
 export async function collectPaths(ctx: Context, paths: string[], group = '', tag = '') {
@@ -31,13 +30,12 @@ export function CollectButton({
 }) {
   const [busy, setBusy] = useState(false);
   const collecting = useRef(false);
-  const collect = async (dropped?: string[], target?: HTMLElement) => {
+  const collect = async () => {
     if (collecting.current) return;
     collecting.current = true;
     try {
       const state = ctx.canvasState.getState();
       const paths =
-        dropped ??
         (workspace === 'project'
           ? [...state.selection].flatMap((id) => {
               const item = state.items.get(id);
@@ -51,7 +49,7 @@ export function CollectButton({
         return;
       }
       setBusy(true);
-      await collectPaths(ctx, paths, target?.dataset.group, target?.dataset.tag);
+      await collectPaths(ctx, paths);
     } catch (error) {
       ctx.ui.pushToast(String(error), 'error');
     } finally {
@@ -59,9 +57,6 @@ export function CollectButton({
       setBusy(false);
     }
   };
-  useExternalFileDrop(ctx.bridge.isTauri(), target => target.kind === 'archive', (paths, target) => {
-    if (target.kind === 'archive') void collect(paths, target.element);
-  });
   if (!ctx.bridge.isTauri()) return null;
   return (
     <button

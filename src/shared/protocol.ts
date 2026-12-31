@@ -54,6 +54,7 @@ export const IPC_COMMANDS = {
   FS_LIST_DRIVES: 'fs:list-drives',
   FS_WATCH_DIRECTORY: 'fs:watch-directory',
   FS_UNWATCH_DIRECTORY: 'fs:unwatch-directory',
+  FS_DROP_KINDS: 'fs:drop-kinds',
   FS_DRAG: 'fs:drag',
   FS_TOOLS: 'fs:tools',
   FS_COPY_ENTRY: 'fs:copy-entry',
@@ -268,6 +269,10 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.FS_UNWATCH_DIRECTORY]: {
     request: { rootPath?: string; recursive?: boolean };
     response: { watching: boolean };
+  };
+  [IPC_COMMANDS.FS_DROP_KINDS]: {
+    request: { paths: string[] };
+    response: ('file' | 'folder' | null)[];
   };
   [IPC_COMMANDS.FS_DRAG]: {
     request: { paths: string[] };
@@ -560,7 +565,7 @@ export interface IpcCommandMap {
     response: { checked: number; relinked: number; offlineUpdated: number };
   };
   [IPC_COMMANDS.ASSET_VAULT_IMPORT_MANAGED]: {
-    request: { paths?: string[]; group?: string; tags?: string[]; folderIds?: string[] };
+    request: { paths?: string[]; group?: string; tags?: string[]; folderIds?: string[]; link?: boolean; vaultId?: string };
     response: { count: number; entries: PublicArchiveEntry[] };
   };
   [IPC_COMMANDS.ASSET_VAULT_DELETE_FILES]: {

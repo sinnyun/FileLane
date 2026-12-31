@@ -10,7 +10,7 @@ use image::{ImageEncoder, ImageFormat, codecs::webp::WebPEncoder};
 use sha2::{Digest, Sha256};
 
 use crate::core::services::{AssetMediaRegistry, ThumbCostTier};
-use crate::shared::domain::AssetThumbState;
+use crate::shared::domain::{AssetThumbState, PublicArchiveEntry};
 
 use super::color::extract_dominant_colors_from_rgba;
 use super::db::VaultDb;
@@ -30,12 +30,30 @@ impl ThumbEngine {
         }
     }
 
-    pub fn cache_key(entry_id: &str, mtime_ms: u64, size: u64, width: u32, provider_sig: &str) -> String {
+    pub fn cache_key(
+        entry_id: &str,
+        mtime_ms: u64,
+        size: u64,
+        width: u32,
+        provider_sig: &str,
+    ) -> String {
+        Self::versioned_key(entry_id, mtime_ms, Some(size), width, provider_sig)
+    }
+
+    fn versioned_key(
+        entry_id: &str,
+        mtime_ms: u64,
+        size: Option<u64>,
+        width: u32,
+        provider_sig: &str,
+    ) -> String {
         let mut hasher = Sha256::new();
         hasher.update(entry_id.as_bytes());
         hasher.update(b"|");
         hasher.update(mtime_ms.to_le_bytes());
-        hasher.update(size.to_le_bytes());
+        if let Some(size) = size {
+            hasher.update(size.to_le_bytes());
+        }
         hasher.update(b"|");
         hasher.update(width.to_le_bytes());
         hasher.update(b"|");
@@ -53,6 +71,38 @@ impl ThumbEngine {
             .join(format!("{safe}.webp"))
     }
 
+    fn read_cache(db: &VaultDb, key: &str) -> Option<Vec<u8>> {
+        // Stored keys can come from imported metadata. Only accept generated file names.
+        if key.len() != 32 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let bytes = std::fs::read(Self::cache_path(&db.vault_dir, key)).ok()?;
+        if bytes.len() < 20
+            || &bytes[..4] != b"RIFF"
+            || &bytes[8..12] != b"WEBP"
+            || u32::from_le_bytes(bytes[4..8].try_into().ok()?) as usize + 8 != bytes.len()
+        {
+            return None;
+        }
+        Some(bytes)
+    }
+
+    fn cached(db: &VaultDb, entry: &PublicArchiveEntry, key: &str, sig: &str) -> Option<Vec<u8>> {
+        let bytes = Self::read_cache(db, key)?;
+        if entry.file_meta.as_ref()?.thumb_state != Some(AssetThumbState::Ready) {
+            let _ = db.update_thumb_and_colors(
+                entry,
+                AssetThumbState::Ready,
+                Some(key),
+                Some(sig),
+                None,
+                None,
+                None,
+            );
+        }
+        Some(bytes)
+    }
+
     /// Serve a cached WebP thumbnail immediately, or generate it on the appropriate
     /// Fast/Heavy worker pool and extract OKLab dominant colors in the same pass.
     pub async fn get_or_generate(
@@ -64,53 +114,60 @@ impl ThumbEngine {
         let entry = db
             .get_entry(entry_id)?
             .ok_or_else(|| "资产条目不存在".to_string())?;
-        let source_path = entry
-            .source_path
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| "该条目没有本地文件".to_string())?;
-        let ext = entry
-            .file_meta
+        let meta = entry.file_meta.as_ref().ok_or("该条目没有文件信息")?;
+        let mtime_ms = meta.mtime_ms.unwrap_or(0);
+        let size = meta.size_bytes.unwrap_or(0);
+        let provider = self.media.resolve_thumb_provider(&meta.ext);
+        let sig = provider
             .as_ref()
-            .map(|m| m.ext.as_str())
-            .unwrap_or("");
-        let mtime_ms = entry
-            .file_meta
-            .as_ref()
-            .and_then(|m| m.mtime_ms)
-            .unwrap_or(0);
-
-        let provider = self
-            .media
-            .resolve_thumb_provider(ext)
-            .ok_or_else(|| "无可用缩略图提供器".to_string())?;
-        let sig = format!("{}@{}", provider.id(), provider.version());
-        let size = entry.file_meta.as_ref().and_then(|m| m.size_bytes).unwrap_or(0);
+            .map(|p| format!("{}@{}", p.id(), p.version()))
+            .or_else(|| meta.thumb_provider_ver.clone())
+            .ok_or("无可用缩略图提供器")?;
         let key = Self::cache_key(entry_id, mtime_ms, size, width, &sig);
         let cache_file = Self::cache_path(&db.vault_dir, &key);
+        if let Some(bytes) = Self::cached(&db, &entry, &key, &sig) {
+            return Ok(bytes);
+        }
 
-        if cache_file.exists()
-            && let Ok(bytes) = std::fs::read(&cache_file)
-            && !bytes.is_empty()
+        // Pre-size keys are safe only when this revision still references them.
+        let stored = meta.thumb_key.as_deref();
+        let legacy = Self::versioned_key(entry_id, mtime_ms, None, width, &sig);
+        if stored == Some(legacy.as_str())
+            && let Some(bytes) = Self::cached(&db, &entry, &legacy, &sig)
         {
             return Ok(bytes);
         }
 
+        // Another size may still exist when the original is offline or a decoder fails.
+        let fallback = || {
+            let saved_sig = meta.thumb_provider_ver.as_deref().unwrap_or(&sig);
+            if let Some(bytes) = stored.and_then(|k| Self::cached(&db, &entry, k, saved_sig)) {
+                return Some(bytes);
+            }
+            [512, 320, 1024]
+                .into_iter()
+                .filter(|w| *w != width)
+                .find_map(|w| {
+                    let other = Self::cache_key(entry_id, mtime_ms, size, w, &sig);
+                    Self::cached(&db, &entry, &other, &sig)
+                })
+        };
+        let Some(provider) = provider else {
+            return fallback().ok_or_else(|| "无可用缩略图提供器".into());
+        };
+        let Some(source_path) = entry.source_path.as_deref().filter(|s| !s.is_empty()) else {
+            return fallback().ok_or_else(|| "该条目没有本地文件".into());
+        };
         let _permit = match provider.cost_tier() {
             ThumbCostTier::Fast => self.fast_pool.acquire().await.map_err(|e| e.to_string())?,
             ThumbCostTier::Heavy => self.heavy_pool.acquire().await.map_err(|e| e.to_string())?,
         };
-
-        // Re-check disk cache after acquiring permit (coalesces duplicate requests)
-        if cache_file.exists()
-            && let Ok(bytes) = std::fs::read(&cache_file)
-            && !bytes.is_empty()
-        {
+        if let Some(bytes) = Self::cached(&db, &entry, &key, &sig) {
             return Ok(bytes);
         }
 
         let path_owned = PathBuf::from(source_path);
-        let entry_id_owned = entry_id.to_string();
+        let snapshot = entry.clone();
         let needs_colors = entry.dominant_colors.as_ref().is_none_or(|c| c.is_empty());
         let cache_file_clone = cache_file.clone();
         let db_clone = Arc::clone(&db);
@@ -156,7 +213,7 @@ impl ThumbEngine {
             };
 
             let _ = db_clone.update_thumb_and_colors(
-                &entry_id_owned,
+                &snapshot,
                 AssetThumbState::Ready,
                 Some(&key),
                 Some(&sig_clone),
@@ -171,8 +228,11 @@ impl ThumbEngine {
         .map_err(|e| e.to_string())?;
 
         if result.is_err() {
+            if let Some(bytes) = fallback() {
+                return Ok(bytes);
+            }
             let _ = db.update_thumb_and_colors(
-                entry_id,
+                &entry,
                 AssetThumbState::Failed,
                 None,
                 Some(&sig),

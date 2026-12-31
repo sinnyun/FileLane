@@ -66,6 +66,16 @@ describe('native drop routing', () => {
     expect(rejected).not.toHaveBeenCalled();
     expect(el.dataset.dragHover).toBeUndefined();
   });
+  it('routes canvas directory decorations to the canvas but never crosses an embedded browser', () => {
+    const hit = surface('<div data-drop-canvas><div id="hit" data-drop-dir="C:/folder"></div></div>');
+    const drop = vi.fn(), rejected = vi.fn();
+    const router = createExternalDropRouter(new Set([{ accepts: t => t.kind === 'canvas', drop }]), rejected);
+    router.receive({ type: 'drop', paths, position });
+    expect(drop).toHaveBeenCalledExactlyOnceWith(paths, expect.objectContaining({ kind: 'canvas' }), expect.anything());
+    hit.dataset.externalBrowser = '';
+    router.receive({ type: 'drop', paths, position });
+    expect(rejected).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'dir' }));
+  });
   it('offers destination selection only in the content area of an empty browser tab', () => {
     surface(
       '<div data-drop-pick-dir="right"><div class="fl-fb-scroll"><p id="hit"></p></div></div>',

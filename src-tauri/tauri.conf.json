@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "dragDropEnabled": true,
         "title": "FileLane",
         "decorations": false,
         "width": 1280,

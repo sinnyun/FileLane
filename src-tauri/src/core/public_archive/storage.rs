@@ -243,7 +243,7 @@ fn stage_dir(dir: &Path) -> Result<tempfile::TempDir, String> {
         .map_err(|e| e.to_string())
 }
 
-fn collect_files(path: &Path, output: &mut Vec<PathBuf>) -> Result<(), String> {
+pub(crate) fn collect_files(path: &Path, output: &mut Vec<PathBuf>) -> Result<(), String> {
     check_library_path(path).map_err(|e| format!("{}：{e}", path.display()))?;
     if path.is_file() {
         output.push(path.to_path_buf());
@@ -266,15 +266,9 @@ fn collect_files(path: &Path, output: &mut Vec<PathBuf>) -> Result<(), String> {
 }
 
 pub fn import_files(config_dir: &Path, req: ImportRequest) -> Result<serde_json::Value, String> {
-    use crate::shared::domain::{PublicArchiveEntry, PublicArchiveFileMeta, PublicArchiveKind};
     use serde_json::json;
-    let paths = match req.paths {
-        Some(paths) => paths,
-        None => rfd::FileDialog::new()
-            .set_title("选择要导入的素材（可多选）")
-            .pick_files()
-            .unwrap_or_default(),
-    };
+    let mut req = req;
+    let paths = import_paths(&mut req);
     let _lock = mutation_lock(config_dir)?;
     let (_, active) = load_store(config_dir)?;
     if active.storage_dir.as_deref() != Some(&req.directory) || active.version != 2 {
@@ -283,14 +277,48 @@ pub fn import_files(config_dir: &Path, req: ImportRequest) -> Result<serde_json:
     let dir = Path::new(&req.directory);
     let _archive_lock = archive_lock(config_dir, dir)?;
     let (_, mut store) = open_folder(dir)?;
-    let archive_root = dir.canonicalize().map_err(|e| e.to_string())?;
-    let mut batches = std::collections::BTreeMap::<PathBuf, Vec<PathBuf>>::new();
-    let mut folders = std::collections::BTreeSet::new();
-    let mut names: std::collections::BTreeSet<_> = store
+    let names: std::collections::BTreeSet<_> = store
         .entries
         .iter()
         .filter_map(|entry| entry.collection.clone())
         .collect();
+    let (mut entries, staged) = stage_import(&req, paths, names)?;
+    let count = entries.len();
+    if count > 0 {
+        entries.append(&mut store.entries);
+        store.entries = entries;
+        store.updated_at = revision_after(&store.updated_at)?;
+        store = write_folder(dir, &store, false)?.1;
+        for stage in staged {
+            let _ = stage.keep();
+        }
+    }
+    Ok(json!({"store":store,"count":count}))
+}
+
+pub(crate) fn import_paths(req: &mut ImportRequest) -> Vec<PathBuf> {
+    match req.paths.take() {
+        Some(paths) => paths,
+        None => rfd::FileDialog::new()
+            .set_title("选择要导入的素材（可多选）")
+            .pick_files()
+            .unwrap_or_default(),
+    }
+}
+
+type StagedImport = (Vec<crate::shared::domain::PublicArchiveEntry>, Vec<tempfile::TempDir>);
+
+// Keep the file copies temporary until the caller commits its own index (JSON or SQLite).
+pub(crate) fn stage_import(
+    req: &ImportRequest,
+    paths: Vec<PathBuf>,
+    mut names: std::collections::BTreeSet<String>,
+) -> Result<StagedImport, String> {
+    use crate::shared::domain::{PublicArchiveEntry, PublicArchiveFileMeta, PublicArchiveKind};
+    let dir = Path::new(&req.directory);
+    let archive_root = dir.canonicalize().map_err(|e| e.to_string())?;
+    let mut batches = std::collections::BTreeMap::<PathBuf, Vec<PathBuf>>::new();
+    let mut folders = std::collections::BTreeSet::new();
     let mut selected = Vec::new();
     for path in paths {
         check_library_ancestors(&path).map_err(|e| e.to_string())?;
@@ -423,17 +451,7 @@ pub fn import_files(config_dir: &Path, req: ImportRequest) -> Result<serde_json:
         }
         staged.push(stage);
     }
-    let count = entries.len();
-    if count > 0 {
-        entries.append(&mut store.entries);
-        store.entries = entries;
-        store.updated_at = revision_after(&store.updated_at)?;
-        store = write_folder(dir, &store, false)?.1;
-        for stage in staged {
-            let _ = stage.keep();
-        }
-    }
-    Ok(json!({"store":store,"count":count}))
+    Ok((entries, staged))
 }
 
 // Keep each original basename, including when two projects contain different "logo.png" files.

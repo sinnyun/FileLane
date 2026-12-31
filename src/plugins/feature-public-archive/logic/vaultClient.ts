@@ -308,8 +308,9 @@ export function useAssetVault(ctx: Context): VaultController {
   const rescanSource = useCallback(
     async (sourceId?: string) => {
       await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_RESCAN_SOURCE, { sourceId });
+      clearCache();
     },
-    [ctx],
+    [ctx, clearCache],
   );
 
   const batchMutate = useCallback(

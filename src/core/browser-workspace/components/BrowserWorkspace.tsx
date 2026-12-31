@@ -11,6 +11,7 @@ import { OpenFolderProjectButton, BrowserHeaderSearch } from './BrowserHeaderAct
 import { CommandMenu, RailToggle } from '../../shell/WorkspaceControls';
 import { toPhysicalScreenPos } from '../../file-tools/nativeMenu';
 import { FileTools } from '../../file-tools/FileTools';
+import { DropChoice } from '../../file-tools/DropChoice';
 import { useExternalFileDrop } from '../../file-tools/externalDrop';
 import { getShelfItems, isShelfOpen, subscribeShelf, toggleShelfOpen } from '../../file-tools/shelf';
 import { useFileOperations } from '../../file-tools/useFileOperations';
@@ -384,21 +385,29 @@ function BrowserWorkspaceView({
     });
   }, []);
 
+  const [incoming, setIncoming] = useState<{ paths: string[]; target: string } | null>(null);
+  const transferIncoming = (mode: 'copy' | 'move') => {
+    setIncoming(null);
+    if (incoming && !dropRoot.current?.closest('[hidden], [inert]')) {
+      void handleTransferPaths(incoming.paths, incoming.target, mode);
+    }
+  };
+
   useExternalFileDrop(kernel.bridge.isTauri(), target =>
     (target.kind === 'dir' || target.kind === 'favorite' || target.kind === 'pick-dir') &&
     target.element.closest('[data-external-browser]') === dropRoot.current, (paths, target) => {
     if (target.kind === 'dir' && target.path) {
-      void handleTransferPaths(paths, target.path, 'copy');
+      setIncoming({ paths, target: target.path });
     } else if (target.kind === 'pick-dir') {
       // With no open directory there is no legitimate default copy destination.
       const pane = target.element.dataset.dropPickDir;
       if (pane !== 'left' && pane !== 'right') return;
-      void kernel.bridge.invoke(IPC_COMMANDS.HOST_PICK_DIRECTORY, { title: '选择要将拖入文件复制到的文件夹' }).then(({path}) => {
+      void kernel.bridge.invoke(IPC_COMMANDS.HOST_PICK_DIRECTORY, { title: '选择拖入文件的目标文件夹' }).then(({path}) => {
         if (!path || !target.element.isConnected || target.element.closest('[hidden]') ||
             target.element.dataset.dropPickDir !== pane) return;
         setWs(prev => navigatePaneTab(prev, pane, path));
-        return handleTransferPaths(paths, path, 'copy');
-      }).catch(() => kernel.ui.pushToast('未能选择或复制到目标文件夹', 'error'));
+        setIncoming({ paths, target: path });
+      }).catch(() => kernel.ui.pushToast('未能选择目标文件夹', 'error'));
     } else if (target.kind === 'favorite') {
       for (const p of paths) {
         handleAddFavoriteToGroup(p, target.groupId);
@@ -1191,6 +1200,11 @@ function BrowserWorkspaceView({
         }
         dialogs={
           <>
+            {incoming && (
+              <DropChoice paths={incoming.paths} destination={incoming.target}
+                onCopy={() => transferIncoming('copy')} onAlternative={() => transferIncoming('move')}
+                onCancel={() => setIncoming(null)} />
+            )}
             {favoriteManagerOpen ? (
               <FavoriteManagerModal
                 favorites={ws.favorites}

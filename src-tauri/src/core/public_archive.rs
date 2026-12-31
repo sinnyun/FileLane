@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-mod storage;
+pub(crate) mod storage;
 #[cfg(test)]
 mod storage_tests;
 use std::sync::Arc;

@@ -801,10 +801,26 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   } | null>(null);
 
   useExternalFileDrop(ctx.bridge.isTauri(), target =>
-    target.kind === 'canvas' && target.element === containerRef.current, (paths, target, pos, entries) => {
+    target.kind === 'canvas' && target.element === containerRef.current, async (paths, target, pos, entries) => {
     if (target.kind !== 'canvas') return;
     const world = screenToFlowPosition(pos);
     const byPath = new Map(entries?.map(entry=>[entry.path,entry])??[]);
+    if (!entries) {
+      const epoch = ctx.canvasState.getDocumentEpoch();
+      try {
+        const kinds = await ctx.bridge.invoke(IPC_COMMANDS.FS_DROP_KINDS, { paths });
+        if (epoch !== ctx.canvasState.getDocumentEpoch() || target.element !== containerRef.current ||
+            !target.element.isConnected || target.element.closest('[hidden], [inert]')) return;
+        paths.forEach((path, i) => {
+          if (kinds[i]) byPath.set(path, { path, name: path.split(/[\\/]/).pop() || path, isDir: kinds[i] === 'folder' });
+        });
+        if (byPath.size < paths.length) ctx.ui.pushToast('部分文件已失效或无法访问', 'warning');
+        paths = paths.filter(path => byPath.has(path));
+      } catch (error) {
+        ctx.ui.pushToast(`无法读取拖入的文件：${String(error)}`, 'error');
+        return;
+      }
+    }
     const created: CanvasItem[] = paths.map((rawPath, index) => {
       const normalized = rawPath.replace(/\\/g, '/').replace(/\/+$/, '');
       const title = normalized.split('/').pop() || rawPath;

@@ -33,6 +33,7 @@ pub mod commands {
     pub const FS_LIST_DRIVES: &str = "fs:list-drives";
     pub const FS_WATCH_DIRECTORY: &str = "fs:watch-directory";
     pub const FS_UNWATCH_DIRECTORY: &str = "fs:unwatch-directory";
+    pub const FS_DROP_KINDS: &str = "fs:drop-kinds";
     pub const FS_DRAG: &str = "fs:drag";
     pub const FS_TOOLS: &str = "fs:tools";
     pub const FS_COPY_ENTRY: &str = "fs:copy-entry";
@@ -1099,6 +1100,8 @@ pub struct AssetVaultRelinkRequest {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AssetVaultImportManagedRequest {
+    pub vault_id: Option<String>,
+    pub link: bool,
     pub paths: Option<Vec<String>>,
     pub group: Option<String>,
     pub tags: Vec<String>,

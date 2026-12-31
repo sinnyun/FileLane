@@ -404,16 +404,43 @@ export function movePane(
   target: DropTarget,
 ): WorkbenchLayout {
   const source = nodeById(layout, paneId);
-  if (!source || source.node.kind !== 'folder' || source.parent || !layout.root) return layout;
+  if (!source || source.node.kind !== 'folder' || !layout.root) return layout;
   if (target.kind === 'pane') {
-    const hit = topLevel(layout, target.paneId);
+    const hit = source.parent ? nodeById(layout, target.paneId) : topLevel(layout, target.paneId);
     if (!hit || hit.node.kind !== 'folder' || hit.node.id === paneId) return layout;
+    if (source.parent && hit.node.id === source.parent.id) {
+      // The owner's grid and its child partition must remain direct siblings.
+      const split = hit.node.nested;
+      if (split?.kind !== 'split') return layout;
+      const [a, b] = splitRects(hit.rect, split);
+      const bodyFirst = split.first.kind === 'body';
+      const body = { node: BODY, size: bodyFirst ? a : b };
+      const children = { node: bodyFirst ? split.second : split.first, size: bodyFirst ? b : a };
+      const swap = target.side === 'center';
+      const leading = swap ? bodyFirst : before(target.side);
+      const axis = swap ? split.axis : axisOf(target.side);
+      if (axis === split.axis && leading !== bodyFirst) return layout;
+      const next = joinMeasured({ ...split, axis }, leading ? children : body, leading ? body : children);
+      return replaceMeasured(layout, [...hit.path, 'nested'], next) ?? layout;
+    }
+    if (source.parent?.id !== hit.parent?.id) return layout;
     if (target.side === 'center') {
       // Swap whole directory groups, not their geometry slots.
       if (!fits(source.node, hit.rect) || !fits(hit.node, source.rect)) return layout;
       let root = replace(layout.root, source.path, fitCuts(hit.node, source.rect));
       root = replace(root, hit.path, fitCuts(source.node, hit.rect));
       return checkedShape({ ...layout, root }, layout);
+    }
+    if (source.parent) {
+      // Detach without recording a collapse. Resolve the destination again
+      // because removing the old split changes paths within this partition.
+      const root = dropAt(layout.root, source.path);
+      if (!root) return layout;
+      const reduced = { ...layout, root: fitCuts(root, rootRect(layout)) };
+      const dest = nodeById(reduced, hit.node.id);
+      if (!dest) return layout;
+      const next = insertAt(reduced, dest.path, dest.rect, dest.node, source.node, target.side);
+      return next ? checkedShape(next, layout) : layout;
     }
     const without = removePane(layout, paneId);
     const moved = insertPane(without, source.node, {
@@ -423,7 +450,7 @@ export function movePane(
     });
     return moved === without ? layout : moved;
   }
-  if (target.kind !== 'outer' || layout.root.kind === 'folder') return layout;
+  if (source.parent || target.kind !== 'outer' || layout.root.kind === 'folder') return layout;
   const without = removePane(layout, paneId);
   const moved = insertPane(without, source.node, target);
   return moved === without ? layout : moved;

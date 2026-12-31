@@ -38,6 +38,17 @@ pub fn paths_for_drag(paths: Vec<String>) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
+pub async fn drop_kinds(req: Request) -> Result<Vec<Option<&'static str>>, String> {
+    tokio::task::spawn_blocking(move || {
+        req.paths.into_iter().map(|raw| {
+            let path = to_os_path(raw);
+            if !path.is_absolute() { return None; }
+            let meta = path.metadata().ok()?;
+            if meta.is_dir() { Some("folder") } else if meta.is_file() { Some("file") } else { None }
+        }).collect()
+    }).await.map_err(|e| e.to_string())
+}
+
 pub async fn start(req: Request) -> Result<bool, String> {
     #[cfg(windows)]
     return run(paths_for_drag(req.paths)?, None).await;
@@ -149,6 +160,18 @@ mod windows_drag {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn reads_drop_kinds_in_order_without_inferring_from_extensions() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("README");
+        let dir = temp.path().join("素材.jpg");
+        std::fs::write(&file, "ok").unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        let paths = [file, temp.path().join("missing"), dir].into_iter()
+            .map(|p| p.to_string_lossy().into_owned()).collect();
+        assert_eq!(drop_kinds(Request { paths }).await.unwrap(), [Some("file"), None, Some("folder")]);
+    }
+
     #[test]
     fn validates_the_entire_selection_and_preserves_order() {
         let root = std::env::temp_dir();
@@ -183,6 +206,8 @@ mod tests {
             let (tx, rx) = std::sync::mpsc::channel();
             rf_win::sta::run_drag(move |_| {
                 let data = rf_win::dnd::data_object(&selection).unwrap();
+                let received = super::super::file_drop::paths(&data).unwrap();
+                assert_eq!(received.len(), selection.len());
                 let format = FORMATETC {
                     cfFormat: CF_HDROP.0,
                     dwAspect: DVASPECT_CONTENT.0,

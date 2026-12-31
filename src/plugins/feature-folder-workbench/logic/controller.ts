@@ -8,12 +8,12 @@ import type { FolderWorkbenchDocument } from '../types';
 import { registerDiskHistoryRebaser } from '@core/file-tools/sync';
 import { rebaseWorkbenchHistory } from './sourcePathHistory';
 import { folderPathKey } from './layoutModel';
-import { expansionBlocker } from './expansionClearance';
+import { clearWorkbench, expansionBlocker, overlapsWorkbench } from './expansionClearance';
 import { resizeEdge, resizeProportional } from './proportionalResize';
 import {
   createLayout, decodeLayout, layoutFrames, previewDrop, expandChild, removePane,
   resizeDivider, setPaneView,
-  type WorkbenchLayout, type DropTarget, type FolderPane,
+  type WorkbenchLayout, type Rect, type DropTarget, type FolderPane,
 } from './layout';
 
 export const WORKBENCH_KEY = 'feature-folder-workbench';
@@ -32,11 +32,21 @@ function folderReference(path: string, title = leaf(path)): CanvasItem {
   };
 }
 
-export function workbenchDropTarget(layout: WorkbenchLayout, point: Point2D): DropTarget | null {
+export function workbenchDropTarget(layout: WorkbenchLayout, point: Point2D, parentId?: string | null): DropTarget | null {
   const { x, y } = point;
   if(!Number.isFinite(x)||!Number.isFinite(y))return null;
   if (x < -8 || y < -8 || x > layout.width + 60 || y > layout.height + 60) return null;
   if (!layout.root) return x <= layout.width && y <= layout.height ? { kind: 'empty' } : null;
+  if (parentId) {
+    for (const frame of layoutFrames(layout).panes) {
+      const parent = frame.pane.id === parentId;
+      if (!parent && frame.parentId !== parentId) continue;
+      const r = parent ? frame.rect : frame.groupRect;
+      if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+        return paneTarget(frame.pane.id, r, point);
+    }
+    return null;
+  }
   if (x >= layout.width - 6 && y < layout.height + 12) return { kind: 'outer', side: 'right' };
   if (y >= layout.height - 6 && x < layout.width + 12) return { kind: 'outer', side: 'bottom' };
   const roots=layoutFrames(layout).panes.filter(f=>f.depth===0);
@@ -55,13 +65,16 @@ export function workbenchDropTarget(layout: WorkbenchLayout, point: Point2D): Dr
     }
   }
   if (!frame) return null;
-  const r = frame.groupRect;
+  return paneTarget(frame.pane.id, frame.groupRect, point);
+}
+
+function paneTarget(paneId: string, r: Rect, {x,y}: Point2D): DropTarget {
   const nx = (x-r.x)/r.width;
   const ny = (y-r.y)/r.height;
   const edges = [{ value: nx, side: 'left' }, { value: 1-nx, side: 'right' },
     { value: ny, side: 'top' }, { value: 1-ny, side: 'bottom' }] as const;
   const best = [...edges].sort((a,b) => a.value-b.value)[0]!;
-  return { kind: 'pane', paneId: frame.pane.id, side: best.value <= .26 ? best.side : 'center' };
+  return { kind: 'pane', paneId, side: best.value <= .26 ? best.side : 'center' };
 }
 type Preview = { layout: WorkbenchLayout; activeId?: string };
 function validatedReturns(raw:unknown):NonNullable<FolderWorkbenchDocument['returns']> {
@@ -127,11 +140,15 @@ export function createWorkbenchController(ctx: Context) {
     return doc;
   };
   const unregisterDiskRebase=registerDiskHistoryRebaser(ctx.canvasState,WORKBENCH_KEY,rebaseWorkbenchHistory);
-  const unregisterConstraint=ctx.canvasState.registerGeometryConstraint(WORKBENCH_KEY,id=>{
+  const unregisterConstraint=ctx.canvasState.registerGeometryConstraint(WORKBENCH_KEY,(id, proposed, items)=>{
     getDocument();
     const frame=panes.get(id);
     const current=ctx.canvasState.getState().items.get(id);
     if(frame)return {position:{x:frame.rect.x,y:frame.rect.y},size:{width:frame.rect.width,height:frame.rect.height},parentGroupId:current?.parentGroupId??null};
+    if (doc && proposed && items && !hidden.has(id)) {
+      const position = clearWorkbench(doc, proposed, items.values(), key => ids.has(key) || hidden.has(key));
+      if (position) return {position, size:proposed.size, parentGroupId:proposed.parentGroupId};
+    }
     const hiddenItem=hidden.has(id)?current:undefined;
     return hiddenItem?{position:hiddenItem.position,size:hiddenItem.size,parentGroupId:hiddenItem.parentGroupId}:undefined;
   });
@@ -164,7 +181,8 @@ export function createWorkbenchController(ctx: Context) {
           if(next!==layout){layout=next;repair=true;}
         }else if(!item||!sameRect(item,frame.rect))repair=true;
       }
-      if(!repair)return;
+      if (!repair && !Array.from(state.items.values()).some(item =>
+        !ids.has(item.id) && !hidden.has(item.id) && overlapsWorkbench(layout,item))) return;
       const history=ctx.canvasState.temporal.getState(),tracking=history.isTracking;
       if(tracking)history.pause();
       try{commit(layout);}finally{if(tracking)history.resume();}
@@ -218,6 +236,22 @@ export function createWorkbenchController(ctx: Context) {
       }
       if(!closing.has(id)) delete returns[id];
     }
+    const managed = new Set(frames.map(frame => frame.pane.id));
+    const ignore = (id:string) => managed.has(id) || Object.hasOwn(closed,id);
+    const free = new Map(state.items);
+    for (const patch of patches) {
+      const item = free.get(patch.id);
+      if (item) free.set(item.id, {...item, ...patch});
+    }
+    for (const item of free.values()) {
+      if (ignore(item.id)) continue;
+      const position = clearWorkbench(layout,item,free.values(),ignore);
+      if (!position) continue;
+      free.set(item.id,{...item,position});
+      const existing = detached.includes(item.id) && patches.find(p => p.id === item.id);
+      if (existing) existing.position = position;
+      else patches.push({id:item.id,position});
+    }
     // One graph history operation. Geometry never generates file relations or filesystem moves.
     ctx.canvasState.commitGraph({
       layoutApplied: true, upserts, patches,
@@ -245,7 +279,7 @@ export function createWorkbenchController(ctx: Context) {
   function calc(item: CanvasItem, point?: Point2D) {
     getDocument();
     const layout = doc ?? createLayout();
-    const target = point ? doc && workbenchDropTarget(doc, point)
+    const target = point ? doc && workbenchDropTarget(doc, point, panes.get(item.id)?.parentId)
       : !layout.root ? {kind:'empty'} as const : {kind:'outer',side:'right'} as const;
     if (!target) return null;
     if (!candidate || candidate.source.id !== item.id || candidate.source.sourcePath !== item.sourcePath) {
@@ -301,7 +335,7 @@ export function createWorkbenchController(ctx: Context) {
       const real=resolve(child,parentId);
       if (!real) return true;
       if (ids.has(real.id)) { ctx.canvasState.setSelection([real.id],false); return true; }
-      let blocked=false;
+      let fallback: WorkbenchLayout | undefined;
       const state=ctx.canvasState.getState();
       const pane:FolderPane={kind:'folder',id:real.id,path:real.sourcePath!};
       // Prefer the saved slot, then try other sides rather than moving free cards.
@@ -309,13 +343,16 @@ export function createWorkbenchController(ctx: Context) {
         const next=expandChild(current,parentId,pane,side);
         if(next===current) continue;
         if(expansionBlocker(current,next,state.items.values(),id=>id===real.id||ids.has(id)||hidden.has(id))) {
-          blocked=true; continue;
+          fallback ??= next; continue;
         }
         commit(next,state.items.has(real.id)?[]:[real]);
         ctx.canvasState.setSelection([real.id],false);
         return true;
       }
-      if(blocked) ctx.ui.pushToast('无法展开：旁边有画布节点，请先留出空间。原布局未改变。','warning');
+      if (fallback) {
+        commit(fallback,state.items.has(real.id)?[]:[real]);
+        ctx.canvasState.setSelection([real.id],false);
+      }
       return true;
     },
     isDropRegion(point) {const layout=getDocument();return Boolean(layout&&workbenchDropTarget(layout,point));},

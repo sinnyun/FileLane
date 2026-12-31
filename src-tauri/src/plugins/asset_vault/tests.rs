@@ -478,9 +478,18 @@ fn watch_nested_add_and_replace_preserves_sibling_thumbnail_and_labels() {
     let a = wait_for(&first, 3);
     let b = wait_for(&second, 3);
     for entry in [&a, &b] {
-        db.update_thumb_and_colors(&entry.id, AssetThumbState::Ready, Some("cached"),
+        db.update_thumb_and_colors(entry, AssetThumbState::Ready, Some("cached"),
             None, None, None, None).unwrap();
     }
+    // A transient offline status must not clear a healthy sibling's cached preview.
+    db.set_entry_status(&b.id, AssetOnlineStatus::Offline).unwrap();
+    let rescanned = super::pipeline::build_indexed_record(
+        &second, &source.id, None, &media, &[], "", &[], "rescanned",
+    ).unwrap();
+    db.merge_indexed(&[rescanned]).unwrap();
+    let restored = db.get_entry(&b.id).unwrap().unwrap();
+    assert_eq!(restored.disk_identity.unwrap().status, Some(AssetOnlineStatus::Online));
+    assert_eq!(restored.updated_at, b.updated_at);
     db.batch_mutate(&AssetBatchMutation { ids: vec![a.id.clone()], add_tags: Some(vec!["keep".into()]), ..Default::default() }).unwrap();
     fs::write(&first, b"changed").unwrap();
     let changed = wait_for(&first, 7);
@@ -489,4 +498,184 @@ fn watch_nested_add_and_replace_preserves_sibling_thumbnail_and_labels() {
     let sibling = db.get_entry(&b.id).unwrap().unwrap().file_meta.unwrap();
     assert_eq!(sibling.thumb_state, Some(AssetThumbState::Ready));
     assert_eq!(sibling.thumb_key.as_deref(), Some("cached"));
+}
+
+#[tokio::test]
+async fn managed_sync_preserves_cached_images_and_recovers_legacy_webp_without_original() {
+    use super::thumbs::ThumbEngine;
+    use sha2::{Digest, Sha256};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(VaultDb::open_or_create(dir.path(), None).unwrap().0);
+    let media = Arc::new(AssetMediaRegistry::new());
+    let engine = ThumbEngine::new(media.clone());
+    let path = dir.path().join("old.png");
+    image::RgbaImage::from_pixel(8, 6, image::Rgba([240u8, 50, 15, 255]))
+        .save(&path)
+        .unwrap();
+    let mut store = db.export_managed_store().unwrap();
+    let mut original = super::pipeline::build_indexed_record(
+        &path,
+        "test",
+        None,
+        &media,
+        &[],
+        "",
+        &[],
+        "original",
+    )
+    .unwrap()
+    .entry;
+    original.source_id = None;
+    let id = original.id.clone();
+    let meta = original.file_meta.as_mut().unwrap();
+    let mtime = meta.mtime_ms.unwrap();
+    let sig = meta.thumb_provider_ver.take().unwrap();
+    meta.thumb_state = None;
+    store.entries.push(original.clone());
+    db.sync_managed_store(&store, &media).unwrap();
+    let read = || db.get_entry(&id).unwrap().unwrap();
+    assert_eq!(
+        read().file_meta.unwrap().thumb_state,
+        Some(AssetThumbState::Pending)
+    );
+    let webp = engine.get_or_generate(db.clone(), &id, 320).await.unwrap();
+    assert_eq!(image::load_from_memory(&webp).unwrap().width(), 8);
+    let ready = read();
+    let key = ready
+        .file_meta
+        .as_ref()
+        .unwrap()
+        .thumb_key
+        .as_ref()
+        .unwrap();
+
+    // The next import sends a full manifest lacking the previous decode's metadata.
+    let mut new_entry = original.clone();
+    new_entry.id = "second".into();
+    store.entries.push(new_entry);
+    db.sync_managed_store(&store, &media).unwrap();
+    assert_eq!(read().file_meta.unwrap().thumb_key.as_ref(), Some(key));
+    assert_eq!(
+        read().file_meta.unwrap().thumb_state,
+        Some(AssetThumbState::Ready)
+    );
+    assert_eq!(read().updated_at, "original");
+
+    // Recreate the original on-disk cache format, then take the original offline.
+    let mut hash = Sha256::new();
+    hash.update(id.as_bytes());
+    hash.update(b"|");
+    hash.update(mtime.to_le_bytes());
+    hash.update(b"|");
+    hash.update(320u32.to_le_bytes());
+    hash.update(b"|");
+    hash.update(sig.as_bytes());
+    let old_key = format!("{:x}", hash.finalize())[..32].to_string();
+    let old_path = ThumbEngine::cache_path(dir.path(), &old_key);
+    fs::create_dir_all(old_path.parent().unwrap()).unwrap();
+    fs::rename(ThumbEngine::cache_path(dir.path(), key), &old_path).unwrap();
+    fs::remove_file(&path).unwrap();
+    db.update_thumb_and_colors(
+        &ready,
+        AssetThumbState::Ready,
+        Some(&old_key),
+        Some(&sig),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        engine.get_or_generate(db.clone(), &id, 320).await.unwrap(),
+        webp
+    );
+    assert_eq!(
+        engine.get_or_generate(db.clone(), &id, 512).await.unwrap(),
+        webp
+    );
+    assert_eq!(
+        read().file_meta.unwrap().thumb_state,
+        Some(AssetThumbState::Ready)
+    );
+
+    // An obsolete decode may not commit over a newer revision.
+    store.entries[0].file_meta.as_mut().unwrap().size_bytes = Some(9);
+    db.sync_managed_store(&store, &media).unwrap();
+    db.update_thumb_and_colors(
+        &ready,
+        AssetThumbState::Ready,
+        Some(key),
+        Some(&sig),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let replaced = read().file_meta.unwrap();
+    assert_eq!(replaced.thumb_state, Some(AssetThumbState::Pending));
+    assert!(replaced.thumb_key.is_none());
+    assert!(engine.get_or_generate(db.clone(), &id, 320).await.is_err());
+    assert_eq!(
+        read().file_meta.unwrap().thumb_state,
+        Some(AssetThumbState::Failed)
+    );
+    db.reset_stale_thumbs_for_providers(|ext| media.provider_signature_for_ext(ext))
+        .unwrap();
+    assert_eq!(
+        read().file_meta.unwrap().thumb_state,
+        Some(AssetThumbState::Pending)
+    );
+    image::RgbaImage::from_pixel(12, 4, image::Rgba([10u8, 90, 16, 255]))
+        .save(&path)
+        .unwrap();
+    let recovered = engine.get_or_generate(db.clone(), &id, 320).await.unwrap();
+    assert_eq!(image::load_from_memory(&recovered).unwrap().width(), 12);
+    assert_eq!(
+        read().file_meta.unwrap().thumb_state,
+        Some(AssetThumbState::Ready)
+    );
+}
+
+#[test]
+fn drops_into_a_new_sqlite_vault_preserve_originals_and_scope_links() {
+    use crate::shared::protocol::AssetVaultImportManagedRequest;
+    let vault = tempfile::tempdir().unwrap();
+    let source = tempfile::tempdir().unwrap();
+    let media = AssetMediaRegistry::new();
+    let (db, _) = VaultDb::open_or_create(vault.path(), None).unwrap();
+    let file = source.path().join("样稿.txt");
+    fs::write(&file, "original").unwrap();
+    fs::write(source.path().join("private.txt"), "unselected").unwrap();
+    let copy = crate::core::public_archive::ImportRequest {
+        directory: vault.path().to_string_lossy().into_owned(),
+        paths: Some(vec![file.clone()]), group: "设计".into(), tags: vec!["稿件".into()],
+        batch_id: "drop".into(), timestamp: super::db::now_rfc3339(),
+    };
+    let copied = db.import_copies(copy, &[], &media).unwrap();
+    assert_eq!(copied.len(), 1);
+    let dest = Path::new(copied[0].source_path.as_ref().unwrap());
+    assert!(dest.starts_with(vault.path()));
+    assert_eq!(fs::read_to_string(dest).unwrap(), "original");
+    assert!(!vault.path().join("public-archive.json").exists());
+    let request = AssetVaultImportManagedRequest {
+        paths: Some(vec![file.to_string_lossy().into_owned()]),
+        tags: vec!["引用".into()], link: true, ..Default::default()
+    };
+    for _ in 0..2 {
+        let linked = super::pipeline::link_paths(&db, &media, request.clone()).unwrap();
+        assert_eq!(linked.len(), 1);
+        assert_eq!(linked[0].source_path.as_deref(), file.to_str());
+        assert_eq!(linked[0].storage_mode, Some(AssetStorageMode::Indexed));
+        assert_eq!(linked[0].tags, ["引用"]);
+        assert_eq!(db.entry_count(), 2);
+    }
+    let folder = AssetVaultImportManagedRequest {
+        paths: Some(vec![source.path().to_string_lossy().into_owned()]), ..request
+    };
+    assert_eq!(super::pipeline::link_paths(&db, &media, folder).unwrap().len(), 2);
+    assert_eq!(db.entry_count(), 3);
+    assert_eq!(db.export_managed_store().unwrap().entries.len(), 1);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "original");
+    assert!(db.list_sources().unwrap().iter().all(|s| s.root_path.is_none()));
 }

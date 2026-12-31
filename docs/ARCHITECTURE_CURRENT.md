@@ -28,7 +28,7 @@
 | 文件视图及动态文件名省略 | [FileBrowserView](../src/core/file-browser/components/FileBrowserView.tsx) · [MiddleEllipsis](../src/shared/MiddleEllipsis.tsx) · [middleEllipsisText](../src/shared/middleEllipsisText.ts) |
 | 矩形选择 | [marqueeSelection.ts](../src/shared/marqueeSelection.ts) · [useBrowserMarquee](../src/core/file-browser/components/useBrowserMarquee.ts) · [folderBlankDrag.ts](../src/plugins/workspace-reactflow/components/folderBlankDrag.ts) · [useFolderGrid.ts](../src/plugins/workspace-reactflow/components/useFolderGrid.ts) |
 | 文件菜单、剪贴板、确认与传输 | [FileContextMenu](../src/core/file-tools/FileContextMenu.tsx) · [FileOperations](../src/core/file-tools/FileOperations.tsx) · [useFileOperations](../src/core/file-tools/useFileOperations.ts) · [后端 transfer](../src-tauri/src/core/transfer.rs) · [shell_menu](../src-tauri/src/core/shell_menu.rs) · [file_tools](../src-tauri/src/core/file_tools.rs) |
-| 原生拖放和路径类型 | [diskEntry](../src/shared/diskEntry.ts) · [file_drag.rs](../src-tauri/src/core/file_drag.rs) · [canvasFileRequest](../src/core/shell/canvasFileRequest.ts) |
+| 原生拖放和路径类型 | [diskEntry](../src/shared/diskEntry.ts) · [file_drag.rs](../src-tauri/src/core/file_drag.rs) · [Windows 拖入](../src-tauri/src/core/file_drop.rs) · [工作空间拖入分发](../src/core/file-tools/externalDrop.ts) · [canvasFileRequest](../src/core/shell/canvasFileRequest.ts) |
 
 ### 单一画布、真实文件夹与关系
 

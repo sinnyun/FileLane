@@ -5,6 +5,7 @@ import { extractFileExtension } from '@shared/publicArchiveNode';
 import { PublicArchivePanel, PublicArchiveToolbarButton } from './components/PublicArchivePanel';
 import { createPublicArchiveService } from './logic/store';
 import { publicArchiveManifest } from './manifest';
+import { ArchiveDrop } from './components/ArchiveDrop';
 import { ArchiveWorkspace } from './components/ArchiveWorkspace';
 
 export const featurePublicArchivePlugin: FrontendPluginDefinition = {
@@ -32,6 +33,15 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
         label: '资产库',
         standalone: true,
         component: ArchiveWorkspace,
+      }),
+    );
+    ctx.effect(() =>
+      ctx.ui.registerWorkspaceContribution({
+        id: 'public-archive.drop',
+        region: 'dialog',
+        workspaces: ['browse', 'project', 'library', 'studio'],
+        order: 36,
+        component: ArchiveDrop,
       }),
     );
     // The panel exposes load errors with retry and folder selection.

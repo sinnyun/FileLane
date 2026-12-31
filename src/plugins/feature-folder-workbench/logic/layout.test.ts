@@ -191,6 +191,21 @@ describe('nested workbench children', () => {
   const history = pane('history', 'F:\\projects\\A\\历史版本');
   const backup = pane('backup', 'F:\\projects\\A\\修改备份');
   const older = pane('older', 'F:\\projects\\A\\历史版本\\2025');
+  it('moves siblings as groups and confines deeper drags to their own parent', () => {
+    const pair = expandChild(expandChild(two(), 'A', history, 'right'), 'A', backup, 'right');
+    const swapped = movePane(pair, history.id, {kind:'pane',paneId:backup.id,side:'center'});
+    expect(bounds(swapped,history.id).rect).toEqual(bounds(pair,backup.id).rect);
+    const deep = expandChild(swapped,history.id,older,'right');
+    expect(movePane(deep,older.id,{kind:'pane',paneId:backup.id,side:'left'})).toBe(deep);
+    expect(movePane(deep,history.id,{kind:'outer',side:'bottom'})).toBe(deep);
+    const moved = movePane(deep,history.id,{kind:'pane',paneId:backup.id,side:'bottom'});
+    expect(bounds(moved,history.id).rect.y).toBeGreaterThan(bounds(moved,backup.id).rect.y);
+    expect(bounds(moved,older.id).parentId).toBe(history.id);
+    partition(moved);
+    const flipped = movePane(moved,older.id,{kind:'pane',paneId:history.id,side:'left'});
+    expect(bounds(flipped,older.id).rect.x).toBeLessThan(bounds(flipped,history.id).rect.x);
+    partition(flipped);
+  });
   it('keeps parent, two siblings, a grandchild and unrelated section visible with actual parentage', () => {
     const before = two();
     const one = expandChild(before, 'A', history, 'bottom');

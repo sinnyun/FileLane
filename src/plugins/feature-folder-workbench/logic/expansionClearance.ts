@@ -1,5 +1,5 @@
 import type {CanvasItem} from '@shared/domain';
-import { layoutFrames, type Rect, type WorkbenchLayout } from './layout';
+import { TOP_LEVEL_GAP, type Rect, type WorkbenchLayout } from './layout';
 import { rootRect } from './layoutModel';
 
 const intersects=(a:Rect,b:Rect)=>a.x<b.x+b.width && a.x+a.width>b.x &&
@@ -13,21 +13,50 @@ function itemRect(item:CanvasItem):Rect {
   return {x:x+(w-width)/2,y:y+(h-height)/2,width,height};
 }
 
-/** A workbench action may move its own panes, never unrelated canvas cards.
- * Preserve existing overlaps, but do not newly cover a card in unused space. */
+export function overlapsWorkbench(layout: WorkbenchLayout, item: CanvasItem) {
+  return intersects(itemRect(item), rootRect(layout));
+}
+
+/** Project onto each outer edge, skipping occupied intervals along the way.
+ * Use the shortest translation and keep the original rotation and size. */
+export function clearWorkbench(layout: WorkbenchLayout, item: CanvasItem, others: Iterable<CanvasItem>,
+  ignore: (id: string) => boolean) {
+  const r = itemRect(item);
+  if (!intersects(r, rootRect(layout))) return;
+  const obstacles: Rect[] = [];
+  for (const other of others) {
+    if (other.id !== item.id && !ignore(other.id)) obstacles.push(itemRect(other));
+  }
+  const gap = TOP_LEVEL_GAP;
+  function distance(axis: 'x' | 'y', sign: number) {
+    const horizontal = axis === 'x';
+    const extent = horizontal ? r.width : r.height;
+    const start = sign > 0 ? (horizontal ? layout.width : layout.height) - r[axis] : r[axis] + extent;
+    let delta = start + gap;
+    const intervals = [];
+    for (const o of obstacles) {
+      if (horizontal ? o.y >= r.y+r.height || o.y+o.height <= r.y
+                     : o.x >= r.x+r.width || o.x+o.width <= r.x) continue;
+      const length = horizontal ? o.width : o.height;
+      const near = sign > 0 ? o[axis]-r[axis]-extent : r[axis]-o[axis]-length;
+      intervals.push({ near, far: near + extent + length });
+    }
+    for (const {near, far} of intervals.sort((a,b) => a.near-b.near)) {
+      if (near >= delta) break;
+      if (far > delta) delta = far + gap;
+    }
+    return delta * sign;
+  }
+  const [dx, dy] = [[distance('x',1),0], [distance('x',-1),0],
+    [0,distance('y',1)], [0,distance('y',-1)]].sort(
+      (a,b) => Math.hypot(...a)-Math.hypot(...b))[0]!;
+  return {x:item.position.x + dx!, y:item.position.y + dy!};
+}
+
 export function expansionBlocker(before:WorkbenchLayout, after:WorkbenchLayout, items:Iterable<CanvasItem>,
   ignore:(id:string)=>boolean):boolean {
-  const previousRoot=rootRect(before), nextRoot=rootRect(after);
-  let oldFrames:Rect[]|undefined, newFrames:Rect[]|undefined;
-  for(const item of items) {
-    if(ignore(item.id)) continue;
-    const rect=itemRect(item);
-    if(!intersects(rect,nextRoot)) continue;
-    newFrames ??=layoutFrames(after).panes.map(f=>f.rect);
-    if(!newFrames.some(f=>intersects(rect,f))) continue;
-    if(!intersects(rect,previousRoot)) return true;
-    oldFrames ??=layoutFrames(before).panes.map(f=>f.rect);
-    if(!oldFrames.some(f=>intersects(rect,f))) return true;
+  for (const item of items) {
+    if (!ignore(item.id) && overlapsWorkbench(after,item) && !overlapsWorkbench(before,item)) return true;
   }
   return false;
 }

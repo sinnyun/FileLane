@@ -14,7 +14,7 @@ const folder=(id:string,path:string): CanvasItem=>({
   position:{x:100,y:100},size:{width:300,height:200},rotation:0,zIndex:1,
   parentGroupId:null,displayUrl:null,loadedLod:'lod0',metadata:{sizePolicy:'manual'},
 });
-const note:CanvasItem={...folder('free','C:/sample/free'),kind:'note',sourcePath:null};
+const note:CanvasItem={...folder('free','C:/sample/free'),kind:'note',sourcePath:null,position:{x:-800,y:100}};
 const a=folder('a','C:/sample/A');
 const c=folder('c','D:/other/C');
 const pane=(item:CanvasItem)=>({kind:'folder' as const,id:item.id,path:item.sourcePath!});
@@ -203,7 +203,7 @@ it('upgrades a legacy gapless workbench in place without moving free nodes or it
   expect(decodeLayout(current.extensions?.[key])).not.toBeNull();
   expect(k.state.getHistoryState().pastCount).toBe(0);
 });
-it('opens in a clear direction without moving free cards, and leaves no history entry when every direction is blocked',async()=>{
+it('opens in a clear direction without moving free cards, and clears obstructing cards atomically when every direction is blocked',async()=>{
   const kernel=new FrontendKernel();live.add(kernel);kernel.registerPlugin(workbenchPlugin);
   await kernel.boot({loadConfig:false});
   const svc=kernel.ctx.get('folderWorkbench') as FolderWorkbenchService;
@@ -223,10 +223,44 @@ it('opens in a clear direction without moving free cards, and leaves no history 
   expect(state.redo()).toBe(true);
   expect(state.getState().items.get(id)?.position).toEqual({x:0,y:640});
   state.loadWorkspaceDocument({...start,items:[...start.items,bottom]});
-  const before=state.getState(), toast=vi.spyOn(kernel.ui,'pushToast');
   svc.openChild('a',child);
-  expect(toast).toHaveBeenCalledWith(expect.stringContaining('请先留出空间'),'warning');
-  expect(state.getState().extensions).toBe(before.extensions);
-  expect(state.getState().items).toBe(before.items);
+  expect(svc.managedIds().size).toBe(2);
+  expect(state.getState().items.get(right.id)!.position.y).toBeLessThanOrEqual(-right.size.height);
+  expect(state.getState().items.get(bottom.id)).toEqual(bottom);
+  expect(state.getHistoryState().pastCount).toBe(1);
+  state.undo();
+  expect(state.getState().items.get(right.id)).toEqual(right);
+});
+
+it('clears existing, inserted and dragged nodes and scopes a nested drag to its parent',async()=>{
+  const kernel=new FrontendKernel();live.add(kernel);kernel.registerPlugin(workbenchPlugin);
+  await kernel.boot({loadConfig:false});
+  const svc=kernel.ctx.get('folderWorkbench') as FolderWorkbenchService;
+  const state=kernel.state;
+  const card={...note,position:{x:100,y:10}};
+  state.loadWorkspaceDocument({...state.toWorkspaceDocument(),rootPath:'C:/sample',name:'drag',items:[a,card],relations:[]});
+  svc.add(a);
+  const first=state.getState().items.get(card.id)!;
+  expect(first.position.y).toBeLessThanOrEqual(-200);
+  state.commitGraph({upserts:[{...card,id:'second'}],layoutApplied:true});
+  const second = state.getState().items.get('second')!;
+  expect(second.position).not.toEqual(first.position);
+  expect(second.position.x <= -card.size.width || second.position.y <= -card.size.height).toBe(true);
+  state.commitGraph({patches:[{id:'second',position:{x:950,y:200}}],layoutApplied:true});
+  expect(state.getState().items.get('second')!.position.x).toBeGreaterThanOrEqual(960);
+  svc.openChild('a',folder('entry','C:/sample/A/child'));
+  const id=[...svc.managedIds()].find(id=>id!=='a')!;
+  const child=state.getState().items.get(id)!;
+  expect(svc.previewDrag(child,{x:480,y:5})).toBe(true);
+  expect(state.getState().items.get(id)).toBe(child);
+  expect(svc.dropDrag(child,{x:480,y:5})).toBe(true);
+  expect(state.getState().items.get('a')!.position.y).toBeGreaterThan(0);
+  expect(svc.dropDrag(child,{x:2000,y:100})).toBe(false);
+  expect(svc.getPane(id)?.parentId).toBe('a');
+  const saved = state.toWorkspaceDocument();
+  state.loadWorkspaceDocument({...saved, items:saved.items.map(item => item.id === card.id ? card : item)});
+  await Promise.resolve();
+  expect(state.getState().items.get('a')!.position.y).toBeGreaterThan(0);
+  expect(state.getState().items.get(card.id)!.position.y).toBeLessThanOrEqual(-card.size.height);
   expect(state.getHistoryState().pastCount).toBe(0);
 });

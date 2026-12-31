@@ -492,6 +492,12 @@ export interface GraphCommit {
   relations?: Map<string, CanvasRelation>;
 }
 
+/** A lookup by ID only checks ownership. During a commit the proposed geometry
+ * and pending items also allow constraints to resolve collisions atomically. */
+type GeometryConstraint = (
+  id: string, proposed?: CanvasItem, items?: ReadonlyMap<string, CanvasItem>,
+) => Pick<CanvasItem, 'position' | 'size' | 'parentGroupId'> | undefined;
+
 interface ItemLayout {
   group: (item: CanvasItem) => string;
   reflow: (
@@ -511,7 +517,7 @@ export class StateService extends Service {
   private duplicateCounter = 0;
   private replayingHistory = false;
   private itemLayout?: ItemLayout;
-  private geometryConstraints = new Map<string,(id:string)=>Pick<CanvasItem,'position'|'size'|'parentGroupId'>|undefined>();
+  private geometryConstraints = new Map<string,GeometryConstraint>();
   private layoutExclusions = new Map<string,()=>Pick<CanvasItem,'position'|'size'>|undefined>();
   private nonViewportSnapshot: CanvasState;
   private readonly nonViewportListeners: Set<(state: CanvasState, prevState: CanvasState) => void> =
@@ -963,7 +969,7 @@ export class StateService extends Service {
 
   /** Optional features may own a node's bounds while active. Only an atomic commit
    * that includes that feature's extension key may change its constraints. */
-  registerGeometryConstraint(owner:string,resolve:(id:string)=>Pick<CanvasItem,'position'|'size'|'parentGroupId'>|undefined):()=>void {
+  registerGeometryConstraint(owner:string,resolve:GeometryConstraint):()=>void {
     this.geometryConstraints.set(owner,resolve);
     return ()=>{if(this.geometryConstraints.get(owner)===resolve)this.geometryConstraints.delete(owner);};
   }
@@ -988,7 +994,7 @@ export class StateService extends Service {
         if(!item)continue;
         for(const [owner,resolve] of this.geometryConstraints){
           if(extensions && Object.hasOwn(extensions,owner))continue;
-          const fixed=resolve(item.id);
+          const fixed=resolve(item.id,item,next);
           if(!fixed)continue;
           const fixedItem=item.position.x===fixed.position.x&&item.position.y===fixed.position.y&&
             item.size.width===fixed.size.width&&item.size.height===fixed.size.height&&item.parentGroupId===fixed.parentGroupId?item:{...item,...fixed};

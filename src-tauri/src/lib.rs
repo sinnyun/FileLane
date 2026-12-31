@@ -209,7 +209,25 @@ pub fn run() {
     };
     init_tracing();
 
+    #[cfg(windows)]
+    let _drop_apartment = core::file_drop::initialize();
     let builder = tauri::Builder::default()
+        .on_page_load(|_view, _load| {
+            #[cfg(windows)]
+            if _view.label() == "main" && matches!(_load.event(), tauri::webview::PageLoadEvent::Finished) {
+                let app = _view.app_handle().clone();
+                let _ = _view.with_webview(move |webview| {
+                    if let Some(window) = app.get_webview_window("main")
+                        && let Ok(hwnd) = window.hwnd()
+                    {
+                        let mut pid = 0;
+                        let _ = unsafe { webview.controller().CoreWebView2()
+                            .and_then(|core| core.BrowserProcessId(&mut pid)) };
+                        core::file_drop::watch(hwnd, pid, app);
+                    }
+                });
+            }
+        })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
@@ -233,6 +251,7 @@ pub fn run() {
                 let not_found = || {
                     tauri::http::Response::builder()
                         .status(404)
+                        .header("Cache-Control", "no-store")
                         .header("Access-Control-Allow-Origin", "*")
                         .body(Vec::new())
                         .unwrap()

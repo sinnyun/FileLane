@@ -87,7 +87,7 @@ impl PublicArchiveVaultBridge for LegacyArchiveBridge {
         expected: Option<&str>,
     ) -> Result<(PathBuf, PublicArchiveStoreFile), String> {
         if let Some(db) = self.manager.active_db() {
-            let saved = db.sync_managed_store(store)?;
+            let saved = db.sync_managed_store(store, &self.manager.media)?;
             self.manager.events.emit(
                 events::ASSET_VAULT_ENTRIES_CHANGED,
                 &AssetVaultEntriesChangedPayload {
@@ -112,21 +112,19 @@ impl PublicArchiveVaultBridge for LegacyArchiveBridge {
         &self,
         req: crate::core::public_archive::ImportRequest,
     ) -> Result<serde_json::Value, String> {
-        let res = crate::core::public_archive::import_files(&self.manager.config_dir, req)?;
-        if let Some(store_val) = res.get("store")
-            && let Ok(store) = serde_json::from_value::<PublicArchiveStoreFile>(store_val.clone())
-            && let Some(db) = self.manager.active_db()
-        {
-            let _ = db.sync_managed_store(&store);
-            self.manager.events.emit(
-                events::ASSET_VAULT_ENTRIES_CHANGED,
-                &AssetVaultEntriesChangedPayload {
-                    vault_id: db.vault_id.clone(),
-                    reason: "import".into(),
-                    ids: None,
-                },
-            );
-        }
+        let Some(db) = self.manager.active_db() else {
+            return crate::core::public_archive::import_files(&self.manager.config_dir, req);
+        };
+        let entries = db.import_copies(req, &[], &self.manager.media)?;
+        let res = serde_json::json!({"count": entries.len(), "store": db.export_managed_store()?});
+        self.manager.events.emit(
+            events::ASSET_VAULT_ENTRIES_CHANGED,
+            &AssetVaultEntriesChangedPayload {
+                vault_id: db.vault_id.clone(),
+                reason: "import".into(),
+                ids: None,
+            },
+        );
         Ok(res)
     }
 }
@@ -390,6 +388,9 @@ impl Plugin for AssetVaultPlugin {
                             .active_session()
                             .ok_or_else(|| "尚未打开资产库".to_string())?;
                         let task_id = format!("scan-{}", uuid::Uuid::new_v4().simple());
+                        if req.source_id.is_none() {
+                            session.db.reset_stale_thumbs_for_providers(|ext| media.provider_signature_for_ext(ext))?;
+                        }
                         let sources = session.db.list_sources()?;
                         let targets: Vec<_> = sources
                             .into_iter()
@@ -634,41 +635,25 @@ impl Plugin for AssetVaultPlugin {
                     let events = Arc::clone(&events);
                     async move {
                         let db = mgr.require_active_db()?;
-                        let dir_str = db.vault_dir.to_string_lossy().into_owned();
-                        let paths = req.paths.map(|ps| ps.into_iter().map(PathBuf::from).collect());
-                        let batch_id = uuid::Uuid::new_v4().simple().to_string();
-                        let timestamp = db::now_rfc3339();
-                        let import_req = crate::core::public_archive::ImportRequest {
-                            directory: dir_str,
-                            paths,
-                            group: req.group.unwrap_or_default(),
-                            tags: req.tags,
-                            batch_id,
-                            timestamp,
-                        };
-                        let config_dir = mgr.config_dir.clone();
-                        let res = tokio::task::spawn_blocking(move || {
-                            crate::core::public_archive::import_files(&config_dir, import_req)
-                        })
-                        .await
-                        .map_err(|e| e.to_string())??;
-
-                        let count = res.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
-                        let mut imported_entries = Vec::new();
-                        if let Some(store_val) = res.get("store")
-                            && let Ok(store) =
-                                serde_json::from_value::<PublicArchiveStoreFile>(store_val.clone())
-                        {
-                            let _ = db.sync_managed_store(&store);
-                            imported_entries = store.entries.into_iter().take(count as usize).collect();
-                            if !req.folder_ids.is_empty() && !imported_entries.is_empty() {
-                                let _ = db.batch_mutate(&AssetBatchMutation {
-                                    ids: imported_entries.iter().map(|e| e.id.clone()).collect(),
-                                    add_folder_ids: Some(req.folder_ids),
-                                    ..Default::default()
-                                });
-                            }
+                        if req.vault_id.as_ref().is_some_and(|id| id != &db.vault_id) {
+                            return Err("资产库已切换，请重新拖入".into());
                         }
+                        let target = db.clone();
+                        let imported_entries = tokio::task::spawn_blocking(move || {
+                            if req.link {
+                                return pipeline::link_paths(&target, &mgr.media, req);
+                            }
+                            let import_req = crate::core::public_archive::ImportRequest {
+                                directory: target.vault_dir.to_string_lossy().into_owned(),
+                                paths: req.paths.map(|ps| ps.into_iter().map(PathBuf::from).collect()),
+                                group: req.group.unwrap_or_default(),
+                                tags: req.tags,
+                                batch_id: uuid::Uuid::new_v4().simple().to_string(),
+                                timestamp: db::now_rfc3339(),
+                            };
+                            target.import_copies(import_req, &req.folder_ids, &mgr.media)
+                        }).await.map_err(|e| e.to_string())??;
+                        let count = imported_entries.len();
                         events.emit(
                             events::ASSET_VAULT_ENTRIES_CHANGED,
                             &AssetVaultEntriesChangedPayload {

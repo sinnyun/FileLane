@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FrontendKernel } from '@core/kernel';
 import { FileOperationsScope } from '@core/file-tools/FileOperations';
 import { WorkspaceScope, WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { FileBrowserView } from '@core/file-browser';
-import { resolveExternalDropTarget } from '@core/file-tools/externalDrop';
+import { dispatchFileDrop, resolveExternalDropTarget } from '@core/file-tools/externalDrop';
 import type { PublicArchiveEntry, PublicArchiveStoreFile } from '@shared/domain';
 import { featurePublicArchivePlugin } from '../feature-public-archive';
 import {
@@ -66,8 +66,11 @@ async function setup() {
     vaultDir: 'D:/素材',
     totalCount: entries.length,
     totalBytes: 0,
-    sources: [{ id: 'managed-default', mode: 'managed' as const, kind: 'managed' as const, name: '托管拷贝区', rootPath: null, count: entries.length }],
-    virtualFolders: [],
+    sources: [
+      { id: 'managed-default', mode: 'managed' as const, kind: 'managed' as const, name: '托管拷贝区', rootPath: null, count: entries.length },
+      { id: 'watched', mode: 'indexed' as const, kind: 'watch_folder' as const, name: '本地资料', rootPath: 'E:/incoming', count: 0 },
+    ],
+    virtualFolders: [{ id: 'vf', name: '活动资料', parentId: null, order: 0, count: 0 }],
     smartFolders: [],
     collections: [{ key: '海景酒店', count: entries.length }],
     categories: [{ key: '酒店', count: entries.length }],
@@ -109,6 +112,66 @@ afterEach(async () => {
   await kernel?.dispose();
   vi.restoreAllMocks();
 });
+it('waits for copy or link, targets the dropped virtual folder and cancels without writing', async () => {
+  await setup();
+  const save = vi.fn(async () => ({ count: 1, entries: [] }));
+  kernel.bridge.setMockHandler('asset-vault:import-managed', save);
+  const Workspace = kernel.workspace.listEngines().find(e => e.id === featurePublicArchivePlugin.manifest.id)!.component;
+  render(
+    <FileOperationsScope kernel={kernel}>
+      <WorkspaceScope kernel={kernel} active workspace="archive">
+        <Workspace ctx={kernel.ctx} />
+      </WorkspaceScope>
+    </FileOperationsScope>,
+  );
+  const folder = await screen.findByText('活动资料');
+  document.elementFromPoint = () => folder;
+  const send = () => act(() => {
+    const target = resolveExternalDropTarget(1, 1)!;
+    expect(dispatchFileDrop(['C:/A/logo.pdf'], target, { x: 1, y: 1 })).toBe(true);
+  });
+  send();
+  fireEvent.keyDown(screen.getByRole('dialog', { name: '选择入库方式' }), { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: '选择入库方式' })).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  for (const link of [true, false]) {
+    await act(async () => { send(); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: link ? '链接入库' : '复制入库' })); });
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
+      paths: ['C:/A/logo.pdf'], folderIds: ['vf'], vaultId: 'vault-1', link,
+    }));
+  }
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it('copies to a dropped ordinary source directory, not the vault managed area', async () => {
+  await setup();
+  const copy = vi.fn(() => ({ newPath: 'E:/incoming/logo.pdf' }));
+  const scan = vi.fn(() => ({ taskId: 'scan' }));
+  const save = vi.fn(() => ({ count: 0, entries: [] }));
+  kernel.bridge.setMockHandler('fs:copy-entry', copy);
+  kernel.bridge.setMockHandler('asset-vault:rescan-source', scan);
+  kernel.bridge.setMockHandler('asset-vault:import-managed', save);
+  const Workspace = kernel.workspace.listEngines().find(e => e.id === featurePublicArchivePlugin.manifest.id)!.component;
+  render(
+    <FileOperationsScope kernel={kernel}>
+      <WorkspaceScope kernel={kernel} active workspace="archive">
+        <Workspace ctx={kernel.ctx} />
+      </WorkspaceScope>
+    </FileOperationsScope>,
+  );
+  const folder = await screen.findByText('本地资料');
+  document.elementFromPoint = () => folder;
+  act(() => {
+    expect(dispatchFileDrop(['C:/A/logo.pdf'], resolveExternalDropTarget(1, 1)!, { x: 1, y: 1 })).toBe(true);
+  });
+  expect(screen.getByRole('dialog')).toHaveTextContent('E:/incoming');
+  fireEvent.click(screen.getByRole('button', { name: '复制到文件夹' }));
+  await waitFor(() => expect(scan).toHaveBeenCalledWith({ sourceId: 'watched' }));
+  expect(copy).toHaveBeenCalledExactlyOnceWith({ sourcePath: 'C:/A/logo.pdf', targetDir: 'E:/incoming' });
+  expect(save).not.toHaveBeenCalled();
+});
+
 it('refreshes the visible index on desktop pushes and retries a failed thumbnail on replacement', async () => {
   await setup();
   const Workspace = kernel.workspace.listEngines().find((e) => e.id === featurePublicArchivePlugin.manifest.id)!.component;
@@ -138,6 +201,15 @@ it('refreshes the visible index on desktop pushes and retries a failed thumbnail
   rev = 'after';
   notify();
   await waitFor(() => expect(image()?.src).toContain('after'));
+
+  // A transient protocol error can leave the same file revision in the layout.
+  fireEvent.error(image()!);
+  expect(image()).toBeNull();
+  const rescan = vi.fn(() => ({ taskId: 'retry' }));
+  kernel.bridge.setMockHandler('asset-vault:rescan-source', rescan);
+  fireEvent.click(screen.getByRole('button', { name: '刷新资产库' }));
+  await waitFor(() => expect(image()?.src).toContain('after'));
+  expect(rescan).toHaveBeenCalledTimes(1);
 });
 
 it('lists project folders, searches nested photos and filters common source formats', () => {
@@ -199,6 +271,10 @@ it('registers a standalone workspace and browses assets via virtualized viewport
   fireEvent.click(screen.getByRole('button', { name: '收起资产详情' }));
   expect(screen.getByRole('button', { name: '展开资产详情' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '收起资产库导航' }));
+  expect(screen.getByRole('button', { name: '等高流视图' }).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: '瀑布流视图' }));
+  expect(screen.getByRole('button', { name: '瀑布流视图' }).getAttribute('aria-pressed')).toBe('true');
+  expect(center.getByText('平面图').closest('.fl-vault-card')?.classList.contains('is-selected')).toBe(true);
   expect(screen.getByRole('button', { name: '展开资产库导航' })).toBeTruthy();
 });
 it('keeps edits ordered, propagates group and tag changes, and preserves entries on failed writes', async () => {
