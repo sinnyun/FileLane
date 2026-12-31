@@ -441,9 +441,19 @@ impl Plugin for AssetVaultPlugin {
                     async move {
                         let db = mgr.require_active_db()?;
                         let vault_id = db.vault_id.clone();
-                        let res = tokio::task::spawn_blocking(move || db.query_layout(&req.query))
+                        let mut res = tokio::task::spawn_blocking(move || db.query_layout(&req.query))
                             .await
                             .map_err(|e| e.to_string())??;
+                        let mut sigs=std::collections::HashMap::<String,Option<String>>::new();
+                        for item in &mut res.items {
+                            if item.thumb_provider_ver.as_deref().is_some_and(|s|s.starts_with("extension:")){
+                                let current=sigs.entry(item.ext.clone()).or_insert_with(||mgr.media.provider_signature_for_ext(&item.ext));
+                                if item.thumb_provider_ver.as_deref()!=current.as_deref() {
+                                    item.thumb_state=if current.is_some(){crate::shared::domain::AssetThumbState::Pending}else{crate::shared::domain::AssetThumbState::None};
+                                    item.thumb_provider_ver=current.clone();item.thumb_key=None;
+                                }
+                            }
+                        }
                         Ok(serde_json::json!({
                             "vaultId": vault_id,
                             "totalCount": res.total_count,
@@ -465,10 +475,19 @@ impl Plugin for AssetVaultPlugin {
                     async move {
                         let db = mgr.require_active_db()?;
                         let vault_id = db.vault_id.clone();
-                        let entries =
+                        let mut entries =
                             tokio::task::spawn_blocking(move || db.fetch_window(&req.ids))
                                 .await
                                 .map_err(|e| e.to_string())??;
+                        for entry in &mut entries{
+                            if let Some(meta)=entry.file_meta.as_mut().filter(|m|m.thumb_provider_ver.as_deref().is_some_and(|s|s.starts_with("extension:"))){
+                                let current=mgr.media.provider_signature_for_ext(&meta.ext);
+                                if meta.thumb_provider_ver!=current{
+                                    meta.thumb_state=Some(if current.is_some(){crate::shared::domain::AssetThumbState::Pending}else{crate::shared::domain::AssetThumbState::None});
+                                    meta.thumb_provider_ver=current;meta.thumb_key=None;
+                                }
+                            }
+                        }
                         Ok(AssetVaultFetchWindowResponse { vault_id, entries })
                     }
                 },

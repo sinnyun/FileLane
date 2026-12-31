@@ -1,4 +1,4 @@
-import { Context, Inject, type ScopeStatus } from 'cordis';
+import { Context, Inject, type ScopeStatus, type Plugin } from 'cordis';
 import type { PluginsConfigFile } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { AssistService } from '../services/assist.service';
@@ -18,6 +18,12 @@ const ACTIVE: ScopeStatus.ACTIVE = 2;
 const FAILED: ScopeStatus.FAILED = 3;
 
 type PluginFiber = ReturnType<Context['plugin']>;
+
+/** The single Cordis mount gate for both built-in plugins and trusted host-owned
+ * dynamic children. Always mount on the caller's scope, not a second root. */
+export function mountCordisPlugin(ctx: Context, plugin: Plugin.Object<Context, undefined>): PluginFiber {
+  return ctx.plugin(plugin);
+}
 
 interface RegisteredPluginRecord {
   definition: FrontendPluginDefinition;
@@ -236,7 +242,7 @@ export class FrontendKernel {
     const { manifest, settings, inject } = record.definition;
     const services = Inject.resolve(inject);
     if (settings) services.ui = { required: true };
-    record.fiber = this.ctx.plugin({
+    record.fiber = mountCordisPlugin(this.ctx, {
       name: manifest.id,
       inject: services,
       apply(ctx: Context) {

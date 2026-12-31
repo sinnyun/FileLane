@@ -56,7 +56,7 @@ export interface AssetCardProps {
 /**
  * Pure virtualized asset card.
  * Zero per-card IPC: only renders `thumb://` when `thumbState` is `ready`/`pending`,
- * and falls back directly to Kubai icons with ZERO network requests when `none`/`failed`.
+ * or when an enabled extension supports its type. Otherwise `none`/`failed` falls back directly to Kubai icons.
  */
 export const AssetCard = memo(function AssetCard({
   ctx,
@@ -72,20 +72,26 @@ export const AssetCard = memo(function AssetCard({
   onContextMenu,
 }: AssetCardProps) {
   const [failedAttempt, setFailedAttempt] = useState<string | null>(null);
-  const thumbUrl = vaultId ? buildAssetThumbUrl(vaultId, layoutItem.id, thumbWidth, layoutItem.rev) : '';
-  const attempt = `${retryEpoch}:${thumbUrl}`;
   const mediaVersion = useSyncExternalStore(
     ctx.assetMedia.subscribe,
     ctx.assetMedia.getVersion,
   );
   const overlays = mediaVersion >= 0 ? ctx.assetMedia.getCardOverlays(layoutItem) : [];
+  const cachedState = layoutItem.thumbState === 'ready' || layoutItem.thumbState === 'pending';
+  const providerKey = layoutItem.status === 'online' || cachedState ? ctx.assetMedia.thumbnailProviderKey(layoutItem.ext) : '';
+  const revision = providerKey ? layoutItem.rev + '|' + providerKey : layoutItem.rev;
+  const thumbUrl = vaultId ? buildAssetThumbUrl(vaultId, layoutItem.id, thumbWidth, revision) : '';
+  const attempt = `${retryEpoch}:${thumbUrl}`;
 
   const isPalette = layoutItem.kind === 'palette' && entry?.paletteColors?.length;
+  const oldProvider = layoutItem.thumbProviderVer ?? entry?.fileMeta?.thumbProviderVer;
+  const nativeThumb = !oldProvider?.startsWith('extension:') &&
+    (layoutItem.thumbState === 'ready' || layoutItem.thumbState === 'pending');
   const canTryThumb =
     !isPalette &&
     !layoutItem.isDir &&
     Boolean(vaultId) &&
-    (layoutItem.thumbState === 'ready' || layoutItem.thumbState === 'pending') &&
+    (nativeThumb || Boolean(providerKey)) &&
     failedAttempt !== attempt;
 
   const title = entry?.title ?? (layoutItem.ext ? `${layoutItem.id}.${layoutItem.ext}` : layoutItem.id);

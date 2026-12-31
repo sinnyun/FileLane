@@ -1,0 +1,474 @@
+//! The sole built-in extension host. Every enabled local extension is a real Cordis child fiber.
+mod package;
+mod worker;
+#[cfg(windows)]
+mod worker_windows;
+use crate::core::{BoxFuture, BridgeRegistry, HostPaths, services::AssetMediaRegistry};
+use crate::shared::protocol::commands;
+use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
+use package::{Installed, Kind, Manifest, R, err};
+use serde::{Deserialize, Serialize};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    convert::Infallible,
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use worker::{Provider, Runtime};
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Record {
+    manifest: Manifest,
+    enabled: bool,
+    active: bool,
+    error: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct InstallRequest {
+    path: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Toggle {
+    id: String,
+    enabled: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Remove {
+    id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct PreviewRequest {
+    path: String,
+    max_size: Option<u32>,
+}
+struct Active {
+    handle: FiberHandle,
+    runtime: Arc<Runtime>,
+}
+struct Inner {
+    rows: Vec<Installed>,
+    live: BTreeMap<String, Active>,
+    errors: BTreeMap<String, String>,
+    closing: bool,
+}
+struct Host {
+    root: PathBuf,
+    ctx: Context,
+    inner: tokio::sync::Mutex<Inner>,
+}
+impl Host {
+    fn record(i: &Inner, row: &Installed) -> Record {
+        Record {
+            manifest: row.manifest.clone(),
+            enabled: row.enabled,
+            active: i.live.contains_key(&row.manifest.id),
+            error: i.errors.get(&row.manifest.id).cloned(),
+        }
+    }
+    async fn start(&self, i: &mut Inner, row: &Installed) -> R<()> {
+        worker::allowed()?;
+        if !row
+            .manifest
+            .capabilities
+            .iter()
+            .any(|c| matches!(c.kind, Kind::Thumbnail | Kind::Preview))
+        {
+            return Err(
+                "此版本只执行 thumbnail / preview；tool、inspector、background 是预留契约".into(),
+            );
+        }
+        let path = self.root.clone();
+        let work = row.clone();
+        tokio::task::spawn_blocking(move || package::verify(&path, &work))
+            .await
+            .map_err(err)??;
+        let rt = Arc::new(Runtime::new(row.clone(), self.root.clone()));
+        let plugin = Child {
+            runtime: rt.clone(),
+        };
+        let handle = self
+            .ctx
+            .spawn(PreparedPlugin::from_input(plugin, ()))
+            .await
+            .map_err(err)?;
+        i.live.insert(
+            row.manifest.id.clone(),
+            Active {
+                handle,
+                runtime: rt,
+            },
+        );
+        i.errors.remove(&row.manifest.id);
+        Ok(())
+    }
+    async fn stop(i: &mut Inner, id: &str) -> R<()> {
+        if let Some(a) = i.live.remove(id) {
+            a.runtime.stop();
+            a.handle.dispose().await.map_err(err)?;
+        }
+        Ok(())
+    }
+    fn check(i: &Inner) -> R<()> {
+        if i.closing {
+            return Err("扩展宿主正在关闭".into());
+        }
+        Ok(())
+    }
+    async fn list(&self) -> R<serde_json::Value> {
+        let i = self.inner.lock().await;
+        Self::check(&i)?;
+        Ok(
+            serde_json::json!({"extensions":i.rows.iter().map(|r|Self::record(&i,r)).collect::<Vec<_>>() }),
+        )
+    }
+    async fn install(&self, req: InstallRequest) -> R<Record> {
+        let mut i = self.inner.lock().await;
+        Self::check(&i)?;
+        let root = self.root.clone();
+        let row = tokio::task::spawn_blocking(move || package::import(&root, Path::new(&req.path)))
+            .await
+            .map_err(err)??;
+        let id = row.manifest.id.clone();
+        let old_idx = i.rows.iter().position(|r| r.manifest.id == id);
+        let mut next = i.rows.clone();
+        if let Some(n) = old_idx {
+            let old = i.rows[n].clone();
+            if old.manifest.version == row.manifest.version && old.digest == row.digest {
+                return Ok(Self::record(&i, &old));
+            }
+            if package::version(&row.manifest.version) <= package::version(&old.manifest.version) {
+                let _ = package::remove_version(&self.root, &row);
+                return Err("必须安装更高版本；同版本不同内容不得覆盖已批准扩展".into());
+            }
+            next[n] = row.clone();
+        } else {
+            next.push(row.clone())
+        }
+        // Persist first. A restart after a crash will see the new, disabled version.
+        package::save(&self.root, &next)?;
+        let old = old_idx.map(|n| i.rows[n].clone());
+        i.rows = next;
+        Self::stop(&mut i, &id).await?;
+        i.errors.remove(&id);
+        if let Some(old) = old {
+            // Obsolete payload is no longer in the active manifest. Cleanup failure is non-destructive.
+            if let Err(e) = package::remove_version(&self.root, &old) {
+                tracing::warn!(extension=%id,error=%e,"old package retained");
+            }
+        }
+        Ok(Self::record(&i, &row))
+    }
+    async fn toggle(&self, req: Toggle) -> R<Record> {
+        let mut i = self.inner.lock().await;
+        Self::check(&i)?;
+        let n = i
+            .rows
+            .iter()
+            .position(|r| r.manifest.id == req.id)
+            .ok_or("扩展不存在")?;
+        let mut next = i.rows.clone();
+        next[n].enabled = req.enabled;
+        package::save(&self.root, &next)?;
+        i.rows = next;
+        let row = i.rows[n].clone();
+        if req.enabled && !i.live.contains_key(&req.id) {
+            if let Err(e) = self.start(&mut i, &row).await {
+                i.errors.insert(req.id, e);
+            }
+        } else if !req.enabled {
+            Self::stop(&mut i, &req.id).await?;
+            i.errors.remove(&req.id);
+        }
+        Ok(Self::record(&i, &row))
+    }
+    async fn remove(&self, req: Remove) -> R<serde_json::Value> {
+        let mut i = self.inner.lock().await;
+        Self::check(&i)?;
+        let Some(n) = i.rows.iter().position(|r| r.manifest.id == req.id) else {
+            return Ok(serde_json::json!({"removed":false}));
+        };
+        let mut next = i.rows.clone();
+        let row = next.remove(n);
+        Self::stop(&mut i, &req.id).await?;
+        package::save(&self.root, &next)?;
+        i.rows = next;
+        i.errors.remove(&req.id);
+        package::remove_version(&self.root, &row)?;
+        Ok(serde_json::json!({"removed":true}))
+    }
+    async fn close(&self) {
+        let mut i = self.inner.lock().await;
+        i.closing = true;
+        let handles = std::mem::take(&mut i.live);
+        // Stop current requests before awaiting cleanup. Old cloned providers cannot publish new results.
+        for a in handles.values() {
+            a.runtime.stop()
+        }
+        drop(i);
+        for (id, a) in handles {
+            if let Err(e) = a.handle.dispose().await {
+                tracing::warn!(extension=%id,error=%e,"extension disposal error");
+            }
+        }
+    }
+}
+struct Child {
+    runtime: Arc<Runtime>,
+}
+impl Plugin for Child {
+    type Config = ();
+    type Input = ();
+    type PrepareError = Infallible;
+    type ApplyError = io::Error;
+    fn name(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.runtime.row.manifest.id)
+    }
+    fn inject(&self) -> InjectSpec {
+        InjectSpec::none().require(AssetMediaRegistry::NAME)
+    }
+    fn prepare(&self, _: ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+    async fn apply(&self, ctx: Context, _: &()) -> Result<(), io::Error> {
+        let rt = self.runtime.clone();
+        let media = ctx
+            .try_service::<AssetMediaRegistry>()
+            .map_err(io::Error::other)?;
+        let id = format!("extension:{}", rt.row.manifest.id);
+        let version = format!("{}-{}", rt.row.manifest.version, rt.row.digest);
+        for k in [Kind::Thumbnail, Kind::Preview] {
+            if rt.row.manifest.capabilities.iter().any(|c| c.kind == k) {
+                let provider = Arc::new(Provider {
+                    runtime: rt.clone(),
+                    kind: k,
+                    version: version.clone(),
+                    id: id.clone(),
+                });
+                if k == Kind::Thumbnail {
+                    media.register_thumb_provider(provider)
+                } else {
+                    media.register_preview_provider(provider)
+                }
+            }
+        }
+        let _ = ctx
+            .effect(move || async move {
+                rt.stop();
+                let _ = tokio::task::spawn_blocking(move || rt.wait()).await;
+                media.unregister_thumb_provider(&id);
+                media.unregister_preview_provider(&id);
+            })
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+}
+
+pub struct ExtensionHostPlugin;
+impl Plugin for ExtensionHostPlugin {
+    type Config = ();
+    type Input = ();
+    type PrepareError = Infallible;
+    type ApplyError = io::Error;
+    fn name(&self) -> Cow<'_, str> {
+        Cow::Borrowed("extension_host")
+    }
+    fn inject(&self) -> InjectSpec {
+        InjectSpec::none()
+            .require(BridgeRegistry::NAME)
+            .require(HostPaths::NAME)
+            .require(AssetMediaRegistry::NAME)
+    }
+    fn prepare(&self, _: ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+    async fn apply(&self, ctx: Context, _: &()) -> Result<(), io::Error> {
+        let paths = ctx.try_service::<HostPaths>().map_err(io::Error::other)?;
+        let bridge = ctx
+            .try_service::<BridgeRegistry>()
+            .map_err(io::Error::other)?;
+        let media = ctx
+            .try_service::<AssetMediaRegistry>()
+            .map_err(io::Error::other)?;
+        let root = paths.config_dir.join("extensions-v1");
+        crate::core::fs_walk::existing_library_path(&root).map_err(io::Error::other)?;
+        std::fs::create_dir_all(&root)?;
+        crate::core::fs_walk::check_library_ancestors(&root).map_err(io::Error::other)?;
+        let rows = package::index(&root).map_err(io::Error::other)?;
+        let host = Arc::new(Host {
+            root,
+            ctx: ctx.clone(),
+            inner: tokio::sync::Mutex::new(Inner {
+                rows: rows.clone(),
+                live: BTreeMap::new(),
+                errors: BTreeMap::new(),
+                closing: false,
+            }),
+        });
+        {
+            let mut i = host.inner.lock().await;
+            for row in &rows {
+                if row.enabled {
+                    if let Err(e) = host.start(&mut i, row).await {
+                        i.errors.insert(row.manifest.id.clone(), e);
+                    }
+                }
+            }
+        }
+        let list = host.clone();
+        let install = host.clone();
+        let toggle = host.clone();
+        let remove = host.clone();
+        let mut d: Vec<Box<dyn FnOnce() + Send>> = vec![];
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_LIST,
+            move |_: serde_json::Value| {
+                let h = list.clone();
+                async move { h.list().await }
+            },
+        )));
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_INSTALL,
+            move |r: InstallRequest| {
+                let h = install.clone();
+                async move { h.install(r).await }
+            },
+        )));
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_SET_ENABLED,
+            move |r: Toggle| {
+                let h = toggle.clone();
+                async move { h.toggle(r).await }
+            },
+        )));
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_UNINSTALL,
+            move |r: Remove| {
+                let h = remove.clone();
+                async move { h.remove(r).await }
+            },
+        )));
+        let cache = paths.cache_dir.join("extension-preview");
+        d.push(Box::new(bridge.register_typed(
+            commands::EXTENSION_HOST_RENDER_PREVIEW,
+            move |r: PreviewRequest| {
+                let media = media.clone();
+                let cache = cache.clone();
+                async move {
+                    tokio::task::spawn_blocking(move || render_preview(&media, &cache, r))
+                        .await
+                        .map_err(err)?
+                }
+            },
+        )));
+        let _ = ctx
+            .effect(move || async move {
+                for dispose in d {
+                    dispose()
+                }
+                host.close().await;
+            })
+            .map_err(io::Error::other)?;
+        Ok(())
+    }
+}
+
+fn render_preview(
+    media: &AssetMediaRegistry,
+    cache: &Path,
+    r: PreviewRequest,
+) -> R<serde_json::Value> {
+    let path = Path::new(&r.path);
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
+    let Some(p) = media.resolve_preview_provider(ext) else {
+        return Ok(serde_json::json!({"path":null}));
+    };
+    use crate::core::thumb_revision::SourceRevision;
+    use sha2::{Digest, Sha256};
+    let size = r.max_size.unwrap_or(1536).clamp(1, 2048);
+    crate::core::fs_walk::check_library_ancestors(path).map_err(err)?;
+    let rev = SourceRevision::read(path).ok_or("预览来源不可读")?;
+    let mut h = Sha256::new();
+    for part in [
+        r.path.as_str(),
+        p.id(),
+        p.version(),
+        &rev.token(),
+        &size.to_string(),
+    ] {
+        h.update((part.len() as u64).to_le_bytes());
+        h.update(part.as_bytes());
+    }
+    let active = || {
+        media
+            .resolve_preview_provider(ext)
+            .is_some_and(|current| current.id() == p.id() && current.version() == p.version())
+    };
+    crate::core::fs_walk::existing_library_path(cache).map_err(err)?;
+    std::fs::create_dir_all(cache).map_err(err)?;
+    crate::core::fs_walk::check_library_ancestors(cache).map_err(err)?;
+    let saved = cache.join(format!("{:x}.png", h.finalize()));
+    if crate::core::fs_walk::existing_library_path(&saved).map_err(err)?
+        && std::fs::metadata(&saved)
+            .is_ok_and(|m| m.is_file() && m.len() > 8 && m.len() <= 32 << 20)
+        && active()
+    {
+        return Ok(serde_json::json!({"path":saved}));
+    }
+    let raw = p.generate(path, size)?;
+    let image =
+        image::RgbaImage::from_raw(raw.width, raw.height, raw.rgba).ok_or("扩展图像像素无效")?;
+    let mut temp = tempfile::Builder::new()
+        .prefix("preview-")
+        .suffix(".png")
+        .tempfile_in(cache)
+        .map_err(err)?;
+    image::DynamicImage::ImageRgba8(image)
+        .write_to(&mut temp, image::ImageFormat::Png)
+        .map_err(err)?;
+    if !active() || SourceRevision::read(path) != Some(rev) {
+        return Err("扩展或来源已切换，已丢弃旧结果".into());
+    }
+    temp.persist(&saved).map_err(err)?;
+    // Periodic eviction is restricted to known host-generated names and never touches source files.
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 32 == 0 {
+        let entries = std::fs::read_dir(cache)
+            .map_err(err)?
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                let key = name.strip_suffix(".png")?;
+                if key.len() != 64
+                    || !key.bytes().all(|b| b.is_ascii_hexdigit())
+                    || !e.file_type().ok()?.is_file()
+                    || e.path() == saved
+                {
+                    return None;
+                }
+                let m = e.metadata().ok()?;
+                Some((e.path(), m.len(), m.modified().ok()?))
+            })
+            .collect::<Vec<_>>();
+        for victim in crate::core::disk_cache::select_eviction_victims(&entries, 128 << 20) {
+            if crate::core::fs_walk::check_library_ancestors(&victim).is_ok() {
+                let _ = std::fs::remove_file(victim);
+            }
+        }
+    }
+    Ok(serde_json::json!({"path":saved}))
+}
+pub fn spawn(ctx: &Context) -> BoxFuture<R<FiberHandle>> {
+    let ctx = ctx.clone();
+    Box::pin(async move {
+        ctx.spawn(PreparedPlugin::from_input(ExtensionHostPlugin, ()))
+            .await
+            .map_err(err)
+    })
+}

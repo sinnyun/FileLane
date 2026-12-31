@@ -29,3 +29,6 @@ pub mod order_pack;
 
 #[cfg(feature = "plugin-asset-vault")]
 pub mod asset_vault;
+
+#[cfg(feature = "plugin-extension-host")]
+pub mod extension_host;

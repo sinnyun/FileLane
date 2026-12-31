@@ -6,6 +6,7 @@ import {
   ImageIcon,
   LayoutDashboardIcon,
   LayersIcon,
+  PuzzleIcon,
   SearchIcon,
   SettingsIcon,
   UndoIcon,
@@ -19,7 +20,7 @@ import type { SettingsProps } from '../types';
 import type { SettingField, SettingsSection, UiIcon } from '@core/services/ui.service';
 import '../settings.css';
 
-type PageId = 'interface' | 'browse' | 'project' | 'apps' | 'system';
+type PageId = 'interface' | 'browse' | 'project' | 'apps' | 'extensions' | 'system';
 
 interface SettingsPageDef {
   id: PageId;
@@ -66,6 +67,13 @@ const PAGE_DEFS: readonly SettingsPageDef[] = [
     icon: DownloadIcon,
     description: '外部软件安装、更新检查与内置工具托管。',
     sectionIds: ['app-manager', 'ui-updater'],
+  },
+  {
+    id: 'extensions',
+    label: '功能扩展',
+    icon: PuzzleIcon,
+    description: '独立发布的自定义能力与文件媒体支持。',
+    sectionIds: ['feature-extension-host'],
   },
   {
     id: 'system',

@@ -30,6 +30,8 @@ import type {
   WorkspaceDocument,
 } from './domain';
 
+import type { ExtensionRecord } from './extensionHost';
+
 export const IPC_COMMANDS = {
   HOST_GET_INFO: 'host:get-info',
   HOST_GET_ADMIN_MODE: 'host:get-admin-mode',
@@ -131,6 +133,11 @@ export const IPC_COMMANDS = {
   ORDER_EXECUTE_PACK: 'order:execute-pack',
   ORDER_MCP_CONFIG: 'order:mcp-config',
   APPS_MANAGE: 'apps:manage',
+  EXTENSION_HOST_LIST: 'extension-host:list',
+  EXTENSION_HOST_INSTALL: 'extension-host:install',
+  EXTENSION_HOST_SET_ENABLED: 'extension-host:set-enabled',
+  EXTENSION_HOST_UNINSTALL: 'extension-host:uninstall',
+  EXTENSION_HOST_RENDER_PREVIEW: 'extension-host:render-preview',
 } as const;
 
 export const IPC_EVENTS = {
@@ -164,6 +171,26 @@ export interface AdminModeStatus {
 }
 
 export interface IpcCommandMap {
+  [IPC_COMMANDS.EXTENSION_HOST_LIST]: {
+    request: EmptyRequest;
+    response: { extensions: ExtensionRecord[] };
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_INSTALL]: {
+    request: { path: string };
+    response: ExtensionRecord;
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_SET_ENABLED]: {
+    request: { id: string; enabled: boolean };
+    response: ExtensionRecord;
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_UNINSTALL]: {
+    request: { id: string };
+    response: { removed: boolean };
+  };
+  [IPC_COMMANDS.EXTENSION_HOST_RENDER_PREVIEW]: {
+    request: { path: string; maxSize?: number };
+    response: { path: string | null };
+  };
   [IPC_COMMANDS.HOST_GET_ADMIN_MODE]: { request: EmptyRequest | void; response: AdminModeStatus };
   [IPC_COMMANDS.HOST_SET_ADMIN_MODE]: { request: { enabled: boolean }; response: AdminModeStatus };
   [IPC_COMMANDS.HOST_GET_INFO]: {
@@ -499,7 +526,7 @@ export interface IpcCommandMap {
     };
   };
   [IPC_COMMANDS.PUBLIC_ARCHIVE_PICK_FILE]: {
-    request: { kind?: PublicArchiveKind | 'eaglepack' };
+    request: { kind?: PublicArchiveKind | 'eaglepack' | 'extensionzip' };
     response: { cancelled: boolean; path: string | null };
   };
   [IPC_COMMANDS.ASSET_VAULT_LIST]: {
@@ -1149,6 +1176,7 @@ export interface AssetLayoutItem {
   storageMode: AssetStorageMode;
   status: AssetOnlineStatus;
   thumbKey?: string | null;
+  thumbProviderVer?: string | null;
   rev: string;
 }
 

@@ -203,6 +203,14 @@ export class BridgeService extends Service {
     request: IpcCommandMap[K]['request'],
   ): Promise<IpcCommandMap[K]['response']> {
     switch (command) {
+      case IPC_COMMANDS.EXTENSION_HOST_LIST:
+        return { extensions: [] } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.EXTENSION_HOST_INSTALL:
+      case IPC_COMMANDS.EXTENSION_HOST_SET_ENABLED:
+      case IPC_COMMANDS.EXTENSION_HOST_UNINSTALL:
+        throw new Error('功能扩展安装与管理需要 Windows 桌面端');
+      case IPC_COMMANDS.EXTENSION_HOST_RENDER_PREVIEW:
+        return { path: null } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.HOST_GET_INFO: {
         const enabledBackendPlugins = Object.entries(this.mockPluginsConfig.backend)
           .filter(([, state]) => state.enabled)
@@ -254,6 +262,8 @@ export class BridgeService extends Service {
       case IPC_COMMANDS.HOST_CLOSE_QUICKLOOK:
         this.ctx.emit('quicklook:target-changed', { item: null });
         return { closed: true } as IpcCommandMap[K]['response'];
+      case IPC_COMMANDS.PUBLIC_ARCHIVE_PICK_FILE:
+        return { cancelled: true, path: null } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.HOST_PICK_DIRECTORY:
         return { path: null } as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.HOST_LIST_QUICK_ACCESS:

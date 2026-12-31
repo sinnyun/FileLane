@@ -2,7 +2,7 @@ import { ArchiveIcon, ArrowRightIcon, ExternalLinkIcon, EyeIcon, FolderKanbanIco
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { MiddleEllipsis } from '@shared/MiddleEllipsis';
 import { mediaPreview, showMetadata } from '../../services/filePreferences';
-import { memo, useRef } from 'react';
+import { memo, useRef, useSyncExternalStore } from 'react';
 import { canDragToWindows, dragPaths } from '../../file-tools/nativeDrag';
 import { addToShelf } from '../../file-tools/shelf';
 import { useBrowserDrag } from '../../file-browser/components/useBrowserDrag';
@@ -17,6 +17,10 @@ import {
   type FileBrowserItem,
 } from '../../file-browser';
 import type { BridgeService } from '../../services/bridge.service';
+import { fileExtensionOf } from '../../services/assetMedia.service';
+
+const noMediaSubscription = () => () => {};
+const noMediaVersion = () => 0;
 
 export interface BrowserPreviewPanelProps {
   ctx: Context;
@@ -66,6 +70,17 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
     (target,chosen) => collectReferenceItems(ctx,target,chosen,'browse'),
   );
   const single = selectedItems.length === 1 ? selectedItems[0]! : null;
+  const assetMedia = ctx.assetMedia;
+  useSyncExternalStore(assetMedia?.subscribe ?? noMediaSubscription, assetMedia?.getFileMediaVersion ?? noMediaVersion);
+  const extensionPreview = single && !single.isDir && !single.offline && !single.blob && single.path
+    ? assetMedia?.resolveFilePreview(single.ext || fileExtensionOf(single.path)) : null;
+  const defaultPreview = single && (single.category === 'video' ? (
+    <video controls preload="metadata" src={bridge.toAssetUrl(single.path)} className="fl-bw-preview-thumb" />
+  ) : single.category === 'audio' ? (
+    <audio controls preload="metadata" src={bridge.toAssetUrl(single.path)} style={{ width: '100%' }} />
+  ) : (
+    <FileBrowserThumb ctx={ctx} bridge={bridge} item={single} className="fl-bw-preview-thumb" />
+  ));
 
   return (
     <aside ref={pane} className="fl-bw-preview" aria-label="预览与属性">
@@ -89,13 +104,10 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
                   startDrag(event, () => [single]);
                 }
               }}>
-              {single.category === 'video' ? (
-                <video controls preload="metadata" src={bridge.toAssetUrl(single.path)} className="fl-bw-preview-thumb" />
-              ) : single.category === 'audio' ? (
-                <audio controls preload="metadata" src={bridge.toAssetUrl(single.path)} style={{ width: '100%' }} />
-              ) : (
-                <FileBrowserThumb ctx={ctx} bridge={bridge} item={single} className="fl-bw-preview-thumb" />
-              )}
+              {extensionPreview ? extensionPreview.preview({
+                path: single.path, title: single.name, revision: single.mtimeMs ?? 0,
+                maxSize: 512, className: 'fl-bw-preview-thumb', fallback: defaultPreview,
+              }) : defaultPreview}
             </div>}
             <h4 className="fl-bw-preview-name" title={single.name}>
               <MiddleEllipsis text={single.name}/>

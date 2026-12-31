@@ -6,6 +6,8 @@ export type {
   AssetViewerContribution,
   AssetViewerProps,
   AssetViewerSlot,
+  FileMediaContribution,
+  FileMediaPreviewProps,
 } from './assetMedia.service';
 export { AssistService } from './assist.service';
 export { FolderPlacementService, getFolderPlacementService } from './folderPlacement.service';

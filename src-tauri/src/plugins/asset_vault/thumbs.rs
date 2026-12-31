@@ -89,7 +89,7 @@ impl ThumbEngine {
 
     fn cached(db: &VaultDb, entry: &PublicArchiveEntry, key: &str, sig: &str) -> Option<Vec<u8>> {
         let bytes = Self::read_cache(db, key)?;
-        if entry.file_meta.as_ref()?.thumb_state != Some(AssetThumbState::Ready) {
+        if entry.file_meta.as_ref()?.thumb_state != Some(AssetThumbState::Ready) || entry.file_meta.as_ref()?.thumb_provider_ver.as_deref()!=Some(sig) {
             let _ = db.update_thumb_and_colors(
                 entry,
                 AssetThumbState::Ready,
@@ -121,11 +121,14 @@ impl ThumbEngine {
         let sig = provider
             .as_ref()
             .map(|p| format!("{}@{}", p.id(), p.version()))
-            .or_else(|| meta.thumb_provider_ver.clone())
+            .or_else(|| meta.thumb_provider_ver.clone().filter(|sig|!sig.starts_with("extension:")))
             .ok_or("无可用缩略图提供器")?;
+        let sig_current=|| !sig.starts_with("extension:") || self.media.provider_signature_for_ext(&meta.ext).as_deref()==Some(sig.as_str());
+        if !sig_current(){ return Err("扩展已禁用或改变".into()) }
         let key = Self::cache_key(entry_id, mtime_ms, size, width, &sig);
         let cache_file = Self::cache_path(&db.vault_dir, &key);
         if let Some(bytes) = Self::cached(&db, &entry, &key, &sig) {
+            if !sig_current(){return Err("扩展已禁用或改变".into())}
             return Ok(bytes);
         }
 
@@ -140,8 +143,9 @@ impl ThumbEngine {
 
         // Another size may still exist when the original is offline or a decoder fails.
         let fallback = || {
+            if !sig_current(){return None}
             let saved_sig = meta.thumb_provider_ver.as_deref().unwrap_or(&sig);
-            if let Some(bytes) = stored.and_then(|k| Self::cached(&db, &entry, k, saved_sig)) {
+            if saved_sig == sig && let Some(bytes) = stored.and_then(|k| Self::cached(&db, &entry, k, saved_sig)) {
                 return Some(bytes);
             }
             [512, 320, 1024]
@@ -163,6 +167,7 @@ impl ThumbEngine {
             ThumbCostTier::Heavy => self.heavy_pool.acquire().await.map_err(|e| e.to_string())?,
         };
         if let Some(bytes) = Self::cached(&db, &entry, &key, &sig) {
+            if !sig_current(){return Err("扩展已禁用或改变".into())}
             return Ok(bytes);
         }
 
@@ -172,6 +177,8 @@ impl ThumbEngine {
         let cache_file_clone = cache_file.clone();
         let db_clone = Arc::clone(&db);
         let sig_clone = sig.clone();
+        let active_media=self.media.clone();
+        let ext=meta.ext.clone();
 
         let result = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
             let raw = provider.generate(&path_owned, width.max(256))?;
@@ -182,6 +189,9 @@ impl ThumbEngine {
             let (tw, th) = fit_dimensions(raw.width, raw.height, width);
             let resized_rgba = resize_rgba_simd(&raw.rgba, raw.width, raw.height, tw, th)?;
             let webp_bytes = encode_webp(&resized_rgba, tw, th)?;
+            if provider.is_external() && !active_media.resolve_thumb_provider(&ext).is_some_and(|p|p.id()==provider.id()&&p.version()==provider.version()){
+                return Err("扩展已禁用或改变".into())
+            }
 
             if let Some(parent) = cache_file_clone.parent() {
                 let _ = std::fs::create_dir_all(parent);
@@ -227,6 +237,7 @@ impl ThumbEngine {
         .await
         .map_err(|e| e.to_string())?;
 
+        if !sig_current(){return Err("扩展已禁用或改变".into())}
         if result.is_err() {
             if let Some(bytes) = fallback() {
                 return Ok(bytes);

@@ -128,9 +128,10 @@ pub struct ExtractedMetaPatch {
 }
 
 pub trait AssetThumbProvider: Send + Sync + 'static {
-    fn id(&self) -> &'static str;
-    fn version(&self) -> &'static str;
+    fn id(&self) -> &str;
+    fn version(&self) -> &str;
     fn priority(&self) -> i32;
+    fn is_external(&self) -> bool { false }
     fn cost_tier(&self) -> ThumbCostTier;
     fn supports_ext(&self, ext_lower: &str) -> bool;
     fn generate(&self, path: &Path, max_dim: u32) -> Result<RawThumbOutput, String>;
@@ -147,6 +148,7 @@ pub trait AssetMetaExtractor: Send + Sync + 'static {
 /// and metadata extractors for any file format without modifying `asset_vault`.
 pub struct AssetMediaRegistry {
     thumb_providers: std::sync::RwLock<Vec<Arc<dyn AssetThumbProvider>>>,
+    preview_providers: std::sync::RwLock<Vec<Arc<dyn AssetThumbProvider>>>,
     meta_extractors: std::sync::RwLock<Vec<Arc<dyn AssetMetaExtractor>>>,
 }
 
@@ -164,6 +166,7 @@ impl AssetMediaRegistry {
     pub fn new() -> Self {
         let registry = Self {
             thumb_providers: std::sync::RwLock::new(Vec::new()),
+            preview_providers: std::sync::RwLock::new(Vec::new()),
             meta_extractors: std::sync::RwLock::new(Vec::new()),
         };
         registry.register_thumb_provider(Arc::new(BuiltinRasterDesignThumbProvider));
@@ -184,6 +187,19 @@ impl AssetMediaRegistry {
         }
     }
 
+    pub fn register_preview_provider(&self, provider: Arc<dyn AssetThumbProvider>) {
+        if let Ok(mut list) = self.preview_providers.write() {
+            list.retain(|p| p.id()!=provider.id()); list.push(provider);
+            list.sort_by(|a,b| b.priority().cmp(&a.priority()).then_with(||a.id().cmp(b.id())));
+        }
+    }
+    pub fn unregister_preview_provider(&self,id:&str) {
+        if let Ok(mut list)=self.preview_providers.write(){list.retain(|p|p.id()!=id);}
+    }
+    pub fn resolve_preview_provider(&self,ext:&str)->Option<Arc<dyn AssetThumbProvider>> {
+        let lower=ext.trim().trim_start_matches('.').to_ascii_lowercase();
+        self.preview_providers.read().ok()?.iter().find(|p|p.supports_ext(&lower)).cloned()
+    }
     pub fn register_meta_extractor(&self, extractor: Arc<dyn AssetMetaExtractor>) {
         if let Ok(mut list) = self.meta_extractors.write() {
             list.retain(|e| e.plugin_id() != extractor.plugin_id());
@@ -260,11 +276,11 @@ impl BuiltinRasterDesignThumbProvider {
 }
 
 impl AssetThumbProvider for BuiltinRasterDesignThumbProvider {
-    fn id(&self) -> &'static str {
+    fn id(&self) -> &str {
         "builtin-raster-design"
     }
 
-    fn version(&self) -> &'static str {
+    fn version(&self) -> &str {
         "1"
     }
 

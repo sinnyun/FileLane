@@ -1,0 +1,40 @@
+.fl-extension-settings { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fl-extension-actions, .fl-extension-actions > div, .fl-extension-card-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.fl-extension-note, .fl-extension-error {
+  display: flex; align-items: flex-start; gap: 7px; margin: 0; padding: 9px 10px; border: 1px solid var(--fl-border);
+  border-radius: 8px; color: var(--fl-text-muted); line-height: 1.5; overflow-wrap: anywhere;
+}
+.fl-extension-note > svg, .fl-extension-error > svg { flex-shrink: 0; margin-top: 2px; }
+.fl-extension-error, .fl-extension-status.is-error { color: var(--fl-danger, #d95559); }
+.fl-extension-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 12px;
+  text-align: center; color: var(--fl-text-muted); border: 1px dashed var(--fl-border); border-radius: 8px;
+}
+.fl-extension-empty > strong { color: var(--fl-text); }
+.fl-extension-list { display: flex; flex-direction: column; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.fl-extension-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px; min-width: 0; border: 1px solid var(--fl-border);
+  border-radius: 8px; background: var(--fl-surface);
+}
+.fl-extension-main { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.fl-extension-mark {
+  display: grid; place-items: center; width: 37px; height: 37px; flex-shrink: 0;
+  color: var(--fl-accent); background: var(--fl-accent-soft); border-radius: 8px;
+}
+.fl-extension-info { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.fl-extension-info p { margin: 6px 0 0; color: var(--fl-text-muted); font-size: 12px; }
+.fl-extension-info code, .fl-extension-name small { font-size: 11px; color: var(--fl-text-muted); }
+.fl-extension-name { display:flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.fl-extension-status { display:flex; align-items:center; gap:4px; color:var(--fl-text-muted); font-size:12px; }
+.fl-extension-status.is-active { color: var(--fl-accent); }
+.fl-extension-capabilities { display:flex; gap:6px; flex-wrap:wrap; }
+.fl-extension-capabilities > span {
+  display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; max-width:100%; overflow-wrap:anywhere;
+  border:1px solid var(--fl-border); border-radius:6px; padding:4px 6px; font-size:12px; color:var(--fl-text-muted);
+}
+.fl-extension-capabilities small { opacity: .8; font-size: 10px; }
+.fl-extension-card-actions { justify-content:flex-end; }
+.fl-extension-confirm > div { flex: 1 1 180px; min-width: 0; }
+.fl-extension-confirm p { margin: 5px 0 0; font-size: 12px; overflow-wrap: anywhere; }

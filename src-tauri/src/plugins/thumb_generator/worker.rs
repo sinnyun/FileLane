@@ -384,8 +384,12 @@ fn process_job(
         return false;
     }
 
+    let media=ctx.try_service::<crate::core::services::AssetMediaRegistry>().ok();
+    let external=job.task.source_path.as_deref().and_then(|p|Path::new(p).extension()?.to_str()).and_then(|ext|
+        media.as_ref()?.resolve_thumb_provider(ext)).filter(|p|p.is_external());
+    let external_sig=external.as_ref().map(|p|format!("{}@{}",p.id(),p.version()));
     if let Some(ref src_path) = job.task.source_path {
-        if !is_decodable_raster_path(src_path) {
+        if external.is_none() && !is_decodable_raster_path(src_path) {
             return false;
         }
     }
@@ -396,10 +400,16 @@ fn process_job(
     if (!job.background && queue.is_stale(job.generation)) || queue.is_shutdown() {
         return false;
     }
+    let ext_cache=external_sig.as_ref().map(|sig|cache_dir.join("extension-thumbnails").join(preview::short_id_for_source(sig)));
+    let (cache_dir,project_root)=if let Some(dir)=&ext_cache{(dir.as_path(),None)}else{(cache_dir,project_root)};
     let out_path = cache::resolve_cache_path(cache_dir, project_root, &job.task);
     let stamp = source_stamp(&job.task);
     let memory_hit = hit_cache.read().is_ok_and(|hits| hits.get(&out_path) == Some(&stamp));
     if memory_hit || stamp.fresh(&out_path) {
+        if let Some(sig)=external_sig.as_deref(){
+            let current=job.task.source_path.as_deref().and_then(|p|Path::new(p).extension()?.to_str()).and_then(|ext|media.as_ref()?.resolve_thumb_provider(ext));
+            if !current.is_some_and(|p|format!("{}@{}",p.id(),p.version())==sig){return false}
+        }
         if !memory_hit { record_hit(hit_cache, out_path.clone(), stamp); }
         if !job.silent {
             let _ = tx.send(ThumbJobResult {
@@ -422,7 +432,7 @@ fn process_job(
         "{}:{}:{}",
         job.task.source_path.as_deref().unwrap_or(""),
         stamp.mtime,
-        stamp.version().as_deref().unwrap_or("")
+        format!("{}:{}",stamp.version().as_deref().unwrap_or(""),external_sig.as_deref().unwrap_or(""))
     );
     if !fail_key.starts_with(':')
         && failed_cache
@@ -434,7 +444,13 @@ fn process_job(
 
     let max_dim = cache::target_max_dim(job.task.target_lod);
     let decoded = match larger_cached_preview(cache_dir, project_root, &job.task, stamp)
-    .map_or_else(|| decode_source(ctx, &job, max_dim), Ok)
+    .map_or_else(|| {
+        if let Some(p)=external.as_ref(){
+            let raw=p.generate(Path::new(job.task.source_path.as_deref().ok_or("缺少路径")?),max_dim)?;
+            return image::RgbaImage::from_raw(raw.width,raw.height,raw.rgba).map(image::DynamicImage::ImageRgba8).ok_or("扩展缩略图无效".into());
+        }
+        decode_source(ctx, &job, max_dim)
+    }, Ok)
     {
         Ok(img) => img,
         Err(err) => {
@@ -485,6 +501,11 @@ fn process_job(
 
     // Do not publish stale pixels if a writer replaced the source during decoding.
     if source_stamp(&job.task) != stamp { return true; }
+    if let Some(sig)=external_sig.as_deref(){
+        let still_active=job.task.source_path.as_deref().and_then(|p|Path::new(p).extension()?.to_str()).and_then(|ext|media.as_ref()?.resolve_thumb_provider(ext))
+             .is_some_and(|p|format!("{}@{}",p.id(),p.version())==sig);
+        if !still_active{return true}
+    }
     if let Some(revision) = stamp.real && !revision.mark(&mut encoded) { return true; }
     if let Err(err) = cache::write_atomic(&out_path, &encoded) {
         tracing::warn!(id = %job.task.id, path = %out_path.display(), error = %err, "failed to write thumbnail cache");

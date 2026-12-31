@@ -161,6 +161,15 @@ export function useAssetVault(ctx: Context): VaultController {
       }, 120);
     };
 
+    let fileMediaVersion = ctx.assetMedia.getFileMediaVersion();
+    const offMedia = ctx.assetMedia.subscribe(() => {
+      const version = ctx.assetMedia.getFileMediaVersion();
+      if (version === fileMediaVersion) return;
+      fileMediaVersion = version;
+      clearCache();
+      scheduleRefresh();
+    });
+
     const offProgress = ctx.on('asset-vault:scan-progress', (payload) => {
       setScanProgress(payload.phase === 'done' ? null : payload);
       if (payload.phase === 'done') {
@@ -186,6 +195,7 @@ export function useAssetVault(ctx: Context): VaultController {
 
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
+      offMedia();
       offProgress();
       offChanged();
       offSwitched();

@@ -9,6 +9,7 @@ export interface AssetViewerProps {
   vaultId: string | null;
   slot: AssetViewerSlot;
   onClose?: () => void;
+  fallback?: ReactNode;
 }
 
 export interface AssetViewerContribution {
@@ -38,6 +39,36 @@ export interface AssetInspectorSectionContribution {
   component: (props: AssetInspectorSectionProps) => ReactNode;
 }
 
+export interface FileMediaPreviewProps {
+  path: string;
+  title: string;
+  revision: string | number;
+  maxSize: number;
+  className?: string;
+  fallback: ReactNode;
+}
+
+/** Common browser and vault capabilities. Thumbnail bytes still come from the existing
+ * native batch worker / thumb protocol; registration only determines eligibility and
+ * the revision boundary. Preview renders use host-created UI, never extension JS. */
+export interface FileMediaContribution {
+  id: string;
+  version: string;
+  thumbnailExtensions: readonly string[];
+  previewExtensions: readonly string[];
+  preview: (props: FileMediaPreviewProps) => ReactNode;
+}
+
+export function normalizedFileExtension(ext: string): string {
+  return ext.trim().replace(/^\./, '').toLowerCase();
+}
+
+export function fileExtensionOf(path: string): string {
+  const name = path.split(/[\\/]/).pop() ?? '';
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? normalizedFileExtension(name.slice(dot + 1)) : '';
+}
+
 /**
  * Frontend Cordis service for pluggable asset viewers, card overlays, and
  * inspector property sections. Plugins register in `apply(ctx)` via `ctx.effect(...)`.
@@ -46,11 +77,13 @@ export interface AssetInspectorSectionContribution {
  * (`AssetLayoutItem`) and MUST NOT initiate per-card IPC calls on mount.
  */
 export class AssetMediaService {
+  private readonly fileMedia = new Map<string, FileMediaContribution>();
   private readonly viewers = new Map<string, AssetViewerContribution>();
   private readonly overlays = new Map<string, AssetCardOverlayContribution>();
   private readonly sections = new Map<string, AssetInspectorSectionContribution>();
   private readonly listeners = new Set<() => void>();
   private version = 0;
+  private fileMediaVersion = 0;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -60,12 +93,43 @@ export class AssetMediaService {
   };
 
   getVersion = (): number => this.version;
+  getFileMediaVersion = (): number => this.fileMediaVersion;
 
   private notify(): void {
     this.version += 1;
     for (const listener of this.listeners) {
       listener();
     }
+  }
+
+  registerFileMedia(contribution: FileMediaContribution): () => void {
+    this.fileMedia.set(contribution.id, contribution);
+    this.fileMediaVersion += 1;
+    this.notify();
+    return () => {
+      if (this.fileMedia.get(contribution.id) !== contribution) return;
+      this.fileMedia.delete(contribution.id);
+      this.fileMediaVersion += 1;
+      this.notify();
+    };
+  }
+
+  thumbnailProviderKey(ext: string): string {
+    const normalized = normalizedFileExtension(ext);
+    if (!normalized) return '';
+    return [...this.fileMedia.values()]
+      .filter(provider => provider.thumbnailExtensions.includes(normalized))
+      .map(provider => provider.id + '@' + provider.version)
+      .sort()
+      .join('|');
+  }
+
+  resolveFilePreview(ext: string): FileMediaContribution | null {
+    const normalized = normalizedFileExtension(ext);
+    if (!normalized) return null;
+    return [...this.fileMedia.values()]
+      .filter(provider => provider.previewExtensions.includes(normalized))
+      .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)[0] ?? null;
   }
 
   registerAssetViewer(contribution: AssetViewerContribution): () => void {

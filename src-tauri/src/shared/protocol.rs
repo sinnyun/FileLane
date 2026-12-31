@@ -94,6 +94,11 @@ pub mod commands {
     pub const PUBLIC_ARCHIVE_INSPECT_FILE: &str = "public-archive:inspect-file";
     pub const PUBLIC_ARCHIVE_PICK_FILE: &str = "public-archive:pick-file";
 
+    pub const EXTENSION_HOST_LIST: &str = "extension-host:list";
+    pub const EXTENSION_HOST_INSTALL: &str = "extension-host:install";
+    pub const EXTENSION_HOST_SET_ENABLED: &str = "extension-host:set-enabled";
+    pub const EXTENSION_HOST_UNINSTALL: &str = "extension-host:uninstall";
+    pub const EXTENSION_HOST_RENDER_PREVIEW: &str = "extension-host:render-preview";
     pub const ASSET_VAULT_LIST: &str = "asset-vault:list";
     pub const ASSET_VAULT_CREATE_OR_OPEN: &str = "asset-vault:create-or-open";
     pub const ASSET_VAULT_SWITCH: &str = "asset-vault:switch";
@@ -928,6 +933,8 @@ pub struct AssetLayoutItem {
     pub status: AssetOnlineStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumb_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb_provider_ver: Option<String>,
     pub rev: String,
 }
 

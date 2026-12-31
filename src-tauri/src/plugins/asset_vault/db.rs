@@ -828,9 +828,9 @@ impl VaultDb {
         };
 
         let select_cols = if target_color.is_some() {
-            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, e.dominant_colors_json"
+            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, e.dominant_colors_json, e.thumb_provider_ver"
         } else {
-            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, NULL"
+            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, NULL, e.thumb_provider_ver"
         };
         let sql = format!("SELECT {select_cols} FROM entries e {where_sql} {order_sql}");
         let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
@@ -858,6 +858,7 @@ impl VaultDb {
                         storage_mode: parse_storage_mode(&mode_s),
                         status: parse_status(&st_s),
                         thumb_key,
+                        thumb_provider_ver: r.get(11)?,
                         rev: updated_at,
                     },
                     colors_json,

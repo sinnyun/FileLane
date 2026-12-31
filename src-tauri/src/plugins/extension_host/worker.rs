@@ -1,0 +1,250 @@
+//! One-shot native worker, a bounded private input copy and fixed PNG output.
+use super::package::{self, Installed, Kind, R, err};
+use crate::core::fs_walk::check_library_ancestors;
+use crate::core::services::{AssetThumbProvider, RawThumbOutput, ThumbCostTier};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+const WAIT: Duration = Duration::from_secs(15);
+const INPUT_LIMIT: u64 = 512 << 20;
+const MAX_REPLY: u64 = 64 << 10;
+const MAX_PNG: u64 = 32 << 20;
+
+#[cfg(windows)]
+pub fn allowed() -> R<()> {
+    if crate::core::admin_mode::checked_process_elevation().map_err(err)? {
+        return Err("管理员模式禁止运行扩展 worker，请普通权限重启 FileLane".into());
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+pub fn allowed() -> R<()> {
+    Err("此版本的本地 EXE 扩展只支持 Windows".into())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Request<'a> {
+    protocol_version: u32,
+    operation: &'a str,
+    path: &'a Path,
+    output_path: &'a Path,
+    max_width: u32,
+    max_height: u32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reply {
+    ok: bool,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+pub struct Runtime {
+    pub row: Installed,
+    pub root: PathBuf,
+    pub alive: AtomicBool,
+    concurrency: std::sync::Mutex<()>,
+}
+impl Runtime {
+    pub fn new(row: Installed, root: PathBuf) -> Self {
+        Self {
+            row,
+            root,
+            alive: AtomicBool::new(true),
+            concurrency: std::sync::Mutex::new(()),
+        }
+    }
+    pub fn stop(&self) {
+        self.alive.store(false, Ordering::Release)
+    }
+    pub fn wait(&self) {
+        let _done = self.concurrency.lock();
+    }
+    fn check(&self) -> R<()> {
+        if !self.alive.load(Ordering::Acquire) {
+            return Err("扩展已禁用".into());
+        }
+        allowed()
+    }
+    fn render(&self, kind: Kind, p: &Path, size: u32) -> R<image::DynamicImage> {
+        let _one = self.concurrency.lock().map_err(err)?;
+        self.check()?;
+        if !p.is_absolute() {
+            return Err("必须提供本地绝对文件路径".into());
+        }
+        check_library_ancestors(p).map_err(err)?;
+        let ext = p
+            .extension()
+            .and_then(|x| x.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !self.row.manifest.supports(kind, &ext) {
+            return Err("扩展未声明此格式".into());
+        }
+        let exe = package::verify(&self.root, &self.row)?;
+        let meta = fs::metadata(p).map_err(err)?;
+        if !meta.is_file() || meta.len() > INPUT_LIMIT {
+            return Err("输入必须为本地普通文件，且不大于512MiB".into());
+        }
+        let work = tempfile::Builder::new()
+            .prefix("worker-")
+            .tempdir_in(&self.root)
+            .map_err(err)?;
+        let input = work.path().join(format!("input.{ext}"));
+        let output = work.path().join("output.png");
+        if std::io::copy(
+            &mut fs::File::open(p).map_err(err)?.take(meta.len() + 1),
+            &mut fs::File::create_new(&input).map_err(err)?,
+        )
+        .map_err(err)?
+            != meta.len()
+        {
+            return Err("输入文件在复制时变化".into());
+        }
+        let size = size.clamp(1, 2048);
+        let request = Request {
+            protocol_version: 1,
+            operation: if kind == Kind::Preview {
+                "preview"
+            } else {
+                "thumbnail"
+            },
+            path: &input,
+            output_path: &output,
+            max_width: size,
+            max_height: size,
+        };
+        let stdin = work.path().join("request");
+        let stdout = work.path().join("response");
+        let mut req = fs::File::create_new(&stdin).map_err(err)?;
+        serde_json::to_writer(&mut req, &request).map_err(err)?;
+        req.write_all(b"\n").map_err(err)?;
+        drop(req);
+        self.check()?;
+        #[cfg(windows)]
+        let child = super::worker_windows::Child::launch(&exe, work.path(), &stdin, &stdout)?;
+        #[cfg(not(windows))]
+        return Err("此版本仅支持 Windows".into());
+        #[cfg(windows)]
+        {
+            let start = Instant::now();
+            let status = loop {
+                if !self.alive.load(Ordering::Acquire)
+                    || start.elapsed() > WAIT
+                    || fs::metadata(&stdout).is_ok_and(|m| m.len() > MAX_REPLY)
+                    || fs::metadata(&output).is_ok_and(|m| m.len() > MAX_PNG)
+                {
+                    child.kill();
+                    return Err("扩展超时、已禁用或输出超限".into());
+                }
+                match child.status() {
+                    Ok(Some(status)) => break status,
+                    Ok(None) => {}
+                    Err(e) => {
+                        child.kill();
+                        return Err(err(e));
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            };
+            self.check()?;
+            let mut buf = vec![];
+            fs::File::open(&stdout)
+                .map_err(err)?
+                .take(MAX_REPLY + 1)
+                .read_to_end(&mut buf)
+                .map_err(err)?;
+            if buf.len() as u64 > MAX_REPLY {
+                return Err("扩展响应超限".into());
+            }
+            let reply: Reply = serde_json::from_slice(&buf).map_err(err)?;
+            if !status || !reply.ok {
+                return Err(reply.error.unwrap_or_else(|| "扩展 worker 返回失败".into()));
+            }
+            check_library_ancestors(&output).map_err(err)?;
+            if !fs::metadata(&output).map_err(err)?.is_file() {
+                return Err("缺少固定输出 PNG".into());
+            }
+            let mut bytes = vec![];
+            fs::File::open(output)
+                .map_err(err)?
+                .take(MAX_PNG + 1)
+                .read_to_end(&mut bytes)
+                .map_err(err)?;
+            if bytes.len() as u64 > MAX_PNG {
+                return Err("PNG 输出超限".into());
+            }
+            // Limit allocation before decoding. PNG IHDR dimensions must fit the requested rectangle.
+            let w = u32::from_be_bytes(
+                bytes
+                    .get(16..20)
+                    .ok_or("PNG 缺少宽度")?
+                    .try_into()
+                    .map_err(err)?,
+            );
+            let h = u32::from_be_bytes(
+                bytes
+                    .get(20..24)
+                    .ok_or("PNG 缺少高度")?
+                    .try_into()
+                    .map_err(err)?,
+            );
+            if !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+                || bytes.get(12..16) != Some(b"IHDR")
+                || w == 0
+                || h == 0
+                || w > size
+                || h > size
+            {
+                return Err("扩展 PNG 尺寸或头部不符合请求".into());
+            }
+            image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).map_err(err)
+        }
+    }
+}
+pub struct Provider {
+    pub runtime: Arc<Runtime>,
+    pub kind: Kind,
+    pub version: String,
+    pub id: String,
+}
+impl AssetThumbProvider for Provider {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn version(&self) -> &str {
+        &self.version
+    }
+    fn priority(&self) -> i32 {
+        100
+    }
+    fn cost_tier(&self) -> ThumbCostTier {
+        ThumbCostTier::Heavy
+    }
+    fn supports_ext(&self, ext: &str) -> bool {
+        self.runtime.alive.load(Ordering::Acquire)
+            && self.runtime.row.manifest.supports(self.kind, ext)
+    }
+    fn generate(&self, p: &Path, max_dim: u32) -> R<RawThumbOutput> {
+        let img = self.runtime.render(self.kind, p, max_dim)?;
+        Ok(RawThumbOutput {
+            width: img.width(),
+            height: img.height(),
+            rgba: img.into_rgba8().into_raw(),
+            source_width: None,
+            source_height: None,
+        })
+    }
+    fn is_external(&self) -> bool {
+        true
+    }
+}

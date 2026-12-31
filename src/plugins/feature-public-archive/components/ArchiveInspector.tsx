@@ -8,6 +8,7 @@ import {
 } from '@core/file-browser';
 import { useFileOperations } from '@core/file-tools/useFileOperations';
 import { buildAssetThumbUrl } from '@shared/assetThumbUrl';
+import { fileExtensionOf } from '@core/services/assetMedia.service';
 import {
   PencilIcon,
   FolderOpenIcon,
@@ -20,6 +21,7 @@ import {
 import type { PublicArchiveEntry, VirtualFolder } from '@shared/domain';
 import type { AssetBatchMutation } from '@shared/protocol';
 import { ArchiveProjectActions } from './ArchiveProjectActions';
+import { AssetThumbImage } from './AssetThumbImage';
 import { assetType, LIBRARY } from '../logic/archiveBrowser';
 
 export function ArchiveInspector({
@@ -99,31 +101,25 @@ export function ArchiveInspector({
       </>
     );
   const thumbState = entry?.fileMeta?.thumbState ?? 'none';
+  const providerKey = entry && (!entry.diskIdentity?.status || entry.diskIdentity.status === 'online' || thumbState === 'ready') && entry.sourcePath
+    ? ctx.assetMedia.thumbnailProviderKey(entry.fileMeta?.ext || fileExtensionOf(entry.sourcePath)) : '';
+  const nativeThumb = !entry?.fileMeta?.thumbProviderVer?.startsWith('extension:') &&
+    (thumbState === 'ready' || thumbState === 'pending');
+  const defaultPreview = item?.path ? (
+    <FileBrowserThumb item={item} ctx={ctx} bridge={ctx.bridge} className="fl-bw-preview-thumb" />
+  ) : null;
+  const fallback = entry && vaultId && (nativeThumb || providerKey) ? (
+    <AssetThumbImage
+      src={buildAssetThumbUrl(vaultId, entry.id, 512, entry.updatedAt + (providerKey ? '|' + providerKey : ''))}
+      alt={entry.title} className="fl-bw-preview-thumb" fallback={defaultPreview}
+    />
+  ) : defaultPreview;
   return (
     <>
-      {entry && pluginViewer ? (
+      {(pluginViewer || fallback) && (
         <div className="fl-bw-preview-media">
-          {pluginViewer.component({ entry, vaultId: vaultId ?? null, slot: 'inspector' })}
+          {entry && pluginViewer ? pluginViewer.component({ entry, vaultId: vaultId ?? null, slot: 'inspector', fallback }) : fallback}
         </div>
-      ) : entry && vaultId && (thumbState === 'ready' || thumbState === 'pending') ? (
-        <div className="fl-bw-preview-media">
-          <img
-            src={buildAssetThumbUrl(vaultId, entry.id, 512, entry.updatedAt)}
-            alt={entry.title}
-            className="fl-bw-preview-thumb"
-          />
-        </div>
-      ) : (
-        item?.path && (
-          <div className="fl-bw-preview-media">
-            <FileBrowserThumb
-              item={item}
-              ctx={ctx}
-              bridge={ctx.bridge}
-              className="fl-bw-preview-thumb"
-            />
-          </div>
-        )
       )}
       <strong className="fl-bw-preview-name">{item?.name ?? `已选择 ${selected.length} 项`}</strong>
       {entry && onBatchMutate && (

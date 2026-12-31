@@ -18,10 +18,10 @@ use super::session::VaultManager;
 
 struct DummyVideoThumbProvider;
 impl AssetThumbProvider for DummyVideoThumbProvider {
-    fn id(&self) -> &'static str {
+    fn id(&self) -> &str {
         "dummy-video-plugin"
     }
-    fn version(&self) -> &'static str {
+    fn version(&self) -> &str {
         "1"
     }
     fn priority(&self) -> i32 {

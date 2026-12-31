@@ -2,6 +2,8 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { PublicArchiveEntry } from '@shared/domain';
 import { buildAssetThumbUrl } from '@shared/assetThumbUrl';
+import { fileExtensionOf } from '@core/services/assetMedia.service';
+import { AssetThumbImage } from './AssetThumbImage';
 import { formatFileSize } from '@core/file-browser';
 import {
   ArrowLeftIcon,
@@ -54,8 +56,28 @@ export function AssetLightbox({
   }, []);
 
   const thumbState = entry.fileMeta?.thumbState ?? 'none';
-  const showImage =
-    Boolean(vaultId) && (thumbState === 'ready' || thumbState === 'pending');
+  const providerKey = (!entry.diskIdentity?.status || entry.diskIdentity.status === 'online' || thumbState === 'ready') && entry.sourcePath
+    ? ctx.assetMedia.thumbnailProviderKey(entry.fileMeta?.ext || fileExtensionOf(entry.sourcePath)) : '';
+  const nativeThumb = !entry.fileMeta?.thumbProviderVer?.startsWith('extension:') &&
+    (thumbState === 'ready' || thumbState === 'pending');
+  const showImage = Boolean(vaultId) && (nativeThumb || Boolean(providerKey));
+  const iconFallback = (
+    <div className="fl-vault-lightbox-fallback">
+      <FileIcon size={56} />
+      <span>{entry.fileMeta?.ext?.toUpperCase() || 'FILE'}</span>
+      <p>暂无内置缩略图，可点击右上角用系统预览或默认程序打开。</p>
+    </div>
+  );
+  const fallback = entry.paletteColors?.length ? (
+    <div className="fl-vault-lightbox-palette">
+      {entry.paletteColors.map((hex, i) => (
+        <div key={i} className="fl-vault-lightbox-swatch" style={{ backgroundColor: hex }}><span>{hex}</span></div>
+      ))}
+    </div>
+  ) : showImage ? (
+    <AssetThumbImage src={buildAssetThumbUrl(vaultId!, entry.id, 1024, entry.updatedAt + (providerKey ? '|' + providerKey : ''))}
+      alt={entry.title} fallback={iconFallback} />
+  ) : iconFallback;
 
   return (
     <div
@@ -126,33 +148,7 @@ export function AssetLightbox({
           </button>
 
           <div className="fl-vault-lightbox-stage">
-            {pluginViewer ? (
-              pluginViewer.component({
-                entry,
-                vaultId,
-                slot: 'lightbox',
-                onClose,
-              })
-            ) : entry.paletteColors?.length ? (
-              <div className="fl-vault-lightbox-palette">
-                {entry.paletteColors.map((hex, i) => (
-                  <div key={i} className="fl-vault-lightbox-swatch" style={{ backgroundColor: hex }}>
-                    <span>{hex}</span>
-                  </div>
-                ))}
-              </div>
-            ) : showImage ? (
-              <img
-                src={buildAssetThumbUrl(vaultId!, entry.id, 1024, entry.updatedAt)}
-                alt={entry.title}
-              />
-            ) : (
-              <div className="fl-vault-lightbox-fallback">
-                <FileIcon size={56} />
-                <span>{entry.fileMeta?.ext?.toUpperCase() || 'FILE'}</span>
-                <p>暂无内置缩略图，可点击右上角用系统预览或默认程序打开。</p>
-              </div>
-            )}
+            {pluginViewer ? pluginViewer.component({ entry, vaultId, slot: 'lightbox', onClose, fallback }) : fallback}
           </div>
 
           <button

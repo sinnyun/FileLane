@@ -38,6 +38,7 @@ impl Plugin for ThumbGeneratorPlugin {
             .require(BridgeRegistry::NAME)
             .require(EventBus::NAME)
             .require(HostPaths::NAME)
+            .require(crate::core::services::AssetMediaRegistry::NAME)
     }
 
     fn prepare(&self, _config: Self::Config) -> Result<Self::Input, Self::PrepareError> {

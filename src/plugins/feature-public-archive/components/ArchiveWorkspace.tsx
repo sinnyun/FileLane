@@ -122,6 +122,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         storageMode: e.storageMode ?? 'managed',
         status: e.diskIdentity?.status ?? 'online',
         thumbKey: e.fileMeta?.thumbKey ?? null,
+        thumbProviderVer: e.fileMeta?.thumbProviderVer ?? null,
         rev: e.updatedAt,
       }));
   }, [desktop, vault.layout, vault.query, store.entries]);

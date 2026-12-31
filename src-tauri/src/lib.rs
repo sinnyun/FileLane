@@ -11,7 +11,8 @@ pub mod shared;
     feature = "plugin-tracedraw-bridge",
     feature = "plugin-review-pdf",
     feature = "plugin-order-pack",
-    feature = "plugin-asset-vault"
+    feature = "plugin-asset-vault",
+    feature = "plugin-extension-host"
 ))]
 pub mod plugins;
 
@@ -133,6 +134,14 @@ pub fn register_builtin_plugins(kernel: &BackendKernel) {
         Arc::new(|ctx| {
             let ctx = ctx.clone();
             Box::pin(async move { crate::plugins::asset_vault::spawn(&ctx).await })
+        }),
+    );
+    #[cfg(feature = "plugin-extension-host")]
+    kernel.register_plugin_factory(
+        "extension_host",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::extension_host::spawn(&ctx).await })
         }),
     );
 }
