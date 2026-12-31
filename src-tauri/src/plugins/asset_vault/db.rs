@@ -1,0 +1,1986 @@
+//! SQLite isomorphic persistence engine for the Unified Asset Vault.
+//!
+//! Stores unified `PublicArchive*` types across indexed retrieval columns and
+//! lossless JSON extension columns, with WAL mode and FTS5 full-text search.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Instant;
+
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use serde::{Deserialize, Serialize};
+
+use crate::core::public_archive::PUBLIC_ARCHIVE_FILENAME;
+use crate::shared::domain::{
+    AssetDiskIdentity, AssetDominantColor, AssetOnlineStatus, AssetSourceKind, AssetSourceRoot,
+    AssetStorageMode, AssetThumbState, PublicArchiveEntry, PublicArchiveFileMeta,
+    PublicArchiveKind, PublicArchiveStoreFile, SmartFolder, TemplateSlotDescriptor, VirtualFolder,
+};
+use crate::shared::protocol::{
+    AssetBatchMutation, AssetFacetCount, AssetLayoutItem, AssetSourceFacet, AssetVaultFacets,
+    AssetVaultQuery, AssetVirtualFolderFacet, ManageFoldersRequest, ManageSmartFoldersRequest,
+};
+
+use super::color::{nearby_buckets, oklab_delta_e_sq, parse_hex_color, srgb_to_oklab};
+
+pub const VAULT_DB_FILENAME: &str = "vault.db";
+pub const VAULT_MANIFEST_FILENAME: &str = "vault.json";
+pub const DEFAULT_MANAGED_SOURCE_ID: &str = "managed-default";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultManifest {
+    pub version: u32,
+    pub vault_id: String,
+    pub vault_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewEntryRecord {
+    pub entry: PublicArchiveEntry,
+    pub path_tokens: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct QueryLayoutResult {
+    pub total_count: u64,
+    pub items: Vec<AssetLayoutItem>,
+    pub elapsed_ms: u64,
+}
+
+pub struct VaultDb {
+    conn: Mutex<Connection>,
+    pub vault_dir: PathBuf,
+    pub vault_id: String,
+    pub vault_name: String,
+}
+
+fn storage_mode_str(m: AssetStorageMode) -> &'static str {
+    match m {
+        AssetStorageMode::Managed => "managed",
+        AssetStorageMode::Indexed => "indexed",
+    }
+}
+
+fn parse_storage_mode(s: &str) -> AssetStorageMode {
+    match s {
+        "indexed" => AssetStorageMode::Indexed,
+        _ => AssetStorageMode::Managed,
+    }
+}
+
+fn source_kind_str(k: AssetSourceKind) -> &'static str {
+    match k {
+        AssetSourceKind::Managed => "managed",
+        AssetSourceKind::WatchFolder => "watch_folder",
+        AssetSourceKind::Pinned => "pinned",
+    }
+}
+
+fn parse_source_kind(s: &str) -> AssetSourceKind {
+    match s {
+        "watch_folder" => AssetSourceKind::WatchFolder,
+        "pinned" => AssetSourceKind::Pinned,
+        _ => AssetSourceKind::Managed,
+    }
+}
+
+fn status_str(s: AssetOnlineStatus) -> &'static str {
+    match s {
+        AssetOnlineStatus::Online => "online",
+        AssetOnlineStatus::Offline => "offline",
+        AssetOnlineStatus::Missing => "missing",
+    }
+}
+
+fn parse_status(s: &str) -> AssetOnlineStatus {
+    match s {
+        "offline" => AssetOnlineStatus::Offline,
+        "missing" => AssetOnlineStatus::Missing,
+        _ => AssetOnlineStatus::Online,
+    }
+}
+
+fn thumb_state_str(s: AssetThumbState) -> &'static str {
+    match s {
+        AssetThumbState::None => "none",
+        AssetThumbState::Pending => "pending",
+        AssetThumbState::Ready => "ready",
+        AssetThumbState::Failed => "failed",
+    }
+}
+
+fn parse_thumb_state(s: &str) -> AssetThumbState {
+    match s {
+        "pending" => AssetThumbState::Pending,
+        "ready" => AssetThumbState::Ready,
+        "failed" => AssetThumbState::Failed,
+        _ => AssetThumbState::None,
+    }
+}
+
+fn kind_str(k: PublicArchiveKind) -> &'static str {
+    match k {
+        PublicArchiveKind::Asset => "asset",
+        PublicArchiveKind::Template => "template",
+        PublicArchiveKind::Palette => "palette",
+    }
+}
+
+fn parse_kind(s: &str) -> PublicArchiveKind {
+    match s {
+        "template" => PublicArchiveKind::Template,
+        "palette" => PublicArchiveKind::Palette,
+        _ => PublicArchiveKind::Asset,
+    }
+}
+
+pub fn now_rfc3339() -> String {
+    chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+pub fn tokenize_path(path: Option<&str>, title: &str) -> String {
+    let mut out = String::new();
+    out.push_str(title);
+    if let Some(p) = path {
+        out.push(' ');
+        for ch in p.chars() {
+            if matches!(ch, '/' | '\\' | '_' | '-' | '.' | ':') {
+                out.push(' ');
+            } else {
+                out.push(ch);
+            }
+        }
+    }
+    out
+}
+
+fn escape_fts_query(raw: &str) -> Option<String> {
+    let tokens: Vec<String> = raw
+        .split_whitespace()
+        .map(|t| t.trim_matches('"').replace('"', ""))
+        .filter(|t| !t.is_empty())
+        .map(|t| format!("\"{t}\"*"))
+        .collect();
+    if tokens.is_empty() {
+        None
+    } else {
+        Some(tokens.join(" "))
+    }
+}
+
+pub fn init_schema(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        r#"
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA foreign_keys = ON;
+        PRAGMA temp_store = MEMORY;
+        PRAGMA cache_size = -16384;
+
+        CREATE TABLE IF NOT EXISTS vault_meta (
+            key TEXT PRIMARY KEY,
+            value_json TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS sources (
+            id TEXT PRIMARY KEY,
+            mode TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            root_path TEXT,
+            volume_serial TEXT,
+            watch_enabled INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS virtual_folders (
+            id TEXT PRIMARY KEY,
+            parent_id TEXT,
+            name TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS smart_folders (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            filter_json TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS entries (
+            id TEXT PRIMARY KEY,
+            source_id TEXT NOT NULL,
+            storage_mode TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT '',
+            collection TEXT,
+            collection_path TEXT,
+            source_path TEXT,
+            ext TEXT NOT NULL DEFAULT '',
+            is_directory INTEGER NOT NULL DEFAULT 0,
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            mtime_ms INTEGER NOT NULL DEFAULT 0,
+            width_px INTEGER,
+            height_px INTEGER,
+            aspect_ratio REAL,
+            duration_ms INTEGER,
+            thumb_state TEXT NOT NULL DEFAULT 'none',
+            thumb_key TEXT,
+            thumb_provider_ver TEXT,
+            rating INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'online',
+            volume_serial TEXT,
+            file_id TEXT,
+            fast_hash TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            note TEXT,
+            source_url TEXT,
+            origin_project TEXT,
+            file_meta_extra_json TEXT,
+            template_slots_json TEXT,
+            template_scanned_at TEXT,
+            palette_colors_json TEXT,
+            dominant_colors_json TEXT,
+            extensions_json TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS entry_tags (
+            entry_id TEXT NOT NULL,
+            tag TEXT NOT NULL,
+            PRIMARY KEY (entry_id, tag),
+            FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS entry_folders (
+            entry_id TEXT NOT NULL,
+            folder_id TEXT NOT NULL,
+            PRIMARY KEY (entry_id, folder_id),
+            FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS entry_colors (
+            entry_id TEXT NOT NULL,
+            bucket INTEGER NOT NULL,
+            l REAL NOT NULL,
+            a REAL NOT NULL,
+            b REAL NOT NULL,
+            weight REAL NOT NULL,
+            FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE
+        );
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(
+            entry_id UNINDEXED,
+            title,
+            path_tokens,
+            tags_text,
+            note,
+            ext_text
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_entries_source_status ON entries(source_id, status);
+        CREATE INDEX IF NOT EXISTS idx_entries_mode_ext ON entries(storage_mode, ext);
+        CREATE INDEX IF NOT EXISTS idx_entries_vol_file ON entries(volume_serial, file_id);
+        CREATE INDEX IF NOT EXISTS idx_entries_size_hash ON entries(size_bytes, fast_hash);
+        CREATE INDEX IF NOT EXISTS idx_entries_thumb_ext ON entries(thumb_state, ext);
+        CREATE INDEX IF NOT EXISTS idx_entries_category ON entries(category);
+        CREATE INDEX IF NOT EXISTS idx_entries_collection ON entries(collection);
+        CREATE INDEX IF NOT EXISTS idx_entries_rating ON entries(rating);
+        CREATE INDEX IF NOT EXISTS idx_entries_updated ON entries(updated_at);
+        CREATE INDEX IF NOT EXISTS idx_entry_tags_tag ON entry_tags(tag);
+        CREATE INDEX IF NOT EXISTS idx_entry_folders_folder ON entry_folders(folder_id);
+        CREATE INDEX IF NOT EXISTS idx_entry_colors_bucket ON entry_colors(bucket);
+        CREATE INDEX IF NOT EXISTS idx_entry_colors_entry ON entry_colors(entry_id);
+        "#,
+    )
+    .map_err(|e| format!("初始化资产库数据库 schema 失败：{e}"))?;
+    Ok(())
+}
+
+impl VaultDb {
+    /// Open or create a vault in `vault_dir`. If `vault.db` does not exist yet
+    /// and a legacy `public-archive.json` (v1/v2) is present, it is imported
+    /// automatically while leaving the legacy JSON untouched as a read-only backup.
+    /// Returns `(VaultDb, migrated_legacy)`.
+    pub fn open_or_create(vault_dir: &Path, preferred_name: Option<&str>) -> Result<(Self, bool), String> {
+        std::fs::create_dir_all(vault_dir)
+            .map_err(|e| format!("无法创建资产库目录 {}：{e}", vault_dir.display()))?;
+
+        let manifest_path = vault_dir.join(VAULT_MANIFEST_FILENAME);
+        let db_path = vault_dir.join(VAULT_DB_FILENAME);
+        let is_new_db = !db_path.exists();
+
+        let manifest = if manifest_path.exists() {
+            let raw = std::fs::read_to_string(&manifest_path)
+                .map_err(|e| format!("无法读取 vault.json：{e}"))?;
+            serde_json::from_str::<VaultManifest>(&raw)
+                .map_err(|e| format!("vault.json 格式错误：{e}"))?
+        } else {
+            let default_name = preferred_name
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| {
+                    vault_dir
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .filter(|s| !s.is_empty())
+                })
+                .unwrap_or_else(|| "默认资产库".to_string());
+            let m = VaultManifest {
+                version: 3,
+                vault_id: format!("vault-{}", uuid::Uuid::new_v4().simple()),
+                vault_name: default_name,
+            };
+            let bytes = serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?;
+            std::fs::write(&manifest_path, bytes)
+                .map_err(|e| format!("无法写入 vault.json：{e}"))?;
+            m
+        };
+
+        let conn = Connection::open(&db_path)
+            .map_err(|e| format!("无法打开资产库数据库 {}：{e}", db_path.display()))?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(|e| e.to_string())?;
+        init_schema(&conn)?;
+
+        let db = Self {
+            conn: Mutex::new(conn),
+            vault_dir: vault_dir.to_path_buf(),
+            vault_id: manifest.vault_id.clone(),
+            vault_name: manifest.vault_name.clone(),
+        };
+
+        db.set_meta("vaultId", &serde_json::json!(manifest.vault_id))?;
+        db.set_meta("vaultName", &serde_json::json!(manifest.vault_name))?;
+        db.ensure_default_managed_source()?;
+
+        let mut migrated = false;
+        let legacy_path = vault_dir.join(PUBLIC_ARCHIVE_FILENAME);
+        if is_new_db && legacy_path.exists() {
+            db.import_legacy_json(&legacy_path)?;
+            migrated = true;
+        }
+
+        Ok((db, migrated))
+    }
+
+    fn ensure_default_managed_source(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO sources (id, mode, kind, name, root_path, volume_serial, watch_enabled)
+             VALUES (?1, 'managed', 'managed', '托管拷贝区', NULL, NULL, 0)",
+            params![DEFAULT_MANAGED_SOURCE_ID],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn set_meta(&self, key: &str, value: &serde_json::Value) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let json = serde_json::to_string(value).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO vault_meta (key, value_json) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+            params![key, json],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn get_meta<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>, String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM vault_meta WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        raw.map(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+            .transpose()
+    }
+
+    /// Import legacy `public-archive.json` (v1/v2) losslessly into SQLite.
+    /// Relative v2 paths (`files/...`) are resolved against `vault_dir`.
+    pub fn import_legacy_json(&self, json_path: &Path) -> Result<usize, String> {
+        let bytes = std::fs::read(json_path)
+            .map_err(|e| format!("无法读取旧版档案 {}：{e}", json_path.display()))?;
+        let legacy: PublicArchiveStoreFile = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("旧版档案格式错误 {}：{e}", json_path.display()))?;
+
+        if !legacy.groups.is_empty() {
+            self.set_meta("groups", &serde_json::json!(legacy.groups))?;
+        }
+        if !legacy.tags.is_empty() {
+            self.set_meta("tags", &serde_json::json!(legacy.tags))?;
+        }
+        if !legacy.updated_at.is_empty() {
+            self.set_meta("updatedAt", &serde_json::json!(legacy.updated_at))?;
+        }
+        if let Some(ext) = &legacy.extensions {
+            self.set_meta("extensions", &serde_json::Value::Object(ext.clone()))?;
+        }
+
+        let mut records = Vec::with_capacity(legacy.entries.len());
+        for mut entry in legacy.entries {
+            if legacy.version == 2
+                && let Some(raw) = &mut entry.source_path
+            {
+                let rel = Path::new(raw);
+                if rel.starts_with("files")
+                    && rel.components().all(|c| matches!(c, Component::Normal(_)))
+                {
+                    *raw = self.vault_dir.join(rel).to_string_lossy().into_owned();
+                }
+            }
+            entry.storage_mode = Some(entry.storage_mode.unwrap_or(AssetStorageMode::Managed));
+            entry.source_id = Some(
+                entry
+                    .source_id
+                    .unwrap_or_else(|| DEFAULT_MANAGED_SOURCE_ID.to_string()),
+            );
+            let tokens = tokenize_path(entry.source_path.as_deref(), &entry.title);
+            records.push(NewEntryRecord {
+                entry,
+                path_tokens: tokens,
+            });
+        }
+        let count = records.len();
+        self.batch_upsert_entries(&records)?;
+        Ok(count)
+    }
+
+    pub fn entry_count(&self) -> u64 {
+        self.conn
+            .lock()
+            .ok()
+            .and_then(|c| c.query_row("SELECT COUNT(*) FROM entries", [], |r| r.get::<_, i64>(0)).ok())
+            .unwrap_or(0) as u64
+    }
+
+    pub fn list_sources(&self) -> Result<Vec<AssetSourceRoot>, String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT id, mode, kind, name, root_path, volume_serial, watch_enabled FROM sources ORDER BY CASE WHEN mode='managed' THEN 0 ELSE 1 END, name")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                let mode_s: String = r.get(1)?;
+                let kind_s: String = r.get(2)?;
+                let watch: i64 = r.get(6)?;
+                Ok(AssetSourceRoot {
+                    id: r.get(0)?,
+                    mode: parse_storage_mode(&mode_s),
+                    kind: parse_source_kind(&kind_s),
+                    name: r.get(3)?,
+                    root_path: r.get(4)?,
+                    volume_serial: r.get(5)?,
+                    watch_enabled: Some(watch != 0),
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn upsert_source(&self, source: &AssetSourceRoot) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO sources (id, mode, kind, name, root_path, volume_serial, watch_enabled)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(id) DO UPDATE SET
+               mode = excluded.mode,
+               kind = excluded.kind,
+               name = excluded.name,
+               root_path = excluded.root_path,
+               volume_serial = excluded.volume_serial,
+               watch_enabled = excluded.watch_enabled",
+            params![
+                source.id,
+                storage_mode_str(source.mode),
+                source_kind_str(source.kind),
+                source.name,
+                source.root_path,
+                source.volume_serial,
+                if source.watch_enabled.unwrap_or(false) { 1 } else { 0 },
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn remove_source(&self, source_id: &str, remove_entries: bool) -> Result<(bool, u64), String> {
+        if source_id == DEFAULT_MANAGED_SOURCE_ID {
+            return Err("无法移除默认托管拷贝区".into());
+        }
+        let mut conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut removed_entries = 0u64;
+        if remove_entries {
+            // Delete FTS rows for removed entries first
+            tx.execute(
+                "DELETE FROM entries_fts WHERE entry_id IN (SELECT id FROM entries WHERE source_id = ?1)",
+                params![source_id],
+            )
+            .map_err(|e| e.to_string())?;
+            removed_entries = tx
+                .execute("DELETE FROM entries WHERE source_id = ?1", params![source_id])
+                .map_err(|e| e.to_string())? as u64;
+        }
+        let removed = tx
+            .execute("DELETE FROM sources WHERE id = ?1", params![source_id])
+            .map_err(|e| e.to_string())?
+            > 0;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok((removed, removed_entries))
+    }
+
+    pub fn batch_upsert_entries(&self, records: &[NewEntryRecord]) -> Result<usize, String> {
+        if records.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        for chunk in records.chunks(1000) {
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            for rec in chunk {
+                upsert_entry_in_tx(&tx, &rec.entry, &rec.path_tokens)?;
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+        }
+        Ok(records.len())
+    }
+
+    pub fn get_entry(&self, entry_id: &str) -> Result<Option<PublicArchiveEntry>, String> {
+        let mut entries = self.fetch_window(&[entry_id.to_string()])?;
+        Ok(entries.pop())
+    }
+
+    pub fn fetch_window(&self, ids: &[String]) -> Result<Vec<PublicArchiveEntry>, String> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let placeholders = std::iter::repeat_n("?", ids.len())
+            .collect::<Vec<_>>()
+            .join(",");
+
+        let sql = format!(
+            "SELECT id, source_id, storage_mode, kind, title, category, collection, collection_path,
+                    source_path, ext, is_directory, size_bytes, mtime_ms, width_px, height_px,
+                    aspect_ratio, duration_ms, thumb_state, thumb_key, thumb_provider_ver, rating,
+                    status, volume_serial, file_id, fast_hash, created_at, updated_at, note,
+                    source_url, origin_project, file_meta_extra_json, template_slots_json,
+                    template_scanned_at, palette_colors_json, dominant_colors_json, extensions_json
+             FROM entries WHERE id IN ({placeholders})"
+        );
+        let mut map: HashMap<String, PublicArchiveEntry> = HashMap::with_capacity(ids.len());
+        {
+            let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params_from_iter(ids.iter()), row_to_entry)
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let entry = row.map_err(|e| e.to_string())?;
+                map.insert(entry.id.clone(), entry);
+            }
+        }
+
+        // Batch-load tags
+        let tag_sql = format!("SELECT entry_id, tag FROM entry_tags WHERE entry_id IN ({placeholders})");
+        {
+            let mut stmt = conn.prepare(&tag_sql).map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params_from_iter(ids.iter()), |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (eid, tag) = row.map_err(|e| e.to_string())?;
+                if let Some(e) = map.get_mut(&eid) {
+                    e.tags.push(tag);
+                }
+            }
+        }
+
+        // Batch-load virtual folders
+        let fld_sql =
+            format!("SELECT entry_id, folder_id FROM entry_folders WHERE entry_id IN ({placeholders})");
+        {
+            let mut stmt = conn.prepare(&fld_sql).map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params_from_iter(ids.iter()), |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (eid, fid) = row.map_err(|e| e.to_string())?;
+                if let Some(e) = map.get_mut(&eid) {
+                    e.folder_ids.get_or_insert_with(Vec::new).push(fid);
+                }
+            }
+        }
+
+        Ok(ids.iter().filter_map(|id| map.remove(id)).collect())
+    }
+
+    pub fn query_layout(&self, raw_query: &AssetVaultQuery) -> Result<QueryLayoutResult, String> {
+        let start = Instant::now();
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+
+        // Expand smart folder filter if requested
+        let mut q = raw_query.clone();
+        if let Some(sf_id) = q.smart_folder_id.as_deref().filter(|s| !s.is_empty()) {
+            let filter_json: Option<String> = conn
+                .query_row(
+                    "SELECT filter_json FROM smart_folders WHERE id = ?1",
+                    params![sf_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some(fj) = filter_json
+                && let Ok(sf_q) = serde_json::from_str::<AssetVaultQuery>(&fj)
+            {
+                merge_smart_query(&mut q, &sf_q);
+            }
+        }
+
+        let mut clauses: Vec<String> = Vec::new();
+        let mut binds: Vec<rusqlite::types::Value> = Vec::new();
+
+        if let Some(src) = q.source_id.as_deref().filter(|s| !s.is_empty()) {
+            clauses.push("e.source_id = ?".into());
+            binds.push(src.to_string().into());
+        }
+        if let Some(mode) = q.storage_mode {
+            clauses.push("e.storage_mode = ?".into());
+            binds.push(storage_mode_str(mode).to_string().into());
+        }
+        if let Some(st) = q.status {
+            clauses.push("e.status = ?".into());
+            binds.push(status_str(st).to_string().into());
+        }
+        if let Some(kind) = q.kind {
+            clauses.push("e.kind = ?".into());
+            binds.push(kind_str(kind).to_string().into());
+        }
+        if let Some(ext) = q.ext.as_deref().filter(|s| !s.is_empty()) {
+            clauses.push("e.ext = ?".into());
+            binds.push(ext.trim_start_matches('.').to_ascii_lowercase().into());
+        }
+        if let Some(col) = q.collection.as_deref().filter(|s| !s.is_empty()) {
+            clauses.push("e.collection = ?".into());
+            binds.push(col.to_string().into());
+        }
+        if let Some(cat) = q.category.as_deref() {
+            clauses.push("e.category = ?".into());
+            binds.push(cat.to_string().into());
+        }
+        if let Some(min_r) = q.min_rating.filter(|r| *r > 0) {
+            clauses.push("e.rating >= ?".into());
+            binds.push((min_r as i64).into());
+        }
+        if let Some(folder_id) = q.folder_id.as_deref().filter(|s| !s.is_empty()) {
+            let descendants = collect_folder_descendants(&conn, folder_id)?;
+            let ph = std::iter::repeat_n("?", descendants.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            clauses.push(format!(
+                "EXISTS (SELECT 1 FROM entry_folders ef WHERE ef.entry_id = e.id AND ef.folder_id IN ({ph}))"
+            ));
+            for d in descendants {
+                binds.push(d.into());
+            }
+        }
+        if !q.tags.is_empty() {
+            let is_or = q.tag_mode.as_deref() == Some("or");
+            if is_or {
+                let ph = std::iter::repeat_n("?", q.tags.len())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                clauses.push(format!(
+                    "EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag IN ({ph}))"
+                ));
+                for t in &q.tags {
+                    binds.push(t.clone().into());
+                }
+            } else {
+                for t in &q.tags {
+                    clauses.push(
+                        "EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag = ?)"
+                            .into(),
+                    );
+                    binds.push(t.clone().into());
+                }
+            }
+        }
+        for ex_tag in &q.exclude_tags {
+            clauses.push(
+                "NOT EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag = ?)"
+                    .into(),
+            );
+            binds.push(ex_tag.clone().into());
+        }
+        if let Some(aspect) = q.aspect_filter.as_deref() {
+            match aspect {
+                "landscape" => clauses.push("e.aspect_ratio IS NOT NULL AND e.aspect_ratio > 1.15".into()),
+                "portrait" => clauses.push("e.aspect_ratio IS NOT NULL AND e.aspect_ratio < 0.85".into()),
+                "square" => clauses.push("e.aspect_ratio IS NOT NULL AND e.aspect_ratio >= 0.85 AND e.aspect_ratio <= 1.15".into()),
+                _ => {}
+            }
+        }
+        if let Some(fts_q) = q.query.as_deref().and_then(escape_fts_query) {
+            clauses.push(
+                "e.id IN (SELECT entry_id FROM entries_fts WHERE entries_fts MATCH ?)".into(),
+            );
+            binds.push(fts_q.into());
+        }
+
+        let target_color = q
+            .color_hex
+            .as_deref()
+            .and_then(parse_hex_color)
+            .map(|(r, g, b)| srgb_to_oklab(r, g, b));
+        let tolerance = q.color_tolerance.unwrap_or(0.22).clamp(0.05, 0.8);
+        let tolerance_sq = tolerance * tolerance;
+
+        if let Some(lab) = target_color {
+            let radius = if tolerance <= 0.14 { 1 } else if tolerance <= 0.30 { 2 } else { 3 };
+            let buckets = nearby_buckets(lab[0], lab[1], lab[2], radius);
+            if !buckets.is_empty() {
+                let ph = std::iter::repeat_n("?", buckets.len())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                clauses.push(format!(
+                    "EXISTS (SELECT 1 FROM entry_colors ec WHERE ec.entry_id = e.id AND ec.bucket IN ({ph}))"
+                ));
+                for bk in buckets {
+                    binds.push((bk as i64).into());
+                }
+            }
+        }
+
+        let where_sql = if clauses.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", clauses.join(" AND "))
+        };
+
+        let dir = if q.sort_dir.as_deref() == Some("asc") {
+            "ASC"
+        } else {
+            "DESC"
+        };
+        let order_sql = match q.sort_by.as_deref() {
+            Some("title") => format!("ORDER BY e.title COLLATE NOCASE {dir}"),
+            Some("sizeBytes") => format!("ORDER BY e.size_bytes {dir}"),
+            Some("rating") => format!("ORDER BY e.rating {dir}, e.updated_at DESC"),
+            Some("createdAt") => format!("ORDER BY e.created_at {dir}"),
+            _ => format!("ORDER BY e.updated_at {dir}, e.id ASC"),
+        };
+
+        let select_cols = if target_color.is_some() {
+            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, e.dominant_colors_json"
+        } else {
+            "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, NULL"
+        };
+        let sql = format!("SELECT {select_cols} FROM entries e {where_sql} {order_sql}");
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let mut scored: Vec<(f32, AssetLayoutItem)> = Vec::new();
+        let rows = stmt
+            .query_map(params_from_iter(binds), |r| {
+                let ar: Option<f64> = r.get(1)?;
+                let ts: String = r.get(2)?;
+                let is_dir: i64 = r.get(3)?;
+                let ext: String = r.get(4)?;
+                let kind_s: String = r.get(5)?;
+                let mode_s: String = r.get(6)?;
+                let st_s: String = r.get(7)?;
+                let thumb_key: Option<String> = r.get(8)?;
+                let updated_at: String = r.get(9)?;
+                let colors_json: Option<String> = r.get(10)?;
+                Ok((
+                    AssetLayoutItem {
+                        id: r.get(0)?,
+                        aspect_ratio: ar.unwrap_or(1.3333).clamp(0.25, 4.0),
+                        thumb_state: parse_thumb_state(&ts),
+                        is_dir: is_dir != 0,
+                        ext,
+                        kind: parse_kind(&kind_s),
+                        storage_mode: parse_storage_mode(&mode_s),
+                        status: parse_status(&st_s),
+                        thumb_key,
+                        rev: updated_at,
+                    },
+                    colors_json,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+
+        for row in rows {
+            let (item, colors_json) = row.map_err(|e| e.to_string())?;
+            if let Some(target_lab) = target_color {
+                let mut best = f32::INFINITY;
+                if let Some(cj) = colors_json
+                    && let Ok(cols) = serde_json::from_str::<Vec<AssetDominantColor>>(&cj)
+                {
+                    for c in cols {
+                        let d = oklab_delta_e_sq(c.lab, target_lab);
+                        // Favor dominant matches slightly
+                        let weighted = d / (0.65 + c.weight.clamp(0.0, 1.0) * 0.7);
+                        if weighted < best {
+                            best = weighted;
+                        }
+                    }
+                }
+                if best <= tolerance_sq {
+                    scored.push((best, item));
+                }
+            } else {
+                scored.push((0.0, item));
+            }
+        }
+
+        if target_color.is_some() {
+            scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+
+        let items: Vec<AssetLayoutItem> = scored.into_iter().map(|(_, it)| it).collect();
+        let total_count = items.len() as u64;
+        Ok(QueryLayoutResult {
+            total_count,
+            items,
+            elapsed_ms: start.elapsed().as_millis() as u64,
+        })
+    }
+
+    pub fn get_facets(&self) -> Result<AssetVaultFacets, String> {
+        let sources_raw = self.list_sources()?;
+        let virtual_folders_raw = self.list_virtual_folders()?;
+        let smart_folders = self.list_smart_folders()?;
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+
+        let (total_count, total_bytes): (i64, i64) = conn
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM entries",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|e| e.to_string())?;
+
+        let src_counts = query_count_map(&conn, "SELECT source_id, COUNT(*) FROM entries GROUP BY source_id")?;
+        let sources = sources_raw
+            .into_iter()
+            .map(|s| {
+                let count = *src_counts.get(&s.id).unwrap_or(&0);
+                AssetSourceFacet { source: s, count }
+            })
+            .collect();
+
+        let fld_counts =
+            query_count_map(&conn, "SELECT folder_id, COUNT(*) FROM entry_folders GROUP BY folder_id")?;
+        let virtual_folders = virtual_folders_raw
+            .into_iter()
+            .map(|f| {
+                let count = *fld_counts.get(&f.id).unwrap_or(&0);
+                AssetVirtualFolderFacet { folder: f, count }
+            })
+            .collect();
+
+        let collections = query_facet_list(
+            &conn,
+            "SELECT collection, COUNT(*) FROM entries WHERE collection IS NOT NULL AND collection != '' GROUP BY collection ORDER BY COUNT(*) DESC, collection ASC",
+        )?;
+        let categories = query_facet_list(
+            &conn,
+            "SELECT category, COUNT(*) FROM entries GROUP BY category ORDER BY COUNT(*) DESC, category ASC",
+        )?;
+        let tags = query_facet_list(
+            &conn,
+            "SELECT tag, COUNT(*) FROM entry_tags GROUP BY tag ORDER BY COUNT(*) DESC, tag ASC",
+        )?;
+        let exts = query_facet_list(
+            &conn,
+            "SELECT ext, COUNT(*) FROM entries WHERE ext != '' GROUP BY ext ORDER BY COUNT(*) DESC, ext ASC LIMIT 80",
+        )?;
+        let kinds = query_facet_list(
+            &conn,
+            "SELECT kind, COUNT(*) FROM entries GROUP BY kind ORDER BY COUNT(*) DESC",
+        )?;
+        let statuses = query_facet_list(
+            &conn,
+            "SELECT status, COUNT(*) FROM entries GROUP BY status",
+        )?;
+        let storage_modes = query_facet_list(
+            &conn,
+            "SELECT storage_mode, COUNT(*) FROM entries GROUP BY storage_mode",
+        )?;
+
+        Ok(AssetVaultFacets {
+            vault_id: self.vault_id.clone(),
+            vault_name: self.vault_name.clone(),
+            vault_dir: self.vault_dir.to_string_lossy().into_owned(),
+            total_count: total_count as u64,
+            total_bytes: total_bytes.max(0) as u64,
+            sources,
+            virtual_folders,
+            smart_folders,
+            collections,
+            categories,
+            tags,
+            exts,
+            kinds,
+            statuses,
+            storage_modes,
+        })
+    }
+
+    pub fn list_virtual_folders(&self) -> Result<Vec<VirtualFolder>, String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT id, parent_id, name, sort_order FROM virtual_folders ORDER BY sort_order ASC, name COLLATE NOCASE ASC")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(VirtualFolder {
+                    id: r.get(0)?,
+                    parent_id: r.get(1)?,
+                    name: r.get(2)?,
+                    order: r.get(3)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn manage_folders(&self, req: &ManageFoldersRequest) -> Result<Vec<VirtualFolder>, String> {
+        {
+            let mut conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            match req.action.as_str() {
+                "create" => {
+                    let name = req.name.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                        .ok_or("文件夹名称不能为空")?;
+                    let id = req.id.clone().filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| format!("fld-{}", uuid::Uuid::new_v4().simple()));
+                    let order = req.order.unwrap_or(0);
+                    tx.execute(
+                        "INSERT INTO virtual_folders (id, parent_id, name, sort_order) VALUES (?1, ?2, ?3, ?4)",
+                        params![id, req.parent_id, name, order],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                "rename" => {
+                    let id = req.id.as_deref().ok_or("缺少文件夹 ID")?;
+                    let name = req.name.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                        .ok_or("文件夹名称不能为空")?;
+                    tx.execute(
+                        "UPDATE virtual_folders SET name = ?1 WHERE id = ?2",
+                        params![name, id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                "move" => {
+                    let id = req.id.as_deref().ok_or("缺少文件夹 ID")?;
+                    if req.parent_id.as_deref() == Some(id) {
+                        return Err("不能将文件夹移动到自身之下".into());
+                    }
+                    tx.execute(
+                        "UPDATE virtual_folders SET parent_id = ?1, sort_order = COALESCE(?2, sort_order) WHERE id = ?3",
+                        params![req.parent_id, req.order, id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                "delete" => {
+                    let id = req.id.as_deref().ok_or("缺少文件夹 ID")?;
+                    let descendants = collect_folder_descendants(&tx, id)?;
+                    for fid in descendants {
+                        tx.execute("DELETE FROM entry_folders WHERE folder_id = ?1", params![fid])
+                            .map_err(|e| e.to_string())?;
+                        tx.execute("DELETE FROM virtual_folders WHERE id = ?1", params![fid])
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+                other => return Err(format!("不支持的文件夹操作：{other}")),
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+        }
+        self.list_virtual_folders()
+    }
+
+    pub fn list_smart_folders(&self) -> Result<Vec<SmartFolder>, String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT id, name, filter_json FROM smart_folders ORDER BY name COLLATE NOCASE ASC")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                let raw: String = r.get(2)?;
+                let filter = serde_json::from_str(&raw).unwrap_or(serde_json::json!({}));
+                Ok(SmartFolder {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    filter,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn manage_smart_folders(&self, req: &ManageSmartFoldersRequest) -> Result<Vec<SmartFolder>, String> {
+        {
+            let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            match req.action.as_str() {
+                "upsert" => {
+                    let name = req.name.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                        .ok_or("智能文件夹名称不能为空")?;
+                    let id = req.id.clone().filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| format!("sf-{}", uuid::Uuid::new_v4().simple()));
+                    let filter_json = serde_json::to_string(
+                        req.filter.as_ref().unwrap_or(&serde_json::json!({})),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    conn.execute(
+                        "INSERT INTO smart_folders (id, name, filter_json) VALUES (?1, ?2, ?3)
+                         ON CONFLICT(id) DO UPDATE SET name = excluded.name, filter_json = excluded.filter_json",
+                        params![id, name, filter_json],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                "delete" => {
+                    let id = req.id.as_deref().ok_or("缺少智能文件夹 ID")?;
+                    conn.execute("DELETE FROM smart_folders WHERE id = ?1", params![id])
+                        .map_err(|e| e.to_string())?;
+                }
+                other => return Err(format!("不支持的智能文件夹操作：{other}")),
+            }
+        }
+        self.list_smart_folders()
+    }
+
+    /// Apply batch metadata mutations or remove entries from the vault index.
+    /// IMPORTANT: Removing indexed entries NEVER deletes files from disk.
+    pub fn batch_mutate(&self, req: &AssetBatchMutation) -> Result<(u64, u64), String> {
+        if req.ids.is_empty() {
+            return Ok((0, 0));
+        }
+        let now = now_rfc3339();
+        let mut conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        if req.remove_from_vault.unwrap_or(false) {
+            let mut removed = 0u64;
+            for id in &req.ids {
+                tx.execute("DELETE FROM entries_fts WHERE entry_id = ?1", params![id])
+                    .map_err(|e| e.to_string())?;
+                removed += tx
+                    .execute("DELETE FROM entries WHERE id = ?1", params![id])
+                    .map_err(|e| e.to_string())? as u64;
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+            return Ok((0, removed));
+        }
+
+        let mut updated = 0u64;
+        for id in &req.ids {
+            let mut changed = false;
+            if let Some(cat) = &req.category {
+                tx.execute(
+                    "UPDATE entries SET category = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![cat, now, id],
+                )
+                .map_err(|e| e.to_string())?;
+                changed = true;
+            }
+            if let Some(rating) = req.rating {
+                let r = rating.min(5) as i64;
+                tx.execute(
+                    "UPDATE entries SET rating = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![r, now, id],
+                )
+                .map_err(|e| e.to_string())?;
+                changed = true;
+            }
+            if let Some(note) = &req.note {
+                tx.execute(
+                    "UPDATE entries SET note = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![note, now, id],
+                )
+                .map_err(|e| e.to_string())?;
+                changed = true;
+            }
+            if let Some(url) = &req.source_url {
+                tx.execute(
+                    "UPDATE entries SET source_url = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![url, now, id],
+                )
+                .map_err(|e| e.to_string())?;
+                changed = true;
+            }
+            if let Some(col) = &req.collection {
+                tx.execute(
+                    "UPDATE entries SET collection = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![col, now, id],
+                )
+                .map_err(|e| e.to_string())?;
+                changed = true;
+            }
+            if let Some(add_tags) = &req.add_tags {
+                for t in add_tags.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO entry_tags (entry_id, tag) VALUES (?1, ?2)",
+                        params![id, t],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    changed = true;
+                }
+            }
+            if let Some(rem_tags) = &req.remove_tags {
+                for t in rem_tags {
+                    tx.execute(
+                        "DELETE FROM entry_tags WHERE entry_id = ?1 AND tag = ?2",
+                        params![id, t],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    changed = true;
+                }
+            }
+            if let Some(set_folders) = &req.set_folder_ids {
+                tx.execute("DELETE FROM entry_folders WHERE entry_id = ?1", params![id])
+                    .map_err(|e| e.to_string())?;
+                for fid in set_folders.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO entry_folders (entry_id, folder_id) VALUES (?1, ?2)",
+                        params![id, fid],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                changed = true;
+            } else {
+                if let Some(add_f) = &req.add_folder_ids {
+                    for fid in add_f.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                        tx.execute(
+                            "INSERT OR IGNORE INTO entry_folders (entry_id, folder_id) VALUES (?1, ?2)",
+                            params![id, fid],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        changed = true;
+                    }
+                }
+                if let Some(rem_f) = &req.remove_folder_ids {
+                    for fid in rem_f {
+                        tx.execute(
+                            "DELETE FROM entry_folders WHERE entry_id = ?1 AND folder_id = ?2",
+                            params![id, fid],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                refresh_fts_for_entry(&tx, id)?;
+                updated += 1;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok((updated, 0))
+    }
+
+    pub fn update_thumb_and_colors(
+        &self,
+        entry_id: &str,
+        thumb_state: AssetThumbState,
+        thumb_key: Option<&str>,
+        provider_ver: Option<&str>,
+        width_px: Option<u32>,
+        height_px: Option<u32>,
+        dominant_colors: Option<&[AssetDominantColor]>,
+    ) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let aspect = match (width_px, height_px) {
+            (Some(w), Some(h)) if h > 0 => Some(w as f64 / h as f64),
+            _ => None,
+        };
+        let colors_json = dominant_colors
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+
+        tx.execute(
+            "UPDATE entries SET
+               thumb_state = ?1,
+               thumb_key = COALESCE(?2, thumb_key),
+               thumb_provider_ver = COALESCE(?3, thumb_provider_ver),
+               width_px = COALESCE(?4, width_px),
+               height_px = COALESCE(?5, height_px),
+               aspect_ratio = COALESCE(?6, aspect_ratio),
+               dominant_colors_json = COALESCE(?7, dominant_colors_json),
+               updated_at = ?8
+             WHERE id = ?9",
+            params![
+                thumb_state_str(thumb_state),
+                thumb_key,
+                provider_ver,
+                width_px.map(|v| v as i64),
+                height_px.map(|v| v as i64),
+                aspect,
+                colors_json,
+                now_rfc3339(),
+                entry_id,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        if let Some(cols) = dominant_colors {
+            tx.execute("DELETE FROM entry_colors WHERE entry_id = ?1", params![entry_id])
+                .map_err(|e| e.to_string())?;
+            for c in cols {
+                tx.execute(
+                    "INSERT INTO entry_colors (entry_id, bucket, l, a, b, weight) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![entry_id, c.bucket, c.lab[0], c.lab[1], c.lab[2], c.weight],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn update_fast_hash(&self, entry_id: &str, hash: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        conn.execute(
+            "UPDATE entries SET fast_hash = ?1 WHERE id = ?2",
+            params![hash, entry_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn update_entry_extensions(
+        &self,
+        entry_id: &str,
+        plugin_id: &str,
+        patch: &serde_json::Value,
+        duration_ms: Option<u64>,
+        width_px: Option<u32>,
+        height_px: Option<u32>,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let existing: Option<String> = conn
+            .query_row(
+                "SELECT extensions_json FROM entries WHERE id = ?1",
+                params![entry_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .flatten();
+        let mut map = existing
+            .and_then(|s| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&s).ok())
+            .unwrap_or_default();
+        map.insert(plugin_id.to_string(), patch.clone());
+        let json = serde_json::to_string(&map).map_err(|e| e.to_string())?;
+        let aspect = match (width_px, height_px) {
+            (Some(w), Some(h)) if h > 0 => Some(w as f64 / h as f64),
+            _ => None,
+        };
+        conn.execute(
+            "UPDATE entries SET
+               extensions_json = ?1,
+               duration_ms = COALESCE(?2, duration_ms),
+               width_px = COALESCE(?3, width_px),
+               height_px = COALESCE(?4, height_px),
+               aspect_ratio = COALESCE(?5, aspect_ratio)
+             WHERE id = ?6",
+            params![
+                json,
+                duration_ms.map(|v| v as i64),
+                width_px.map(|v| v as i64),
+                height_px.map(|v| v as i64),
+                aspect,
+                entry_id,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn update_entry_path(
+        &self,
+        entry_id: &str,
+        new_path: &str,
+        new_title: Option<&str>,
+        status: AssetOnlineStatus,
+    ) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        if let Some(title) = new_title {
+            tx.execute(
+                "UPDATE entries SET source_path = ?1, title = ?2, status = ?3, updated_at = ?4 WHERE id = ?5",
+                params![new_path, title, status_str(status), now_rfc3339(), entry_id],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            tx.execute(
+                "UPDATE entries SET source_path = ?1, status = ?2, updated_at = ?3 WHERE id = ?4",
+                params![new_path, status_str(status), now_rfc3339(), entry_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        refresh_fts_for_entry(&tx, entry_id)?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn set_entry_status(&self, entry_id: &str, status: AssetOnlineStatus) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        conn.execute(
+            "UPDATE entries SET status = ?1 WHERE id = ?2",
+            params![status_str(status), entry_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_entries_missing_hash(&self, limit: usize) -> Result<Vec<(String, String)>, String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, source_path FROM entries
+                 WHERE is_directory = 0 AND source_path IS NOT NULL AND status = 'online'
+                   AND (fast_hash IS NULL OR fast_hash = '')
+                 LIMIT ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![limit as i64], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn list_indexed_for_health_check(&self) -> Result<Vec<(String, String, Option<String>, Option<String>, Option<String>, u64, AssetOnlineStatus)>, String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, source_path, volume_serial, file_id, fast_hash, size_bytes, status
+                 FROM entries
+                 WHERE storage_mode = 'indexed' AND source_path IS NOT NULL",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                let st: String = r.get(6)?;
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get::<_, i64>(5)?.max(0) as u64,
+                    parse_status(&st),
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    }
+
+    pub fn find_entry_by_path(&self, path: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let normalized = path.replace('\\', "/");
+        conn.query_row(
+            "SELECT id FROM entries WHERE REPLACE(source_path, '\\', '/') = ?1 LIMIT 1",
+            params![normalized],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    /// Re-queue only `none` / `failed` entries whose extension now has a thumbnail
+    /// provider signature that differs from what was recorded on the row.
+    pub fn reset_stale_thumbs_for_providers<F>(&self, sig_for_ext: F) -> Result<u64, String>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let exts: Vec<String> = {
+            let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            let mut stmt = conn
+                .prepare("SELECT DISTINCT ext FROM entries WHERE thumb_state IN ('none', 'failed') AND ext != ''")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        };
+
+        let mut updated = 0u64;
+        let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        for ext in exts {
+            if let Some(sig) = sig_for_ext(&ext) {
+                let n = conn
+                    .execute(
+                        "UPDATE entries SET thumb_state = 'pending', thumb_provider_ver = ?1
+                         WHERE ext = ?2 AND thumb_state IN ('none', 'failed')
+                           AND (thumb_provider_ver IS NULL OR thumb_provider_ver != ?1)",
+                        params![sig, ext],
+                    )
+                    .map_err(|e| e.to_string())?;
+                updated += n as u64;
+            }
+        }
+        Ok(updated)
+    }
+
+    /// Export a `PublicArchiveStoreFile` view of the vault's managed entries so
+    /// legacy `public-archive:*` callers stay seamlessly compatible.
+    pub fn export_managed_store(&self) -> Result<PublicArchiveStoreFile, String> {
+        let sources = self.list_sources()?;
+        let virtual_folders = self.list_virtual_folders()?;
+        let smart_folders = self.list_smart_folders()?;
+        let groups: Vec<String> = self.get_meta("groups")?.unwrap_or_default();
+        let tags: Vec<String> = self.get_meta("tags")?.unwrap_or_default();
+        let updated_at: String = self.get_meta("updatedAt")?.unwrap_or_else(now_rfc3339);
+        let extensions: Option<serde_json::Map<String, serde_json::Value>> =
+            self.get_meta("extensions")?;
+
+        let ids: Vec<String> = {
+            let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            let mut stmt = conn
+                .prepare("SELECT id FROM entries WHERE storage_mode = 'managed' ORDER BY updated_at DESC")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        };
+        let entries = self.fetch_window(&ids)?;
+
+        Ok(PublicArchiveStoreFile {
+            version: 3,
+            storage_dir: Some(self.vault_dir.to_string_lossy().into_owned()),
+            vault_id: Some(self.vault_id.clone()),
+            vault_name: Some(self.vault_name.clone()),
+            groups,
+            tags,
+            sources: Some(sources),
+            virtual_folders: Some(virtual_folders),
+            smart_folders: Some(smart_folders),
+            extensions,
+            entries,
+            updated_at,
+        })
+    }
+
+    pub fn sync_managed_store(&self, store: &PublicArchiveStoreFile) -> Result<PublicArchiveStoreFile, String> {
+        let now = now_rfc3339();
+        self.set_meta("groups", &serde_json::json!(store.groups))?;
+        self.set_meta("tags", &serde_json::json!(store.tags))?;
+        self.set_meta("updatedAt", &serde_json::json!(now))?;
+        if let Some(ext) = &store.extensions {
+            self.set_meta("extensions", &serde_json::Value::Object(ext.clone()))?;
+        }
+
+        let incoming_ids: HashSet<&str> = store.entries.iter().map(|e| e.id.as_str()).collect();
+        let existing_managed: Vec<String> = {
+            let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+            let mut stmt = conn
+                .prepare("SELECT id FROM entries WHERE storage_mode = 'managed'")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?
+        };
+
+        let to_remove: Vec<String> = existing_managed
+            .into_iter()
+            .filter(|id| !incoming_ids.contains(id.as_str()))
+            .collect();
+        if !to_remove.is_empty() {
+            self.batch_mutate(&AssetBatchMutation {
+                ids: to_remove,
+                remove_from_vault: Some(true),
+                ..Default::default()
+            })?;
+        }
+
+        let records: Vec<NewEntryRecord> = store
+            .entries
+            .iter()
+            .cloned()
+            .map(|mut e| {
+                e.storage_mode = Some(AssetStorageMode::Managed);
+                e.source_id = Some(
+                    e.source_id
+                        .unwrap_or_else(|| DEFAULT_MANAGED_SOURCE_ID.to_string()),
+                );
+                let tokens = tokenize_path(e.source_path.as_deref(), &e.title);
+                NewEntryRecord {
+                    entry: e,
+                    path_tokens: tokens,
+                }
+            })
+            .collect();
+        self.batch_upsert_entries(&records)?;
+        self.export_managed_store()
+    }
+}
+
+fn merge_smart_query(target: &mut AssetVaultQuery, sf: &AssetVaultQuery) {
+    if target.query.is_none() {
+        target.query = sf.query.clone();
+    }
+    if target.source_id.is_none() {
+        target.source_id = sf.source_id.clone();
+    }
+    if target.folder_id.is_none() {
+        target.folder_id = sf.folder_id.clone();
+    }
+    if target.collection.is_none() {
+        target.collection = sf.collection.clone();
+    }
+    if target.category.is_none() {
+        target.category = sf.category.clone();
+    }
+    if target.tags.is_empty() && !sf.tags.is_empty() {
+        target.tags = sf.tags.clone();
+        target.tag_mode = sf.tag_mode.clone();
+    }
+    if target.exclude_tags.is_empty() && !sf.exclude_tags.is_empty() {
+        target.exclude_tags = sf.exclude_tags.clone();
+    }
+    if target.ext.is_none() {
+        target.ext = sf.ext.clone();
+    }
+    if target.kind.is_none() {
+        target.kind = sf.kind;
+    }
+    if target.storage_mode.is_none() {
+        target.storage_mode = sf.storage_mode;
+    }
+    if target.status.is_none() {
+        target.status = sf.status;
+    }
+    if target.min_rating.is_none() {
+        target.min_rating = sf.min_rating;
+    }
+    if target.color_hex.is_none() {
+        target.color_hex = sf.color_hex.clone();
+        target.color_tolerance = sf.color_tolerance;
+    }
+    if target.aspect_filter.is_none() {
+        target.aspect_filter = sf.aspect_filter.clone();
+    }
+}
+
+fn collect_folder_descendants(conn: &Connection, root_id: &str) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id, parent_id FROM virtual_folders")
+        .map_err(|e| e.to_string())?;
+    let mut children: HashMap<Option<String>, Vec<String>> = HashMap::new();
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        let (id, parent) = row.map_err(|e| e.to_string())?;
+        children.entry(parent).or_default().push(id);
+    }
+
+    let mut out = vec![root_id.to_string()];
+    let mut stack = vec![root_id.to_string()];
+    let mut visited: HashSet<String> = [root_id.to_string()].into_iter().collect();
+    while let Some(curr) = stack.pop() {
+        if let Some(kids) = children.get(&Some(curr)) {
+            for k in kids {
+                if visited.insert(k.clone()) {
+                    out.push(k.clone());
+                    stack.push(k.clone());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn query_count_map(conn: &Connection, sql: &str) -> Result<HashMap<String, u64>, String> {
+    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut map = HashMap::new();
+    for row in rows {
+        let (k, v) = row.map_err(|e| e.to_string())?;
+        map.insert(k, v);
+    }
+    Ok(map)
+}
+
+fn query_facet_list(conn: &Connection, sql: &str) -> Result<Vec<AssetFacetCount>, String> {
+    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(AssetFacetCount {
+                key: r.get(0)?,
+                label: None,
+                count: r.get::<_, i64>(1)?.max(0) as u64,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+fn upsert_entry_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    entry: &PublicArchiveEntry,
+    path_tokens: &str,
+) -> Result<(), String> {
+    let meta = entry.file_meta.as_ref();
+    let ext = meta
+        .map(|m| m.ext.trim_start_matches('.').to_ascii_lowercase())
+        .unwrap_or_else(|| {
+            entry
+                .source_path
+                .as_deref()
+                .and_then(|p| Path::new(p).extension())
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        });
+    let is_dir = meta.and_then(|m| m.is_directory).unwrap_or(false);
+    let size_bytes = meta.and_then(|m| m.size_bytes).unwrap_or(0) as i64;
+    let mtime_ms = meta.and_then(|m| m.mtime_ms).unwrap_or(0) as i64;
+    let width_px = meta.and_then(|m| m.width_px).map(|v| v as i64);
+    let height_px = meta.and_then(|m| m.height_px).map(|v| v as i64);
+    let aspect_ratio = meta.and_then(|m| m.aspect_ratio).or_else(|| match (width_px, height_px) {
+        (Some(w), Some(h)) if h > 0 => Some(w as f64 / h as f64),
+        _ => None,
+    });
+    let duration_ms = meta.and_then(|m| m.duration_ms).map(|v| v as i64);
+    let thumb_state = meta.and_then(|m| m.thumb_state).unwrap_or(AssetThumbState::None);
+    let thumb_key = meta.and_then(|m| m.thumb_key.as_deref());
+    let thumb_provider_ver = meta.and_then(|m| m.thumb_provider_ver.as_deref());
+    let file_meta_extra = meta
+        .and_then(|m| serde_json::to_string(&serde_json::json!({
+            "widthMm": m.width_mm,
+            "heightMm": m.height_mm,
+            "pageCount": m.page_count,
+        })).ok());
+
+    let mode = entry.storage_mode.unwrap_or(AssetStorageMode::Managed);
+    let source_id = entry
+        .source_id
+        .as_deref()
+        .unwrap_or(DEFAULT_MANAGED_SOURCE_ID);
+    let disk = entry.disk_identity.as_ref();
+    let status = disk.and_then(|d| d.status).unwrap_or(AssetOnlineStatus::Online);
+
+    let template_slots_json = entry
+        .template_slots
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let palette_json = entry
+        .palette_colors
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let dominant_json = entry
+        .dominant_colors
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let ext_json = entry
+        .extensions
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+
+    tx.execute(
+        "INSERT INTO entries (
+            id, source_id, storage_mode, kind, title, category, collection, collection_path,
+            source_path, ext, is_directory, size_bytes, mtime_ms, width_px, height_px,
+            aspect_ratio, duration_ms, thumb_state, thumb_key, thumb_provider_ver, rating,
+            status, volume_serial, file_id, fast_hash, created_at, updated_at, note,
+            source_url, origin_project, file_meta_extra_json, template_slots_json,
+            template_scanned_at, palette_colors_json, dominant_colors_json, extensions_json
+        ) VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+            ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+            ?16, ?17, ?18, ?19, ?20, ?21,
+            ?22, ?23, ?24, ?25, ?26, ?27, ?28,
+            ?29, ?30, ?31, ?32,
+            ?33, ?34, ?35, ?36
+        )
+        ON CONFLICT(id) DO UPDATE SET
+            source_id = excluded.source_id,
+            storage_mode = excluded.storage_mode,
+            kind = excluded.kind,
+            title = excluded.title,
+            category = excluded.category,
+            collection = excluded.collection,
+            collection_path = excluded.collection_path,
+            source_path = excluded.source_path,
+            ext = excluded.ext,
+            is_directory = excluded.is_directory,
+            size_bytes = excluded.size_bytes,
+            mtime_ms = excluded.mtime_ms,
+            width_px = COALESCE(excluded.width_px, entries.width_px),
+            height_px = COALESCE(excluded.height_px, entries.height_px),
+            aspect_ratio = COALESCE(excluded.aspect_ratio, entries.aspect_ratio),
+            duration_ms = COALESCE(excluded.duration_ms, entries.duration_ms),
+            thumb_state = excluded.thumb_state,
+            thumb_key = COALESCE(excluded.thumb_key, entries.thumb_key),
+            thumb_provider_ver = COALESCE(excluded.thumb_provider_ver, entries.thumb_provider_ver),
+            rating = excluded.rating,
+            status = excluded.status,
+            volume_serial = COALESCE(excluded.volume_serial, entries.volume_serial),
+            file_id = COALESCE(excluded.file_id, entries.file_id),
+            fast_hash = COALESCE(excluded.fast_hash, entries.fast_hash),
+            updated_at = excluded.updated_at,
+            note = excluded.note,
+            source_url = excluded.source_url,
+            origin_project = excluded.origin_project,
+            file_meta_extra_json = excluded.file_meta_extra_json,
+            template_slots_json = excluded.template_slots_json,
+            template_scanned_at = excluded.template_scanned_at,
+            palette_colors_json = excluded.palette_colors_json,
+            dominant_colors_json = COALESCE(excluded.dominant_colors_json, entries.dominant_colors_json),
+            extensions_json = COALESCE(excluded.extensions_json, entries.extensions_json)",
+        params![
+            entry.id,
+            source_id,
+            storage_mode_str(mode),
+            kind_str(entry.kind),
+            entry.title,
+            entry.category,
+            entry.collection,
+            entry.collection_path,
+            entry.source_path,
+            ext,
+            if is_dir { 1 } else { 0 },
+            size_bytes,
+            mtime_ms,
+            width_px,
+            height_px,
+            aspect_ratio,
+            duration_ms,
+            thumb_state_str(thumb_state),
+            thumb_key,
+            thumb_provider_ver,
+            entry.rating.unwrap_or(0).min(5) as i64,
+            status_str(status),
+            disk.and_then(|d| d.volume_serial.as_deref()),
+            disk.and_then(|d| d.file_id.as_deref()),
+            disk.and_then(|d| d.fast_hash.as_deref()),
+            entry.created_at,
+            entry.updated_at,
+            entry.note,
+            entry.source_url,
+            entry.origin_project,
+            file_meta_extra,
+            template_slots_json,
+            entry.template_scanned_at,
+            palette_json,
+            dominant_json,
+            ext_json,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    // Tags
+    tx.execute("DELETE FROM entry_tags WHERE entry_id = ?1", params![entry.id])
+        .map_err(|e| e.to_string())?;
+    for tag in entry.tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        tx.execute(
+            "INSERT OR IGNORE INTO entry_tags (entry_id, tag) VALUES (?1, ?2)",
+            params![entry.id, tag],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    // Virtual folders
+    if let Some(fids) = &entry.folder_ids {
+        tx.execute("DELETE FROM entry_folders WHERE entry_id = ?1", params![entry.id])
+            .map_err(|e| e.to_string())?;
+        for fid in fids.iter().map(|f| f.trim()).filter(|f| !f.is_empty()) {
+            tx.execute(
+                "INSERT OR IGNORE INTO entry_folders (entry_id, folder_id) VALUES (?1, ?2)",
+                params![entry.id, fid],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    // Dominant colors
+    if let Some(cols) = &entry.dominant_colors {
+        tx.execute("DELETE FROM entry_colors WHERE entry_id = ?1", params![entry.id])
+            .map_err(|e| e.to_string())?;
+        for c in cols {
+            tx.execute(
+                "INSERT INTO entry_colors (entry_id, bucket, l, a, b, weight) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![entry.id, c.bucket, c.lab[0], c.lab[1], c.lab[2], c.weight],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    // FTS5 sync
+    tx.execute("DELETE FROM entries_fts WHERE entry_id = ?1", params![entry.id])
+        .map_err(|e| e.to_string())?;
+    let tags_text = entry.tags.join(" ");
+    tx.execute(
+        "INSERT INTO entries_fts (entry_id, title, path_tokens, tags_text, note, ext_text)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            entry.id,
+            entry.title,
+            path_tokens,
+            tags_text,
+            entry.note.as_deref().unwrap_or(""),
+            ext,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+fn refresh_fts_for_entry(tx: &rusqlite::Transaction<'_>, entry_id: &str) -> Result<(), String> {
+    let row: Option<(String, Option<String>, Option<String>, String)> = tx
+        .query_row(
+            "SELECT title, source_path, note, ext FROM entries WHERE id = ?1",
+            params![entry_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let Some((title, source_path, note, ext)) = row else {
+        return Ok(());
+    };
+    let mut stmt = tx
+        .prepare("SELECT tag FROM entry_tags WHERE entry_id = ?1")
+        .map_err(|e| e.to_string())?;
+    let tags: Vec<String> = stmt
+        .query_map(params![entry_id], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    drop(stmt);
+
+    let tokens = tokenize_path(source_path.as_deref(), &title);
+    tx.execute("DELETE FROM entries_fts WHERE entry_id = ?1", params![entry_id])
+        .map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO entries_fts (entry_id, title, path_tokens, tags_text, note, ext_text)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![entry_id, title, tokens, tags.join(" "), note.unwrap_or_default(), ext],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn row_to_entry(r: &rusqlite::Row<'_>) -> rusqlite::Result<PublicArchiveEntry> {
+    let source_id: String = r.get(1)?;
+    let storage_mode: String = r.get(2)?;
+    let kind_s: String = r.get(3)?;
+    let ext: String = r.get(9)?;
+    let is_dir: i64 = r.get(10)?;
+    let size_bytes: i64 = r.get(11)?;
+    let mtime_ms: i64 = r.get(12)?;
+    let width_px: Option<i64> = r.get(13)?;
+    let height_px: Option<i64> = r.get(14)?;
+    let aspect_ratio: Option<f64> = r.get(15)?;
+    let duration_ms: Option<i64> = r.get(16)?;
+    let thumb_state: String = r.get(17)?;
+    let thumb_key: Option<String> = r.get(18)?;
+    let thumb_provider_ver: Option<String> = r.get(19)?;
+    let rating: i64 = r.get(20)?;
+    let status: String = r.get(21)?;
+    let volume_serial: Option<String> = r.get(22)?;
+    let file_id: Option<String> = r.get(23)?;
+    let fast_hash: Option<String> = r.get(24)?;
+    let extra_json: Option<String> = r.get(30)?;
+    let slots_json: Option<String> = r.get(31)?;
+    let palette_json: Option<String> = r.get(33)?;
+    let dominant_json: Option<String> = r.get(34)?;
+    let ext_json: Option<String> = r.get(35)?;
+
+    let extra_val: Option<serde_json::Value> = extra_json.and_then(|s| serde_json::from_str(&s).ok());
+    let file_meta = Some(PublicArchiveFileMeta {
+        ext,
+        is_directory: (is_dir != 0).then_some(true),
+        size_bytes: Some(size_bytes.max(0) as u64),
+        mtime_ms: (mtime_ms > 0).then_some(mtime_ms as u64),
+        width_mm: extra_val.as_ref().and_then(|v| v.get("widthMm")).and_then(|v| v.as_f64()),
+        height_mm: extra_val.as_ref().and_then(|v| v.get("heightMm")).and_then(|v| v.as_f64()),
+        page_count: extra_val.as_ref().and_then(|v| v.get("pageCount")).and_then(|v| v.as_u64()).map(|n| n as u32),
+        width_px: width_px.map(|n| n.max(0) as u32),
+        height_px: height_px.map(|n| n.max(0) as u32),
+        aspect_ratio,
+        duration_ms: duration_ms.map(|n| n.max(0) as u64),
+        thumb_state: Some(parse_thumb_state(&thumb_state)),
+        thumb_key,
+        thumb_provider_ver,
+    });
+
+    let disk_identity = if volume_serial.is_some() || file_id.is_some() || fast_hash.is_some() || status != "online" {
+        Some(AssetDiskIdentity {
+            volume_serial,
+            file_id,
+            fast_hash,
+            status: Some(parse_status(&status)),
+        })
+    } else {
+        Some(AssetDiskIdentity {
+            volume_serial: None,
+            file_id: None,
+            fast_hash: None,
+            status: Some(AssetOnlineStatus::Online),
+        })
+    };
+
+    Ok(PublicArchiveEntry {
+        id: r.get(0)?,
+        collection: r.get(6)?,
+        collection_path: r.get(7)?,
+        kind: parse_kind(&kind_s),
+        title: r.get(4)?,
+        category: r.get(5)?,
+        tags: Vec::new(),
+        source_path: r.get(8)?,
+        note: r.get(27)?,
+        file_meta,
+        template_slots: slots_json
+            .and_then(|s| serde_json::from_str::<Vec<TemplateSlotDescriptor>>(&s).ok()),
+        template_scanned_at: r.get(32)?,
+        palette_colors: palette_json.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()),
+        origin_project: r.get(29)?,
+        storage_mode: Some(parse_storage_mode(&storage_mode)),
+        source_id: Some(source_id),
+        folder_ids: None,
+        rating: (rating > 0).then_some(rating.clamp(0, 5) as u8),
+        source_url: r.get(28)?,
+        dominant_colors: dominant_json
+            .and_then(|s| serde_json::from_str::<Vec<AssetDominantColor>>(&s).ok()),
+        disk_identity,
+        extensions: ext_json
+            .and_then(|s| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&s).ok()),
+        created_at: r.get(25)?,
+        updated_at: r.get(26)?,
+    })
+}

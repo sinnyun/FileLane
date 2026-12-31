@@ -59,6 +59,7 @@
   --fmt-img: #7c3aed;
   --fmt-zip: #6d28d9;
   --fmt-doc: #0f766e;
+  --fmt-tdraw: #4f46e5;
 
   /* Layer 2: Canvas & FileLane Semantic Tokens (dark default) */
   --fl-canvas-bg: #121316;
@@ -74,7 +75,9 @@
   --fl-border-strong: color-mix(in srgb, var(--border) 58%, var(--foreground) 42%);
   --fl-text: var(--foreground);
   --fl-text-muted: var(--muted-foreground);
-  --fl-text-dim: color-mix(in srgb, var(--muted-foreground) 80%, var(--background) 20%);
+  --fl-muted: var(--muted-foreground);
+  --fl-text-dim: color-mix(in srgb, var(--muted-foreground) 86%, var(--background) 14%);
+  --fl-scrim: rgb(9 14 26 / 44%);
   --fl-accent: var(--primary);
   --fl-accent-hover: color-mix(in srgb, var(--primary) 84%, #ffffff 16%);
   --fl-accent-soft: color-mix(in srgb, var(--primary) 18%, transparent);
@@ -105,7 +108,8 @@
   --fl-surface-elevated: var(--card);
   --fl-border-control: var(--input);
   --fl-border-strong: color-mix(in srgb, var(--border) 48%, var(--foreground) 52%);
-  --fl-text-dim: color-mix(in srgb, var(--muted-foreground) 88%, var(--foreground) 12%);
+  --fl-text-dim: color-mix(in srgb, var(--muted-foreground) 92%, var(--foreground) 8%);
+  --fl-scrim: rgb(9 14 26 / 36%);
   --fl-accent-hover: color-mix(in srgb, var(--primary) 84%, #000000 16%);
   --fl-accent-soft: color-mix(in srgb, var(--primary) 12%, transparent);
   --fl-success: #15803d;

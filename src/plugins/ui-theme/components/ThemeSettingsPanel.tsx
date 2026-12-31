@@ -1,5 +1,6 @@
 import { iconThemes, type IconTheme } from '@shared/iconTheme';
 import {
+  CheckIcon,
   CircleIcon,
   FileIcon,
   FolderIcon,
@@ -13,7 +14,12 @@ import {
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import { getThemeController } from '../logic/controller';
-import { DEFAULT_THEME_CONFIG, THEME_ACCENT_SWATCHES, THEME_PRESETS } from '../logic/presets';
+import {
+  DEFAULT_THEME_CONFIG,
+  getThemePreset,
+  THEME_ACCENT_SWATCHES,
+  THEME_PRESETS,
+} from '../logic/presets';
 import type { CategoryRadius, RadiusCategory, ThemeRadius } from '../types';
 
 export interface ThemeSettingsPanelProps {
@@ -49,21 +55,30 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
   );
 
   const controller = getThemeController(ctx);
+  const activePreset = getThemePreset(config.presetId);
+  const isLightScheme = activePreset.tokens.colorScheme === 'light';
+  const activeSwatch = config.accentOverride
+    ? THEME_ACCENT_SWATCHES.find(
+        (swatch) =>
+          swatch.value.toLowerCase() === config.accentOverride!.toLowerCase() ||
+          swatch.lightValue.toLowerCase() === config.accentOverride!.toLowerCase(),
+      )
+    : null;
 
   return (
     <div className="flex flex-col gap-3 text-xs text-foreground" data-testid="theme-settings-panel">
       <section aria-label="图标主题" className="flex flex-col gap-1.5">
-        <strong><LayersIcon size={14} aria-hidden="true" /> 图标主题</strong>
+        <strong className="inline-flex items-center gap-1.5"><LayersIcon size={14} aria-hidden="true" /> 图标主题</strong>
         <div className="grid grid-cols-2 gap-1.5">
           {(Object.keys(iconThemes) as IconTheme[]).map((mode) => (
             <button
               key={mode}
               type="button"
               aria-pressed={config.iconTheme === mode}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-2 py-2 hover:bg-accent aria-pressed:border-primary aria-pressed:bg-primary/10"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2 hover:bg-accent aria-pressed:border-primary aria-pressed:bg-primary/10"
               onClick={() => controller?.setIconTheme(mode)}
             >
-              {iconThemes[mode]}
+              <span>{iconThemes[mode]}</span>
               <span className="flex gap-1.5">
                 <FolderIcon previewTheme={mode} size={18} />
                 <ImageIcon previewTheme={mode} size={18} />
@@ -77,7 +92,7 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
         </span>
       </section>
       <div className="flex flex-col gap-1.5">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
           <ImageIcon size={14} aria-hidden="true" /> 预设主题
         </span>
         <div className="grid grid-cols-2 gap-1.5">
@@ -89,18 +104,24 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
                 type="button"
                 data-theme-preset={preset.id}
                 aria-pressed={active}
+                title={preset.description}
                 onClick={() => controller?.setPreset(preset.id)}
                 className={
                   active
-                    ? 'flex items-center gap-1.5 rounded-md border border-primary bg-primary/15 px-2 py-1.5 text-left text-[11px] font-medium text-foreground'
-                    : 'flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1.5 text-left text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground'
+                    ? 'flex items-center gap-2 rounded-md border border-primary bg-primary/12 px-2.5 py-1.5 text-left text-[12px] font-medium text-foreground'
+                    : 'flex items-center gap-2 rounded-md border border-border bg-popover px-2.5 py-1.5 text-left text-[12px] font-medium text-foreground/85 transition-colors hover:bg-accent hover:text-foreground'
                 }
               >
                 <span
-                  className="h-3 w-3 shrink-0 rounded-full border border-[var(--fl-border-control)]"
-                  style={{ background: preset.tokens.background }}
-                />
-                <span className="truncate">{preset.label}</span>
+                  aria-hidden="true"
+                  className="inline-flex h-4 w-7 shrink-0 overflow-hidden rounded border border-[var(--fl-border-control)]"
+                >
+                  <span className="w-1/2 h-full" style={{ background: preset.tokens.background }} />
+                  <span className="w-1/4 h-full" style={{ background: preset.tokens.card }} />
+                  <span className="w-1/4 h-full" style={{ background: preset.tokens.primary }} />
+                </span>
+                <span className="min-w-0 flex-1 truncate">{preset.label}</span>
+                {active ? <CheckIcon size={13} aria-hidden="true" className="shrink-0 text-primary" /> : null}
               </button>
             );
           })}
@@ -109,22 +130,28 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
 
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
             <CircleIcon size={14} aria-hidden="true" /> 强调色
+            <span className="font-normal text-foreground/80">
+              · {activeSwatch ? activeSwatch.label : '跟随主题默认'}
+            </span>
           </span>
           {config.accentOverride ? (
             <button
               type="button"
               onClick={() => controller?.setAccentOverride(null)}
-              className="text-[10px] text-muted-foreground hover:text-foreground"
+              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
             >
-              <UndoIcon size={14} aria-hidden="true" /> 默认
+              <UndoIcon size={13} aria-hidden="true" /> 恢复默认
             </button>
           ) : null}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {THEME_ACCENT_SWATCHES.map((swatch) => {
-            const active = config.accentOverride === swatch.value;
+            const active =
+              config.accentOverride?.toLowerCase() === swatch.value.toLowerCase() ||
+              config.accentOverride?.toLowerCase() === swatch.lightValue.toLowerCase();
+            const displayColor = isLightScheme ? swatch.lightValue : swatch.value;
             return (
               <button
                 key={swatch.value}
@@ -135,21 +162,26 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
                 onClick={() => controller?.setAccentOverride(swatch.value)}
                 className={
                   active
-                    ? 'h-5 w-5 rounded-full ring-2 ring-foreground ring-offset-1 ring-offset-card'
-                    : 'h-5 w-5 rounded-full border border-border transition-transform hover:scale-110'
+                    ? 'inline-flex h-6 w-6 items-center justify-center rounded-full ring-2 ring-foreground ring-offset-2 ring-offset-card'
+                    : 'inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--fl-border-control)] transition-transform hover:scale-110'
                 }
-                style={{ background: swatch.value }}
-              />
+                style={{
+                  background: displayColor,
+                  color: isLightScheme ? '#ffffff' : '#0b1020',
+                }}
+              >
+                {active ? <CheckIcon size={12} aria-hidden="true" /> : null}
+              </button>
             );
           })}
         </div>
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
           <SquareIcon size={14} aria-hidden="true" /> 通用圆角
         </span>
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="通用圆角">
           {RADIUS_OPTIONS.map((option) => {
             const active = config.radius === option.id;
             return (
@@ -160,11 +192,12 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
                 onClick={() => controller?.setRadius(option.id)}
                 className={
                   active
-                    ? 'rounded-md border border-primary bg-primary/15 py-1 text-[11px] font-semibold text-foreground'
-                    : 'rounded-md border border-border bg-popover py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground'
+                    ? 'inline-flex items-center justify-center gap-1 rounded-md border border-primary bg-primary/15 px-2 py-1.5 text-[12px] font-semibold text-primary'
+                    : 'inline-flex items-center justify-center gap-1 rounded-md border border-border bg-popover px-2 py-1.5 text-[12px] text-foreground/85 hover:bg-accent hover:text-foreground'
                 }
               >
-                <SquareIcon size={14} aria-hidden="true" /> {option.label}
+                {active ? <CheckIcon size={12} aria-hidden="true" /> : null}
+                <span>{option.label}</span>
               </button>
             );
           })}
@@ -172,12 +205,21 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
           <LayersIcon size={14} aria-hidden="true" /> 分类圆角
         </span>
         {RADIUS_CATEGORY_OPTIONS.map(({ id, label }) => (
           <label key={id} className="flex items-center justify-between gap-2">
-            <span>{id === 'card' ? <FileIcon size={14} aria-hidden="true" /> : id === 'node' ? <NetworkIcon size={14} aria-hidden="true" /> : <SquareIcon size={14} aria-hidden="true" />} {label}</span>
+            <span className="inline-flex items-center gap-1.5">
+              {id === 'card' ? (
+                <FileIcon size={14} aria-hidden="true" />
+              ) : id === 'node' ? (
+                <NetworkIcon size={14} aria-hidden="true" />
+              ) : (
+                <SquareIcon size={14} aria-hidden="true" />
+              )}
+              {label}
+            </span>
             <select
               aria-label={`${label}圆角`}
               value={config.radiusOverrides[id]}
@@ -201,9 +243,10 @@ export function ThemeSettingsPanel({ ctx }: ThemeSettingsPanelProps) {
         <button
           type="button"
           onClick={() => controller?.reset()}
-          className="rounded-md border border-border bg-popover px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-popover px-3 py-1.5 text-[12px] text-foreground/85 transition-colors hover:bg-accent hover:text-foreground"
         >
-          <UndoIcon size={14} aria-hidden="true" /> 重置主题
+          <UndoIcon size={14} aria-hidden="true" />
+          <span>重置主题</span>
         </button>
       </div>
     </div>

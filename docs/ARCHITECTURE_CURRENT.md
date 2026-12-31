@@ -60,7 +60,7 @@
 | 动态设置、偏好与备份 | [Settings](../src/plugins/ui-settings/components/Settings.tsx) · [preference](../src/core/services/preference.ts) · [filePreferences](../src/core/services/filePreferences.ts) · [backup](../src/plugins/ui-settings/logic/backup.ts) · [plugin-settings](archive/specs/plugin-settings.md) |
 | UI 主题、通用界面与 Web 调试 | [ui-theme](../src/plugins/ui-theme/) · [ui-dialogs](../src/plugins/ui-dialogs/) · [ui-inspector](../src/plugins/ui-inspector/) · [ui-updater](../src/plugins/ui-updater/) · [feature-web-host-bridge](../src/plugins/feature-web-host-bridge/) |
 | 外部工具托管与 TraceDraw MCP | [managed_tools.rs](../src-tauri/src/core/managed_tools.rs) · [tracedraw_bridge](../src-tauri/src/plugins/tracedraw_bridge/) · [feature-tracedraw](../src/plugins/feature-tracedraw/) |
-| 全局档案与快捷档案 | [工作空间](../src/plugins/feature-public-archive/components/ArchiveWorkspace.tsx) · [悬浮面板](../src/plugins/feature-public-archive/components/PublicArchivePanel.tsx) · [资料库和筛选](../src/plugins/feature-public-archive/logic/archiveBrowser.ts) · [存储和迁移](../src-tauri/src/core/public_archive/storage.rs) |
+| 资产库与快捷资产库 | [工作空间](../src/plugins/feature-public-archive/components/ArchiveWorkspace.tsx) · [悬浮面板](../src/plugins/feature-public-archive/components/PublicArchivePanel.tsx) · [资料库和筛选](../src/plugins/feature-public-archive/logic/archiveBrowser.ts) · [存储和迁移](../src-tauri/src/core/public_archive/storage.rs) |
 | 模板建项、审阅合PDF与下单整理 | [public_archive.rs](../src-tauri/src/core/public_archive.rs) · [publicArchiveNode](../src/shared/publicArchiveNode.ts) · [feature-public-archive](../src/plugins/feature-public-archive/) · [feature-project-scaffold](../src/plugins/feature-project-scaffold/) · [review_pdf](../src-tauri/src/plugins/review_pdf/) · [feature-review-deck](../src/plugins/feature-review-deck/) · [order_pack](../src-tauri/src/plugins/order_pack/) · [feature-order-pack](../src/plugins/feature-order-pack/) |
 | 构建、发布和更新 | [package.json](../package.json) · [Cargo.toml](../src-tauri/Cargo.toml) · [tauri.conf.json](../src-tauri/tauri.conf.json) · [release.ps1](../release.ps1) · [release workflow](../.github/workflows/release.yml) |
 
@@ -71,7 +71,7 @@
 | 项目画布 | `<root>/.filelane/project.json`，入口 [projectStore.ts](../src/core/shell/projectStore.ts)；`WorkspaceDocument` 中节点、连线/关系、镜头、扩展按项目保存 |
 | 工作台与节点选项 | `extensions["feature-folder-workbench"]` 保存工作台布局及引用；节点 metadata 保存独立网格大小、工作焦点、版本显示、外联标记等；不是目录实际归属 |
 | 智能分析 | `<root>/.filelane/intelligence-snapshot.json` 等分析结果；支持真实识别关系及用户覆盖，非轨道视图数据 |
-| 全局档案 | 自选文件夹下的 `public-archive.json` 使用相对路径，`files/` 存放各批次副本。本机配置的 `public-archive-location.json` 记录位置。 |
+| 资产库 | 每库一个目录，SQLite 管理索引和托管条目。打开旧库时自动导入 `public-archive.json`。 |
 | 项目库单项目 | `.filelane/archive.json`、`.filelane/meta.json`、缩略和归档分卷等；兼容读取旧 `.folio-meta` 而不自动改其原始清单；库索引/标注/会话按既有本机存储机制 |
 | 应用偏好 | 共享设置服务及浏览、本机索引相关状态；管理员偏好单独按当前用户的正常应用配置文件 `admin-startup.json` 存储，不随项目或通用备份迁移 |
 

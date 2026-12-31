@@ -28,7 +28,7 @@ export function MaterialInspector({ row, templates, assets, palettes, standalone
       })}><option value="cdr">CorelDRAW · CDR</option><option value="psd">Photoshop · PSD</option>
         <option value="tracedraw">TraceDraw · TDRAW</option></select></label>
     {(archive || cdr) && <div className="sc-field"><div className="sc-label-line"><span>档案母版</span>
-      {openTemplates && <button type="button" className="sc-link" onClick={openTemplates} aria-label="管理公共档案模板"><LayersIcon size={13}/>模板库</button>}</div>
+      {openTemplates && <button type="button" className="sc-link" onClick={openTemplates} aria-label="管理资产库模板"><LayersIcon size={13}/>模板库</button>}</div>
       {archive ? <select aria-label="TraceDraw 母版" value={JSON.stringify([row.templateId,row.groupName])}
         onChange={e => {const [templateId, groupName] = JSON.parse(e.target.value); update({templateId,groupName});}}>
         <option value='["",""]'>选择 .tdraw 母版…</option>

@@ -10,7 +10,8 @@ pub mod shared;
     feature = "plugin-project-library",
     feature = "plugin-tracedraw-bridge",
     feature = "plugin-review-pdf",
-    feature = "plugin-order-pack"
+    feature = "plugin-order-pack",
+    feature = "plugin-asset-vault"
 ))]
 pub mod plugins;
 
@@ -125,6 +126,15 @@ pub fn register_builtin_plugins(kernel: &BackendKernel) {
             Box::pin(async move { crate::plugins::order_pack::spawn(&ctx).await })
         }),
     );
+
+    #[cfg(feature = "plugin-asset-vault")]
+    kernel.register_plugin_factory(
+        "asset_vault",
+        Arc::new(|ctx| {
+            let ctx = ctx.clone();
+            Box::pin(async move { crate::plugins::asset_vault::spawn(&ctx).await })
+        }),
+    );
 }
 
 /// Build a headless backend kernel without launching a Tauri window.
@@ -201,6 +211,76 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let uri = request.uri().clone();
+            tauri::async_runtime::spawn(async move {
+                let path = uri.path().trim_start_matches('/');
+                let mut parts = path.splitn(2, '/');
+                let vault_id = parts.next().unwrap_or_default().to_string();
+                let entry_id = parts.next().unwrap_or_default().to_string();
+                let width: u32 = uri
+                    .query()
+                    .and_then(|q| {
+                        q.split('&').find_map(|pair| {
+                            let (k, v) = pair.split_once('=')?;
+                            if k == "w" { v.parse::<u32>().ok() } else { None }
+                        })
+                    })
+                    .unwrap_or(320)
+                    .clamp(32, 1024);
+
+                let not_found = || {
+                    tauri::http::Response::builder()
+                        .status(404)
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(Vec::new())
+                        .unwrap()
+                };
+
+                if vault_id.is_empty() || entry_id.is_empty() {
+                    responder.respond(not_found());
+                    return;
+                }
+
+                let resolver = app
+                    .try_state::<Arc<BackendKernel>>()
+                    .and_then(|k| {
+                        k.ctx()
+                            .try_service::<core::services::AssetThumbResolverService>()
+                            .ok()
+                    });
+                let Some(resolver) = resolver else {
+                    responder.respond(not_found());
+                    return;
+                };
+
+                let vault_id_dec = percent_encoding::percent_decode_str(&vault_id)
+                    .decode_utf8_lossy()
+                    .into_owned();
+                let entry_id_dec = percent_encoding::percent_decode_str(&entry_id)
+                    .decode_utf8_lossy()
+                    .into_owned();
+
+                match resolver
+                    .0
+                    .resolve_thumb_webp(&vault_id_dec, &entry_id_dec, width)
+                    .await
+                {
+                    Ok(bytes) => {
+                        let resp = tauri::http::Response::builder()
+                            .status(200)
+                            .header("Content-Type", "image/webp")
+                            .header("Cache-Control", "public, max-age=31536000, immutable")
+                            .header("Access-Control-Allow-Origin", "*")
+                            .body(bytes)
+                            .unwrap();
+                        responder.respond(resp);
+                    }
+                    Err(_) => responder.respond(not_found()),
+                }
+            });
+        })
         .setup(move |app| {
             let cache_dir = app
                 .path()

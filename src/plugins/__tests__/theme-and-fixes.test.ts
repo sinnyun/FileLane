@@ -74,8 +74,12 @@ describe('ui-theme plugin and review regression fixes', () => {
 
     api?.setAccentOverride('#34d399');
     api?.setRadius('lg');
-    expect(document.documentElement.style.getPropertyValue('--primary')).toBe('#34d399');
+    // Light presets derive contrast-safe accent tokens while dark presets keep the vibrant swatch.
+    expect(document.documentElement.style.getPropertyValue('--primary')).toBe('#047857');
     expect(document.documentElement.style.getPropertyValue('--radius')).toBe('0.75rem');
+
+    api?.setPreset('obsidian-dark');
+    expect(document.documentElement.style.getPropertyValue('--primary')).toBe('#34d399');
 
     await kernel.disablePlugin('ui-theme');
     expect(document.documentElement.dataset.theme).toBeUndefined();

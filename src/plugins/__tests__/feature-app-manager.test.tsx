@@ -261,9 +261,11 @@ describe('feature-app-manager plugin', () => {
     });
 
     render(<AppManagerPanel ctx={kernel.ctx} />);
-    for (const label of ['检查全部更新', '添加软件', '存放与镜像']) {
-      expect(screen.getByRole('button', {name: label}).querySelector('svg')).not.toBeNull();
-    }
+    expect(screen.getByRole('button', { name: '检查全部更新' }).querySelector('svg')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: '添加软件' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '存放与镜像' })).toBeNull();
+    expect(screen.getByRole('tab', { name: '添加软件' }).querySelector('svg')).not.toBeNull();
+    expect(screen.getByRole('tab', { name: '存放与镜像' }).querySelector('svg')).not.toBeNull();
     expect(screen.getByRole('tab', {name: '应用目录'})).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', {name: '系统与清理'}).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
 
@@ -298,7 +300,7 @@ describe('feature-app-manager plugin', () => {
     });
 
     // Save storage settings
-    fireEvent.click(screen.getByRole('button', { name: '存放与镜像' }));
+    fireEvent.click(screen.getByRole('tab', { name: '存放与镜像' }));
     expect(screen.getByRole('tab', { name: '存放与镜像' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
     await waitFor(() => {

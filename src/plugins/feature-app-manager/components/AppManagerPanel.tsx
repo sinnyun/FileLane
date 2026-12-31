@@ -575,30 +575,6 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
           <button
             type="button"
             className="fl-am-btn"
-            disabled={isBusy}
-            aria-expanded={page === 'add'}
-            onClick={() => {
-              setForm(EMPTY_FORM);
-              setPage('add');
-            }}
-          >
-            <PlusIcon size={14} aria-hidden="true" />
-            <span>添加软件</span>
-          </button>
-
-          <button
-            type="button"
-            className="fl-am-btn"
-            aria-expanded={page === 'settings'}
-            onClick={() => setPage('settings')}
-          >
-            <SettingsIcon size={14} aria-hidden="true" />
-            <span>存放与镜像</span>
-          </button>
-
-          <button
-            type="button"
-            className="fl-am-btn"
             disabled={isBusy || loading}
             onClick={() => void refresh()}
             aria-label="刷新状态"
@@ -676,19 +652,19 @@ export function AppManagerPanel({ ctx }: { ctx: Context }) {
               <div className="fl-am-stats" aria-label="应用统计">
                 <span>
                   <small>全部</small>
-                  <b>{counts.total}</b>
+                  <b>{loading && !snapshot ? '—' : counts.total}</b>
                 </span>
                 <span>
                   <small>已安装</small>
-                  <b>{counts.installed}</b>
+                  <b>{loading && !snapshot ? '—' : counts.installed}</b>
                 </span>
                 <span>
                   <small>可更新</small>
-                  <b>{counts.updates}</b>
+                  <b>{loading && !snapshot ? '—' : counts.updates}</b>
                 </span>
                 <span>
                   <small>已下载</small>
-                  <b>{counts.downloaded}</b>
+                  <b>{loading && !snapshot ? '—' : counts.downloaded}</b>
                 </span>
               </div>
             </div>

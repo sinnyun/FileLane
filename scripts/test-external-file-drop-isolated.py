@@ -308,7 +308,7 @@ async def gesture(app,where,path,out,row):
 
 async def exercise(page,out,record):
     import tempfile
-    await page.get_by_role('button',name='全局档案',exact=True).wait_for(timeout=16000)
+    await page.get_by_role('button',name='资产库',exact=True).wait_for(timeout=16000)
     for wait in range(40):
         try:
             own_target_window()
@@ -360,7 +360,7 @@ async def exercise(page,out,record):
                 assert await locator.get_attribute('data-drop-dir')==str(record['ordinary'])
                 where=await point_for(locator,'.fl-fb-scroll')
             else:
-                await page.get_by_role('button',name='全局档案',exact=True).click()
+                await page.get_by_role('button',name='资产库',exact=True).click()
                 locator=page.locator('.fl-archive')
                 await expect(locator).to_be_visible()
                 where=await point_for(locator,'.fl-archive')

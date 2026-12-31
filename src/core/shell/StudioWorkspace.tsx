@@ -30,7 +30,7 @@ export function StudioWorkspace({ kernel, onOpenProject }: {
     <div className="fl-bw-shell fl-studio">
       <WorkspaceFrame
         layout="browser"
-        tabs={
+        toolbar={
           <div
             className="fl-studio-tabs"
             role="tablist"
@@ -56,12 +56,14 @@ export function StudioWorkspace({ kernel, onOpenProject }: {
             ))}
           </div>
         }
-        toolbar={
+        toolbarEnd={
           <div className="fl-studio-context">
-            <span title={canvas.rootPath ?? undefined}>
+            <span className="fl-studio-project-chip" title={canvas.rootPath ?? undefined}>
               {canvas.rootPath ? `当前项目：${canvas.rootPath}` : '尚未打开项目'}
             </span>
-            <button type="button" className="fl-bw-btn" onClick={onOpenProject}>前往项目</button>
+            <button type="button" className="fl-studio-project-link" onClick={onOpenProject}>
+              前往项目
+            </button>
           </div>
         }
         center={

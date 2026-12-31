@@ -49,11 +49,11 @@ describe('feature-public-archive plugin', () => {
           <WorkspaceOutlet region="dialog" />
         </WorkspaceScope>,
       );
-      const trigger = screen.getByRole('button', { name: '快捷档案' });
+      const trigger = screen.getByRole('button', { name: '快捷资产库' });
       fireEvent.click(trigger);
-      expect(screen.getByLabelText('搜索公共档案')).toBeTruthy();
+      expect(screen.getByLabelText('搜索资产库')).toBeTruthy();
       fireEvent.click(trigger);
-      expect(screen.queryByLabelText('搜索公共档案')).toBeNull();
+      expect(screen.queryByLabelText('搜索资产库')).toBeNull();
     },
   );
 
@@ -233,7 +233,7 @@ describe('feature-public-archive plugin', () => {
       expect(screen.getByText('主视觉蓝橙')).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('搜索公共档案'), { target: { value: '蓝橙' } });
+    fireEvent.change(screen.getByLabelText('搜索资产库'), { target: { value: '蓝橙' } });
     expect(screen.getByText('主视觉蓝橙')).toBeTruthy();
     expect(screen.queryByText('展板母版.cdr')).toBeNull();
   });
@@ -255,6 +255,26 @@ const sourceStore: PublicArchiveStoreFile = {
   entries: [sourceEntry],
   updatedAt: 'revision-original',
 };
+
+it.each([1, 2, 3, 99])('validates asset library version %i on load', async (version) => {
+  const kernel = createKernel(true);
+  kernel.bridge.setMockHandler('public-archive:load', () => ({
+    store: { ...sourceStore, version },
+    filePath: 'D:/档案',
+  }));
+  kernel.registerPlugin(featurePublicArchivePlugin);
+  await kernel.enablePlugin(featurePublicArchivePlugin.manifest.id);
+  const service = kernel.ctx.publicArchive!;
+  if (version === 99) {
+    await expect(service.reload()).rejects.toThrow('不支持的资产库版本');
+    expect(service.getLoadError()).toContain('不支持的资产库版本');
+    expect(service.getEntries()).toEqual([]);
+  } else {
+    await service.reload();
+    expect(service.getLoadError()).toBe('');
+    expect(service.getStore()).toMatchObject({ version, entries: [sourceEntry] });
+  }
+});
 
 it('uses the last server revision and preserves newer edits when two panels edit one entry', async () => {
   const kernel = createKernel(true);
@@ -325,7 +345,7 @@ it('discards previous-library selections and drafts when switching folders with 
   await service.reload();
   service.openPanel('all');
   render(<PublicArchivePanel ctx={kernel.ctx} />);
-  fireEvent.change(screen.getByLabelText('搜索公共档案'), { target: { value: '会场图' } });
+  fireEvent.change(screen.getByLabelText('搜索资产库'), { target: { value: '会场图' } });
   fireEvent.click(screen.getByText('会场图.jpg'));
   fireEvent.click(screen.getByRole('button', { name: '编辑' }));
   expect(screen.getByLabelText('档案名称')).toBeInTheDocument();
@@ -337,7 +357,7 @@ it('discards previous-library selections and drafts when switching folders with 
     await expect(pendingRemove).rejects.toThrow('文件夹已切换');
   });
   expect(screen.queryByLabelText('档案名称')).not.toBeInTheDocument();
-  expect(screen.getByLabelText('搜索公共档案')).toHaveValue('');
+  expect(screen.getByLabelText('搜索资产库')).toHaveValue('');
   expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument();
   expect(screen.getByText('新资料.jpg')).toBeInTheDocument();
   await expect(

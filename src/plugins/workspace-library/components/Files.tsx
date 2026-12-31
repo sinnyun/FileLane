@@ -223,12 +223,12 @@ export function Files({
       const picked = browserItems.filter(item => selectedIds.has(item.id));
       // A cross-library search can select a nested file before its folder is open.
       if (!picked.length && selected && selectedIds.has(selected.relPath)) {
-        if (selected.offline) throw new Error('请先提取为本地文件，再加入全局档案');
+        if (selected.offline) throw new Error('请先提取为本地文件，再加入资产库');
         return [join(p.path, selected.relPath)];
       }
       if (picked.some(item => item.offline || (item.isDir && p.files.some(f =>
         f.offline && f.relPath.startsWith(item.relPath!.replace(/\/$/, '') + '/'))))) {
-        throw new Error('所选项目含仅在归档中的文件；请先提取为本地文件，再加入全局档案');
+        throw new Error('所选项目含仅在归档中的文件；请先提取为本地文件，再加入资产库');
       }
       return picked.map(item => item.path);
     };

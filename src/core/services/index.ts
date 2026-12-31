@@ -1,3 +1,12 @@
+export { AssetMediaService } from './assetMedia.service';
+export type {
+  AssetCardOverlayContribution,
+  AssetInspectorSectionContribution,
+  AssetInspectorSectionProps,
+  AssetViewerContribution,
+  AssetViewerProps,
+  AssetViewerSlot,
+} from './assetMedia.service';
 export { AssistService } from './assist.service';
 export { FolderPlacementService, getFolderPlacementService } from './folderPlacement.service';
 export type { FolderPlacementTarget } from './folderPlacement.service';

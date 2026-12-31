@@ -186,7 +186,7 @@ FileLane/
 - [当前产品功能](docs/CURRENT_FEATURES.md)：四个工作区、现行手势、保存和安全边界
 - [架构和代码索引](docs/ARCHITECTURE_CURRENT.md) · [工作空间与图标契约](docs/workspace-architecture.md)
 - [Windows 安装、更新与发布](docs/windows-release.md)：Windows 安装、在线更新与正式发布流程
-- [归档与专题索引](docs/archive/README.md)：专题实现（项目库、全局档案、RustyFiles、插件设置、定向测试）、性能研究、历史规划与验收证据
+- [归档与专题索引](docs/archive/README.md)：专题实现（项目库、资产库、RustyFiles、插件设置、定向测试）、性能研究、历史规划与验收证据
 
 ## 已知边界与注意事项
 

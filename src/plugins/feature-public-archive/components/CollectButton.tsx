@@ -12,7 +12,7 @@ export async function collectPaths(ctx: Context, paths: string[], group = '', ta
     if (!service.getStore().storageDir && !(await service.selectDirectory())) return;
     const count = await service.importFiles([...new Set(paths)], group, tag ? [tag] : []);
     ctx.ui.pushToast(
-      count ? `已加入全局档案，共 ${count} 项` : '没有可导入的项目',
+      count ? `已加入资产库，共 ${count} 项` : '没有可导入的项目',
       count ? 'success' : 'warning',
     );
   } catch (error) {
@@ -41,7 +41,7 @@ export function CollectButton({
         (workspace === 'project'
           ? [...state.selection].flatMap((id) => {
               const item = state.items.get(id);
-              if (item?.archiveSource) throw new Error('请先提取为本地文件，再加入全局档案');
+              if (item?.archiveSource) throw new Error('请先提取为本地文件，再加入资产库');
               if (!item || !isDiskEntry(item)) throw new Error('请选择真实存在的本地文件或文件夹');
               return [item.sourcePath];
             })
@@ -73,7 +73,7 @@ export function CollectButton({
       title="收录选中的文件，文件夹将作为一套资料保存"
     >
       <FolderInputIcon size={14} />
-      {busy ? '正在收录…' : '加入全局档案'}
+      {busy ? '正在收录…' : '加入资产库'}
     </button>
   );
 }

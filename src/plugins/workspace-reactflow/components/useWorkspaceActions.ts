@@ -594,7 +594,7 @@ export function useWorkspaceActions({
             x: moveEvent.clientX,
             y: moveEvent.clientY,
             materialTarget:materialTarget(moveEvent),
-            paneHint: collecting ? (collecting.kind==='shelf'?'松开加入收集篮（引用）':'松开复制到全局档案') : target?.hint ?? g?.hint ?? (workbenchRegion?(workbenchTarget?'松开加入主容器':'此落点不可分割'):undefined),
+            paneHint: collecting ? (collecting.kind==='shelf'?'松开加入收集篮（引用）':'松开复制到资产库') : target?.hint ?? g?.hint ?? (workbenchRegion?(workbenchTarget?'松开加入主容器':'此落点不可分割'):undefined),
             canDrop: !!collecting || canDrop,
           });
         };

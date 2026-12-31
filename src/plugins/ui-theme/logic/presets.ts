@@ -30,14 +30,36 @@ export function isValidCategoryRadius(value: unknown): value is CategoryRadius {
   return value === 'default' || isValidRadius(value);
 }
 
-export const THEME_ACCENT_SWATCHES: readonly { label: string; value: string }[] = [
-  { label: '钴蓝', value: '#5b8cff' },
-  { label: '紫罗兰', value: '#a78bfa' },
-  { label: '祖母绿', value: '#34d399' },
-  { label: '琥珀', value: '#f59e0b' },
-  { label: '玫瑰红', value: '#f472b6' },
-  { label: '青色', value: '#22d3ee' },
+export const THEME_ACCENT_SWATCHES: readonly {
+  label: string;
+  value: string;
+  lightValue: string;
+}[] = [
+  { label: '钴蓝', value: '#5b8cff', lightValue: '#1d4ed8' },
+  { label: '紫罗兰', value: '#a78bfa', lightValue: '#6d28d9' },
+  { label: '祖母绿', value: '#34d399', lightValue: '#047857' },
+  { label: '琥珀', value: '#f59e0b', lightValue: '#b45309' },
+  { label: '玫瑰红', value: '#f472b6', lightValue: '#be185d' },
+  { label: '青色', value: '#22d3ee', lightValue: '#0e7490' },
 ];
+
+export function resolveAccentColor(
+  accentOverride: string | null,
+  fallback: string,
+  colorScheme: 'dark' | 'light',
+): string {
+  if (!accentOverride) return fallback;
+  if (colorScheme === 'light') {
+    const normalized = accentOverride.trim().toLowerCase();
+    const matched = THEME_ACCENT_SWATCHES.find(
+      (swatch) =>
+        swatch.value.toLowerCase() === normalized ||
+        swatch.lightValue.toLowerCase() === normalized,
+    );
+    if (matched) return matched.lightValue;
+  }
+  return accentOverride;
+}
 
 export const THEME_PRESETS: readonly ThemePreset[] = [
   {
@@ -281,8 +303,8 @@ export function isValidRadius(value: unknown): value is ThemeRadius {
 export function applyThemeToElement(element: HTMLElement, config: ThemeConfig): void {
   const preset = getThemePreset(config.presetId);
   const { tokens } = preset;
-  const primary = config.accentOverride ?? tokens.primary;
-  const ring = config.accentOverride ?? tokens.ring;
+  const primary = resolveAccentColor(config.accentOverride, tokens.primary, tokens.colorScheme);
+  const ring = resolveAccentColor(config.accentOverride, tokens.ring, tokens.colorScheme);
 
   element.dataset.theme = preset.id;
   element.dataset.colorScheme = tokens.colorScheme;

@@ -1,5 +1,9 @@
 import type {
   ArchiveEntry,
+  AssetOnlineStatus,
+  AssetSourceRoot,
+  AssetStorageMode,
+  AssetThumbState,
   CanvasItem,
   CanvasRelation,
   DriveEntry,
@@ -11,15 +15,18 @@ import type {
   PluginsConfigFile,
   Point2D,
   ProjectIntelligenceConfig,
+  PublicArchiveEntry,
   PublicArchiveFileMeta,
   PublicArchiveKind,
   PublicArchiveStoreFile,
   QuickAccessEntry,
   Size2D,
+  SmartFolder,
   TemplateSlotDescriptor,
   ThumbReadyItem,
   ThumbTaskDescriptor,
   Viewport,
+  VirtualFolder,
   WorkspaceDocument,
 } from './domain';
 
@@ -99,6 +106,22 @@ export const IPC_COMMANDS = {
   PUBLIC_ARCHIVE_SAVE: 'public-archive:save',
   PUBLIC_ARCHIVE_INSPECT_FILE: 'public-archive:inspect-file',
   PUBLIC_ARCHIVE_PICK_FILE: 'public-archive:pick-file',
+  ASSET_VAULT_LIST: 'asset-vault:list',
+  ASSET_VAULT_CREATE_OR_OPEN: 'asset-vault:create-or-open',
+  ASSET_VAULT_SWITCH: 'asset-vault:switch',
+  ASSET_VAULT_REMOVE_FROM_LIST: 'asset-vault:remove-from-list',
+  ASSET_VAULT_ADD_SOURCE: 'asset-vault:add-source',
+  ASSET_VAULT_REMOVE_SOURCE: 'asset-vault:remove-source',
+  ASSET_VAULT_RESCAN_SOURCE: 'asset-vault:rescan-source',
+  ASSET_VAULT_QUERY_LAYOUT: 'asset-vault:query-layout',
+  ASSET_VAULT_FETCH_WINDOW: 'asset-vault:fetch-window',
+  ASSET_VAULT_GET_FACETS: 'asset-vault:get-facets',
+  ASSET_VAULT_BATCH_MUTATE: 'asset-vault:batch-mutate',
+  ASSET_VAULT_MANAGE_FOLDERS: 'asset-vault:manage-folders',
+  ASSET_VAULT_MANAGE_SMART_FOLDERS: 'asset-vault:manage-smart-folders',
+  ASSET_VAULT_RELINK_MISSING: 'asset-vault:relink-missing',
+  ASSET_VAULT_IMPORT_MANAGED: 'asset-vault:import-managed',
+  ASSET_VAULT_DELETE_FILES: 'asset-vault:delete-files',
   REVIEW_EXPORT_PDF: 'review:export-pdf',
   ORDER_INSPECT_FILE: 'order:inspect-file',
   ORDER_EXECUTE_PACK: 'order:execute-pack',
@@ -118,6 +141,9 @@ export const IPC_EVENTS = {
   REVIEW_PROGRESS: 'review:progress',
   ORDER_PROGRESS: 'order:progress',
   APPS_PROGRESS: 'apps:progress',
+  ASSET_VAULT_SCAN_PROGRESS: 'asset-vault:scan-progress',
+  ASSET_VAULT_ENTRIES_CHANGED: 'asset-vault:entries-changed',
+  ASSET_VAULT_VAULT_SWITCHED: 'asset-vault:vault-switched',
 } as const;
 
 export type IpcCommandName = (typeof IPC_COMMANDS)[keyof typeof IPC_COMMANDS];
@@ -468,6 +494,79 @@ export interface IpcCommandMap {
     request: { kind?: PublicArchiveKind };
     response: { cancelled: boolean; path: string | null };
   };
+  [IPC_COMMANDS.ASSET_VAULT_LIST]: {
+    request: EmptyRequest | void;
+    response: { activeVaultId: string | null; vaults: AssetVaultInfo[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_CREATE_OR_OPEN]: {
+    request: { directory: string; name?: string };
+    response: { vault: AssetVaultInfo; vaults: AssetVaultInfo[]; migratedLegacy: boolean };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_SWITCH]: {
+    request: { vaultId: string };
+    response: { vault: AssetVaultInfo; vaults: AssetVaultInfo[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_REMOVE_FROM_LIST]: {
+    request: { vaultId: string };
+    response: { activeVaultId: string | null; vaults: AssetVaultInfo[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_ADD_SOURCE]: {
+    request: {
+      mode?: AssetStorageMode;
+      kind?: 'watch_folder' | 'pinned';
+      path: string;
+      name?: string;
+      watchEnabled?: boolean;
+      tags?: string[];
+      category?: string;
+      folderIds?: string[];
+    };
+    response: { source: AssetSourceRoot; taskId: string };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_REMOVE_SOURCE]: {
+    request: { sourceId: string; removeEntries?: boolean };
+    response: { removed: boolean; removedEntries: number };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_RESCAN_SOURCE]: {
+    request: { sourceId?: string };
+    response: { taskId: string };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_QUERY_LAYOUT]: {
+    request: { query: AssetVaultQuery };
+    response: { vaultId: string; totalCount: number; items: AssetLayoutItem[]; elapsedMs: number };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_FETCH_WINDOW]: {
+    request: { ids: string[] };
+    response: { vaultId: string; entries: PublicArchiveEntry[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_GET_FACETS]: {
+    request: EmptyRequest | void;
+    response: AssetVaultFacets;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_BATCH_MUTATE]: {
+    request: AssetBatchMutation;
+    response: { updated: number; removed: number };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_MANAGE_FOLDERS]: {
+    request: ManageFoldersRequest;
+    response: { folders: VirtualFolder[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_MANAGE_SMART_FOLDERS]: {
+    request: ManageSmartFoldersRequest;
+    response: { smartFolders: SmartFolder[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_RELINK_MISSING]: {
+    request: { searchDirs?: string[] };
+    response: { checked: number; relinked: number; offlineUpdated: number };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_IMPORT_MANAGED]: {
+    request: { paths?: string[]; group?: string; tags?: string[]; folderIds?: string[] };
+    response: { count: number; entries: PublicArchiveEntry[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_DELETE_FILES]: {
+    request: { ids: string[]; permanent?: boolean };
+    response: { deleted: number; failed: Array<{ id: string; error: string }> };
+  };
   [IPC_COMMANDS.REVIEW_EXPORT_PDF]: {
     request: ReviewExportPdfRequest;
     response: ReviewExportPdfResponse;
@@ -539,6 +638,9 @@ export interface IpcEventMap {
     appId: string;
     message: string;
   };
+  [IPC_EVENTS.ASSET_VAULT_SCAN_PROGRESS]: AssetVaultScanProgressPayload;
+  [IPC_EVENTS.ASSET_VAULT_ENTRIES_CHANGED]: AssetVaultEntriesChangedPayload;
+  [IPC_EVENTS.ASSET_VAULT_VAULT_SWITCHED]: AssetVaultSwitchedPayload;
 }
 
 export interface IpcPushEnvelope {
@@ -1004,4 +1106,126 @@ export interface ManagedAppsRequest {
   releaseTag?: string;
   assetId?: number;
   app?: ManagedAppSpec;
+}
+
+// ── Unified Asset Vault DTOs ─────────────────────────────────────────
+
+export interface AssetVaultInfo {
+  id: string;
+  name: string;
+  dir: string;
+  active: boolean;
+  entryCount: number;
+  exists: boolean;
+}
+
+export interface AssetLayoutItem {
+  id: string;
+  aspectRatio: number;
+  thumbState: AssetThumbState;
+  isDir: boolean;
+  ext: string;
+  kind: PublicArchiveKind;
+  storageMode: AssetStorageMode;
+  status: AssetOnlineStatus;
+  thumbKey?: string | null;
+  rev: string;
+}
+
+export interface AssetVaultQuery {
+  query?: string;
+  sourceId?: string | null;
+  folderId?: string | null;
+  smartFolderId?: string | null;
+  collection?: string | null;
+  category?: string | null;
+  tags?: string[];
+  tagMode?: 'and' | 'or';
+  excludeTags?: string[];
+  ext?: string | null;
+  kind?: PublicArchiveKind | null;
+  storageMode?: AssetStorageMode | null;
+  status?: AssetOnlineStatus | null;
+  minRating?: number | null;
+  colorHex?: string | null;
+  colorTolerance?: number | null;
+  aspectFilter?: 'any' | 'landscape' | 'portrait' | 'square' | null;
+  sortBy?: 'updatedAt' | 'createdAt' | 'title' | 'sizeBytes' | 'rating' | 'color' | null;
+  sortDir?: 'asc' | 'desc' | null;
+}
+
+export interface AssetFacetCount {
+  key: string;
+  label?: string;
+  count: number;
+}
+
+export interface AssetVaultFacets {
+  vaultId: string;
+  vaultName: string;
+  vaultDir: string;
+  totalCount: number;
+  totalBytes: number;
+  sources: Array<AssetSourceRoot & { count: number }>;
+  virtualFolders: Array<VirtualFolder & { count: number }>;
+  smartFolders: SmartFolder[];
+  collections: AssetFacetCount[];
+  categories: AssetFacetCount[];
+  tags: AssetFacetCount[];
+  exts: AssetFacetCount[];
+  kinds: AssetFacetCount[];
+  statuses: AssetFacetCount[];
+  storageModes: AssetFacetCount[];
+}
+
+export interface AssetBatchMutation {
+  ids: string[];
+  addTags?: string[];
+  removeTags?: string[];
+  addFolderIds?: string[];
+  removeFolderIds?: string[];
+  setFolderIds?: string[];
+  category?: string;
+  rating?: number;
+  note?: string;
+  sourceUrl?: string;
+  collection?: string;
+  removeFromVault?: boolean;
+}
+
+export interface ManageFoldersRequest {
+  action: 'create' | 'rename' | 'move' | 'delete';
+  id?: string;
+  name?: string;
+  parentId?: string | null;
+  order?: number;
+}
+
+export interface ManageSmartFoldersRequest {
+  action: 'upsert' | 'delete';
+  id?: string;
+  name?: string;
+  filter?: Record<string, unknown>;
+}
+
+export interface AssetVaultScanProgressPayload {
+  vaultId: string;
+  taskId: string;
+  sourceId: string;
+  phase: 'scanning' | 'hashing' | 'extracting' | 'done' | 'error';
+  processed: number;
+  total?: number | null;
+  message?: string | null;
+}
+
+export interface AssetVaultEntriesChangedPayload {
+  vaultId: string;
+  reason: 'scan' | 'mutate' | 'import' | 'thumb' | 'heal' | 'watch' | 'folders';
+  ids?: string[];
+}
+
+export interface AssetVaultSwitchedPayload {
+  vaultId: string;
+  vaultName: string;
+  vaultDir: string;
 }

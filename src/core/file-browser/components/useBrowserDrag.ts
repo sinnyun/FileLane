@@ -77,7 +77,7 @@ export function useBrowserDrag(
       if (collector) {
         if(!collect || !items || collector.element.contains(source) || items.some(item=>item.offline)) return;
         return {receive:()=>collect(collector,items!,source),element:collector.element,path:null,
-          collect:true,label: collector.kind==='shelf'?'加入收集篮（仅引用）':'加入全局档案'};
+          collect:true,label: collector.kind==='shelf'?'加入收集篮（仅引用）':'加入资产库'};
       }
       if (resolveCopyTarget) {
         if (!el || !items || pane?.contains(el)) return;
@@ -199,7 +199,7 @@ export function useBrowserDrag(
         hover = target?.element;
         if (hover) hover.dataset.dragHover = 'true';
       }
-      const action = target?.label ?? (target?.collect ? '加入全局档案' : target ? (e.ctrlKey ? '复制' : '移动') : '拖到窗口外或按 Alt');
+      const action = target?.label ?? (target?.collect ? '加入资产库' : target ? (e.ctrlKey ? '复制' : '移动') : '拖到窗口外或按 Alt');
       const label = (items.length > 1 ? items.length + ' 项' : items[0]?.name) + ' · ' + action;
       if (ghost.textContent !== label) ghost.textContent = label;
       ghost.style.left =

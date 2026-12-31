@@ -17,7 +17,7 @@ it('selects one workspace at a time in the window title bar', () => {
   render(<TitleBar />);
   const selected = () => screen.getByRole('button', { pressed: true }).textContent;
   expect(selected()).toBe('浏览');
-  for (const name of ['项目', '项目库', '全局档案', '工作室', '浏览']) {
+  for (const name of ['项目', '项目库', '资产库', '工作室', '浏览']) {
     fireEvent.click(screen.getByRole('button', { name }));
     expect(selected()).toBe(name);
   }

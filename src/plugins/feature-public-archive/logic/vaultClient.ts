@@ -1,0 +1,429 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Context } from 'cordis';
+import type { PublicArchiveEntry, SmartFolder, VirtualFolder } from '@shared/domain';
+import {
+  IPC_COMMANDS,
+  type AssetBatchMutation,
+  type AssetLayoutItem,
+  type AssetVaultFacets,
+  type AssetVaultInfo,
+  type AssetVaultQuery,
+  type AssetVaultScanProgressPayload,
+  type ManageFoldersRequest,
+  type ManageSmartFoldersRequest,
+} from '@shared/protocol';
+
+const DEFAULT_MAX_CACHE = 4000;
+
+export interface VaultController {
+  isDesktop: boolean;
+  vaults: AssetVaultInfo[];
+  activeVaultId: string | null;
+  facets: AssetVaultFacets | null;
+  layout: AssetLayoutItem[];
+  totalCount: number;
+  elapsedMs: number;
+  scanProgress: AssetVaultScanProgressPayload | null;
+  error: string | null;
+  loading: boolean;
+  query: AssetVaultQuery;
+  setQuery: (updater: AssetVaultQuery | ((prev: AssetVaultQuery) => AssetVaultQuery)) => void;
+  getEntry: (id: string) => PublicArchiveEntry | undefined;
+  entriesVersion: number;
+  ensureWindow: (ids: string[]) => void;
+  refreshAll: () => Promise<void>;
+  refreshLayout: () => Promise<void>;
+  createOrOpenVault: (dir: string, name?: string) => Promise<boolean>;
+  switchVault: (vaultId: string) => Promise<void>;
+  removeVaultFromList: (vaultId: string) => Promise<void>;
+  addIndexSource: (path: string, name?: string, watchEnabled?: boolean) => Promise<void>;
+  removeSource: (sourceId: string, removeEntries?: boolean) => Promise<void>;
+  rescanSource: (sourceId?: string) => Promise<void>;
+  batchMutate: (mutation: AssetBatchMutation) => Promise<void>;
+  manageFolders: (req: ManageFoldersRequest) => Promise<VirtualFolder[]>;
+  manageSmartFolders: (req: ManageSmartFoldersRequest) => Promise<SmartFolder[]>;
+  relinkMissing: (searchDirs?: string[]) => Promise<{ checked: number; relinked: number; offlineUpdated: number }>;
+  importManaged: (paths?: string[], group?: string, tags?: string[], folderIds?: string[]) => Promise<number>;
+  deleteFilesDangerous: (ids: string[]) => Promise<{ deleted: number; failed: Array<{ id: string; error: string }> }>;
+}
+
+/**
+ * Frontend controller for the Unified Asset Vault (`asset-vault:*` IPC).
+ * Maintains the compact layout skeleton in memory and an LRU window cache
+ * populated in batches via `asset-vault:fetch-window`.
+ */
+export function useAssetVault(ctx: Context): VaultController {
+  const isDesktop = ctx.bridge.isTauri();
+  const [vaults, setVaults] = useState<AssetVaultInfo[]>([]);
+  const [activeVaultId, setActiveVaultId] = useState<string | null>(null);
+  const [facets, setFacets] = useState<AssetVaultFacets | null>(null);
+  const [layout, setLayout] = useState<AssetLayoutItem[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [scanProgress, setScanProgress] = useState<AssetVaultScanProgressPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [query, setQueryState] = useState<AssetVaultQuery>({});
+  const [entriesVersion, setEntriesVersion] = useState(0);
+
+  const cacheRef = useRef(new Map<string, PublicArchiveEntry>());
+  const inFlightRef = useRef(new Set<string>());
+  const queryRef = useRef(query);
+  queryRef.current = query;
+
+  const setQuery = useCallback(
+    (updater: AssetVaultQuery | ((prev: AssetVaultQuery) => AssetVaultQuery)) => {
+      setQueryState((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+    },
+    [],
+  );
+
+  const clearCache = useCallback(() => {
+    cacheRef.current.clear();
+    inFlightRef.current.clear();
+    setEntriesVersion((v) => v + 1);
+  }, []);
+
+  const getEntry = useCallback((id: string) => cacheRef.current.get(id), []);
+
+  const refreshLayout = useCallback(async () => {
+    if (!isDesktop) return;
+    try {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_QUERY_LAYOUT, {
+        query: queryRef.current,
+      });
+      setLayout(res.items);
+      setTotalCount(res.totalCount);
+      setElapsedMs(res.elapsedMs);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [ctx, isDesktop]);
+
+  const refreshFacets = useCallback(async () => {
+    if (!isDesktop) return;
+    try {
+      const f = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_GET_FACETS, {});
+      setFacets(f);
+      setActiveVaultId(f.vaultId);
+    } catch {
+      setFacets(null);
+    }
+  }, [ctx, isDesktop]);
+
+  const refreshAll = useCallback(async () => {
+    if (!isDesktop) return;
+    setLoading(true);
+    try {
+      const list = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_LIST, {});
+      setVaults(list.vaults);
+      setActiveVaultId(list.activeVaultId);
+      if (list.activeVaultId) {
+        await Promise.all([refreshFacets(), refreshLayout()]);
+      } else {
+        setFacets(null);
+        setLayout([]);
+        setTotalCount(0);
+      }
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [ctx, isDesktop, refreshFacets, refreshLayout]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    void refreshAll();
+  }, [isDesktop, refreshAll]);
+
+  useEffect(() => {
+    if (!isDesktop || !activeVaultId) return;
+    void refreshLayout();
+  }, [isDesktop, activeVaultId, query, refreshLayout]);
+
+  // Subscribe to backend push events via Cordis event bus
+  useEffect(() => {
+    if (!isDesktop) return;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        void refreshFacets();
+        void refreshLayout();
+      }, 120);
+    };
+
+    const offProgress = ctx.on('asset-vault:scan-progress', (payload) => {
+      setScanProgress(payload.phase === 'done' ? null : payload);
+      if (payload.phase === 'done') {
+        scheduleRefresh();
+      }
+    });
+    const offChanged = ctx.on('asset-vault:entries-changed', (payload) => {
+      if (payload.ids?.length) {
+        for (const id of payload.ids) cacheRef.current.delete(id);
+      } else {
+        clearCache();
+      }
+      scheduleRefresh();
+    });
+    const offSwitched = ctx.on('asset-vault:vault-switched', (payload) => {
+      clearCache();
+      setActiveVaultId(payload.vaultId);
+      scheduleRefresh();
+    });
+
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      offProgress();
+      offChanged();
+      offSwitched();
+    };
+  }, [ctx, isDesktop, clearCache, refreshFacets, refreshLayout]);
+
+  const ensureWindow = useCallback(
+    (ids: string[]) => {
+      if (!isDesktop || !activeVaultId || ids.length === 0) return;
+      const missing: string[] = [];
+      for (const id of ids) {
+        if (!cacheRef.current.has(id) && !inFlightRef.current.has(id)) {
+          missing.push(id);
+          inFlightRef.current.add(id);
+        }
+      }
+      if (missing.length === 0) return;
+
+      void ctx.bridge
+        .invoke(IPC_COMMANDS.ASSET_VAULT_FETCH_WINDOW, { ids: missing.slice(0, 200) })
+        .then((res) => {
+          if (res.vaultId !== activeVaultId) return;
+          const cache = cacheRef.current;
+          for (const entry of res.entries) {
+            cache.set(entry.id, entry);
+          }
+          // Evict oldest keys if LRU exceeds cap
+          if (cache.size > DEFAULT_MAX_CACHE) {
+            const overflow = cache.size - DEFAULT_MAX_CACHE;
+            const iter = cache.keys();
+            for (let i = 0; i < overflow; i++) {
+              const k = iter.next().value;
+              if (k !== undefined) cache.delete(k);
+            }
+          }
+          setEntriesVersion((v) => v + 1);
+        })
+        .catch(() => {})
+        .finally(() => {
+          for (const id of missing) inFlightRef.current.delete(id);
+        });
+    },
+    [ctx, isDesktop, activeVaultId],
+  );
+
+  const createOrOpenVault = useCallback(
+    async (dir: string, name?: string) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_CREATE_OR_OPEN, {
+        directory: dir,
+        name,
+      });
+      clearCache();
+      setVaults(res.vaults);
+      setActiveVaultId(res.vault.id);
+      await Promise.all([refreshFacets(), refreshLayout()]);
+      return res.migratedLegacy;
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  const switchVault = useCallback(
+    async (vaultId: string) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_SWITCH, { vaultId });
+      clearCache();
+      setVaults(res.vaults);
+      setActiveVaultId(res.vault.id);
+      await Promise.all([refreshFacets(), refreshLayout()]);
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  const removeVaultFromList = useCallback(
+    async (vaultId: string) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_REMOVE_FROM_LIST, { vaultId });
+      clearCache();
+      setVaults(res.vaults);
+      setActiveVaultId(res.activeVaultId);
+      if (res.activeVaultId) {
+        await Promise.all([refreshFacets(), refreshLayout()]);
+      } else {
+        setFacets(null);
+        setLayout([]);
+        setTotalCount(0);
+      }
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  const addIndexSource = useCallback(
+    async (path: string, name?: string, watchEnabled = true) => {
+      await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_ADD_SOURCE, {
+        mode: 'indexed',
+        kind: 'watch_folder',
+        path,
+        name,
+        watchEnabled,
+      });
+      await refreshFacets();
+    },
+    [ctx, refreshFacets],
+  );
+
+  const removeSource = useCallback(
+    async (sourceId: string, removeEntries = true) => {
+      await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_REMOVE_SOURCE, {
+        sourceId,
+        removeEntries,
+      });
+      clearCache();
+      await Promise.all([refreshFacets(), refreshLayout()]);
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  const rescanSource = useCallback(
+    async (sourceId?: string) => {
+      await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_RESCAN_SOURCE, { sourceId });
+    },
+    [ctx],
+  );
+
+  const batchMutate = useCallback(
+    async (mutation: AssetBatchMutation) => {
+      await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_BATCH_MUTATE, mutation);
+      for (const id of mutation.ids) cacheRef.current.delete(id);
+      setEntriesVersion((v) => v + 1);
+      await Promise.all([refreshFacets(), refreshLayout()]);
+    },
+    [ctx, refreshFacets, refreshLayout],
+  );
+
+  const manageFolders = useCallback(
+    async (req: ManageFoldersRequest) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_MANAGE_FOLDERS, req);
+      await refreshFacets();
+      return res.folders;
+    },
+    [ctx, refreshFacets],
+  );
+
+  const manageSmartFolders = useCallback(
+    async (req: ManageSmartFoldersRequest) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_MANAGE_SMART_FOLDERS, req);
+      await refreshFacets();
+      return res.smartFolders;
+    },
+    [ctx, refreshFacets],
+  );
+
+  const relinkMissing = useCallback(
+    async (searchDirs?: string[]) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_RELINK_MISSING, { searchDirs });
+      clearCache();
+      await Promise.all([refreshFacets(), refreshLayout()]);
+      return res;
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  const importManaged = useCallback(
+    async (paths?: string[], group?: string, tags?: string[], folderIds?: string[]) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_IMPORT_MANAGED, {
+        paths,
+        group,
+        tags,
+        folderIds,
+      });
+      clearCache();
+      await Promise.all([refreshFacets(), refreshLayout()]);
+      return res.count;
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  const deleteFilesDangerous = useCallback(
+    async (ids: string[]) => {
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_DELETE_FILES, { ids });
+      clearCache();
+      await Promise.all([refreshFacets(), refreshLayout()]);
+      return res;
+    },
+    [ctx, clearCache, refreshFacets, refreshLayout],
+  );
+
+  return useMemo(
+    () => ({
+      isDesktop,
+      vaults,
+      activeVaultId,
+      facets,
+      layout,
+      totalCount,
+      elapsedMs,
+      scanProgress,
+      error,
+      loading,
+      query,
+      setQuery,
+      getEntry,
+      entriesVersion,
+      ensureWindow,
+      refreshAll,
+      refreshLayout,
+      createOrOpenVault,
+      switchVault,
+      removeVaultFromList,
+      addIndexSource,
+      removeSource,
+      rescanSource,
+      batchMutate,
+      manageFolders,
+      manageSmartFolders,
+      relinkMissing,
+      importManaged,
+      deleteFilesDangerous,
+    }),
+    [
+      isDesktop,
+      vaults,
+      activeVaultId,
+      facets,
+      layout,
+      totalCount,
+      elapsedMs,
+      scanProgress,
+      error,
+      loading,
+      query,
+      setQuery,
+      getEntry,
+      entriesVersion,
+      ensureWindow,
+      refreshAll,
+      refreshLayout,
+      createOrOpenVault,
+      switchVault,
+      removeVaultFromList,
+      addIndexSource,
+      removeSource,
+      rescanSource,
+      batchMutate,
+      manageFolders,
+      manageSmartFolders,
+      relinkMissing,
+      importManaged,
+      deleteFilesDangerous,
+    ],
+  );
+}

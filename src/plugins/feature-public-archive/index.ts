@@ -29,7 +29,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.workspace.registerWorkspace(publicArchiveManifest.id, {
         id: publicArchiveManifest.id,
-        label: '全局档案',
+        label: '资产库',
         standalone: true,
         component: ArchiveWorkspace,
       }),
@@ -72,7 +72,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerContextMenuItem({
         id: 'public-archive.add-asset',
-        label: '加入公共档案（素材）',
+        label: '加入资产库（素材）',
         icon: ImageIcon,
         group: 'public-archive',
         scope: 'node',
@@ -89,7 +89,7 @@ export const featurePublicArchivePlugin: FrontendPluginDefinition = {
     ctx.effect(() =>
       ctx.ui.registerContextMenuItem({
         id: 'public-archive.add-template',
-        label: '加入公共档案（CDR / TraceDraw 模板）',
+        label: '加入资产库（CDR / TraceDraw 模板）',
         icon: LayersIcon,
         group: 'public-archive',
         scope: 'node',

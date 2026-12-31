@@ -195,8 +195,14 @@ function ToolDialog({
       <header>
         <strong>文件工具</strong>
         <span>{global ? 'Windows' : selected.length + ' 项'}</span>
-        <button disabled={!!job} onClick={close}>
-          <XIcon size={14} aria-hidden="true" /> 关闭
+        <button
+          type="button"
+          disabled={!!job}
+          onClick={close}
+          aria-label="关闭文件工具"
+          title="关闭"
+        >
+          <XIcon size={15} aria-hidden="true" />
         </button>
       </header>
       <div className="fl-tools-body">

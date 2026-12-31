@@ -114,8 +114,14 @@ pub fn default_store() -> PublicArchiveStoreFile {
     PublicArchiveStoreFile {
         version: 1,
         storage_dir: None,
+        vault_id: None,
+        vault_name: None,
         groups: Vec::new(),
         tags: Vec::new(),
+        sources: None,
+        virtual_folders: None,
+        smart_folders: None,
+        extensions: None,
         entries: Vec::new(),
         updated_at: String::new(),
     }
@@ -336,6 +342,7 @@ pub async fn inspect_file(
         width_mm: None,
         height_mm: None,
         page_count: None,
+        ..Default::default()
     };
 
     let mut template_slots: Option<Vec<TemplateSlotDescriptor>> = None;
@@ -404,7 +411,7 @@ pub fn pick_file(kind: Option<&str>) -> Value {
         Some("template") => rfd::FileDialog::new()
             .set_title("选择 CDR 或 TraceDraw 模板文件")
             .add_filter("CDR / TraceDraw 模板", &["cdr", "tdraw"]),
-        _ => rfd::FileDialog::new().set_title("选择公共档案素材文件"),
+        _ => rfd::FileDialog::new().set_title("选择资产库素材文件"),
     };
     match dialog.pick_file() {
         Some(path) => json!({
@@ -434,8 +441,14 @@ mod tests {
         let store = PublicArchiveStoreFile {
             version: 1,
             storage_dir: None,
+            vault_id: None,
+            vault_name: None,
             groups: Vec::new(),
             tags: Vec::new(),
+            sources: None,
+            virtual_folders: None,
+            smart_folders: None,
+            extensions: None,
             entries: vec![PublicArchiveEntry {
                 id: "pub-1".into(),
                 collection: None,
@@ -454,6 +467,7 @@ mod tests {
                     width_mm: Some(297.0),
                     height_mm: Some(210.0),
                     page_count: Some(1),
+                    ..Default::default()
                 }),
                 template_slots: Some(vec![TemplateSlotDescriptor {
                     key: "主标题".into(),
@@ -466,6 +480,14 @@ mod tests {
                 template_scanned_at: Some("2026-12-30".into()),
                 palette_colors: None,
                 origin_project: Some("Demo".into()),
+                storage_mode: None,
+                source_id: None,
+                folder_ids: None,
+                rating: None,
+                source_url: None,
+                dominant_colors: None,
+                disk_identity: None,
+                extensions: None,
                 created_at: "2026-12-30".into(),
                 updated_at: "2026-12-30".into(),
             }],

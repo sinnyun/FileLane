@@ -147,7 +147,7 @@ export function BatchTemplateLibrary({ ctx, templates, chosen, onChoose, openTem
         {!filtered.length ? <div className="sc-tl-empty" role="status">
           <FileTextIcon size={26}/>
           <strong>{!items.length ? '暂无可用模板' : favoritesOnly && !existingFavoriteCount ? '还没有收藏' : '没有匹配的模板'}</strong>
-          <span>{!items.length ? (openTemplates ? '从公共档案导入 .tdraw 母版并扫描槽位' : '请启用公共档案与 TraceDraw') : '可切换筛选或调整搜索词'}</span>
+          <span>{!items.length ? (openTemplates ? '从资产库导入 .tdraw 母版并扫描槽位' : '请启用资产库与 TraceDraw') : '可切换筛选或调整搜索词'}</span>
         </div> : <ul className="sc-tl-list">
           {filtered.map(item => {
             const active = chosen?.id === item.template.id && chosen.group === item.group;
@@ -190,7 +190,7 @@ export function BatchTemplateLibrary({ ctx, templates, chosen, onChoose, openTem
         {!selectedPreview && !pending && !selectedError && <small>{ctx.bridge.isTauri() ? '尚未生成实际缩略图' : '母版缩略图需要桌面端 TraceDraw'}</small>}
       </div>}
       {openTemplates && <div className="sc-tl-footer">
-        <button type="button" onClick={openTemplates}><LayersIcon size={14}/>公共档案模板</button>
+        <button type="button" onClick={openTemplates}><LayersIcon size={14}/>资产库模板</button>
       </div>}
     </>}
   </section>;

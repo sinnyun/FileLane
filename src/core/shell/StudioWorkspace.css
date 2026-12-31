@@ -1,39 +1,75 @@
+.fl-studio > .fl-bw-commandbar {
+  padding-block: 0;
+  min-height: 40px;
+}
+
 .fl-studio-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 6px 10px 0;
-  border-bottom: 1px solid var(--fl-border);
+  min-width: 0;
 }
 
 .fl-studio-tabs button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
-  color: var(--fl-muted);
+  padding: 9px 12px;
+  color: var(--fl-text-muted);
   background: transparent;
   border: 0;
   border-bottom: 2px solid transparent;
   cursor: pointer;
+  font-size: 13px;
+}
+
+.fl-studio-tabs button:hover {
+  color: var(--fl-text);
 }
 
 .fl-studio-tabs button[aria-selected="true"] {
   color: var(--fl-text);
+  font-weight: 600;
   border-bottom-color: var(--fl-accent);
 }
 
 .fl-studio-context {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  font-size: 12px;
 }
 
-.fl-studio-context span {
+.fl-studio-project-chip {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 280px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--fl-bg);
+  border: 1px solid var(--fl-border);
+  color: var(--fl-text-muted);
+}
+
+.fl-studio-project-link {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--fl-accent) 40%, var(--fl-border));
+  border-radius: var(--fl-radius-sm, 6px);
+  background: var(--fl-accent-soft);
+  color: var(--fl-accent);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fl-studio-project-link:hover {
+  background: var(--fl-accent);
+  color: var(--primary-foreground, #ffffff);
+  border-color: var(--fl-accent);
 }
 
 .fl-studio-content {

@@ -226,9 +226,11 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
           <button
             type="button"
             onClick={closeModal}
-            className="cursor-pointer rounded border border-border bg-transparent px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-          ><XIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />
-            Esc
+            aria-label="关闭全局搜索"
+            title="关闭 (Esc)"
+            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded border border-border bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <XIcon size={14} aria-hidden="true" />
           </button>
         </div>
 
@@ -268,7 +270,9 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
               ? `显示 ${entries.length} 项${hasMore ? '，请缩小搜索范围' : ''}`
               : `匹配 ${matched.toLocaleString()} / 共 ${totalIndexed.toLocaleString()} 项`}
           </span>
-          <span>{loading ? '搜索中…' : `${elapsedMs.toFixed(1)} ms`}</span>
+          <span>
+            {loading ? '搜索中…' : elapsedMs < 0.1 ? '< 0.1 ms' : `${elapsedMs.toFixed(1)} ms`}
+          </span>
         </div>
 
         <div ref={listRef} className="flex-1 overflow-y-auto p-1.5">
@@ -289,7 +293,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
                 data-omni-idx={idx}
                 className={[
                   'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 transition-colors hover:bg-accent',
-                  idx === clampedActive ? 'bg-accent' : '',
+                  idx === clampedActive ? 'bg-primary/12 ring-1 ring-primary/30' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
@@ -301,7 +305,7 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
                 >
                   <span className="text-[13px] font-medium">{entry.kind === 'folder' ? <FolderIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : entry.kind === 'image' ? <ImageIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : entry.kind === 'archive' ? <ArchiveIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" /> : <FileIcon size={14} aria-hidden="true" className="inline-block shrink-0 align-middle mr-1" />}{entry.name}</span>
                   <span className="max-w-full truncate text-[11px] text-muted-foreground">
-                    {entry.path}
+                    {windows ? entry.path.replaceAll('/', '\\') : entry.path}
                   </span>
                 </button>
                 <button
@@ -323,6 +327,10 @@ export function OmniSearchModal({ ctx }: { ctx: Context }) {
               </div>
             ))
           )}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/40 px-3.5 py-1.5 text-[11px] text-muted-foreground">
+          <span>↑↓ 选择 · Enter 定位 · Alt+Enter 在浏览中打开 · Ctrl+Enter 打开</span>
+          <span>Esc 关闭</span>
         </div>
       </div>
     </div>

@@ -27,7 +27,9 @@ pub use host::{
 };
 pub use kernel::{BackendKernel, PLUGINS_CONFIG_FILENAME, PluginFactory};
 pub use services::{
-    ArchiveStreamProvider, ArchiveStreamService, HostPaths, IndexSnapshotProvider,
-    IndexSnapshotService, IndexUpdateProvider, IndexUpdateService, TraceDrawProvider,
-    TraceDrawService,
+    ArchiveStreamProvider, ArchiveStreamService, AssetMediaRegistry, AssetMetaExtractor,
+    AssetThumbProvider, AssetThumbResolver, AssetThumbResolverService, ExtractedMetaPatch,
+    HostPaths, IndexSnapshotProvider, IndexSnapshotService, IndexUpdateProvider,
+    IndexUpdateService, PublicArchiveVaultBridge, PublicArchiveVaultBridgeService, RawThumbOutput,
+    ThumbCostTier, TraceDrawProvider, TraceDrawService,
 };

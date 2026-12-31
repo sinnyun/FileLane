@@ -36,7 +36,7 @@ dialog.fl-floating-panel {
   max-height: none;
 }
 dialog.fl-floating-panel:not([open]) { display: none; }
-dialog.fl-floating-panel::backdrop { background: rgb(0 0 0 / 32%); }
+dialog.fl-floating-panel::backdrop { background: var(--fl-scrim, rgb(9 14 26 / 40%)); }
 .fl-floating-panel-header {
   display: flex;
   align-items: center;

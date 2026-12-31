@@ -2,7 +2,7 @@ import { LayoutGridIcon } from '@shared/icons';
 import { createElement } from 'react';
 import type { FrontendPluginDefinition } from '@core/kernel/types';
 import { AppLauncherButton } from './components/AppLauncherButton';
-import { AppManagerPanel } from './components/AppManagerPanel';
+import { AppManagerSettingsEntry } from './components/AppManagerSettingsEntry';
 import { createAppManagerClientService } from './logic/service';
 import { appManagerManifest } from './manifest';
 
@@ -56,7 +56,7 @@ export const featureAppManagerPlugin: FrontendPluginDefinition = {
             'ArtCraft',
             'SolidCraft',
           ],
-          component: AppManagerPanel,
+          component: AppManagerSettingsEntry,
         }),
       );
 

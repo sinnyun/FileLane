@@ -127,8 +127,8 @@ export function useExternalDropHost(kernel: FrontendKernel) {
     const router = createExternalDropRouter(receivers, (target) => {
       kernel.ui.pushToast(
         target?.kind === 'library'
-          ? '项目库不接收直接写入。要收录文件，请拖到「全局档案」；要复制文件，请打开「浏览」中的目标目录。'
-          : '这里不是文件接收区。请拖到已打开的浏览目录、收集篮、全局档案或项目画布。',
+          ? '项目库不接收直接写入。要收录文件，请拖到「资产库」；要复制文件，请打开「浏览」中的目标目录。'
+          : '这里不是文件接收区。请拖到已打开的浏览目录、收集篮、资产库或项目画布。',
         'warning',
       );
     });
@@ -147,7 +147,7 @@ export function useExternalDropHost(kernel: FrontendKernel) {
       .catch(() => {
         if (live)
           kernel.ui.pushToast(
-            '未能连接 Windows 文件拖入。可先在浏览中粘贴，或在全局档案点「导入素材」。',
+            '未能连接 Windows 文件拖入。可先在浏览中粘贴，或在资产库点「导入素材」。',
             'warning',
             6000,
           );

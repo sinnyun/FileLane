@@ -157,7 +157,7 @@ export function App() {
       }),
       kernel.ui.registerCommand({
         id: 'workspace.switch-archive',
-        label: '切换到全局档案工作空间',
+        label: '切换到资产库工作空间',
         matches: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '4',
         execute: () => switchWorkspace('archive'),
       }),
@@ -204,7 +204,7 @@ export function App() {
     archive: ArchiveWorkspace ? (
       createElement(ArchiveWorkspace, { ctx: kernel.ctx, searchHost: activeWorkspace === 'archive' ? browserSearchHost : null })
     ) : (
-      <p>请在插件管理中启用全局档案。</p>
+      <p>请在插件管理中启用资产库。</p>
     ),
     studio: <StudioWorkspace kernel={kernel} onOpenProject={() => switchWorkspace('project')} />,
   };

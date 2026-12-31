@@ -1,0 +1,439 @@
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::core::services::{AssetMediaRegistry, AssetThumbProvider, RawThumbOutput, ThumbCostTier};
+use crate::shared::domain::{
+    AssetOnlineStatus, AssetSourceKind, AssetSourceRoot, AssetStorageMode, AssetThumbState,
+    PublicArchiveEntry, PublicArchiveFileMeta, PublicArchiveKind, PublicArchiveStoreFile,
+};
+use crate::shared::protocol::{
+    AssetBatchMutation, AssetVaultQuery, ManageFoldersRequest, ManageSmartFoldersRequest,
+};
+
+use super::color::{oklab_bucket, srgb_to_oklab};
+use super::db::{NewEntryRecord, VaultDb, tokenize_path};
+use super::healing::{compute_fast_hash, health_check_and_relink};
+use super::session::VaultManager;
+
+struct DummyVideoThumbProvider;
+impl AssetThumbProvider for DummyVideoThumbProvider {
+    fn id(&self) -> &'static str {
+        "dummy-video-plugin"
+    }
+    fn version(&self) -> &'static str {
+        "1"
+    }
+    fn priority(&self) -> i32 {
+        50
+    }
+    fn cost_tier(&self) -> ThumbCostTier {
+        ThumbCostTier::Heavy
+    }
+    fn supports_ext(&self, ext_lower: &str) -> bool {
+        ext_lower == "mp4"
+    }
+    fn generate(&self, _path: &Path, _max_dim: u32) -> Result<RawThumbOutput, String> {
+        Ok(RawThumbOutput {
+            rgba: vec![255, 0, 0, 255],
+            width: 1,
+            height: 1,
+            source_width: Some(1920),
+            source_height: Some(1080),
+        })
+    }
+}
+
+#[test]
+fn imports_legacy_public_archive_v2_without_modifying_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let files_dir = dir.path().join("files/item-1");
+    fs::create_dir_all(&files_dir).unwrap();
+    let asset = files_dir.join("poster.png");
+    fs::write(&asset, b"PNG").unwrap();
+
+    let legacy = PublicArchiveStoreFile {
+        version: 2,
+        storage_dir: None,
+        vault_id: None,
+        vault_name: None,
+        groups: vec!["海报".into()],
+        tags: vec!["精选".into()],
+        sources: None,
+        virtual_folders: None,
+        smart_folders: None,
+        extensions: None,
+        entries: vec![PublicArchiveEntry {
+            id: "leg-1".into(),
+            collection: None,
+            collection_path: None,
+            kind: PublicArchiveKind::Asset,
+            title: "夏日海报".into(),
+            category: "海报".into(),
+            tags: vec!["精选".into()],
+            source_path: Some("files/item-1/poster.png".into()),
+            note: Some("测试备注".into()),
+            file_meta: Some(PublicArchiveFileMeta {
+                ext: "png".into(),
+                size_bytes: Some(3),
+                ..Default::default()
+            }),
+            template_slots: None,
+            template_scanned_at: None,
+            palette_colors: None,
+            origin_project: None,
+            storage_mode: None,
+            source_id: None,
+            folder_ids: None,
+            rating: None,
+            source_url: None,
+            dominant_colors: None,
+            disk_identity: None,
+            extensions: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            updated_at: "2026-01-01T00:00:00Z".into(),
+        }],
+        updated_at: "2026-01-01T00:00:00Z".into(),
+    };
+    let legacy_path = dir.path().join("public-archive.json");
+    let raw_before = serde_json::to_vec_pretty(&legacy).unwrap();
+    fs::write(&legacy_path, &raw_before).unwrap();
+
+    let (db, migrated) = VaultDb::open_or_create(dir.path(), Some("测试库")).unwrap();
+    assert!(migrated);
+    assert_eq!(db.entry_count(), 1);
+
+    let entry = db.get_entry("leg-1").unwrap().unwrap();
+    assert_eq!(entry.storage_mode, Some(AssetStorageMode::Managed));
+    assert_eq!(entry.tags, vec!["精选".to_string()]);
+    assert!(entry.source_path.unwrap().ends_with("poster.png"));
+
+    // Original JSON backup remains byte-for-byte untouched
+    assert_eq!(fs::read(&legacy_path).unwrap(), raw_before);
+}
+
+#[test]
+fn removing_indexed_entry_never_deletes_disk_file() {
+    let vault_dir = tempfile::tempdir().unwrap();
+    let src_dir = tempfile::tempdir().unwrap();
+    let original = src_dir.path().join("keep-me.txt");
+    fs::write(&original, "precious data").unwrap();
+
+    let (db, _) = VaultDb::open_or_create(vault_dir.path(), None).unwrap();
+    let src = AssetSourceRoot {
+        id: "src-1".into(),
+        mode: AssetStorageMode::Indexed,
+        kind: AssetSourceKind::WatchFolder,
+        name: "外部目录".into(),
+        root_path: Some(src_dir.path().to_string_lossy().into_owned()),
+        volume_serial: None,
+        watch_enabled: Some(false),
+    };
+    db.upsert_source(&src).unwrap();
+
+    let rec = NewEntryRecord {
+        path_tokens: tokenize_path(Some(&original.to_string_lossy()), "keep-me"),
+        entry: PublicArchiveEntry {
+            id: "idx-1".into(),
+            collection: None,
+            collection_path: None,
+            kind: PublicArchiveKind::Asset,
+            title: "keep-me".into(),
+            category: String::new(),
+            tags: vec!["重要".into()],
+            source_path: Some(original.to_string_lossy().into_owned()),
+            note: None,
+            file_meta: Some(PublicArchiveFileMeta {
+                ext: "txt".into(),
+                size_bytes: Some(13),
+                thumb_state: Some(AssetThumbState::None),
+                ..Default::default()
+            }),
+            template_slots: None,
+            template_scanned_at: None,
+            palette_colors: None,
+            origin_project: None,
+            storage_mode: Some(AssetStorageMode::Indexed),
+            source_id: Some("src-1".into()),
+            folder_ids: None,
+            rating: Some(5),
+            source_url: None,
+            dominant_colors: None,
+            disk_identity: None,
+            extensions: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            updated_at: "2026-01-01T00:00:00Z".into(),
+        },
+    };
+    db.batch_upsert_entries(&[rec]).unwrap();
+    assert_eq!(db.entry_count(), 1);
+
+    // Normal vault removal MUST only delete DB record
+    let (_, removed) = db
+        .batch_mutate(&AssetBatchMutation {
+            ids: vec!["idx-1".into()],
+            remove_from_vault: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(removed, 1);
+    assert_eq!(db.entry_count(), 0);
+    assert!(original.exists());
+    assert_eq!(fs::read_to_string(&original).unwrap(), "precious data");
+}
+
+#[test]
+fn virtual_folders_smart_folders_and_provider_upgrade_requeue() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, _) = VaultDb::open_or_create(dir.path(), None).unwrap();
+
+    let folders = db
+        .manage_folders(&ManageFoldersRequest {
+            action: "create".into(),
+            name: Some("UI 参考".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(folders.len(), 1);
+    let fid = folders[0].id.clone();
+
+    let rec = NewEntryRecord {
+        path_tokens: "clip mp4".into(),
+        entry: PublicArchiveEntry {
+            id: "vid-1".into(),
+            collection: None,
+            collection_path: None,
+            kind: PublicArchiveKind::Asset,
+            title: "clip".into(),
+            category: String::new(),
+            tags: vec!["动画".into()],
+            source_path: Some("D:/media/clip.mp4".into()),
+            note: None,
+            file_meta: Some(PublicArchiveFileMeta {
+                ext: "mp4".into(),
+                thumb_state: Some(AssetThumbState::None),
+                ..Default::default()
+            }),
+            template_slots: None,
+            template_scanned_at: None,
+            palette_colors: None,
+            origin_project: None,
+            storage_mode: Some(AssetStorageMode::Indexed),
+            source_id: Some("managed-default".into()),
+            folder_ids: Some(vec![fid.clone()]),
+            rating: Some(4),
+            source_url: None,
+            dominant_colors: None,
+            disk_identity: None,
+            extensions: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            updated_at: "2026-01-01T00:00:00Z".into(),
+        },
+    };
+    db.batch_upsert_entries(&[rec]).unwrap();
+
+    let sfs = db
+        .manage_smart_folders(&ManageSmartFoldersRequest {
+            action: "upsert".into(),
+            name: Some("高分视频".into()),
+            filter: Some(serde_json::json!({ "ext": "mp4", "minRating": 4 })),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(sfs.len(), 1);
+
+    let res = db
+        .query_layout(&AssetVaultQuery {
+            smart_folder_id: Some(sfs[0].id.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(res.total_count, 1);
+
+    // Hot-register a new video thumb provider and confirm incremental re-queue works
+    let media = AssetMediaRegistry::new();
+    assert!(!media.supports_thumb("mp4"));
+    media.register_thumb_provider(Arc::new(DummyVideoThumbProvider));
+    assert!(media.supports_thumb("mp4"));
+
+    let requeued = db
+        .reset_stale_thumbs_for_providers(|ext| media.provider_signature_for_ext(ext))
+        .unwrap();
+    assert_eq!(requeued, 1);
+    let updated = db.get_entry("vid-1").unwrap().unwrap();
+    assert_eq!(
+        updated.file_meta.unwrap().thumb_state,
+        Some(AssetThumbState::Pending)
+    );
+}
+
+#[test]
+fn relinks_moved_file_via_fast_hash_without_losing_tags() {
+    let vault_dir = tempfile::tempdir().unwrap();
+    let src_dir = tempfile::tempdir().unwrap();
+    let old_path = src_dir.path().join("before.bin");
+    let content = vec![42u8; 16384];
+    fs::write(&old_path, &content).unwrap();
+    let fh = compute_fast_hash(&old_path).unwrap();
+
+    let (db, _) = VaultDb::open_or_create(vault_dir.path(), None).unwrap();
+    db.batch_upsert_entries(&[NewEntryRecord {
+        path_tokens: "before".into(),
+        entry: PublicArchiveEntry {
+            id: "move-1".into(),
+            collection: None,
+            collection_path: None,
+            kind: PublicArchiveKind::Asset,
+            title: "before".into(),
+            category: "模型".into(),
+            tags: vec!["重要标签".into()],
+            source_path: Some(old_path.to_string_lossy().into_owned()),
+            note: None,
+            file_meta: Some(PublicArchiveFileMeta {
+                ext: "bin".into(),
+                size_bytes: Some(content.len() as u64),
+                ..Default::default()
+            }),
+            template_slots: None,
+            template_scanned_at: None,
+            palette_colors: None,
+            origin_project: None,
+            storage_mode: Some(AssetStorageMode::Indexed),
+            source_id: Some("managed-default".into()),
+            folder_ids: None,
+            rating: Some(5),
+            source_url: None,
+            dominant_colors: None,
+            disk_identity: Some(crate::shared::domain::AssetDiskIdentity {
+                volume_serial: None,
+                file_id: None,
+                fast_hash: Some(fh),
+                status: Some(AssetOnlineStatus::Online),
+            }),
+            extensions: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            updated_at: "2026-01-01T00:00:00Z".into(),
+        },
+    }])
+    .unwrap();
+
+    // Move & rename while app is "closed"
+    let moved_dir = src_dir.path().join("renamed-folder");
+    fs::create_dir_all(&moved_dir).unwrap();
+    let new_path = moved_dir.join("after.bin");
+    fs::rename(&old_path, &new_path).unwrap();
+
+    let (checked, relinked, _) =
+        health_check_and_relink(&db, &[src_dir.path().to_path_buf()]).unwrap();
+    assert_eq!(checked, 1);
+    assert_eq!(relinked, 1);
+
+    let healed = db.get_entry("move-1").unwrap().unwrap();
+    assert_eq!(healed.source_path.unwrap(), new_path.to_string_lossy());
+    assert_eq!(healed.tags, vec!["重要标签".to_string()]);
+    assert_eq!(healed.rating, Some(5));
+}
+
+#[test]
+fn multi_vault_switch_and_oklab_color_filter() {
+    let cfg = tempfile::tempdir().unwrap();
+    let v1 = tempfile::tempdir().unwrap();
+    let v2 = tempfile::tempdir().unwrap();
+    let media = Arc::new(AssetMediaRegistry::new());
+    let events = Arc::new(crate::core::EventBus::new());
+    let mgr = VaultManager::new(cfg.path().to_path_buf(), media, events);
+
+    let (info1, _, _) = mgr.create_or_open(v1.path().to_str().unwrap(), Some("库A")).unwrap();
+    let (info2, list, _) = mgr.create_or_open(v2.path().to_str().unwrap(), Some("库B")).unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(mgr.active_db().unwrap().vault_id, info2.id);
+
+    let db2 = mgr.active_db().unwrap();
+    let red_lab = srgb_to_oklab(230, 30, 30);
+    let blue_lab = srgb_to_oklab(20, 60, 230);
+    let records = vec![
+        NewEntryRecord {
+            path_tokens: "red".into(),
+            entry: PublicArchiveEntry {
+                id: "c-red".into(),
+                collection: None,
+                collection_path: None,
+                kind: PublicArchiveKind::Asset,
+                title: "红色海报".into(),
+                category: String::new(),
+                tags: vec![],
+                source_path: None,
+                note: None,
+                file_meta: Some(PublicArchiveFileMeta { ext: "png".into(), ..Default::default() }),
+                template_slots: None,
+                template_scanned_at: None,
+                palette_colors: None,
+                origin_project: None,
+                storage_mode: Some(AssetStorageMode::Managed),
+                source_id: Some("managed-default".into()),
+                folder_ids: None,
+                rating: None,
+                source_url: None,
+                dominant_colors: Some(vec![crate::shared::domain::AssetDominantColor {
+                    hex: "#e61e1e".into(),
+                    lab: red_lab,
+                    bucket: oklab_bucket(red_lab[0], red_lab[1], red_lab[2]),
+                    weight: 1.0,
+                }]),
+                disk_identity: None,
+                extensions: None,
+                created_at: "1".into(),
+                updated_at: "1".into(),
+            },
+        },
+        NewEntryRecord {
+            path_tokens: "blue".into(),
+            entry: PublicArchiveEntry {
+                id: "c-blue".into(),
+                collection: None,
+                collection_path: None,
+                kind: PublicArchiveKind::Asset,
+                title: "蓝色海报".into(),
+                category: String::new(),
+                tags: vec![],
+                source_path: None,
+                note: None,
+                file_meta: Some(PublicArchiveFileMeta { ext: "png".into(), ..Default::default() }),
+                template_slots: None,
+                template_scanned_at: None,
+                palette_colors: None,
+                origin_project: None,
+                storage_mode: Some(AssetStorageMode::Managed),
+                source_id: Some("managed-default".into()),
+                folder_ids: None,
+                rating: None,
+                source_url: None,
+                dominant_colors: Some(vec![crate::shared::domain::AssetDominantColor {
+                    hex: "#143ce6".into(),
+                    lab: blue_lab,
+                    bucket: oklab_bucket(blue_lab[0], blue_lab[1], blue_lab[2]),
+                    weight: 1.0,
+                }]),
+                disk_identity: None,
+                extensions: None,
+                created_at: "1".into(),
+                updated_at: "1".into(),
+            },
+        },
+    ];
+    db2.batch_upsert_entries(&records).unwrap();
+
+    let color_hits = db2
+        .query_layout(&AssetVaultQuery {
+            color_hex: Some("#dd2222".into()),
+            color_tolerance: Some(0.22),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(color_hits.total_count, 1);
+    assert_eq!(color_hits.items[0].id, "c-red");
+
+    let (switched, _) = mgr.switch_vault(&info1.id).unwrap();
+    assert_eq!(switched.id, info1.id);
+    assert_eq!(mgr.active_db().unwrap().entry_count(), 0);
+}

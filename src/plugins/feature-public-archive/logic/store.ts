@@ -34,9 +34,10 @@ function unique(values: string[]) {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
+// Legacy JSON stores use v1/v2. SQLite exports managed entries as v3.
 function normalize(store: PublicArchiveStoreFile): PublicArchiveStoreFile {
-  if (!store || ![1, 2].includes(store.version)) throw new Error('不支持的公共档案版本');
-  if (!Array.isArray(store.entries)) throw new Error('公共档案清单无效');
+  if (!store || ![1, 2, 3].includes(store.version)) throw new Error('不支持的资产库版本');
+  if (!Array.isArray(store.entries)) throw new Error('资产库清单无效');
   return {
     ...store,
     groups: unique([...(store.groups ?? []), ...store.entries.map((entry) => entry.category)]),
@@ -75,7 +76,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     const directory = store.storageDir ?? null;
     return enqueue(async () => {
       if (directory !== (store.storageDir ?? null))
-        throw new Error('档案文件夹已切换，请重新选择项目');
+        throw new Error('资产库文件夹已切换，请重新选择项目');
       return operation();
     });
   }
@@ -106,7 +107,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     enqueue(async () => {
       if (!ctx.bridge.isTauri()) return false;
       const { path } = await ctx.bridge.invoke(IPC_COMMANDS.HOST_PICK_DIRECTORY, {
-        title: '选择公共档案文件夹（已有档案将直接打开，否则复制当前档案）',
+        title: '选择资产库文件夹（已有档案将直接打开，否则复制当前档案）',
       });
       if (!path) return false;
       const result = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_SET_DIRECTORY, {
@@ -117,14 +118,14 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     });
 
   const persist = async (next: PublicArchiveStoreFile) => {
-    if (loadError) throw new Error('公共档案未能加载，请先重试或选择已有档案文件夹');
+    if (loadError) throw new Error('资产库未能加载，请先重试或选择已有资产库文件夹');
     const updated = normalize({ ...next, updatedAt: new Date().toISOString() });
     if (ctx.bridge.isTauri()) {
       const result = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_SAVE, {
         store: updated,
         expectedUpdatedAt: store.updatedAt,
       });
-      if (!result.saved) throw new Error('公共档案保存失败');
+      if (!result.saved) throw new Error('资产库保存失败');
       publish(result.store);
     } else {
       localStorage.setItem(WEB_STORAGE_KEY, JSON.stringify(updated));
@@ -163,7 +164,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
 
   const saveEntry: PublicArchiveService['upsertEntry'] = async (draft, editor) => {
     if (editor && editor.storageDir !== (store.storageDir ?? null))
-      throw new Error('档案文件夹已切换，请重新打开编辑器');
+      throw new Error('资产库文件夹已切换，请重新打开编辑器');
     const now = new Date().toISOString();
     const existing = draft.id ? store.entries.find((e) => e.id === draft.id) : undefined;
     if (draft.id && !existing) throw new Error('档案已移除，请刷新后重试');
@@ -186,7 +187,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     }
     if (!draft.title.trim()) throw new Error('请填写档案名称');
     if (!existing && ctx.bridge.isTauri() && !store.storageDir)
-      throw new Error('请先选择档案文件夹');
+      throw new Error('请先选择资产库文件夹');
     const entry: PublicArchiveEntry = {
       ...existing,
       ...draft,
@@ -209,7 +210,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
   const importFiles: PublicArchiveService['importFiles'] = (paths, group, tags) =>
     enqueueHere(async () => {
       if (loadError || !store.storageDir || !ctx.bridge.isTauri())
-        throw new Error('请先选择档案文件夹');
+        throw new Error('请先选择资产库文件夹');
       const result = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_IMPORT, {
         directory: store.storageDir,
         paths,
@@ -307,7 +308,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     );
     await pending;
     if (ctx.bridge.isTauri() && !store.storageDir && !(await selectDirectory())) {
-      throw new Error('未选择档案文件夹，未添加文件');
+      throw new Error('未选择资产库文件夹，未添加文件');
     }
     const saved = await upsertEntry(draft);
     if (
@@ -319,7 +320,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
       const scanned = await scanTemplateSlots(saved.id);
       if (scanned) return scanned;
     }
-    ctx.ui.pushToast(`已加入公共档案：${saved.title}`, 'success');
+    ctx.ui.pushToast(`已加入资产库：${saved.title}`, 'success');
     return saved;
   };
 
@@ -327,7 +328,7 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
     let state = ctx.canvasState.getState();
     const epoch = ctx.canvasState.getDocumentEpoch();
     if (!state.rootPath) {
-      const message = '请先打开一个项目画布，再添加公共档案内容';
+      const message = '请先打开一个项目画布，再添加资产库内容';
       ctx.ui.pushToast(message, 'warning');
       return { ok: false, message };
     }

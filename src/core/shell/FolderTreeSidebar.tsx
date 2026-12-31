@@ -683,7 +683,7 @@ export const FolderTreeSidebar = memo(function FolderTreeSidebar({
         })() ??
           (canvasRoots.length === 0 ? (
             <div className="fl-left-sidebar-empty">
-              暂无画布文件夹，可在项目管理中打开项目，或点击「新建文件夹」
+              暂无画布文件夹，可在项目管理中打开项目，或点击工具栏「导入目录」
             </div>
           ) : (
             canvasRoots.map((root) => renderCanvasNode(root, 0))

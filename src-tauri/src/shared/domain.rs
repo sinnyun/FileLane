@@ -565,6 +565,100 @@ pub struct TemplateSlotDescriptor {
     pub default_value: String,
 }
 
+// ── Unified Asset Library (indexed + managed copy, backward-compatible with Public Archive v1/v2) ──
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssetStorageMode {
+    #[default]
+    Managed,
+    Indexed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetSourceKind {
+    #[default]
+    Managed,
+    WatchFolder,
+    Pinned,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssetOnlineStatus {
+    #[default]
+    Online,
+    Offline,
+    Missing,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssetThumbState {
+    #[default]
+    None,
+    Pending,
+    Ready,
+    Failed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetDiskIdentity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_serial: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<AssetOnlineStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetDominantColor {
+    pub hex: String,
+    pub lab: [f32; 3],
+    pub bucket: i32,
+    pub weight: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetSourceRoot {
+    pub id: String,
+    pub mode: AssetStorageMode,
+    pub kind: AssetSourceKind,
+    pub name: String,
+    #[serde(default)]
+    pub root_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_serial: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch_enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualFolder {
+    pub id: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    pub name: String,
+    pub order: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmartFolder {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub filter: serde_json::Value,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicArchiveFileMeta {
@@ -582,6 +676,20 @@ pub struct PublicArchiveFileMeta {
     pub height_mm: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_px: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_px: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aspect_ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb_state: Option<AssetThumbState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb_provider_ver: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -612,6 +720,22 @@ pub struct PublicArchiveEntry {
     pub palette_colors: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_mode: Option<AssetStorageMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dominant_colors: Option<Vec<AssetDominantColor>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_identity: Option<AssetDiskIdentity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extensions: Option<serde_json::Map<String, serde_json::Value>>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -622,11 +746,26 @@ pub struct PublicArchiveStoreFile {
     pub version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault_name: Option<String>,
     #[serde(default)]
     pub groups: Vec<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<AssetSourceRoot>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtual_folders: Option<Vec<VirtualFolder>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart_folders: Option<Vec<SmartFolder>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extensions: Option<serde_json::Map<String, serde_json::Value>>,
     // A truncated/malformed on-disk catalogue is not an empty library.
     pub entries: Vec<PublicArchiveEntry>,
     pub updated_at: String,
 }
+
+pub type AssetEntry = PublicArchiveEntry;
+pub type AssetVaultStore = PublicArchiveStoreFile;

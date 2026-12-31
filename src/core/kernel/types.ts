@@ -9,6 +9,7 @@ import type { UIService } from '../services/ui.service';
 import type { FloatingPanelService } from '../floating-panel/service';
 import type { FolderPlacementService } from '../services/folderPlacement.service';
 import type { WorkspaceService } from '../services/workspace.service';
+import type { AssetMediaService } from '../services/assetMedia.service';
 
 export type PluginCategory = 'workspace' | 'feature' | 'ui';
 
@@ -52,6 +53,7 @@ declare module 'cordis' {
     workspace: WorkspaceService;
     ui: UIService;
     floatingPanels: FloatingPanelService;
+    assetMedia: AssetMediaService;
     inspectorFields: { register: UIService['registerInspectorField'] };
   }
 
@@ -67,6 +69,9 @@ declare module 'cordis' {
     'review:progress': (payload: IpcEventMap['review:progress']) => void;
     'order:progress': (payload: IpcEventMap['order:progress']) => void;
     'apps:progress': (payload: IpcEventMap['apps:progress']) => void;
+    'asset-vault:scan-progress': (payload: IpcEventMap['asset-vault:scan-progress']) => void;
+    'asset-vault:entries-changed': (payload: IpcEventMap['asset-vault:entries-changed']) => void;
+    'asset-vault:vault-switched': (payload: IpcEventMap['asset-vault:vault-switched']) => void;
     'canvas:items-added': (payload: FrontendEventMap['canvas:items-added']) => void;
     'canvas:items-updated': (payload: FrontendEventMap['canvas:items-updated']) => void;
     'canvas:items-removed': (payload: FrontendEventMap['canvas:items-removed']) => void;

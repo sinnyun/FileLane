@@ -33,7 +33,7 @@ export function SlotCellInput({
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value)}
         >
-          <option value="">选择公共档案素材…</option>
+          <option value="">选择资产库素材…</option>
           {assets.map((asset) => (
             <option key={asset.id} value={asset.sourcePath ?? ''}>
               {asset.title}

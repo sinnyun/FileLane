@@ -9,6 +9,7 @@ import { TaskService } from '../services/task.service';
 import { UIService } from '../services/ui.service';
 import { FloatingPanelService } from '../floating-panel/service';
 import { WorkspaceService } from '../services/workspace.service';
+import { AssetMediaService } from '../services/assetMedia.service';
 import type { FrontendPluginDefinition, KernelBootOptions, PluginRuntimeInfo } from './types';
 
 // Cordis 3.x declares an ambient const enum. Keep these values checked against it
@@ -35,6 +36,7 @@ function createHost() {
     workspace: new WorkspaceService(ctx),
     ui: new UIService(ctx),
     floatingPanels: new FloatingPanelService(ctx),
+    assetMedia: new AssetMediaService(),
   };
   for (const [key, service] of Object.entries(services)) ctx.set(key, service);
   return { ctx, ...services };

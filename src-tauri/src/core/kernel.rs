@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 use cordis::{Context, FiberHandle};
 
 use crate::core::bridge::{BoxFuture, BridgeRegistry, EventBus, EventSink};
-use crate::core::services::HostPaths;
+use crate::core::services::{AssetMediaRegistry, HostPaths};
 use crate::shared::domain::PluginsConfigFile;
 
 pub const PLUGINS_CONFIG_FILENAME: &str = "plugins-config.json";
@@ -34,6 +34,7 @@ impl BackendKernel {
         let bridge = Arc::new(BridgeRegistry::new());
         let events = Arc::new(EventBus::new());
         let paths = Arc::new(HostPaths::new(cache_dir, config_dir));
+        let asset_media = Arc::new(AssetMediaRegistry::new());
 
         let _ = ctx
             .provide(Arc::clone(&bridge))
@@ -44,6 +45,9 @@ impl BackendKernel {
         let _ = ctx
             .provide(Arc::clone(&paths))
             .map_err(|err| format!("Failed to provide HostPaths service: {err}"))?;
+        let _ = ctx
+            .provide(Arc::clone(&asset_media))
+            .map_err(|err| format!("Failed to provide AssetMediaRegistry service: {err}"))?;
 
         Ok(Self {
             ctx,

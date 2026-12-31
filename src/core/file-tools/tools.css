@@ -19,7 +19,7 @@
   overflow: hidden;
 }
 .fl-tools::backdrop {
-  background: #08142666;
+  background: var(--fl-scrim, rgb(9 14 26 / 40%));
 }
 .fl-tools header,
 .fl-tools fieldset,
@@ -41,6 +41,12 @@
 .fl-tools header button,
 .fl-transfer header button {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
 }
 .fl-tools-body {
   display: grid;
@@ -57,6 +63,9 @@
   background: var(--fl-bg);
 }
 .fl-tools nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   width: 100%;
   text-align: left;
   margin-bottom: 3px;
@@ -88,7 +97,8 @@
 }
 .fl-tools button:hover,
 .fl-transfer button:hover {
-  border-color: #398aba;
+  border-color: var(--fl-border-strong);
+  background: var(--fl-accent-soft);
 }
 .fl-tools button:disabled,
 .fl-transfer button:disabled {
@@ -97,8 +107,14 @@
 }
 .fl-tools button[aria-pressed='true'],
 .fl-tools button.primary {
-  color: white;
-  background: #216b91;
+  color: var(--primary-foreground, #ffffff);
+  background: var(--fl-accent);
+  border-color: var(--fl-accent);
+}
+.fl-tools button[aria-pressed='true']:hover,
+.fl-tools button.primary:hover {
+  background: var(--fl-accent-hover);
+  border-color: var(--fl-accent-hover);
 }
 .fl-tools fieldset {
   padding: 0;

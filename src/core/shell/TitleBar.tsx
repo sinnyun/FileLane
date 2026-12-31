@@ -21,14 +21,15 @@ import './TitleBar.css';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { workspaceLabels } from '../services/workspaceIds';
 const workspaces = Object.values(workspaceLabels);
-const workspaceIcons = { 浏览: FolderOpenIcon, 项目: LayoutDashboardIcon, 项目库: ArchiveIcon, 全局档案: LayersIcon, 工作室: PuzzleIcon };
+const workspaceIcons = { 浏览: FolderOpenIcon, 项目: LayoutDashboardIcon, 项目库: ArchiveIcon, 资产库: LayersIcon, 工作室: PuzzleIcon };
 const appWindow = isTauri() ? getCurrentWindow() : null;
 
 const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray<[string, string]> }> = [
   {
     title: '全局与工作空间',
     rows: [
-      ['Ctrl + 1 / 2 / 3 / 4 / 5', '在「浏览 / 项目 / 项目库 / 全局档案 / 工作室」之间切换'],
+      ['Ctrl + K', '打开全局搜索（文件名、通配符与系统索引）'],
+      ['Ctrl + 1 / 2 / 3 / 4 / 5', '在「浏览 / 项目 / 项目库 / 资产库 / 工作室」之间切换'],
       ['Ctrl + /', '打开或关闭本快捷键速查'],
       ['Space', '调用系统 Quick Look 快速预览选中文件'],
       ['Alt + 拖拽', '将文件拖出到外部软件（保留原文件）'],
@@ -49,9 +50,13 @@ const SHORTCUT_GROUPS: ReadonlyArray<{ title: string; rows: ReadonlyArray<[strin
       ['滚轮缩放', '缩小自动切入「全景概览」，放大自动切入「精细看稿」'],
       ['Ctrl + Z / Ctrl + Shift + Z', '撤销 / 重做画布布局与连线'],
       ['Esc', '依次关闭弹窗、取消文件选择、返回上级'],
-      ['只读挂载 / 检出', '只读挂载不占磁盘空间；检出将归档文件释放到工作区编辑'],
     ],
   },
+];
+
+const WORKFLOW_NOTES: ReadonlyArray<[string, string]> = [
+  ['只读挂载', '不占磁盘空间，适合快速查阅已归档项目'],
+  ['检出编辑', '将归档文件释放到工作区继续修改'],
 ];
 
 type Workspace = (typeof workspaces)[number];
@@ -89,7 +94,7 @@ export function TitleBar({
     }
     return () => { live = false; };
   }, [kernel]);
-  const dropAdvice = '当前 FileLane 以管理员身份运行，Windows 会阻止普通资源管理器向更高权限窗口拖入。浏览中可复制后粘贴，全局档案可点「导入素材」。要恢复拖入，请关闭「设置 → 程序 → 以管理员身份运行程序」，退出后从普通入口重新打开。';
+  const dropAdvice = '当前 FileLane 以管理员身份运行，Windows 会阻止普通资源管理器向更高权限窗口拖入。浏览中可复制后粘贴，资产库可点「导入素材」。要恢复拖入，请关闭「设置 → 程序 → 以管理员身份运行程序」，退出后从普通入口重新打开。';
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const shortcutsModalRef = useRef<HTMLDivElement | null>(null);
 
@@ -289,6 +294,17 @@ export function TitleBar({
                   </dl>
                 </section>
               ))}
+              <section className="fl-shortcut-section">
+                <h4 className="fl-section-heading">归档工作流说明</h4>
+                <dl className="fl-shortcut-list">
+                  {WORKFLOW_NOTES.map(([term, desc]) => (
+                    <div key={term} className="fl-shortcut-row">
+                      <dt className="fl-shortcut-term">{term}</dt>
+                      <dd>{desc}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
             </div>
           </div>
         </div>

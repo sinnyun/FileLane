@@ -56,6 +56,47 @@ async function setup() {
     filePath: 'D:/素材/public-archive.json',
     store,
   }));
+  kernel.bridge.setMockHandler('asset-vault:list', () => ({
+    activeVaultId: 'vault-1',
+    vaults: [{ id: 'vault-1', name: '测试资产库', dir: 'D:/素材', active: true, entryCount: entries.length, exists: true }],
+  }));
+  kernel.bridge.setMockHandler('asset-vault:get-facets', () => ({
+    vaultId: 'vault-1',
+    vaultName: '测试资产库',
+    vaultDir: 'D:/素材',
+    totalCount: entries.length,
+    totalBytes: 0,
+    sources: [{ id: 'managed-default', mode: 'managed' as const, kind: 'managed' as const, name: '托管拷贝区', rootPath: null, count: entries.length }],
+    virtualFolders: [],
+    smartFolders: [],
+    collections: [{ key: '海景酒店', count: entries.length }],
+    categories: [{ key: '酒店', count: entries.length }],
+    tags: [{ key: '场地', count: entries.length }],
+    exts: [{ key: 'pdf', count: 1 }, { key: 'jpg', count: 1 }, { key: 'blend', count: 1 }],
+    kinds: [{ key: 'asset', count: entries.length }],
+    statuses: [{ key: 'online', count: entries.length }],
+    storageModes: [{ key: 'managed', count: entries.length }],
+  }));
+  kernel.bridge.setMockHandler('asset-vault:query-layout', () => ({
+    vaultId: 'vault-1',
+    totalCount: entries.length,
+    elapsedMs: 1,
+    items: entries.map((e) => ({
+      id: e.id,
+      aspectRatio: 4 / 3,
+      thumbState: 'none' as const,
+      isDir: false,
+      ext: e.sourcePath?.split('.').pop()?.toLowerCase() ?? '',
+      kind: e.kind,
+      storageMode: 'managed' as const,
+      status: 'online' as const,
+      rev: e.updatedAt,
+    })),
+  }));
+  kernel.bridge.setMockHandler('asset-vault:fetch-window', ({ ids }) => ({
+    vaultId: 'vault-1',
+    entries: entries.filter((e) => ids.includes(e.id)),
+  }));
   kernel.registerPlugin(featurePublicArchivePlugin);
   await kernel.enablePlugin(featurePublicArchivePlugin.manifest.id);
   const service = kernel.ctx.get('publicArchive')!;
@@ -104,7 +145,7 @@ it('lists project folders, searches nested photos and filters common source form
     '图片',
   ]);
 });
-it('registers a standalone workspace and browses a hotel via shared file view and both rails', async () => {
+it('registers a standalone workspace and browses assets via virtualized viewport and both rails', async () => {
   await setup();
   const engine = kernel.workspace
     .listEngines()
@@ -118,16 +159,16 @@ it('registers a standalone workspace and browses a hotel via shared file view an
       </WorkspaceScope>
     </FileOperationsScope>,
   );
-  fireEvent.click(screen.getByRole('button', { name: '海景酒店' }));
-  const center = within(view.container.querySelector<HTMLElement>('.fl-fb-root')!);
-  fireEvent.doubleClick(center.getByText('会场'));
-  expect(center.getByText('平面图.pdf')).toBeTruthy();
-  fireEvent.click(center.getByText('平面图.pdf'));
-  expect(screen.getByRole('button', { name: '编辑档案' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '收起档案详情' }));
-  expect(screen.getByRole('button', { name: '展开档案详情' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '收起档案导航' }));
-  expect(screen.getByRole('button', { name: '展开档案导航' })).toBeTruthy();
+  // Asset cards render in the virtualized viewport with zero thumb requests when thumbState is 'none'
+  const center = within(view.container.querySelector<HTMLElement>('.fl-vault-viewport')!);
+  await waitFor(() => expect(center.getByText('平面图')).toBeTruthy());
+  expect(view.container.querySelectorAll('.fl-vault-card img')).toHaveLength(0);
+  fireEvent.click(center.getByText('平面图'));
+  await waitFor(() => expect(screen.getByRole('button', { name: '编辑档案' })).toBeTruthy());
+  fireEvent.click(screen.getByRole('button', { name: '收起资产详情' }));
+  expect(screen.getByRole('button', { name: '展开资产详情' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '收起资产库导航' }));
+  expect(screen.getByRole('button', { name: '展开资产库导航' })).toBeTruthy();
 });
 it('keeps edits ordered, propagates group and tag changes, and preserves entries on failed writes', async () => {
   const service = await setup();
@@ -160,7 +201,7 @@ it('sends a browse drag to the quick panel without transferring the source; tool
       <WorkspaceOutlet region="dialog" />
     </WorkspaceScope>,
   );
-  document.elementFromPoint = () => screen.getByLabelText('搜索公共档案');
+  document.elementFromPoint = () => screen.getByLabelText('搜索资产库');
   expect(resolveExternalDropTarget(100, 100)?.kind).toBe('archive');
   fireEvent.change(screen.getByLabelText('筛选分组'), { target: { value: '酒店' } });
   fireEvent.change(screen.getByLabelText('筛选标签'), { target: { value: '场地' } });
@@ -171,7 +212,7 @@ it('sends a browse drag to the quick panel without transferring the source; tool
     ),
   );
   expect(move).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '加入全局档案' }));
+  fireEvent.click(screen.getByRole('button', { name: '加入资产库' }));
   await waitFor(() =>
     expect(importer).toHaveBeenCalledWith(
       expect.objectContaining({ paths: ['C:/A/酒店'], group: '', tags: [] }),
@@ -195,10 +236,10 @@ it('retains a hotel search and the selected file when switching from browse to p
   const page = render(view('browse'));
   fireEvent.click(screen.getByRole('tab', { name: '资料库' }));
   fireEvent.doubleClick(screen.getByText('海景酒店'));
-  fireEvent.change(screen.getByLabelText('搜索公共档案'), { target: { value: '平面图' } });
+  fireEvent.change(screen.getByLabelText('搜索资产库'), { target: { value: '平面图' } });
   fireEvent.click(screen.getByText('平面图.pdf'));
   page.rerender(view('project'));
-  expect(screen.getByLabelText('搜索公共档案')).toHaveValue('平面图');
+  expect(screen.getByLabelText('搜索资产库')).toHaveValue('平面图');
   expect(screen.getByRole('tab', { name: '资料库' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument();
 });

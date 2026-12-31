@@ -8,7 +8,7 @@
 .fl-titlebar {
   z-index: 1300;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(150px, 0.58fr) auto minmax(340px, 1fr);
   align-items: center;
   padding-inline: 12px;
   background: var(--fl-bg);
@@ -92,7 +92,7 @@
 }
 
 .fl-shortcuts-modal {
-  width: min(520px, 92vw);
+  width: min(560px, 92vw);
 }
 
 .fl-shortcut-list {
@@ -103,11 +103,11 @@
 }
 
 .fl-shortcut-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(148px, auto) minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  padding: 5px 8px;
+  padding: 6px 10px;
   border-radius: 6px;
   background: var(--fl-bg);
   font-size: 12px;
@@ -115,6 +115,11 @@
 
 .fl-shortcut-row dt {
   flex-shrink: 0;
+}
+
+.fl-shortcut-term {
+  font-weight: 600;
+  color: var(--fl-text);
 }
 
 .fl-shortcut-row kbd {
@@ -131,7 +136,8 @@
 .fl-shortcut-row dd {
   margin: 0;
   color: var(--fl-text-muted);
-  text-align: right;
+  text-align: left;
+  line-height: 1.45;
 }
 
 .fl-workspace-switch {
@@ -198,7 +204,7 @@
 .fl-titlebar-search-box {
   display: flex;
   align-items: center;
-  width: min(100%, 340px);
+  width: min(100%, 360px);
   min-width: 0;
   gap: 4px;
 }

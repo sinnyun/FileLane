@@ -65,12 +65,14 @@ export const ProjectHomeView = memo(function ProjectHomeView({
               <code>.filelane/</code> 目录中，切换项目无需重新生成缩略图。
             </p>
           </div>
-          <div className="fl-project-home-cta">
-            <button type="button" className="fl-btn fl-btn-primary" onClick={onCreateFromPicker}>
-              <FolderPlusIcon size={14} />
-              新建 / 打开项目
-            </button>
-          </div>
+          {projects.length > 0 && (
+            <div className="fl-project-home-cta">
+              <button type="button" className="fl-btn fl-btn-primary" onClick={onCreateFromPicker}>
+                <FolderPlusIcon size={14} />
+                新建 / 打开项目
+              </button>
+            </div>
+          )}
         </header>
 
         {projects.length === 0 ? (
@@ -78,8 +80,12 @@ export const ProjectHomeView = memo(function ProjectHomeView({
             <FolderKanbanIcon size={32} />
             <div className="fl-project-home-empty-title">还没有已创建的项目</div>
             <div className="fl-project-home-empty-desc">
-              点击右上角「新建 / 打开项目」选择任意文件夹，或在「浏览」工作空间中点击「设为项目」。
+              点击下方「新建 / 打开项目」选择任意文件夹，或在「浏览」工作空间中将目录设为项目。
             </div>
+            <button type="button" className="fl-btn fl-btn-primary" onClick={onCreateFromPicker}>
+              <FolderPlusIcon size={14} />
+              新建 / 打开项目
+            </button>
           </div>
         ) : (
           <div className="fl-project-home-grid">

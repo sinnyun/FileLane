@@ -50,11 +50,11 @@ export function PublicArchiveToolbarButton({ ctx }: { ctx: Context }) {
       type="button"
       className={open ? 'fl-btn is-active' : 'fl-btn'}
       aria-pressed={open}
-      title="打开或关闭快捷档案"
+      title="打开或关闭快捷资产库"
       onClick={() => service.togglePanel()}
     >
       <LayersIcon size={14} />
-      <span>快捷档案</span>
+      <span>快捷资产库</span>
     </button>
   );
 }
@@ -199,11 +199,11 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
       mode="modeless"
       scope="window"
       collapsible
-      ariaLabel="快捷档案"
+      ariaLabel="快捷资产库"
       header={
         <div className="fl-pa-header-title">
           <LayersIcon size={15} aria-hidden="true" />
-          <strong>快捷档案</strong>
+          <strong>快捷资产库</strong>
           <span className="fl-pa-count">{entries.length}</span>
         </div>
       }
@@ -233,7 +233,7 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
               }
             >
               <FolderOpenIcon size={15} />
-              {storageDir ? '更换文件夹' : '选择档案文件夹'}
+              {storageDir ? '更换文件夹' : '选择资产库文件夹'}
             </button>
             <small title={storageDir ?? undefined}>
               {storageDir || '选定后，素材、模板、配色和清单都保存在这里。'}
@@ -245,7 +245,7 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
           <div className="fl-pa-error" role="alert">
             {error || loadError}
             <button type="button" onClick={() => void run(service.reload)}>
-              <RotateCwIcon size={13} /> 刷新档案
+              <RotateCwIcon size={13} /> 刷新资产库
             </button>
           </div>
         )}
@@ -268,7 +268,7 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
           ) : (
             <>
               <div className="fl-pa-toolbar">
-                <div className="fl-pa-tabs" role="tablist" aria-label="公共档案分类">
+                <div className="fl-pa-tabs" role="tablist" aria-label="资产库分类">
                   {TABS.map((tab) => (
                     <button
                       key={tab.id}
@@ -305,8 +305,8 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
                 <input
                   type="search"
                   className="fl-pa-search"
-                  placeholder="搜索档案、标签、备注…"
-                  aria-label="搜索公共档案"
+                  placeholder="搜索资产、标签、备注…"
+                  aria-label="搜索资产库"
                   value={query}
                   onChange={(event) => {
                     clearSelection();
@@ -396,10 +396,10 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
                 error={queryError?.message}
                 emptyTitle={
                   desktop && !storageDir
-                    ? '请选择档案文件夹'
+                    ? '请选择资产库文件夹'
                     : parts.length > 1 && !query && !group && !tag
                       ? '此目录为空'
-                      : '暂无匹配的档案'
+                      : '暂无匹配的资产'
                 }
                 emptyDescription="将项目文件或文件夹拖到面板中即可收录"
                 selectedIds={selection}

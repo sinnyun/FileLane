@@ -46,7 +46,7 @@ export function quickDropTarget(
       label: path ? '复制到 ' + getPathBaseName(path) : '复制到项目并加入画布',
       copy: () => {
         if (ctx.publicArchive?.getStore().storageDir !== libraryAtStart) {
-          ctx.ui.pushToast('档案文件夹已切换，未复制旧资料', 'warning');
+          ctx.ui.pushToast('资产库文件夹已切换，未复制旧资料', 'warning');
           return;
         }
         if (

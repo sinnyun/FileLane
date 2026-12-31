@@ -56,12 +56,12 @@ async def exercise(page, out, record):
         localStorage.setItem('filelane.floatingPanel.public-archive.v1',JSON.stringify({x:800,y:140,width:470,height:545}))}""",state)
     await page.reload(wait_until='domcontentloaded')
     archive = page.locator('.fl-archive')
-    await button('全局档案').click(timeout=30000)
-    await expect(archive.get_by_text('选择全局档案的存储位置',exact=True)).to_be_visible()
-    await expect(button('选择档案文件夹',archive).first).to_be_enabled()
+    await button('资产库').click(timeout=30000)
+    await expect(archive.get_by_text('选择资产库的存储位置',exact=True)).to_be_visible()
+    await expect(button('选择资产库文件夹',archive).first).to_be_enabled()
     checkpoint('empty native profile and unset-storage UI')
 
-    vault = out/'临时公共档案'
+    vault = out/'临时资产库'
     vault.mkdir()
     hotel = out/'临时来源'/'示例酒店'
     material = hotel/'宴会厅'/'图纸'/'FLOOR_SAMPLE.opaque'
@@ -73,7 +73,7 @@ async def exercise(page, out, record):
     before = {p.resolve():sha(p) for p in [material, material2]}
     result = await ipc('public-archive:set-directory', {'directory':str(vault)})
     assert Path(result['filePath']).parent.resolve() == vault.resolve()
-    await button('刷新全局档案',archive).click()
+    await button('刷新资产库',archive).click()
     await expect(archive.get_by_text('导入第一份素材',exact=True)).to_be_visible()
     checkpoint('activate real isolated vault and refresh desktop UI (picker not automated)')
 
@@ -105,7 +105,7 @@ async def exercise(page, out, record):
       return [(r.x+r.width/2)*s,(r.y+r.height/2)*s]}""")
     await page.evaluate("""async p=>window.__TAURI_INTERNALS__.invoke('plugin:event|emit',
       {event:'tauri://drag-drop',payload:p})""", dict(paths=[str(hotel)], position=dict(x=x,y=y)))
-    await expect(archive.get_by_text('全局档案 · 2 项 · 1 套资料',exact=True)).to_be_visible(timeout=15000)
+    await expect(archive.get_by_text('资产库 · 2 项 · 1 套资料',exact=True)).to_be_visible(timeout=15000)
     data=(await ipc('public-archive:load'))['store']
     assert len(data['entries'])==2
     imported_paths={}
@@ -121,7 +121,7 @@ async def exercise(page, out, record):
     await card(archive,'图纸').dblclick()
     await expect(card(archive,'FLOOR_SAMPLE')).to_be_visible()
     await archive.screenshot(path=out/'archive-nested.png', mask=[archive.locator('.fl-bw-preview'),archive.locator('.fl-archive-status')])
-    await button('全局档案').click()
+    await button('资产库').click()
     await archive.get_by_role('button',name='全部素材').first.click()
     search=page.get_by_placeholder('搜索名称、分组、标签、备注…')
     await search.fill('FLOOR_SAMPLE')
@@ -149,11 +149,11 @@ async def exercise(page, out, record):
     assert matches and dest.with_suffix('.previous').read_bytes()==b'preexisting synthetic target'
     checkpoint('copy out to selected project preserves existing collision and both source hashes')
     await button('浏览').click()
-    toolbar=button('快捷档案')
+    toolbar=button('快捷资产库')
     await toolbar.click()
     panel=page.locator('[data-floating-panel-id="public-archive"]')
     await expect(panel).to_be_visible()
-    await panel.get_by_label('搜索公共档案').fill('FLOOR_SAMPLE')
+    await panel.get_by_label('搜索资产库').fill('FLOOR_SAMPLE')
     await expect(card(panel,'FLOOR_SAMPLE')).to_be_visible()
     await panel.screenshot(path=out/'archive-quick.png')
     # Real pointer gesture in this private WebView2 only. Use actual visible source
@@ -190,10 +190,10 @@ async def exercise(page, out, record):
     assert inbound and Path(inbound['sourcePath']).resolve().is_relative_to(vault.resolve()) and sha(Path(inbound['sourcePath']))==sha(browser_file)
     checkpoint('two real in-window drag gestures: shared quick panel to browser folder and browser file to quick panel; real copies preserve sources')
     data=data_after
-    await panel.get_by_label('搜索公共档案').fill('FLOOR_SAMPLE')
+    await panel.get_by_label('搜索资产库').fill('FLOOR_SAMPLE')
     await button('项目').click()
     await expect(panel).to_be_visible()
-    await expect(panel.get_by_label('搜索公共档案')).to_have_value('FLOOR_SAMPLE')
+    await expect(panel.get_by_label('搜索资产库')).to_have_value('FLOOR_SAMPLE')
     await expect(card(panel,'FLOOR_SAMPLE')).to_be_visible()
     checkpoint('shared quick panel in Browse and Project; query and real asset survive workspace switch')
     await toolbar.click()
@@ -201,7 +201,7 @@ async def exercise(page, out, record):
     folder=page.locator('.react-flow__node[data-id="folder-focus-test"]')
     await expect(folder.get_by_text('second.txt',exact=True).first).to_be_visible(timeout=20000)
     await toolbar.click()
-    await panel.get_by_label('搜索公共档案').fill('AGREEMENT')
+    await panel.get_by_label('搜索资产库').fill('AGREEMENT')
     sample=card(panel,'AGREEMENT')
     await expect(sample).to_be_visible()
     # Find an exposed *blank canvas* point, explicitly excluding folders/cards,

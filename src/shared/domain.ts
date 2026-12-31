@@ -398,6 +398,50 @@ export interface TemplateSlotDescriptor {
   defaultValue: string;
 }
 
+// ── Unified Asset Library (indexed + managed copy, backward-compatible with Public Archive v1/v2) ──
+
+export type AssetStorageMode = 'managed' | 'indexed';
+export type AssetSourceKind = 'managed' | 'watch_folder' | 'pinned';
+export type AssetOnlineStatus = 'online' | 'offline' | 'missing';
+export type AssetThumbState = 'none' | 'pending' | 'ready' | 'failed';
+
+export interface AssetDiskIdentity {
+  volumeSerial?: string;
+  fileId?: string;
+  fastHash?: string;
+  status?: AssetOnlineStatus;
+}
+
+export interface AssetDominantColor {
+  hex: string;
+  lab: [number, number, number];
+  bucket: number;
+  weight: number;
+}
+
+export interface AssetSourceRoot {
+  id: string;
+  mode: AssetStorageMode;
+  kind: AssetSourceKind;
+  name: string;
+  rootPath: string | null;
+  volumeSerial?: string;
+  watchEnabled?: boolean;
+}
+
+export interface VirtualFolder {
+  id: string;
+  parentId: string | null;
+  name: string;
+  order: number;
+}
+
+export interface SmartFolder {
+  id: string;
+  name: string;
+  filter: Record<string, unknown>;
+}
+
 export interface PublicArchiveFileMeta {
   ext: string;
   /** An indexed empty directory, not a material file. Absent on legacy files. */
@@ -407,6 +451,13 @@ export interface PublicArchiveFileMeta {
   widthMm?: number;
   heightMm?: number;
   pageCount?: number;
+  widthPx?: number;
+  heightPx?: number;
+  aspectRatio?: number;
+  durationMs?: number;
+  thumbState?: AssetThumbState;
+  thumbKey?: string;
+  thumbProviderVer?: string;
 }
 
 export interface PublicArchiveEntry {
@@ -424,6 +475,14 @@ export interface PublicArchiveEntry {
   templateScannedAt?: string;
   paletteColors?: string[];
   originProject?: string | null;
+  storageMode?: AssetStorageMode;
+  sourceId?: string;
+  folderIds?: string[];
+  rating?: number;
+  sourceUrl?: string;
+  dominantColors?: AssetDominantColor[];
+  diskIdentity?: AssetDiskIdentity;
+  extensions?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
 }
@@ -431,8 +490,17 @@ export interface PublicArchiveEntry {
 export interface PublicArchiveStoreFile {
   version: number;
   storageDir?: string | null;
+  vaultId?: string;
+  vaultName?: string;
   groups?: string[];
   tags?: string[];
+  sources?: AssetSourceRoot[];
+  virtualFolders?: VirtualFolder[];
+  smartFolders?: SmartFolder[];
+  extensions?: Record<string, unknown>;
   entries: PublicArchiveEntry[];
   updatedAt: string;
 }
+
+export type AssetEntry = PublicArchiveEntry;
+export type AssetVaultStore = PublicArchiveStoreFile;

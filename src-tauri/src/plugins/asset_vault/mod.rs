@@ -1,0 +1,760 @@
+//! Unified Asset Vault backend Cordis plugin (`asset_vault`).
+//!
+//! Provides SQLite (WAL + FTS5) multi-vault management, indexed + managed copy
+//! storage, dual-pool SIMD WebP thumbnails served over `thumb://`, OKLab color
+//! search, virtual/smart folders, and 4-level anti-broken-link self-healing.
+
+pub mod color;
+pub mod db;
+pub mod healing;
+pub mod pipeline;
+pub mod session;
+pub mod thumbs;
+
+#[cfg(test)]
+mod tests;
+
+use std::borrow::Cow;
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use cordis::{Context, FiberHandle, InjectSpec, Plugin, PreparedPlugin, Service};
+
+use crate::core::bridge::BoxFuture;
+use crate::core::services::{
+    AssetMediaRegistry, AssetThumbResolver, AssetThumbResolverService, PublicArchiveVaultBridge,
+    PublicArchiveVaultBridgeService,
+};
+use crate::core::{BridgeRegistry, EventBus, HostPaths};
+use crate::shared::domain::{AssetSourceKind, AssetSourceRoot, AssetStorageMode, PublicArchiveStoreFile};
+use crate::shared::protocol::{
+    AssetBatchMutation, AssetVaultAddSourceRequest, AssetVaultCreateOrOpenRequest,
+    AssetVaultDeleteFilesRequest, AssetVaultEntriesChangedPayload, AssetVaultFetchWindowRequest,
+    AssetVaultFetchWindowResponse, AssetVaultIdRequest, AssetVaultImportManagedRequest,
+    AssetVaultQueryLayoutRequest, AssetVaultRelinkRequest, AssetVaultRemoveSourceRequest,
+    AssetVaultRescanSourceRequest, ManageFoldersRequest, ManageSmartFoldersRequest, commands,
+    events,
+};
+
+use self::healing::{get_volume_serial, health_check_and_relink};
+use self::pipeline::scan_indexed_source;
+use self::session::VaultManager;
+use self::thumbs::ThumbEngine;
+
+struct VaultThumbResolver {
+    manager: Arc<VaultManager>,
+    thumbs: Arc<ThumbEngine>,
+}
+
+impl AssetThumbResolver for VaultThumbResolver {
+    fn resolve_thumb_webp(
+        &self,
+        vault_id: &str,
+        entry_id: &str,
+        width: u32,
+    ) -> BoxFuture<Result<Vec<u8>, String>> {
+        let manager = Arc::clone(&self.manager);
+        let thumbs = Arc::clone(&self.thumbs);
+        let vault_id = vault_id.to_string();
+        let entry_id = entry_id.to_string();
+        Box::pin(async move {
+            let db = manager
+                .active_db()
+                .filter(|d| d.vault_id == vault_id)
+                .ok_or_else(|| "资产库未激活或不存在".to_string())?;
+            thumbs.get_or_generate(db, &entry_id, width).await
+        })
+    }
+}
+
+struct LegacyArchiveBridge {
+    manager: Arc<VaultManager>,
+}
+
+impl PublicArchiveVaultBridge for LegacyArchiveBridge {
+    fn load_store(&self) -> Result<(PathBuf, PublicArchiveStoreFile), String> {
+        if let Some(db) = self.manager.active_db() {
+            let store = db.export_managed_store()?;
+            return Ok((db.vault_dir.join("vault.db"), store));
+        }
+        crate::core::public_archive::load_store(&self.manager.config_dir)
+    }
+
+    fn save_store_checked(
+        &self,
+        store: &PublicArchiveStoreFile,
+        expected: Option<&str>,
+    ) -> Result<(PathBuf, PublicArchiveStoreFile), String> {
+        if let Some(db) = self.manager.active_db() {
+            let saved = db.sync_managed_store(store)?;
+            self.manager.events.emit(
+                events::ASSET_VAULT_ENTRIES_CHANGED,
+                &AssetVaultEntriesChangedPayload {
+                    vault_id: db.vault_id.clone(),
+                    reason: "mutate".into(),
+                    ids: None,
+                },
+            );
+            return Ok((db.vault_dir.join("vault.db"), saved));
+        }
+        crate::core::public_archive::save_store_checked(&self.manager.config_dir, store, expected)
+    }
+
+    fn set_directory(&self, directory: &str) -> Result<(PathBuf, PublicArchiveStoreFile), String> {
+        self.manager.create_or_open(directory, None)?;
+        let db = self.manager.require_active_db()?;
+        let store = db.export_managed_store()?;
+        Ok((db.vault_dir.join("vault.db"), store))
+    }
+
+    fn import_files(
+        &self,
+        req: crate::core::public_archive::ImportRequest,
+    ) -> Result<serde_json::Value, String> {
+        let res = crate::core::public_archive::import_files(&self.manager.config_dir, req)?;
+        if let Some(store_val) = res.get("store")
+            && let Ok(store) = serde_json::from_value::<PublicArchiveStoreFile>(store_val.clone())
+            && let Some(db) = self.manager.active_db()
+        {
+            let _ = db.sync_managed_store(&store);
+            self.manager.events.emit(
+                events::ASSET_VAULT_ENTRIES_CHANGED,
+                &AssetVaultEntriesChangedPayload {
+                    vault_id: db.vault_id.clone(),
+                    reason: "import".into(),
+                    ids: None,
+                },
+            );
+        }
+        Ok(res)
+    }
+}
+
+#[derive(Default)]
+pub struct AssetVaultPlugin;
+
+impl Plugin for AssetVaultPlugin {
+    type Config = ();
+    type Input = ();
+    type PrepareError = Infallible;
+    type ApplyError = std::io::Error;
+
+    fn name(&self) -> Cow<'_, str> {
+        Cow::Borrowed("asset_vault")
+    }
+
+    fn inject(&self) -> InjectSpec {
+        InjectSpec::none()
+            .require(BridgeRegistry::NAME)
+            .require(EventBus::NAME)
+            .require(HostPaths::NAME)
+            .require(AssetMediaRegistry::NAME)
+    }
+
+    fn prepare(&self, _config: Self::Config) -> Result<Self::Input, Self::PrepareError> {
+        Ok(())
+    }
+
+    async fn apply(&self, ctx: Context, _input: &Self::Input) -> Result<(), Self::ApplyError> {
+        let bridge = ctx
+            .try_service::<BridgeRegistry>()
+            .map_err(|e| std::io::Error::other(format!("BridgeRegistry unavailable: {e}")))?;
+        let events = ctx
+            .try_service::<EventBus>()
+            .map_err(|e| std::io::Error::other(format!("EventBus unavailable: {e}")))?;
+        let paths = ctx
+            .try_service::<HostPaths>()
+            .map_err(|e| std::io::Error::other(format!("HostPaths unavailable: {e}")))?;
+        let media = ctx
+            .try_service::<AssetMediaRegistry>()
+            .map_err(|e| std::io::Error::other(format!("AssetMediaRegistry unavailable: {e}")))?;
+
+        let manager = Arc::new(VaultManager::new(
+            paths.config_dir.clone(),
+            Arc::clone(&media),
+            Arc::clone(&events),
+        ));
+        let thumbs = Arc::new(ThumbEngine::new(Arc::clone(&media)));
+
+        // Provide thumb:// resolver & legacy public-archive bridge on Cordis context
+        let _ = ctx.provide(Arc::new(AssetThumbResolverService(Arc::new(
+            VaultThumbResolver {
+                manager: Arc::clone(&manager),
+                thumbs: Arc::clone(&thumbs),
+            },
+        ))));
+        let _ = ctx.provide(Arc::new(PublicArchiveVaultBridgeService(Arc::new(
+            LegacyArchiveBridge {
+                manager: Arc::clone(&manager),
+            },
+        ))));
+
+        let mut disposers: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
+
+        // asset-vault:list
+        {
+            let mgr = Arc::clone(&manager);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_LIST,
+                move |_: serde_json::Value| {
+                    let mgr = Arc::clone(&mgr);
+                    async move {
+                        let (active_id, vaults) =
+                            tokio::task::spawn_blocking(move || mgr.list_vaults())
+                                .await
+                                .map_err(|e| e.to_string())??;
+                        Ok(serde_json::json!({ "activeVaultId": active_id, "vaults": vaults }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:create-or-open
+        {
+            let mgr = Arc::clone(&manager);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_CREATE_OR_OPEN,
+                move |req: AssetVaultCreateOrOpenRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    async move {
+                        let (vault, vaults, migrated) = tokio::task::spawn_blocking(move || {
+                            mgr.create_or_open(&req.directory, req.name.as_deref())
+                        })
+                        .await
+                        .map_err(|e| e.to_string())??;
+                        Ok(serde_json::json!({
+                            "vault": vault,
+                            "vaults": vaults,
+                            "migratedLegacy": migrated,
+                        }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:switch
+        {
+            let mgr = Arc::clone(&manager);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_SWITCH,
+                move |req: AssetVaultIdRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    async move {
+                        let (vault, vaults) =
+                            tokio::task::spawn_blocking(move || mgr.switch_vault(&req.vault_id))
+                                .await
+                                .map_err(|e| e.to_string())??;
+                        Ok(serde_json::json!({ "vault": vault, "vaults": vaults }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:remove-from-list
+        {
+            let mgr = Arc::clone(&manager);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_REMOVE_FROM_LIST,
+                move |req: AssetVaultIdRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    async move {
+                        let (active_id, vaults) = tokio::task::spawn_blocking(move || {
+                            mgr.remove_from_list(&req.vault_id)
+                        })
+                        .await
+                        .map_err(|e| e.to_string())??;
+                        Ok(serde_json::json!({ "activeVaultId": active_id, "vaults": vaults }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:add-source
+        {
+            let mgr = Arc::clone(&manager);
+            let media = Arc::clone(&media);
+            let events = Arc::clone(&events);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_ADD_SOURCE,
+                move |req: AssetVaultAddSourceRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    let media = Arc::clone(&media);
+                    let events = Arc::clone(&events);
+                    async move {
+                        let session = mgr
+                            .active_session()
+                            .ok_or_else(|| "尚未打开资产库".to_string())?;
+                        let path = PathBuf::from(req.path.trim());
+                        if !path.exists() {
+                            return Err(format!("路径不存在：{}", path.display()));
+                        }
+                        let kind = match req.kind.as_deref() {
+                            Some("pinned") => AssetSourceKind::Pinned,
+                            _ => AssetSourceKind::WatchFolder,
+                        };
+                        let name = req
+                            .name
+                            .filter(|s| !s.trim().is_empty())
+                            .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+                            .unwrap_or_else(|| req.path.clone());
+                        let source = AssetSourceRoot {
+                            id: format!("src-{}", uuid::Uuid::new_v4().simple()),
+                            mode: req.mode.unwrap_or(AssetStorageMode::Indexed),
+                            kind,
+                            name,
+                            root_path: Some(path.to_string_lossy().into_owned()),
+                            volume_serial: get_volume_serial(&path),
+                            watch_enabled: Some(req.watch_enabled.unwrap_or(true)),
+                        };
+                        session.db.upsert_source(&source)?;
+                        let task_id = format!("scan-{}", uuid::Uuid::new_v4().simple());
+
+                        let db_scan = Arc::clone(&session.db);
+                        let source_scan = source.clone();
+                        let task_scan = task_id.clone();
+                        let cancel = Arc::clone(&session.cancel);
+                        let category = req.category.unwrap_or_default();
+                        tokio::task::spawn_blocking(move || {
+                            let _ = scan_indexed_source(
+                                db_scan,
+                                media,
+                                events,
+                                source_scan,
+                                task_scan,
+                                req.tags,
+                                category,
+                                req.folder_ids,
+                                cancel,
+                            );
+                        });
+
+                        Ok(serde_json::json!({ "source": source, "taskId": task_id }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:remove-source
+        {
+            let mgr = Arc::clone(&manager);
+            let events = Arc::clone(&events);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_REMOVE_SOURCE,
+                move |req: AssetVaultRemoveSourceRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    let events = Arc::clone(&events);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let (removed, count) = tokio::task::spawn_blocking(move || {
+                            db.remove_source(&req.source_id, req.remove_entries.unwrap_or(true))
+                        })
+                        .await
+                        .map_err(|e| e.to_string())??;
+                        if let Some(d) = mgr.active_db() {
+                            events.emit(
+                                events::ASSET_VAULT_ENTRIES_CHANGED,
+                                &AssetVaultEntriesChangedPayload {
+                                    vault_id: d.vault_id.clone(),
+                                    reason: "mutate".into(),
+                                    ids: None,
+                                },
+                            );
+                        }
+                        Ok(serde_json::json!({ "removed": removed, "removedEntries": count }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:rescan-source
+        {
+            let mgr = Arc::clone(&manager);
+            let media = Arc::clone(&media);
+            let events = Arc::clone(&events);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_RESCAN_SOURCE,
+                move |req: AssetVaultRescanSourceRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    let media = Arc::clone(&media);
+                    let events = Arc::clone(&events);
+                    async move {
+                        let session = mgr
+                            .active_session()
+                            .ok_or_else(|| "尚未打开资产库".to_string())?;
+                        let task_id = format!("scan-{}", uuid::Uuid::new_v4().simple());
+                        let sources = session.db.list_sources()?;
+                        let targets: Vec<_> = sources
+                            .into_iter()
+                            .filter(|s| {
+                                s.mode == AssetStorageMode::Indexed
+                                    && s.root_path.is_some()
+                                    && req
+                                        .source_id
+                                        .as_deref()
+                                        .is_none_or(|id| id == s.id)
+                            })
+                            .collect();
+                        let db_scan = Arc::clone(&session.db);
+                        let task_scan = task_id.clone();
+                        let cancel = Arc::clone(&session.cancel);
+                        tokio::task::spawn_blocking(move || {
+                            for s in targets {
+                                let _ = scan_indexed_source(
+                                    Arc::clone(&db_scan),
+                                    Arc::clone(&media),
+                                    Arc::clone(&events),
+                                    s,
+                                    task_scan.clone(),
+                                    Vec::new(),
+                                    String::new(),
+                                    Vec::new(),
+                                    Arc::clone(&cancel),
+                                );
+                            }
+                        });
+                        Ok(serde_json::json!({ "taskId": task_id }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:query-layout
+        {
+            let mgr = Arc::clone(&manager);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_QUERY_LAYOUT,
+                move |req: AssetVaultQueryLayoutRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let vault_id = db.vault_id.clone();
+                        let res = tokio::task::spawn_blocking(move || db.query_layout(&req.query))
+                            .await
+                            .map_err(|e| e.to_string())??;
+                        Ok(serde_json::json!({
+                            "vaultId": vault_id,
+                            "totalCount": res.total_count,
+                            "items": res.items,
+                            "elapsedMs": res.elapsed_ms,
+                        }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:fetch-window
+        {
+            let mgr = Arc::clone(&manager);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_FETCH_WINDOW,
+                move |req: AssetVaultFetchWindowRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let vault_id = db.vault_id.clone();
+                        let entries =
+                            tokio::task::spawn_blocking(move || db.fetch_window(&req.ids))
+                                .await
+                                .map_err(|e| e.to_string())??;
+                        Ok(AssetVaultFetchWindowResponse { vault_id, entries })
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:get-facets
+        {
+            let mgr = Arc::clone(&manager);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_GET_FACETS,
+                move |_: serde_json::Value| {
+                    let mgr = Arc::clone(&mgr);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        tokio::task::spawn_blocking(move || db.get_facets())
+                            .await
+                            .map_err(|e| e.to_string())?
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:batch-mutate
+        {
+            let mgr = Arc::clone(&manager);
+            let events = Arc::clone(&events);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_BATCH_MUTATE,
+                move |req: AssetBatchMutation| {
+                    let mgr = Arc::clone(&mgr);
+                    let events = Arc::clone(&events);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let vault_id = db.vault_id.clone();
+                        let ids = req.ids.clone();
+                        let (updated, removed) =
+                            tokio::task::spawn_blocking(move || db.batch_mutate(&req))
+                                .await
+                                .map_err(|e| e.to_string())??;
+                        events.emit(
+                            events::ASSET_VAULT_ENTRIES_CHANGED,
+                            &AssetVaultEntriesChangedPayload {
+                                vault_id,
+                                reason: "mutate".into(),
+                                ids: Some(ids),
+                            },
+                        );
+                        Ok(serde_json::json!({ "updated": updated, "removed": removed }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:manage-folders
+        {
+            let mgr = Arc::clone(&manager);
+            let events = Arc::clone(&events);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_MANAGE_FOLDERS,
+                move |req: ManageFoldersRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    let events = Arc::clone(&events);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let vault_id = db.vault_id.clone();
+                        let folders =
+                            tokio::task::spawn_blocking(move || db.manage_folders(&req))
+                                .await
+                                .map_err(|e| e.to_string())??;
+                        events.emit(
+                            events::ASSET_VAULT_ENTRIES_CHANGED,
+                            &AssetVaultEntriesChangedPayload {
+                                vault_id,
+                                reason: "folders".into(),
+                                ids: None,
+                            },
+                        );
+                        Ok(serde_json::json!({ "folders": folders }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:manage-smart-folders
+        {
+            let mgr = Arc::clone(&manager);
+            let events = Arc::clone(&events);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_MANAGE_SMART_FOLDERS,
+                move |req: ManageSmartFoldersRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    let events = Arc::clone(&events);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let vault_id = db.vault_id.clone();
+                        let smart_folders =
+                            tokio::task::spawn_blocking(move || db.manage_smart_folders(&req))
+                                .await
+                                .map_err(|e| e.to_string())??;
+                        events.emit(
+                            events::ASSET_VAULT_ENTRIES_CHANGED,
+                            &AssetVaultEntriesChangedPayload {
+                                vault_id,
+                                reason: "folders".into(),
+                                ids: None,
+                            },
+                        );
+                        Ok(serde_json::json!({ "smartFolders": smart_folders }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:relink-missing
+        {
+            let mgr = Arc::clone(&manager);
+            let events = Arc::clone(&events);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_RELINK_MISSING,
+                move |req: AssetVaultRelinkRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    let events = Arc::clone(&events);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let vault_id = db.vault_id.clone();
+                        let mut dirs: Vec<PathBuf> =
+                            req.search_dirs.into_iter().map(PathBuf::from).collect();
+                        if dirs.is_empty()
+                            && let Ok(sources) = db.list_sources()
+                        {
+                            for s in sources {
+                                if let Some(rp) = s.root_path {
+                                    dirs.push(PathBuf::from(rp));
+                                }
+                            }
+                        }
+                        let (checked, relinked, offline_updated) =
+                            tokio::task::spawn_blocking(move || health_check_and_relink(&db, &dirs))
+                                .await
+                                .map_err(|e| e.to_string())??;
+                        events.emit(
+                            events::ASSET_VAULT_ENTRIES_CHANGED,
+                            &AssetVaultEntriesChangedPayload {
+                                vault_id,
+                                reason: "heal".into(),
+                                ids: None,
+                            },
+                        );
+                        Ok(serde_json::json!({
+                            "checked": checked,
+                            "relinked": relinked,
+                            "offlineUpdated": offline_updated,
+                        }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:import-managed
+        {
+            let mgr = Arc::clone(&manager);
+            let events = Arc::clone(&events);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_IMPORT_MANAGED,
+                move |req: AssetVaultImportManagedRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    let events = Arc::clone(&events);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let dir_str = db.vault_dir.to_string_lossy().into_owned();
+                        let paths = req.paths.map(|ps| ps.into_iter().map(PathBuf::from).collect());
+                        let batch_id = uuid::Uuid::new_v4().simple().to_string();
+                        let timestamp = db::now_rfc3339();
+                        let import_req = crate::core::public_archive::ImportRequest {
+                            directory: dir_str,
+                            paths,
+                            group: req.group.unwrap_or_default(),
+                            tags: req.tags,
+                            batch_id,
+                            timestamp,
+                        };
+                        let config_dir = mgr.config_dir.clone();
+                        let res = tokio::task::spawn_blocking(move || {
+                            crate::core::public_archive::import_files(&config_dir, import_req)
+                        })
+                        .await
+                        .map_err(|e| e.to_string())??;
+
+                        let count = res.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
+                        let mut imported_entries = Vec::new();
+                        if let Some(store_val) = res.get("store")
+                            && let Ok(store) =
+                                serde_json::from_value::<PublicArchiveStoreFile>(store_val.clone())
+                        {
+                            let _ = db.sync_managed_store(&store);
+                            imported_entries = store.entries.into_iter().take(count as usize).collect();
+                            if !req.folder_ids.is_empty() && !imported_entries.is_empty() {
+                                let _ = db.batch_mutate(&AssetBatchMutation {
+                                    ids: imported_entries.iter().map(|e| e.id.clone()).collect(),
+                                    add_folder_ids: Some(req.folder_ids),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                        events.emit(
+                            events::ASSET_VAULT_ENTRIES_CHANGED,
+                            &AssetVaultEntriesChangedPayload {
+                                vault_id: db.vault_id.clone(),
+                                reason: "import".into(),
+                                ids: None,
+                            },
+                        );
+                        Ok(serde_json::json!({ "count": count, "entries": imported_entries }))
+                    }
+                },
+            )));
+        }
+
+        // asset-vault:delete-files (explicit dangerous command; normal remove never deletes disk files)
+        {
+            let mgr = Arc::clone(&manager);
+            let events = Arc::clone(&events);
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_DELETE_FILES,
+                move |req: AssetVaultDeleteFilesRequest| {
+                    let mgr = Arc::clone(&mgr);
+                    let events = Arc::clone(&events);
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let vault_id = db.vault_id.clone();
+                        let entries = db.fetch_window(&req.ids)?;
+                        let mut deleted_ids = Vec::new();
+                        let mut failed = Vec::new();
+                        for entry in entries {
+                            let Some(raw) = entry.source_path else {
+                                failed.push(serde_json::json!({ "id": entry.id, "error": "无本地文件" }));
+                                continue;
+                            };
+                            let p = Path::new(&raw);
+                            let res = if p.is_dir() {
+                                std::fs::remove_dir_all(p)
+                            } else if p.exists() {
+                                std::fs::remove_file(p)
+                            } else {
+                                Ok(())
+                            };
+                            match res {
+                                Ok(()) => deleted_ids.push(entry.id),
+                                Err(err) => failed.push(serde_json::json!({ "id": entry.id, "error": err.to_string() })),
+                            }
+                        }
+                        if !deleted_ids.is_empty() {
+                            let _ = db.batch_mutate(&AssetBatchMutation {
+                                ids: deleted_ids.clone(),
+                                remove_from_vault: Some(true),
+                                ..Default::default()
+                            });
+                            events.emit(
+                                events::ASSET_VAULT_ENTRIES_CHANGED,
+                                &AssetVaultEntriesChangedPayload {
+                                    vault_id,
+                                    reason: "mutate".into(),
+                                    ids: Some(deleted_ids.clone()),
+                                },
+                            );
+                        }
+                        Ok(serde_json::json!({
+                            "deleted": deleted_ids.len(),
+                            "failed": failed,
+                        }))
+                    }
+                },
+            )));
+        }
+
+        let mgr_dispose = Arc::clone(&manager);
+        let _ = ctx
+            .effect_sync(move || {
+                mgr_dispose.stop_active_session();
+                for d in disposers {
+                    d();
+                }
+            })
+            .map_err(|err| {
+                std::io::Error::other(format!("Failed to register asset_vault cleanup: {err}"))
+            })?;
+
+        Ok(())
+    }
+}
+
+pub fn spawn(ctx: &Context) -> BoxFuture<Result<FiberHandle, String>> {
+    let ctx = ctx.clone();
+    Box::pin(async move {
+        let prepared = PreparedPlugin::from_input(AssetVaultPlugin, ());
+        ctx.spawn(prepared)
+            .await
+            .map_err(|e| format!("Failed to spawn asset_vault plugin: {e}"))
+    })
+}

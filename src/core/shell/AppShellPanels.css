@@ -908,6 +908,27 @@
   line-height: 1.6;
 }
 
+.fl-project-home .fl-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  background: var(--fl-accent);
+  color: var(--primary-foreground, #ffffff);
+  border: 1px solid var(--fl-accent);
+  border-radius: var(--fl-radius-sm, 6px);
+  font-weight: 500;
+}
+
+.fl-project-home .fl-btn-primary:hover {
+  background: var(--fl-accent-hover);
+  border-color: var(--fl-accent-hover);
+}
+
+.fl-project-home-empty .fl-btn-primary {
+  margin-top: 6px;
+}
+
 .fl-project-home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));

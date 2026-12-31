@@ -255,7 +255,7 @@ function OrdinaryScaffold({ ctx, embedded = false }: { ctx: Context; embedded?: 
     const epoch = ctx.canvasState.getDocumentEpoch();
     if (running) return;
     if (standalone && !sheetMode) {
-      ctx.ui.pushToast('独立输出使用公共档案的 TraceDraw 母版。请选择同一母版和样式组；CDR、PSD 等仍在当前项目中生成。','warning'); return;
+      ctx.ui.pushToast('独立输出使用资产库的 TraceDraw 母版。请选择同一母版和样式组；CDR、PSD 等仍在当前项目中生成。','warning'); return;
     }
     if (standalone && sheetMode && enabled.length>MAX_ROSTER_ROWS) {ctx.ui.pushToast('单页拼版最多 '+MAX_ROSTER_ROWS+' 件。','warning');return;}
     setRunning(true);
@@ -273,7 +273,7 @@ function OrdinaryScaffold({ ctx, embedded = false }: { ctx: Context; embedded?: 
       const folder = standalone ? outputDir || await chooseOutput() : undefined;
       if (standalone && !folder) {ctx.tasks.completeTask(taskId);return;}
       for (const row of rows.filter(r => r.enabled && usesArchive(r))) {
-        if (!nativeTemplates.some(t => t.id === row.templateId)) throw new Error('请选择公共档案中的 TraceDraw 母版');
+        if (!nativeTemplates.some(t => t.id === row.templateId)) throw new Error('请选择资产库中的 TraceDraw 母版');
       }
       const response = await ctx.bridge.invoke(IPC_COMMANDS.TRACEDRAW_BATCH_GENERATE, {
         projectRoot: standalone ? '' : state.rootPath!,
@@ -363,7 +363,7 @@ function OrdinaryScaffold({ ctx, embedded = false }: { ctx: Context; embedded?: 
                 <SlotCellInput slot={slot} value={globalValues[slot.key]} assets={assets} palettes={palettes}
                   onChange={next => setGlobalValues(prev => ({...prev,[slot.key]:next}))}/></div>)}
               <button type="button" onClick={handleApplyGlobals}><CopyIcon size={14}/>填充到全部物料</button></details>}
-            {pubArchive && <button className="sc-library" onClick={() => pubArchive.openPanel('template')}><LayersIcon size={14}/>公共档案模板</button>}
+            {pubArchive && <button className="sc-library" onClick={() => pubArchive.openPanel('template')}><LayersIcon size={14}/>资产库模板</button>}
           </div>
         </section>
         <section className="sc-center" aria-label="版式预览">
@@ -403,9 +403,21 @@ function OrdinaryScaffold({ ctx, embedded = false }: { ctx: Context; embedded?: 
           {standalone && <button type="button" disabled={running} onClick={()=>void chooseOutput()} aria-label="选择输出文件夹"
             title={outputDir || '直接将单页拼版保存到所选文件夹'}><FolderInputIcon size={14}/>{outputDir || '选择输出文件夹'}</button>}
         </div>
-        <span className="sc-summary" role="status">{progressText || summary || `已启用 ${enabled.length} / ${rows.length} 件物料`}</span>
-        <button className="primary" disabled={running || !enabled.length} onClick={() => void handleGenerate()}><PlayIcon size={15}/>
-          {running ? '生成中…' : '一键批量生成'}</button>
+        <span className="sc-summary" role="status">
+          {progressText ||
+            summary ||
+            (enabled.some((item) => usesArchive(item) && !item.templateId)
+              ? `已启用 ${enabled.length} / ${rows.length} 件物料 · 请先选择 .tdraw 母版`
+              : `已启用 ${enabled.length} / ${rows.length} 件物料`)}
+        </span>
+        <button
+          className="primary"
+          disabled={running || !enabled.length || enabled.some((item) => usesArchive(item) && !item.templateId)}
+          onClick={() => void handleGenerate()}
+        >
+          <PlayIcon size={15}/>
+          {running ? '生成中…' : '一键批量生成'}
+        </button>
       </footer>
     </div>;
 }

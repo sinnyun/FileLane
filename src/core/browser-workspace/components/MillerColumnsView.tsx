@@ -1,4 +1,5 @@
 import { acquireDirectoryWatch, watchRescanTouches } from '../../services/directoryWatch';
+import '../../file-browser/file-browser.css';
 import { parentFsPath } from '../logic/folderIncremental';
 import { collectReferenceItems } from '../../file-tools/collectionDrop';
 import { FolderPlusIcon, MoreHorizontalIcon, ChevronRightIcon, FileIcon, FolderIcon } from '@shared/icons';
@@ -401,24 +402,26 @@ export const MillerColumnsView = memo(function MillerColumnsView({
           onNavigate={onNavigate}
           onSelectHistoryIndex={onGoHistoryIndex}
         />
-        <div className="fl-bw-columns-bar">
-          {filterQuery === undefined && <input
-            type="search"
-            className="fl-bw-columns-filter"
-            placeholder="筛选当前列…"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-          />}
-          <button
-            type="button"
-            disabled={!currentPath}
-            onClick={() => {
-              if (currentPath) onCreateFolder(currentPath);
-            }}
-          >
-            <FolderPlusIcon size={14} aria-hidden="true" /> 新建文件夹
-          </button>
-        </div>
+        {filterQuery === undefined && (
+          <div className="fl-bw-columns-bar">
+            <input
+              type="search"
+              className="fl-bw-columns-filter"
+              placeholder="筛选当前列…"
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={!currentPath}
+              onClick={() => {
+                if (currentPath) onCreateFolder(currentPath);
+              }}
+            >
+              <FolderPlusIcon size={14} aria-hidden="true" /> 新建文件夹
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="fl-bw-columns-scroller" ref={scrollerRef}>

@@ -16,23 +16,24 @@
   box-sizing: border-box;
 }
 
-/* ── Address & Breadcrumb Bar ── */
-.fl-fb-root .fl-fb-address-bar {
+/* ── Address & Breadcrumb Bar (shared by FileBrowserView & MillerColumnsView) ── */
+.fl-fb-address-bar {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 0;
   flex-shrink: 0;
+  min-width: 0;
 }
 
-.fl-fb-root .fl-fb-nav-group {
+.fl-fb-nav-group {
   display: flex;
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
 }
 
-.fl-fb-root .fl-fb-icon-btn {
+.fl-fb-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -47,22 +48,22 @@
   flex-shrink: 0;
 }
 
-.fl-fb-root .fl-fb-icon-btn-narrow {
+.fl-fb-icon-btn-narrow {
   width: 18px;
 }
 
-.fl-fb-root .fl-fb-icon-btn:hover:not(:disabled) {
+.fl-fb-icon-btn:hover:not(:disabled) {
   background: var(--fl-accent-soft);
   color: var(--fl-text);
   border-color: var(--fl-border);
 }
 
-.fl-fb-root .fl-fb-icon-btn:disabled {
+.fl-fb-icon-btn:disabled {
   opacity: 0.35;
   cursor: default;
 }
 
-.fl-fb-root .fl-fb-crumb-box {
+.fl-fb-crumb-box {
   flex: 1 1 0;
   min-width: 0;
   height: 29px;
@@ -76,12 +77,12 @@
   overflow: hidden;
 }
 
-.fl-fb-root .fl-fb-crumb-box:focus-within {
+.fl-fb-crumb-box:focus-within {
   border-color: var(--fl-accent);
   box-shadow: 0 0 0 2px var(--fl-accent-soft);
 }
 
-.fl-fb-root .fl-fb-addr-input {
+.fl-fb-addr-input {
   width: 100%;
   height: 100%;
   border: 0 !important;
@@ -94,7 +95,7 @@
   border-radius: 0;
 }
 
-.fl-fb-root .fl-fb-addr-placeholder {
+.fl-fb-addr-placeholder {
   font-size: 12px;
   color: var(--fl-text-dim);
   white-space: nowrap;
@@ -102,26 +103,34 @@
   text-overflow: ellipsis;
 }
 
-.fl-fb-root .fl-fb-crumbs {
+.fl-fb-crumbs {
   display: flex;
   align-items: center;
   gap: 1px;
+  flex: 1 1 0;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: hidden;
 }
 
-.fl-fb-root .fl-fb-crumbs::-webkit-scrollbar {
-  display: none;
-}
-
-.fl-fb-root .fl-fb-crumb-item {
+.fl-fb-crumb-item {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  min-width: 0;
 }
 
-.fl-fb-root .fl-fb-crumb-btn {
+.fl-fb-crumb-item:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fl-fb-crumb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
   border: 0;
   background: transparent;
   color: var(--fl-text-muted);
@@ -131,26 +140,32 @@
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.fl-fb-root .fl-fb-crumb-btn:hover {
+.fl-fb-crumb-btn > svg {
+  flex-shrink: 0;
+}
+
+.fl-fb-crumb-btn:hover {
   background: var(--fl-accent-soft);
   color: var(--fl-text);
 }
 
-.fl-fb-root .fl-fb-crumb-btn.is-current {
+.fl-fb-crumb-btn.is-current {
   color: var(--fl-text);
   font-weight: 600;
 }
 
-.fl-fb-root .fl-fb-crumb-sep {
+.fl-fb-crumb-sep {
   display: inline-flex;
   align-items: center;
   color: var(--fl-text-dim);
   padding: 0 1px;
 }
 
-.fl-fb-root .fl-fb-crumb-sep-btn {
+.fl-fb-crumb-sep-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -162,12 +177,12 @@
   cursor: pointer;
 }
 
-.fl-fb-root .fl-fb-crumb-sep-btn:hover {
+.fl-fb-crumb-sep-btn:hover {
   background: var(--fl-accent-soft);
   color: var(--fl-text);
 }
 
-.fl-fb-root .fl-fb-addr-trailing {
+.fl-fb-addr-trailing {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -175,12 +190,12 @@
 }
 
 /* ── Popover (History & Subfolder dropdowns) ── */
-.fl-fb-root .fl-fb-popover-anchor {
+.fl-fb-popover-anchor {
   position: relative;
   display: inline-flex;
 }
 
-.fl-fb-root .fl-fb-popover {
+.fl-fb-popover {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -199,7 +214,7 @@
   gap: 2px;
 }
 
-.fl-fb-root .fl-fb-popover-item {
+.fl-fb-popover-item {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -215,29 +230,29 @@
   cursor: pointer;
 }
 
-.fl-fb-root .fl-fb-popover-item:hover {
+.fl-fb-popover-item:hover {
   background: var(--fl-accent-soft);
 }
 
-.fl-fb-root .fl-fb-popover-item.is-active {
+.fl-fb-popover-item.is-active {
   color: var(--fl-accent);
   font-weight: 600;
 }
 
-.fl-fb-root .fl-fb-popover-dot {
+.fl-fb-popover-dot {
   width: 10px;
   font-size: 9px;
   flex-shrink: 0;
   text-align: center;
 }
 
-.fl-fb-root .fl-fb-popover-text {
+.fl-fb-popover-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.fl-fb-root .fl-fb-popover-empty {
+.fl-fb-popover-empty {
   padding: 8px 10px;
   font-size: 12px;
   color: var(--fl-text-muted);
@@ -574,7 +589,7 @@
   width: 100%;
   height: 100%;
   --fmt-color: var(--fl-text-muted);
-  background: color-mix(in srgb, var(--fmt-color) 8%, var(--fl-surface-content, var(--fl-surface)));
+  background: color-mix(in srgb, var(--fmt-color) 6%, var(--fl-surface-content, var(--fl-surface)));
   color: var(--fmt-color);
 }
 .fl-fb-root .fl-fmt-fallback::after {
@@ -582,8 +597,8 @@
   position: absolute;
   inset-inline: 0;
   top: 0;
-  height: 3px;
-  background: color-mix(in srgb, var(--fmt-color) 75%, transparent);
+  height: 2px;
+  background: color-mix(in srgb, var(--fmt-color) 62%, transparent);
 }
 .fl-fb-root .fl-fmt-fallback--psd { --fmt-color: var(--fmt-psd, #2563eb); }
 .fl-fb-root .fl-fmt-fallback--cdr { --fmt-color: var(--fmt-cdr, #15803d); }
@@ -592,6 +607,7 @@
 .fl-fb-root .fl-fmt-fallback--img { --fmt-color: var(--fmt-img, #7c3aed); }
 .fl-fb-root .fl-fmt-fallback--zip { --fmt-color: var(--fmt-zip, #6d28d9); }
 .fl-fb-root .fl-fmt-fallback--doc { --fmt-color: var(--fmt-doc, #0f766e); }
+.fl-fb-root .fl-fmt-fallback--tdraw { --fmt-color: var(--fmt-tdraw, #4f46e5); }
 
 .fl-fb-root .fl-fmt-ext {
   font-size: 13px;
@@ -742,13 +758,18 @@
   width: 142px;
 }
 @container file-browser (max-width: 570px) {
-  .fl-fb-root .fl-fb-col-date { width: 88px; }
+  .fl-fb-root .fl-fb-col-date { width: 82px; }
   .fl-fb-time { display: none; }
   .fl-fb-root .fl-fb-row td,
   .fl-fb-root .fl-fb-col-sort-btn {
     padding-inline: 5px;
   }
   .fl-fb-root .fl-fb-row-name-cell { gap: 4px; }
+}
+@container file-browser (max-width: 480px) {
+  .fl-fb-root .fl-fb-col-date { width: 76px; }
+  .fl-fb-root .fl-fb-col-type { width: 52px; }
+  .fl-fb-root .fl-fb-col-size { width: 64px; }
 }
 
 .fl-fb-root .fl-fb-row {

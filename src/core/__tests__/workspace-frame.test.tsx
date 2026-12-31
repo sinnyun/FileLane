@@ -120,7 +120,7 @@ it('groups multiple studio toolbar contributions into one menu and keeps toolbar
       group: '工作室工具',
       groupIcon: SettingsIcon,
       order: 1,
-      component: () => <button type="button">公共档案</button>,
+      component: () => <button type="button">资产库</button>,
     });
     kernel.ui.registerWorkspaceContribution({
       id: 'studio.b',
@@ -145,7 +145,7 @@ it('groups multiple studio toolbar contributions into one menu and keeps toolbar
     const trigger = screen.getByText('工作室工具');
     expect(trigger).toHaveAccessibleName('工作室工具');
     expect(trigger.querySelector('.fl-command-menu-icon svg')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '公共档案' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '资产库' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '下单整理' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '侧边栏开关' })).toBeTruthy();
 
@@ -162,7 +162,7 @@ it('groups multiple studio toolbar contributions into one menu and keeps toolbar
       </WorkspaceScope>,
     );
     expect(screen.queryByText('工作室工具')).toBeNull();
-    expect(screen.getByRole('button', { name: '公共档案' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '资产库' })).toBeTruthy();
     ui.unmount();
   } finally {
     await kernel.dispose();

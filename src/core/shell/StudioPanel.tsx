@@ -5,7 +5,6 @@ export function StudioPanel({ embedded, ...props }: FloatingPanelProps & { embed
   if (!embedded) return <FloatingPanel {...props} />;
   return (
     <section className="fl-studio-panel" aria-label={props.ariaLabel}>
-      <header className="fl-studio-panel-header">{props.header}</header>
       {props.children}
     </section>
   );

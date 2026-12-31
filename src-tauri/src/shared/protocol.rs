@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::shared::domain::{
-    ArchiveEntry, CanvasItem, FolderRule, FsChangeEvent, IndexedEntrySummary,
-    IntelligenceSnapshot, PluginsConfigFile, ProjectIntelligenceConfig, ThumbReadyItem,
-    ThumbTaskDescriptor, WorkspaceDocument,
+    ArchiveEntry, AssetOnlineStatus, AssetSourceRoot, AssetStorageMode, AssetThumbState,
+    CanvasItem, FolderRule, FsChangeEvent, IndexedEntrySummary, IntelligenceSnapshot,
+    PluginsConfigFile, ProjectIntelligenceConfig, PublicArchiveEntry, PublicArchiveKind,
+    SmartFolder, ThumbReadyItem, ThumbTaskDescriptor, VirtualFolder, WorkspaceDocument,
 };
 
 pub mod commands {
@@ -92,6 +93,23 @@ pub mod commands {
     pub const PUBLIC_ARCHIVE_INSPECT_FILE: &str = "public-archive:inspect-file";
     pub const PUBLIC_ARCHIVE_PICK_FILE: &str = "public-archive:pick-file";
 
+    pub const ASSET_VAULT_LIST: &str = "asset-vault:list";
+    pub const ASSET_VAULT_CREATE_OR_OPEN: &str = "asset-vault:create-or-open";
+    pub const ASSET_VAULT_SWITCH: &str = "asset-vault:switch";
+    pub const ASSET_VAULT_REMOVE_FROM_LIST: &str = "asset-vault:remove-from-list";
+    pub const ASSET_VAULT_ADD_SOURCE: &str = "asset-vault:add-source";
+    pub const ASSET_VAULT_REMOVE_SOURCE: &str = "asset-vault:remove-source";
+    pub const ASSET_VAULT_RESCAN_SOURCE: &str = "asset-vault:rescan-source";
+    pub const ASSET_VAULT_QUERY_LAYOUT: &str = "asset-vault:query-layout";
+    pub const ASSET_VAULT_FETCH_WINDOW: &str = "asset-vault:fetch-window";
+    pub const ASSET_VAULT_GET_FACETS: &str = "asset-vault:get-facets";
+    pub const ASSET_VAULT_BATCH_MUTATE: &str = "asset-vault:batch-mutate";
+    pub const ASSET_VAULT_MANAGE_FOLDERS: &str = "asset-vault:manage-folders";
+    pub const ASSET_VAULT_MANAGE_SMART_FOLDERS: &str = "asset-vault:manage-smart-folders";
+    pub const ASSET_VAULT_RELINK_MISSING: &str = "asset-vault:relink-missing";
+    pub const ASSET_VAULT_IMPORT_MANAGED: &str = "asset-vault:import-managed";
+    pub const ASSET_VAULT_DELETE_FILES: &str = "asset-vault:delete-files";
+
     pub const REVIEW_EXPORT_PDF: &str = "review:export-pdf";
 
     pub const ORDER_INSPECT_FILE: &str = "order:inspect-file";
@@ -113,6 +131,9 @@ pub mod events {
     pub const REVIEW_PROGRESS: &str = "review:progress";
     pub const ORDER_PROGRESS: &str = "order:progress";
     pub const APPS_PROGRESS: &str = "apps:progress";
+    pub const ASSET_VAULT_SCAN_PROGRESS: &str = "asset-vault:scan-progress";
+    pub const ASSET_VAULT_ENTRIES_CHANGED: &str = "asset-vault:entries-changed";
+    pub const ASSET_VAULT_VAULT_SWITCHED: &str = "asset-vault:vault-switched";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -875,4 +896,249 @@ pub struct ShellInvokeVerbRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ShellInvokeSimpleResponse {
     pub invoked: bool,
+}
+
+// ── Unified Asset Vault DTOs ─────────────────────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetVaultInfo {
+    pub id: String,
+    pub name: String,
+    pub dir: String,
+    pub active: bool,
+    pub entry_count: u64,
+    pub exists: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetLayoutItem {
+    pub id: String,
+    pub aspect_ratio: f64,
+    pub thumb_state: AssetThumbState,
+    pub is_dir: bool,
+    pub ext: String,
+    pub kind: PublicArchiveKind,
+    pub storage_mode: AssetStorageMode,
+    pub status: AssetOnlineStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb_key: Option<String>,
+    pub rev: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultQuery {
+    pub query: Option<String>,
+    pub source_id: Option<String>,
+    pub folder_id: Option<String>,
+    pub smart_folder_id: Option<String>,
+    pub collection: Option<String>,
+    pub category: Option<String>,
+    pub tags: Vec<String>,
+    pub tag_mode: Option<String>,
+    pub exclude_tags: Vec<String>,
+    pub ext: Option<String>,
+    pub kind: Option<PublicArchiveKind>,
+    pub storage_mode: Option<AssetStorageMode>,
+    pub status: Option<AssetOnlineStatus>,
+    pub min_rating: Option<u8>,
+    pub color_hex: Option<String>,
+    pub color_tolerance: Option<f32>,
+    pub aspect_filter: Option<String>,
+    pub sort_by: Option<String>,
+    pub sort_dir: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetFacetCount {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetSourceFacet {
+    #[serde(flatten)]
+    pub source: AssetSourceRoot,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetVirtualFolderFacet {
+    #[serde(flatten)]
+    pub folder: VirtualFolder,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetVaultFacets {
+    pub vault_id: String,
+    pub vault_name: String,
+    pub vault_dir: String,
+    pub total_count: u64,
+    pub total_bytes: u64,
+    pub sources: Vec<AssetSourceFacet>,
+    pub virtual_folders: Vec<AssetVirtualFolderFacet>,
+    pub smart_folders: Vec<SmartFolder>,
+    pub collections: Vec<AssetFacetCount>,
+    pub categories: Vec<AssetFacetCount>,
+    pub tags: Vec<AssetFacetCount>,
+    pub exts: Vec<AssetFacetCount>,
+    pub kinds: Vec<AssetFacetCount>,
+    pub statuses: Vec<AssetFacetCount>,
+    pub storage_modes: Vec<AssetFacetCount>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultCreateOrOpenRequest {
+    pub directory: String,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultIdRequest {
+    pub vault_id: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultAddSourceRequest {
+    pub mode: Option<AssetStorageMode>,
+    pub kind: Option<String>,
+    pub path: String,
+    pub name: Option<String>,
+    pub watch_enabled: Option<bool>,
+    pub tags: Vec<String>,
+    pub category: Option<String>,
+    pub folder_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultRemoveSourceRequest {
+    pub source_id: String,
+    pub remove_entries: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultRescanSourceRequest {
+    pub source_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultQueryLayoutRequest {
+    pub query: AssetVaultQuery,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultFetchWindowRequest {
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetVaultFetchWindowResponse {
+    pub vault_id: String,
+    pub entries: Vec<PublicArchiveEntry>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetBatchMutation {
+    pub ids: Vec<String>,
+    pub add_tags: Option<Vec<String>>,
+    pub remove_tags: Option<Vec<String>>,
+    pub add_folder_ids: Option<Vec<String>>,
+    pub remove_folder_ids: Option<Vec<String>>,
+    pub set_folder_ids: Option<Vec<String>>,
+    pub category: Option<String>,
+    pub rating: Option<u8>,
+    pub note: Option<String>,
+    pub source_url: Option<String>,
+    pub collection: Option<String>,
+    pub remove_from_vault: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ManageFoldersRequest {
+    pub action: String,
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub parent_id: Option<String>,
+    pub order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ManageSmartFoldersRequest {
+    pub action: String,
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub filter: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultRelinkRequest {
+    pub search_dirs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultImportManagedRequest {
+    pub paths: Option<Vec<String>>,
+    pub group: Option<String>,
+    pub tags: Vec<String>,
+    pub folder_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AssetVaultDeleteFilesRequest {
+    pub ids: Vec<String>,
+    pub permanent: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetVaultScanProgressPayload {
+    pub vault_id: String,
+    pub task_id: String,
+    pub source_id: String,
+    pub phase: String,
+    pub processed: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetVaultEntriesChangedPayload {
+    pub vault_id: String,
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetVaultSwitchedPayload {
+    pub vault_id: String,
+    pub vault_name: String,
+    pub vault_dir: String,
 }

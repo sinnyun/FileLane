@@ -963,7 +963,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                   disableInternalQueryFilter={true}
                   query={query}
                   onQueryChange={setQuery}
-                  searchPlaceholder="搜索项目名 / 文件名 / 类型 / 标签…"
+                  searchPlaceholder="筛选项目或文件…"
                   zoom={zoom}
                   onZoomChange={setZoom}
                   selectedIds={projectSelectedIds}
@@ -1194,9 +1194,9 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                   ) : (
                     info ?? (
                       <>
-                        <h2>{current?.name ?? '全部项目'}</h2>
+                        <h2 className="lib-right-summary-title">{current?.name ?? '全部项目'}</h2>
                         <p>
-                          {current ? 1 : libs.length} 个库 · {visible.length} 个项目
+                          {current ? 1 : libs.length} 个项目库 · {visible.length} 个项目
                         </p>
                         <p>
                           {visible.reduce((a, v) => a + v.files.length, 0)} 个文件 ·{' '}
@@ -1213,7 +1213,11 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                               <small>{v.checked}</small>
                             </button>
                           ))}
-                        <small>点击卡片浏览项目文件，右键编辑项目信息。</small>
+                        <small>
+                          {visible.length === 0
+                            ? '点击左侧「+」或中央按钮添加第一个项目库。'
+                            : '点击卡片浏览项目文件，右键编辑项目信息。'}
+                        </small>
                       </>
                     )
                   )}

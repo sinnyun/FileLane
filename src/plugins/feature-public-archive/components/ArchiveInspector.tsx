@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import {
   FileBrowserThumb,
@@ -7,6 +7,7 @@ import {
   type FileBrowserItem,
 } from '@core/file-browser';
 import { useFileOperations } from '@core/file-tools/useFileOperations';
+import { buildAssetThumbUrl } from '@shared/assetThumbUrl';
 import {
   PencilIcon,
   FolderOpenIcon,
@@ -14,8 +15,10 @@ import {
   TrashIcon,
   CopyIcon,
   LayersIcon,
+  StarIcon,
 } from '@shared/icons';
-import type { PublicArchiveEntry } from '@shared/domain';
+import type { PublicArchiveEntry, VirtualFolder } from '@shared/domain';
+import type { AssetBatchMutation } from '@shared/protocol';
 import { ArchiveProjectActions } from './ArchiveProjectActions';
 import { assetType, LIBRARY } from '../logic/archiveBrowser';
 
@@ -23,6 +26,10 @@ export function ArchiveInspector({
   ctx,
   selected,
   ids,
+  vaultId,
+  virtualFolders = [],
+  onBatchMutate,
+  onFilterColor,
   run,
   edit,
   remove,
@@ -31,6 +38,10 @@ export function ArchiveInspector({
   ctx: Context;
   selected: FileBrowserItem[];
   ids: string[];
+  vaultId?: string | null;
+  virtualFolders?: VirtualFolder[];
+  onBatchMutate?: (patch: Omit<AssetBatchMutation, 'ids'>) => void;
+  onFilterColor?: (hex: string) => void;
   run: (action: () => Promise<unknown>) => void;
   edit: (entry: PublicArchiveEntry) => void;
   remove: () => void;
@@ -39,8 +50,16 @@ export function ArchiveInspector({
   const service = ctx.publicArchive!;
   const store = service.getStore();
   const ops = useFileOperations();
+  const mediaVersion = useSyncExternalStore(
+    ctx.assetMedia.subscribe,
+    ctx.assetMedia.getVersion,
+  );
   const item = selected.length === 1 ? selected[0] : undefined;
   const entry = item?.raw as PublicArchiveEntry | undefined;
+  const pluginViewer =
+    entry && mediaVersion >= 0 ? ctx.assetMedia.resolveViewer('inspector', entry) : null;
+  const pluginSections =
+    entry && mediaVersion >= 0 ? ctx.assetMedia.getInspectorSections(entry) : [];
   const [group, setGroup] = useState('');
   const [tags, setTags] = useState('');
   const [name, setName] = useState(item?.name ?? '');
@@ -53,15 +72,15 @@ export function ArchiveInspector({
   if (!selected.length)
     return (
       <>
-        <strong>档案文件夹</strong>
-        <span className="fl-bw-preview-path">{store.storageDir || '尚未选择文件夹'}</span>
+        <strong>资产库</strong>
+        <span className="fl-bw-preview-path">{store.storageDir || '尚未选择资产库文件夹'}</span>
         {store.storageDir && (
           <button
             className="fl-bw-btn"
             onClick={() =>
               ops.handleOpenItem({
                 id: 'archive',
-                name: '全局档案',
+                name: '资产库',
                 path: store.storageDir!,
                 isDir: true,
                 size: 0,
@@ -72,26 +91,77 @@ export function ArchiveInspector({
             }
           >
             <FolderOpenIcon size={14} />
-            打开档案文件夹
+            打开资产库目录
           </button>
         )}
-        <p>拖入文件即可收录素材。拖入文件夹会在资料库中保留整套目录。</p>
-        <p>双击打开，空格预览。多选后可以批量分组、添加标签，或按住 Alt 拖到其他程序。</p>
+        <p>使用「添加索引目录」原地索引任意文件夹，原文件不搬移；拖入文件会拷贝进托管区。</p>
+        <p>双击卡片打开全屏预览，多选可批量分配虚拟目录、增删标签、评分或拖到其他程序。</p>
       </>
     );
+  const thumbState = entry?.fileMeta?.thumbState ?? 'none';
   return (
     <>
-      {item?.path && (
+      {entry && pluginViewer ? (
         <div className="fl-bw-preview-media">
-          <FileBrowserThumb
-            item={item}
-            ctx={ctx}
-            bridge={ctx.bridge}
+          {pluginViewer.component({ entry, vaultId: vaultId ?? null, slot: 'inspector' })}
+        </div>
+      ) : entry && vaultId && (thumbState === 'ready' || thumbState === 'pending') ? (
+        <div className="fl-bw-preview-media">
+          <img
+            src={buildAssetThumbUrl(vaultId, entry.id, 512, entry.updatedAt)}
+            alt={entry.title}
             className="fl-bw-preview-thumb"
           />
         </div>
+      ) : (
+        item?.path && (
+          <div className="fl-bw-preview-media">
+            <FileBrowserThumb
+              item={item}
+              ctx={ctx}
+              bridge={ctx.bridge}
+              className="fl-bw-preview-thumb"
+            />
+          </div>
+        )
       )}
       <strong className="fl-bw-preview-name">{item?.name ?? `已选择 ${selected.length} 项`}</strong>
+      {entry && onBatchMutate && (
+        <div className="fl-vault-rating-editor" role="group" aria-label="设置评分">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              type="button"
+              className={`fl-vault-star-btn${(entry.rating ?? 0) >= n ? ' is-active' : ''}`}
+              aria-label={`评分 ${n} 星`}
+              onClick={() => onBatchMutate({ rating: entry.rating === n ? 0 : n })}
+            >
+              <StarIcon size={14} />
+            </button>
+          ))}
+        </div>
+      )}
+      {entry?.dominantColors && entry.dominantColors.length > 0 && (
+        <div className="fl-vault-dominant-colors">
+          <span className="fl-vault-mini-label">主色板（点击按色搜图）</span>
+          <div className="fl-pa-swatches">
+            {entry.dominantColors.map((c, i) => (
+              <button
+                type="button"
+                key={i}
+                style={{ backgroundColor: c.hex }}
+                className="fl-pa-swatch"
+                title={`${c.hex} (${Math.round(c.weight * 100)}%)`}
+                aria-label={`筛选相近颜色 ${c.hex}`}
+                onClick={() => {
+                  if (onFilterColor) onFilterColor(c.hex);
+                  else run(() => navigator.clipboard.writeText(c.hex));
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
       {entry?.paletteColors && (
         <div className="fl-pa-swatches">
           {entry.paletteColors.map((c, i) => (
@@ -120,6 +190,22 @@ export function ArchiveInspector({
         )}
         {entry && (
           <>
+            <dt>存储</dt>
+            <dd>{entry.storageMode === 'indexed' ? '索引式（原地保留）' : '托管拷贝式'}</dd>
+            {entry.diskIdentity?.status && entry.diskIdentity.status !== 'online' && (
+              <>
+                <dt>状态</dt>
+                <dd>{entry.diskIdentity.status === 'offline' ? '磁盘未挂载（离线）' : '文件缺失'}</dd>
+              </>
+            )}
+            {entry.fileMeta?.widthPx && entry.fileMeta?.heightPx && (
+              <>
+                <dt>尺寸</dt>
+                <dd>
+                  {entry.fileMeta.widthPx} × {entry.fileMeta.heightPx} px
+                </dd>
+              </>
+            )}
             <dt>分组</dt>
             <dd>{entry.category || '未分组'}</dd>
             <dt>标签</dt>
@@ -137,6 +223,12 @@ export function ArchiveInspector({
                 </dd>
               </>
             )}
+            {entry.sourceUrl && (
+              <>
+                <dt>来源链接</dt>
+                <dd>{entry.sourceUrl}</dd>
+              </>
+            )}
             {entry.note && (
               <>
                 <dt>备注</dt>
@@ -152,6 +244,38 @@ export function ArchiveInspector({
           </>
         )}
       </dl>
+      {entry && pluginSections.length > 0 && (
+        <div className="fl-vault-plugin-sections">
+          {pluginSections.map((sec) => (
+            <div key={sec.id}>{sec.component({ entry, vaultId: vaultId ?? null })}</div>
+          ))}
+        </div>
+      )}
+      {entry && onBatchMutate && virtualFolders.length > 0 && (
+        <div className="fl-vault-folder-assign">
+          <span className="fl-vault-mini-label">所属虚拟文件夹</span>
+          <div className="fl-pa-tags">
+            {virtualFolders.map((vf) => {
+              const assigned = Boolean(entry.folderIds?.includes(vf.id));
+              return (
+                <button
+                  key={vf.id}
+                  type="button"
+                  className="fl-bw-btn"
+                  aria-pressed={assigned}
+                  onClick={() =>
+                    onBatchMutate(
+                      assigned ? { removeFolderIds: [vf.id] } : { addFolderIds: [vf.id] },
+                    )
+                  }
+                >
+                  {vf.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {item?.path && <code className="fl-bw-preview-path">{item.path}</code>}
       <div className="fl-bw-preview-actions">
         {item?.path && (

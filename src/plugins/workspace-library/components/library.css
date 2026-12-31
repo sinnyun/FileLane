@@ -887,6 +887,12 @@
   font-size: 13px;
   font-weight: 600;
 }
+.fl-library .lib-right-summary-title {
+  margin: 4px 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fl-text);
+}
 .fl-library .lib-file-preview-box {
   border-radius: 8px;
   overflow: hidden;
@@ -1113,8 +1119,9 @@
   align-items: center;
   gap: 5px;
   font-weight: 600;
-  padding: 3px 10px;
-  font-size: 12px;
+  padding: 2px 8px;
+  line-height: 1.2;
+  font-size: 11px;
 }
 .fl-library .fl-fb-state button.primary {
   display: inline-flex;

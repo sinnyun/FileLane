@@ -53,6 +53,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rfd = "0.15"
 tauri-plugin-updater = "2"
+rusqlite = { version = "0.35", features = ["bundled"] }
+imagesize = "0.13"
+fast_image_resize = { version = "5", features = ["image"] }
 
 [target.'cfg(windows)'.dependencies]
 # Same error type used by the pinned RustyFiles shell adapter.
@@ -93,6 +96,7 @@ default = [
   "plugin-tracedraw-bridge",
   "plugin-review-pdf",
   "plugin-order-pack",
+  "plugin-asset-vault",
 ]
 plugin-fs-indexer = []
 plugin-fs-watcher = []
@@ -103,6 +107,7 @@ plugin-project-library = []
 plugin-tracedraw-bridge = []
 plugin-review-pdf = []
 plugin-order-pack = []
+plugin-asset-vault = []
 
 [profile.release]
 opt-level = 2

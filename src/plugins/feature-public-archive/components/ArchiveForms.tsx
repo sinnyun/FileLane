@@ -63,7 +63,7 @@ export function EntryForm({
         run(save);
       }}
     >
-      <strong>{draft.id ? '编辑档案' : isPalette ? '新建配色方案' : '添加到公共档案'}</strong>
+      <strong>{draft.id ? '编辑档案' : isPalette ? '新建配色方案' : '添加到资产库'}</strong>
       {draft.sourcePath && <code className="fl-pa-card-path">{draft.sourcePath}</code>}
       <label>
         {isPalette ? '配色方案名称' : '档案名称'}

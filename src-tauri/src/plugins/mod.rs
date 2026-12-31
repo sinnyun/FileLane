@@ -26,3 +26,6 @@ pub mod review_pdf;
 
 #[cfg(feature = "plugin-order-pack")]
 pub mod order_pack;
+
+#[cfg(feature = "plugin-asset-vault")]
+pub mod asset_vault;

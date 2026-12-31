@@ -94,13 +94,11 @@ function Fields({ fields }: { fields: readonly SettingField[] }) {
 function Field({ field }: { field: SettingField }) {
   useFieldValue(field);
   const icon =
-    field.type === 'toggle' ? (
-      <CheckIcon size={14} aria-hidden="true" />
-    ) : field.type === 'select' ? (
+    field.type === 'select' ? (
       <LayersIcon size={14} aria-hidden="true" />
-    ) : (
+    ) : field.type === 'range' ? (
       <SettingsIcon size={14} aria-hidden="true" />
-    );
+    ) : null;
   return (
     <label className={`fl-setting is-${field.type}`}>
       <span className="fl-settings-field-label">

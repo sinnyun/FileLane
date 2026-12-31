@@ -802,15 +802,23 @@ pub fn register_host_commands(
     // public-archive:load
     {
         let paths = Arc::clone(kernel.paths());
+        let ctx = kernel.ctx().clone();
         let _ = bridge.register_typed(
             commands::PUBLIC_ARCHIVE_LOAD,
             move |_: serde_json::Value| {
                 let config_dir = paths.config_dir.clone();
+                let ctx = ctx.clone();
                 async move {
-                    let (file_path, store) =
-                        tokio::task::spawn_blocking(move || super::public_archive::load_store(&config_dir))
-                            .await
-                            .map_err(|err| err.to_string())??;
+                    let (file_path, store) = tokio::task::spawn_blocking(move || {
+                        if let Ok(vault_bridge) =
+                            ctx.try_service::<super::services::PublicArchiveVaultBridgeService>()
+                        {
+                            return vault_bridge.0.load_store();
+                        }
+                        super::public_archive::load_store(&config_dir)
+                    })
+                    .await
+                    .map_err(|err| err.to_string())??;
                     Ok::<serde_json::Value, String>(serde_json::json!({
                         "filePath": file_path,
                         "store": store,
@@ -822,12 +830,19 @@ pub fn register_host_commands(
 
     {
         let paths = Arc::clone(kernel.paths());
+        let ctx = kernel.ctx().clone();
         let _ = bridge.register_typed(
             commands::PUBLIC_ARCHIVE_SET_DIRECTORY,
             move |req: super::public_archive::SetDirectoryRequest| {
                 let config_dir = paths.config_dir.clone();
+                let ctx = ctx.clone();
                 async move {
                     let (file_path, store) = tokio::task::spawn_blocking(move || {
+                        if let Ok(vault_bridge) =
+                            ctx.try_service::<super::services::PublicArchiveVaultBridgeService>()
+                        {
+                            return vault_bridge.0.set_directory(&req.directory);
+                        }
                         super::public_archive::set_directory(&config_dir, &req.directory)
                     })
                     .await
@@ -840,12 +855,19 @@ pub fn register_host_commands(
 
     {
         let paths = Arc::clone(kernel.paths());
+        let ctx = kernel.ctx().clone();
         let _ = bridge.register_typed(
             commands::PUBLIC_ARCHIVE_IMPORT,
             move |req: super::public_archive::ImportRequest| {
                 let config_dir = paths.config_dir.clone();
+                let ctx = ctx.clone();
                 async move {
                     tokio::task::spawn_blocking(move || {
+                        if let Ok(vault_bridge) =
+                            ctx.try_service::<super::services::PublicArchiveVaultBridgeService>()
+                        {
+                            return vault_bridge.0.import_files(req);
+                        }
                         super::public_archive::import_files(&config_dir, req)
                     })
                     .await
@@ -858,16 +880,29 @@ pub fn register_host_commands(
     // public-archive:save
     {
         let paths = Arc::clone(kernel.paths());
+        let ctx = kernel.ctx().clone();
         let _ = bridge.register_typed(
             commands::PUBLIC_ARCHIVE_SAVE,
             move |req: super::public_archive::SavePublicArchiveRequest| {
                 let config_dir = paths.config_dir.clone();
+                let ctx = ctx.clone();
                 async move {
                     let store = req
                         .store
-                        .ok_or_else(|| "缺少公共档案数据 store".to_string())?;
+                        .ok_or_else(|| "缺少资产库数据 store".to_string())?;
                     let (saved_path, saved_store) = tokio::task::spawn_blocking(move || {
-                        super::public_archive::save_store_checked(&config_dir, &store, req.expected_updated_at.as_deref())
+                        if let Ok(vault_bridge) =
+                            ctx.try_service::<super::services::PublicArchiveVaultBridgeService>()
+                        {
+                            return vault_bridge
+                                .0
+                                .save_store_checked(&store, req.expected_updated_at.as_deref());
+                        }
+                        super::public_archive::save_store_checked(
+                            &config_dir,
+                            &store,
+                            req.expected_updated_at.as_deref(),
+                        )
                     })
                     .await
                     .map_err(|err| err.to_string())??;

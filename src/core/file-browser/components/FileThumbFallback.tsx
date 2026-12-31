@@ -7,7 +7,7 @@ export function FolderGlyph({ size = 44 }: { size?: number }) {
   );
 }
 
-type FormatTone = 'psd' | 'cdr' | 'ai' | 'pdf' | 'img' | 'zip' | 'doc' | 'neutral';
+type FormatTone = 'psd' | 'cdr' | 'ai' | 'pdf' | 'img' | 'zip' | 'doc' | 'tdraw' | 'neutral';
 
 export function getFormatTone(ext: string): FormatTone {
   const e = ext.toLowerCase();
@@ -15,6 +15,7 @@ export function getFormatTone(ext: string): FormatTone {
   if (e === 'cdr') return 'cdr';
   if (e === 'ai' || e === 'eps' || e === 'af' || e === 'afdesign' || e === 'afphoto') return 'ai';
   if (e === 'pdf') return 'pdf';
+  if (e === 'tdraw') return 'tdraw';
   if (['tif', 'tiff', 'png', 'jpg', 'jpeg', 'webp', 'svg', 'bmp', 'gif'].includes(e)) return 'img';
   if (['zip', 'rar', '7z', 'zpaq', 'tar', 'gz'].includes(e)) return 'zip';
   if (['xlsx', 'xls', 'csv', 'docx', 'doc', 'pptx', 'ppt', 'md', 'txt'].includes(e)) return 'doc';

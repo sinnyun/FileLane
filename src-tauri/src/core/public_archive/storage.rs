@@ -15,7 +15,7 @@ fn prepare_json(
     if path.is_dir() {
         return Err(format!("预期文件而非文件夹：{}", path.display()));
     }
-    let dir = path.parent().ok_or("公共档案路径缺少父目录")?;
+    let dir = path.parent().ok_or("资产库路径缺少父目录")?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
     serde_json::to_writer_pretty(&mut tmp, value).map_err(|e| e.to_string())?;
     tmp.flush()
@@ -30,7 +30,7 @@ fn publish_json(tmp: tempfile::NamedTempFile, path: &Path, create: bool) -> Resu
     } else {
         tmp.persist(path)
     }
-    .map_err(|e| format!("无法保存公共档案 {}：{}", path.display(), e.error))?;
+    .map_err(|e| format!("无法保存资产库 {}：{}", path.display(), e.error))?;
     Ok(())
 }
 
@@ -57,7 +57,7 @@ fn mutation_lock(config: &Path) -> Result<fs::File, String> {
         .open(path)
         .map_err(|e| format!("无法打开档案写入锁：{e}"))?;
     file.try_lock()
-        .map_err(|e| format!("公共档案正在写入或无法上锁，请稍后重试：{e}"))?;
+        .map_err(|e| format!("资产库正在写入或无法上锁，请稍后重试：{e}"))?;
     Ok(file)
 }
 
@@ -78,18 +78,18 @@ fn validate_ids(store: &PublicArchiveStoreFile) -> Result<(), String> {
         .iter()
         .any(|entry| entry.id.trim().is_empty() || !ids.insert(&entry.id))
     {
-        return Err("公共档案含有空白或重复的条目标识；原清单未更改".into());
+        return Err("资产库含有空白或重复的条目标识；原清单未更改".into());
     }
     Ok(())
 }
 
 fn read_index(path: &Path) -> Result<PublicArchiveStoreFile, String> {
     check_library_ancestors(path).map_err(|e| e.to_string())?;
-    let bytes = fs::read(path).map_err(|e| format!("无法读取公共档案 {}：{e}", path.display()))?;
+    let bytes = fs::read(path).map_err(|e| format!("无法读取资产库 {}：{e}", path.display()))?;
     let store: PublicArchiveStoreFile = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("公共档案格式错误 {}：{e}", path.display()))?;
+        .map_err(|e| format!("资产库格式错误 {}：{e}", path.display()))?;
     if !matches!(store.version, 1 | 2) {
-        return Err(format!("不支持的公共档案版本 {}", store.version));
+        return Err(format!("不支持的资产库版本 {}", store.version));
     }
     validate_ids(&store)?;
     Ok(store)
@@ -181,7 +181,7 @@ fn hydrate(dir: &Path, path: PathBuf, mut store: PublicArchiveStoreFile) -> Resu
                         .components()
                         .all(|c| matches!(c, Component::Normal(_)))
                 {
-                    return Err(format!("公共档案的文件路径无效：{raw}"));
+                    return Err(format!("资产库的文件路径无效：{raw}"));
                 }
                 let full = dir.join(relative);
                 // Missing assets remain editable; redirected ancestors and a file
@@ -409,6 +409,14 @@ pub fn import_files(config_dir: &Path, req: ImportRequest) -> Result<serde_json:
                 template_scanned_at: None,
                 palette_colors: None,
                 origin_project: None,
+                storage_mode: None,
+                source_id: None,
+                folder_ids: None,
+                rating: None,
+                source_url: None,
+                dominant_colors: None,
+                disk_identity: None,
+                extensions: None,
                 created_at: req.timestamp.clone(),
                 updated_at: req.timestamp.clone(),
             });
@@ -563,7 +571,7 @@ pub fn set_directory(config_dir: &Path, directory: &str) -> Result<Loaded, Strin
         let old = Path::new(old).canonicalize().map_err(|e| e.to_string())?;
         let new = dir.canonicalize().map_err(|e| e.to_string())?;
         if new != old && (old.starts_with(&new) || new.starts_with(&old)) {
-            return Err("不能将公共档案切换到当前档案的上级或内部目录".into());
+            return Err("不能将资产库切换到当前档案的上级或内部目录".into());
         }
     }
     let pointer = prepare_json(&locator, &directory)?;
@@ -626,7 +634,7 @@ pub fn save_store_checked(
         return Err("档案文件夹或格式已切换，请刷新后重试".into());
     }
     if expected.is_some_and(|revision| revision != current.updated_at) {
-        return Err("公共档案已由其他窗口更新；请刷新后重试，未覆盖其他改动".into());
+        return Err("资产库已由其他窗口更新；请刷新后重试，未覆盖其他改动".into());
     }
     validate_ids(store)?;
     let mut next = store.clone();

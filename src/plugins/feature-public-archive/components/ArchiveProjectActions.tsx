@@ -91,7 +91,7 @@ export async function applyArchiveItems(
   try {
     for (const item of items) {
       if (ctx.publicArchive?.getStore().storageDir !== library)
-        throw new Error(`档案文件夹已切换，已停止添加（已完成 ${done} 项）`);
+        throw new Error(`资产库文件夹已切换，已停止添加（已完成 ${done} 项）`);
       if (guardProject && !current())
         throw new Error(`当前项目已切换，已停止添加（已完成 ${done} 项）`);
       if (!other && root && !item.isDir) {
