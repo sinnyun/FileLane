@@ -142,6 +142,7 @@ pub mod commands {
     pub const ASSET_VAULT_AI_GET_ENTRY: &str = "asset-vault:ai-get-entry";
     pub const ASSET_VAULT_AI_FOLDERS: &str = "asset-vault:ai-folders";
     pub const ASSET_VAULT_AI_TOOLS: &str = "asset-vault:ai-tools";
+    pub const ASSET_VAULT_AI_SELF_TEST: &str = "asset-vault:ai-self-test";
     pub const ASSET_VAULT_AI_REVIEW: &str = "asset-vault:ai-review";
     pub const ASSET_VAULT_AI_ROLLBACK: &str = "asset-vault:ai-rollback";
 

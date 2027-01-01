@@ -97,7 +97,7 @@ impl Catalog {
 }
 
 async fn get(url: &str, key: &str) -> Result<Value, String> {
-    let mut req = build_client(8)?.get(url);
+    let mut req = build_client(8, url)?.get(url);
     if !key.trim().is_empty() {
         req = req.bearer_auth(key.trim());
     }

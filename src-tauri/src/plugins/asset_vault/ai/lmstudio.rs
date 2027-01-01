@@ -29,18 +29,24 @@ pub fn validate_endpoint(endpoint: &str) -> Result<reqwest::Url, String> {
     }
 }
 
-pub(super) fn build_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+pub(super) fn build_client(timeout_secs: u64, endpoint: &str) -> Result<reqwest::Client, String> {
     static PROBE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     static EMBEDDING: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     static VISION: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    let slot = match timeout_secs {
-        8 => &PROBE,
-        60 => &EMBEDDING,
-        120 => &VISION,
+    static LOCAL_PROBE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    static LOCAL_EMBEDDING: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    static LOCAL_VISION: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    // Requests to a loopback service must not pass through a system/corporate proxy.
+    let local = validate_endpoint(endpoint)?.host_str().is_some_and(|host| matches!(host,"localhost"|"127.0.0.1"|"[::1]"));
+    let slot = match (timeout_secs,local) {
+        (8,false) => &PROBE, (60,false) => &EMBEDDING, (120,false) => &VISION,
+        (8,true) => &LOCAL_PROBE, (60,true) => &LOCAL_EMBEDDING, (120,true) => &LOCAL_VISION,
         _ => return Err("不支持的模型请求超时设置".into()),
     };
     slot.get_or_init(|| {
-        reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder();
+        if local { builder = builder.no_proxy(); }
+        builder
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(timeout_secs))
@@ -398,7 +404,7 @@ pub async fn analyze_thumbnail(
         .as_str()
         .trim_end_matches('/')
         .to_string();
-    let client = build_client(120)?;
+    let client = build_client(120, endpoint)?;
     let url = format!("{base}/chat/completions");
     if jpeg_base64.trim().is_empty() || model.trim().is_empty() {
         return Err("模型名称和图片不能为空".into());
@@ -554,7 +560,7 @@ async fn request_embeddings(
     if model.trim().is_empty() {
         return Err("向量模型名称不能为空".into());
     }
-    let client = build_client(60)?;
+    let client = build_client(60, endpoint)?;
     let mut req = client.post(format!("{base}/embeddings")).json(&json!({
         "model": model, "input": input,
     }));

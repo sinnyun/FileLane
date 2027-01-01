@@ -107,7 +107,7 @@ pub(super) async fn rerank(
             .map(|id| embedding_input(&c, id, !super::ranking::query_intent(query).1))
             .collect::<Result<Vec<_>, _>>()?
     };
-    let mut req = lmstudio::build_client(8)?
+    let mut req = lmstudio::build_client(8, &cfg.endpoint)?
         .post(format!("{}/rerank", cfg.endpoint.trim_end_matches('/')))
         .json(&json!({"model":cfg.rerank_model,"query":query,"documents":docs,"top_n":ids.len()}));
     if !cfg.api_key.is_empty() {

@@ -11,6 +11,7 @@ pub mod maintenance;
 mod queue;
 mod ranking;
 mod search;
+pub mod self_test;
 mod storage;
 mod taxonomy;
 pub mod tools;
@@ -41,6 +42,7 @@ pub struct AiIndexManager {
     events: Arc<EventBus>,
     config: Mutex<AssetAiConfig>,
     job_state: Arc<Mutex<JobState>>,
+    self_test_running: std::sync::atomic::AtomicBool,
     vectors: Mutex<HashMap<String, search::CachedIndex>>,
     queries: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::OnceCell<Vec<f32>>>>>,
     last_search: Mutex<Instant>,
@@ -72,6 +74,7 @@ impl AiIndexManager {
             events,
             config: Mutex::new(initial),
             job_state: Arc::new(Mutex::new(JobState::default())),
+            self_test_running: std::sync::atomic::AtomicBool::new(false),
             vectors: Mutex::new(HashMap::new()),
             queries: tokio::sync::Mutex::new(HashMap::new()),
             last_search: Mutex::new(Instant::now()),
@@ -274,6 +277,10 @@ impl AiIndexManager {
     ) -> Result<(), String> {
         let cfg = self.get_config();
         let mut st = self.job_state.lock().map_err(|e| e.to_string())?;
+        if self.self_test_running.load(Ordering::Acquire) {
+            if auto { return Ok(()); }
+            return Err("AI 自测正在运行，请稍后启动索引".into());
+        }
         if auto
             && (!cfg.auto_index || cfg.auto_index_vault_id.as_deref() != Some(db.vault_id.as_str()))
         {

@@ -8,6 +8,7 @@ import {
 } from '@shared/protocol';
 import type { AssetAiController } from '../logic/aiClient';
 import { AssetSearchEvaluation } from './AssetSearchEvaluation';
+import { AssetAiSelfTest, useSelfTestPending } from './AssetAiSelfTest';
 import { canRunStage } from '../logic/aiAssistant';
 
 type Group = AssetAiPolicy['groups'][number];
@@ -59,6 +60,7 @@ export function AssetAiLab({
   const models = modelDraft ?? ai.config.imageModel;
   const [rows, setRows] = useState<AssetAiToolRow[]>([]);
   const [busy, setBusy] = useState(false);
+  const selfTestPending = useSelfTestPending();
   const [message, setMessage] = useState('');
   const [retry, setRetry] = useState(0);
   const sampleKey = JSON.stringify(selectedIds);
@@ -99,7 +101,7 @@ export function AssetAiLab({
     );
   const policy = normalizePolicy(draft);
   const changed = JSON.stringify(info.policy) !== JSON.stringify(policy);
-  const locked = busy || ai.busy || !!ai.status?.running;
+  const locked = busy || ai.busy || !!ai.status?.running || !!selfTestPending;
   const noSample = selectedIds.length < 1 || selectedIds.length > 12;
   const update = (part: Partial<AssetAiPolicy>) => {
     setDraft({ ...draft, ...part });
@@ -194,6 +196,7 @@ export function AssetAiLab({
         文字向量 {ai.status?.counts.embeddingReady ?? 0} · 图文检索可用索引 {info.aligned}
         （模型对齐效果需实测）
       </span>
+      <AssetAiSelfTest ctx={ctx} ai={ai} locked={locked} />
       <details open>
         <summary>整理规则{changed ? ' · 尚未保存' : ''}</summary>
         <p>

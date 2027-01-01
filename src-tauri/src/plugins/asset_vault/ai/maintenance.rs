@@ -257,6 +257,9 @@ impl VaultDb {
 impl AiIndexManager {
     pub fn folder_maintenance(self: &Arc<Self>, req: FolderRequest) -> Result<Value, String> {
         let mut state = self.job_state.lock().map_err(|e| e.to_string())?;
+        if req.action != Action::Preview && self.self_test_running.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("AI 自测正在运行，请稍后维护索引".into());
+        }
         if req.action != Action::Preview && state.running {
             return Err("请先结束正在运行或暂停的 AI 索引任务".into());
         }

@@ -63,7 +63,14 @@ fn expand(text: &str, policy: &Policy) -> Vec<Vec<String>> {
             let list: Vec<_> = row.split('=').map(|s| s.trim().to_lowercase()).collect();
             children.push(list[0].clone());
             for w in &list {
-                dict.insert(w.clone(), list.clone());
+                // A standalone governed vocabulary term is not an explicit synonym
+                // override. Keep built-in lexical recall; only a user-authored alias
+                // list replaces the corresponding lookup set. Tag writing is unchanged.
+                if list.len() == 1 {
+                    dict.entry(w.clone()).or_insert_with(|| list.clone());
+                } else {
+                    dict.insert(w.clone(), list.clone());
+                }
             }
         }
         let parent = dict.entry(g.name.to_lowercase()).or_default();
@@ -408,5 +415,31 @@ impl VaultDb {
             .collect();
         weighted.sort_by_key(|x| std::cmp::Reverse(x.0));
         Ok(weighted.into_iter().map(|(_, id)| id).collect())
+    }
+}
+
+#[cfg(test)]
+mod standalone_vocabulary_tests {
+    use super::*;
+    #[test]
+    fn standalone_policy_preserves_builtin_synonym_but_explicit_alias_overrides() {
+        let policy: Policy = serde_json::from_value(serde_json::json!({"groups":[{
+            "name":"材质","description":"","limit":2,"minimum":0.5,"terms":["木质"]
+        }]}))
+        .unwrap();
+        let terms = expand("木质客厅", &policy);
+        assert!(
+            terms
+                .iter()
+                .any(|row| row.iter().any(|w| w == "木质") && row.iter().any(|w| w == "实木"))
+        );
+        let explicit: Policy = serde_json::from_value(serde_json::json!({"groups":[{
+            "name":"材质","description":"","limit":2,"minimum":0.5,"terms":["木质=原木"]
+        }]}))
+        .unwrap();
+        assert_eq!(
+            expand("木质", &explicit),
+            vec![vec!["木质".to_string(), "原木".to_string()]]
+        );
     }
 }

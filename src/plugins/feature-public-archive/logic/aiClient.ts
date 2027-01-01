@@ -6,11 +6,17 @@ import {
   type AssetAiFolderMaintenanceRequest,
   type AssetAiFolderMaintenancePreview,
   type AssetAiIndexMode,
+  type AssetAiSelfTestRequest,
+  type AssetAiSelfTestReport,
   type AssetAiProbeResponse,
   type AssetAiProgressPayload,
   type AssetAiRollbackRequest,
   type AssetAiStatusSnapshot,
 } from '@shared/protocol';
+
+export function runAssetAiSelfTest(ctx: Context, request: AssetAiSelfTestRequest): Promise<AssetAiSelfTestReport> {
+  return ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_SELF_TEST, request);
+}
 
 export const DEFAULT_AI_CONFIG: AssetAiConfig = {
   endpoint: 'http://127.0.0.1:1234/v1',

@@ -142,6 +142,7 @@ export const IPC_COMMANDS = {
   ASSET_VAULT_AI_STATUS: 'asset-vault:ai-status',
   ASSET_VAULT_AI_GET_ENTRY: 'asset-vault:ai-get-entry',
   ASSET_VAULT_AI_TOOLS: 'asset-vault:ai-tools',
+  ASSET_VAULT_AI_SELF_TEST: 'asset-vault:ai-self-test',
   ASSET_VAULT_AI_REVIEW: 'asset-vault:ai-review',
   ASSET_VAULT_AI_ROLLBACK: 'asset-vault:ai-rollback',
   ASSET_VAULT_AI_FOLDERS: 'asset-vault:ai-folders',
@@ -730,6 +731,10 @@ export interface IpcCommandMap {
   [IPC_COMMANDS.ASSET_VAULT_AI_GET_ENTRY]: {
     request: { vaultId?:string|null; entryId: string };
     response: { detail: AssetAiEntryDetail | null; stages?: AssetAiStage[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_SELF_TEST]: {
+    request: AssetAiSelfTestRequest;
+    response: AssetAiSelfTestReport;
   };
   [IPC_COMMANDS.ASSET_VAULT_AI_TOOLS]: {
     request: {vaultId: string; action: 'read'|'save'|'preview'|'compare'; policy?: AssetAiPolicy; ids?: string[]; models?: string[]; query?: string};
@@ -1436,6 +1441,29 @@ export interface AssetAiPolicy {
 export interface AssetAiToolRow {
   title?: string; tags?: string[]; category?: string; examples?: string[];
   model?: string; hits?: [string,number][]; elapsed?: number; error?: string; ranking?: string[];
+}
+export type AssetAiSelfTestMode = 'baseline' | 'model';
+export interface AssetAiSelfTestRequest {
+  vaultId: string;
+  mode: AssetAiSelfTestMode;
+}
+export interface AssetAiSelfTestCase {
+  id: string;
+  group: string;
+  title: string;
+  status: 'pass' | 'fail' | 'skip';
+  elapsedMs: number;
+  expected: string;
+  actual: string;
+  detail?: string;
+}
+export interface AssetAiSelfTestReport {
+  suiteVersion: string;
+  mode: AssetAiSelfTestMode;
+  startedAt: string;
+  elapsedMs: number;
+  cases: AssetAiSelfTestCase[];
+  metrics?: Record<string, number | string | null>;
 }
 export interface AssetAiToolsResult {
   policy?: AssetAiPolicy; captions?: number; sparse?: number; aligned?: number;

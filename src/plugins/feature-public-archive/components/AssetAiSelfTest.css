@@ -1,0 +1,32 @@
+
+.ai-assist-panel .ai-self-test { min-width: 0; overflow-wrap: anywhere; }
+.ai-self-test .ai-self-test-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.ai-self-test .ai-self-test-actions button { display:inline-flex; align-items:center; gap:6px; }
+.ai-self-test .ai-self-running { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-block:8px; }
+.ai-self-test .ai-self-running progress { width:100%; height:5px; }
+.ai-self-test .ai-self-report { display:grid; gap:8px; min-width:0; border:1px solid var(--assist-line); border-radius:8px; padding:10px; margin-block:8px; }
+.ai-self-test .ai-self-report header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; }
+.ai-self-test .ai-self-report header span { opacity:.75; font-size:11px; }
+.ai-self-test .ai-self-counts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.ai-self-test .ai-self-counts span { display:flex; align-items:center; flex-wrap:wrap; gap:5px; border:1px solid var(--assist-line); border-radius:6px; padding:6px; }
+.ai-self-test .ai-self-pass { color:var(--fl-success); }
+.ai-self-test .ai-self-fail { color:var(--fl-danger); }
+.ai-self-test .ai-self-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:4px 8px; margin:0; }
+.ai-self-test .ai-self-metrics div { min-width:0; }
+.ai-self-test .ai-self-metrics dt { opacity:.8; font-size:11px; }
+.ai-self-test .ai-self-metrics dd { margin:0; }
+.ai-self-test .ai-self-case-list { display:grid; gap:4px; max-height:300px; overflow:auto; min-width:0; padding-right:3px; }
+.ai-self-test .ai-self-case { margin:0 !important; padding:6px 8px !important; }
+.ai-self-test .ai-self-case summary { display:flex; align-items:center; justify-content:space-between; gap:7px; }
+.ai-self-test .ai-self-case summary span:first-child { display:grid; min-width:0; gap:2px; }
+.ai-self-test .ai-self-case summary span:last-child { flex-shrink:0; font-size:11px; }
+.ai-self-test .ai-self-case summary small { font-size:10px; opacity:.72; }
+.ai-self-test .ai-self-case.pass summary span:last-child { color:var(--fl-success); }
+.ai-self-test .ai-self-case.fail summary span:last-child { color:var(--fl-danger); }
+.ai-self-test .ai-self-case dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 8px; margin-block:8px 2px; }
+.ai-self-test .ai-self-case dt { opacity:.7; font-size:11px; }
+.ai-self-test .ai-self-case dd { margin:0; overflow-wrap:anywhere; white-space:pre-wrap; }
+.ai-self-test .ai-self-history-toggle { margin-top:8px; }
+.ai-self-test .ai-self-history { display:grid; gap:5px; }
+.ai-self-test .ai-self-history button { display:flex; flex-direction:column; align-items:flex-start; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.ai-self-test .ai-self-history small { font-size:11px; opacity:.75; }

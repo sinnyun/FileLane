@@ -925,6 +925,7 @@ impl Plugin for AssetVaultPlugin {
                 },
             )));
         }
+        ai::self_test::register_self_test(&bridge, &ai_manager, &mut disposers);
         // asset-vault:ai-get-config
         {
             let ai_mgr = Arc::clone(&ai_manager);
