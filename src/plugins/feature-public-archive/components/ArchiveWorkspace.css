@@ -1253,6 +1253,29 @@
 }
 
 /* Upgraded Sidebar Tag Tools & Active Tag Filter Strip */
+.fl-vault-sidebar-tags {
+  max-height: min(32vh, 320px);
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  padding: 2px 4px;
+}
+.fl-vault-sidebar-tags .fl-pa-tags button {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+.fl-vault-tag-label,
+.fl-vault-tag-group-header span:last-of-type {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fl-vault-sidebar-tags .fl-vault-tag-group-header {
+  min-width: 0;
+}
+
 .fl-vault-sidebar-tag-tools {
   padding: 0 4px 6px;
 }

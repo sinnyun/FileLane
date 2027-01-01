@@ -186,6 +186,9 @@ export class BridgeService extends Service {
       case 'asset-vault:entries-changed':
         this.ctx.emit('asset-vault:entries-changed', payload as IpcEventMap['asset-vault:entries-changed']);
         break;
+      case 'asset-vault:ai-progress':
+        this.ctx.emit('asset-vault:ai-progress', payload as IpcEventMap['asset-vault:ai-progress']);
+        break;
       case 'asset-vault:scan-progress':
         this.ctx.emit('asset-vault:scan-progress', payload as IpcEventMap['asset-vault:scan-progress']);
         break;

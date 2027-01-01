@@ -420,6 +420,19 @@ export function AssetAiModal({
                   />
                 </label>
                 <label>
+                  <span>每项分析的标签上限 (1–30)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={draft.maxTagsPerEntry}
+                    onChange={(e) => setDraft({
+                      ...draft,
+                      maxTagsPerEntry: Math.min(30, Math.max(1, Math.trunc(Number(e.target.value)))),
+                    })}
+                  />
+                </label>
+                <label>
                   <span>最低置信度 ({Math.round(draft.minConfidence * 100)}%)</span>
                   <input
                     type="number"
@@ -473,7 +486,7 @@ export function AssetAiModal({
                     checked={draft.allowNewTags}
                     onChange={(e) => setDraft({ ...draft, allowNewTags: e.target.checked })}
                   />
-                  允许补充新标签
+                  允许补充新标签（每次分析最多 2 个）
                 </label>
               </div>
 

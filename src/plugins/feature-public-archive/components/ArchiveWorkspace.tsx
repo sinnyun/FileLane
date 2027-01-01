@@ -76,6 +76,30 @@ async function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+const TAG_BATCH = 24;
+type SidebarTag = { key: string; count: number };
+
+function SidebarTags({ items, renderTag }: {
+  items: SidebarTag[];
+  renderTag: (tag: SidebarTag) => React.ReactNode;
+}) {
+  const [limit, setLimit] = useState(TAG_BATCH);
+  if (!items.length) return null;
+  return (
+    <div className="fl-pa-tags">
+      {items.slice(0, limit).map(renderTag)}
+      {items.length > limit && (
+        <button type="button" className="fl-bw-btn" onClick={() => setLimit(limit + TAG_BATCH)}>
+          显示更多（剩余 {items.length - limit}）
+        </button>
+      )}
+      {limit > TAG_BATCH && (
+        <button type="button" className="fl-bw-btn" onClick={() => setLimit(TAG_BATCH)}>收起标签</button>
+      )}
+    </div>
+  );
+}
+
 export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const service = ctx.publicArchive!;
   const store = useSyncExternalStore(service.subscribe, service.getStore);
@@ -663,7 +687,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     });
   };
 
-  const renderTagButton = (tag: { key: string; count: number }) => {
+  const renderTagButton = (tag: SidebarTag) => {
     const activeTag = Boolean(vault.query.tags?.includes(tag.key));
     const excluded = Boolean(vault.query.excludeTags?.includes(tag.key));
     const dotColor = tagColorMap.get(tag.key);
@@ -674,7 +698,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         key={tag.key}
         className={`fl-bw-btn${excluded ? ' is-excluded' : ''}${dropTargetKey === dropKey ? ' is-drop-target' : ''}`}
         aria-pressed={activeTag}
-        title="点击筛选，Alt+点击排除，拖入资产快速打标"
+        title={`${tag.key} · 点击筛选，Alt+点击排除，拖入资产快速打标`}
         onClick={(e) => toggleTagChip(tag.key, e.altKey)}
         onDragOver={(e) => {
           if (desktop && e.dataTransfer.types.includes('application/x-filelane-asset-ids')) {
@@ -696,7 +720,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         }}
       >
         {dotColor && <span className="fl-vault-dot" style={{ backgroundColor: dotColor }} />}
-        {tag.key}
+        <span className="fl-vault-tag-label">{tag.key}</span>
         {tag.count > 0 ? ` ${tag.count}` : ''}
       </button>
     );
@@ -1372,48 +1396,56 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         />
       </div>
 
-      {groupedTags.map(({ group, items }) => {
-        const collapsed = collapsedTagGroups.has(group.id);
-        return (
-          <div key={group.id}>
-            <div className="fl-vault-sidebar-row">
-              <button
-                type="button"
-                className="fl-vault-tag-group-header"
-                onClick={() =>
-                  setCollapsedTagGroups((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(group.id)) next.delete(group.id);
-                    else next.add(group.id);
-                    return next;
-                  })
-                }
-              >
-                {collapsed ? <ChevronRightIcon size={11} /> : <ChevronDownIcon size={11} />}
-                <span className="fl-vault-dot" style={{ backgroundColor: group.color ?? '#3b82f6' }} />
-                <span>{group.name}</span>
-                <small>{items.length}</small>
-              </button>
-              {group.tags.length > 0 && (
+      <div
+        className="fl-vault-sidebar-tags"
+        key={JSON.stringify([vault.activeVaultId, sidebarTagSearch, sidebarTagSort])}
+      >
+        {groupedTags.map(({ group, items }) => {
+          const collapsed = collapsedTagGroups.has(group.id);
+          return (
+            <div key={group.id}>
+              <div className="fl-vault-sidebar-row">
                 <button
                   type="button"
-                  className="fl-vault-mini-btn"
-                  aria-label={`按群组 ${group.name} 筛选`}
-                  title={`筛选群组「${group.name}」内任一标签`}
-                  onClick={() => {
-                    setTagMode('or');
-                    vault.setQuery((q) => ({ ...q, tags: [...group.tags], tagMode: 'or' }));
-                  }}
+                  className="fl-vault-tag-group-header"
+                  onClick={() =>
+                    setCollapsedTagGroups((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(group.id)) next.delete(group.id);
+                      else next.add(group.id);
+                      return next;
+                    })
+                  }
                 >
-                  <FilterIcon size={11} />
+                  {collapsed ? <ChevronRightIcon size={11} /> : <ChevronDownIcon size={11} />}
+                  <span className="fl-vault-dot" style={{ backgroundColor: group.color ?? '#3b82f6' }} />
+                  <span>{group.name}</span>
+                  <small>{items.length}</small>
                 </button>
-              )}
+                {group.tags.length > 0 && (
+                  <button
+                    type="button"
+                    className="fl-vault-mini-btn"
+                    aria-label={`按群组 ${group.name} 筛选`}
+                    title={`筛选群组「${group.name}」内任一标签`}
+                    onClick={() => {
+                      setTagMode('or');
+                      vault.setQuery((q) => ({ ...q, tags: [...group.tags], tagMode: 'or' }));
+                    }}
+                  >
+                    <FilterIcon size={11} />
+                  </button>
+                )}
+              </div>
+              {!collapsed && <SidebarTags items={items} renderTag={renderTagButton} />}
             </div>
-            {!collapsed && <div className="fl-pa-tags">{items.map(renderTagButton)}</div>}
-          </div>
-        );
-      })}
-      <div className="fl-pa-tags">{ungroupedTags.map(renderTagButton)}</div>
+          );
+        })}
+        <SidebarTags items={ungroupedTags} renderTag={renderTagButton} />
+        {sidebarTagSearch.trim() && !groupedTags.length && !ungroupedTags.length && (
+          <div className="fl-archive-tags-empty">没有匹配的标签</div>
+        )}
+      </div>
 
       <WorkspaceOutlet region="left" />
     </aside>

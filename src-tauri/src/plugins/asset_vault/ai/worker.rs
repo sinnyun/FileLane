@@ -1,6 +1,6 @@
 //! Background Stage-4 AI indexing pipeline reusing `ThumbEngine`.
 
-use std::collections::HashSet;
+use super::db_ext::TagVocabulary;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -86,8 +86,9 @@ pub async fn run_index_job(
         return;
     }
 
-    let taxonomy = db.get_taxonomy_context(120).unwrap_or_default();
-    let known_tags: HashSet<String> = taxonomy.tags.iter().cloned().collect();
+    let mut taxonomy = db.get_taxonomy_context().unwrap_or_default();
+    let known_tags = Arc::new(Mutex::new(TagVocabulary::from_ranked(&mut taxonomy.tags)));
+    taxonomy.tags.truncate(120);
     let concurrency = cfg.concurrency.clamp(1, 8) as usize;
     let sem = Arc::new(Semaphore::new(concurrency));
     let mut handles = Vec::new();
@@ -212,7 +213,7 @@ async fn process_one(
     title: &str,
     thumb_key: Option<&str>,
     taxonomy: &super::db_ext::TaxonomyContext,
-    known_tags: &HashSet<String>,
+    known_tags: &Mutex<TagVocabulary>,
 ) -> ProcessOutcome {
     if mode == "reembed" {
         if cfg.embedding_model.trim().is_empty() {
@@ -290,6 +291,10 @@ async fn process_one(
             }
         };
 
+        let mut prompt_context = taxonomy.clone();
+        if let Ok(vocabulary) = known_tags.lock() {
+            prompt_context.tags.splice(..0, vocabulary.recent.iter().cloned());
+        }
         let analysis = match lmstudio::analyze_thumbnail(
             &cfg.endpoint,
             &cfg.api_key,
@@ -297,7 +302,7 @@ async fn process_one(
             tier,
             &jpeg_b64,
             title,
-            taxonomy,
+            &prompt_context,
             cfg.allow_new_tags,
             cfg.max_tags_per_entry,
         )

@@ -38,7 +38,7 @@ const entries = [
   hotel('b', '会场/照片/门厅.jpg'),
   hotel('c', '大厅.blend'),
 ];
-async function setup() {
+async function setup(tags = [{ key: '场地', count: entries.length }]) {
   kernel = new FrontendKernel();
   vi.spyOn(kernel.bridge, 'isTauri').mockReturnValue(true);
   const store: PublicArchiveStoreFile = {
@@ -74,7 +74,7 @@ async function setup() {
     smartFolders: [],
     collections: [{ key: '海景酒店', count: entries.length }],
     categories: [{ key: '酒店', count: entries.length }],
-    tags: [{ key: '场地', count: entries.length }],
+    tags,
     exts: [{ key: 'pdf', count: 1 }, { key: 'jpg', count: 1 }, { key: 'blend', count: 1 }],
     kinds: [{ key: 'asset', count: entries.length }],
     statuses: [{ key: 'online', count: entries.length }],
@@ -117,6 +117,42 @@ afterEach(async () => {
   await kernel?.dispose();
   vi.restoreAllMocks();
 });
+it('limits sidebar tags while searching the full list and resets after clearing search', async () => {
+  await setup(Array.from({ length: 1000 }, (_, i) => ({ key: `生成标签${i}`, count: 1000 - i })));
+  const Workspace = kernel.workspace.listEngines().find(e => e.id === featurePublicArchivePlugin.manifest.id)!.component;
+  render(
+    <FileOperationsScope kernel={kernel}>
+      <WorkspaceScope kernel={kernel} active workspace="archive">
+        <Workspace ctx={kernel.ctx} />
+      </WorkspaceScope>
+    </FileOperationsScope>,
+  );
+  const more = await screen.findByText('显示更多（剩余 976）');
+  expect(screen.queryByText('生成标签24')).toBeNull();
+  fireEvent.click(more);
+  expect(screen.getByText('生成标签24')).toBeTruthy();
+  const search = screen.getByLabelText('筛选侧栏标签');
+  fireEvent.change(search, { target: { value: '生成标签999' } });
+  expect(screen.getByText('生成标签999')).toBeTruthy();
+  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.queryByText('生成标签24')).toBeNull();
+});
+
+it('forwards AI indexing counts and terminal events to archive subscribers', async () => {
+  await setup();
+  const receive = vi.fn();
+  const unsubscribe = kernel.ctx.on('asset-vault:ai-progress', receive);
+  const progress = {
+    vaultId: 'vault', runId: 'run', mode: 'all', phase: 'running',
+    processed: 3, total: 4, succeeded: 2, failed: 0, skipped: 1,
+  };
+  const done = { ...progress, phase: 'done', processed: 4, succeeded: 3 };
+  kernel.bridge['dispatchPushEvent']('asset-vault:ai-progress', progress);
+  kernel.bridge['dispatchPushEvent']('asset-vault:ai-progress', done);
+  unsubscribe();
+  expect(receive.mock.calls).toEqual([[progress], [done]]);
+});
+
 it('waits for copy or link, targets the dropped virtual folder and cancels without writing', async () => {
   await setup();
   const save = vi.fn(async () => ({ count: 1, entries: [] }));

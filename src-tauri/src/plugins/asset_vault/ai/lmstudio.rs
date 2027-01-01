@@ -235,7 +235,7 @@ fn build_system_prompt(tier: &str, taxonomy: &TaxonomyContext, allow_new_tags: b
         taxonomy.categories.join("、")
     };
     let new_tag_rule = if allow_new_tags {
-        "优先从现有标签中选择；若现有标签不足以准确描述，可补充少量简洁中文新标签。"
+        "优先原样复用现有标签，同义词、近义词及不同语言的同一概念只保留一个。只选最有检索价值的核心特征，不必凑满数量。现有标签无法表达时最多新增两个简洁中文标签。"
     } else {
         "只能从下方提供的现有标签中选择，不要发明新标签。"
     };
