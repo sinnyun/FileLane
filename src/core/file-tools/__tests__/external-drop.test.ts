@@ -7,6 +7,22 @@ describe('resolveExternalDropTarget', () => {
     vi.restoreAllMocks();
   });
 
+  it('routes reference image drops away from the archive import target', () => {
+    const archive = document.createElement('div');
+    archive.dataset.dropArchive = '';
+    const reference = document.createElement('div');
+    reference.dataset.dropReferenceImage = '';
+    const child = document.createElement('span');
+    reference.append(child);
+    archive.append(reference);
+    document.body.append(archive);
+    Object.defineProperty(document, 'elementFromPoint', {
+      configurable: true,
+      value: () => child,
+    });
+    expect(resolveExternalDropTarget(1, 1)).toEqual({ kind: 'reference-image', element: reference });
+  });
+
   it('prefers [data-drop-dir] over [data-drop-canvas]', () => {
     const canvas = document.createElement('div');
     canvas.dataset.dropCanvas = 'true';

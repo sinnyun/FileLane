@@ -14,6 +14,18 @@ use crate::shared::protocol::{
 
 use super::db::{VaultDb, now_rfc3339, refresh_fts_for_entry};
 
+// A bulk rename, merge or removal is a manual decision just like editing one entry.
+fn retire_ai_tag(tx: &rusqlite::Transaction<'_>, tag: &str) -> Result<(), String> {
+    tx.execute("INSERT OR IGNORE INTO entry_ai_suppressed(entry_id,kind,value,created_at)
+        SELECT entry_id,kind,value,?2 FROM entry_ai_provenance WHERE kind='tag' AND value=?1",
+        params![tag, now_rfc3339()]).map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM entry_ai_provenance WHERE kind='tag' AND value=?", [tag])
+        .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM ai_suggestions WHERE kind='tag' AND value=?", [tag])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 impl VaultDb {
     pub fn list_tag_groups(&self) -> Result<Vec<TagGroup>, String> {
         let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
@@ -169,6 +181,7 @@ impl VaultDb {
                             .map_err(|e| e.to_string())?;
                             touched_entries.insert(eid);
                         }
+                        retire_ai_tag(&tx, src)?;
                         tx.execute("DELETE FROM entry_tags WHERE tag = ?1", params![src])
                             .map_err(|e| e.to_string())?;
                         // Move group memberships over as well
@@ -236,6 +249,7 @@ impl VaultDb {
                         )
                         .map_err(|e| e.to_string())?;
                     }
+                    retire_ai_tag(&tx, old_tag)?;
                     tx.execute("DELETE FROM entry_tags WHERE tag = ?1", params![old_tag])
                         .map_err(|e| e.to_string())?;
 
@@ -278,6 +292,7 @@ impl VaultDb {
                         for eid in eids {
                             touched_entries.insert(eid);
                         }
+                        retire_ai_tag(&tx, raw_tag)?;
                         affected += tx
                             .execute("DELETE FROM entry_tags WHERE tag = ?1", params![raw_tag])
                             .map_err(|e| e.to_string())? as u64;

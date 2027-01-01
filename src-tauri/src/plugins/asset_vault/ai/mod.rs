@@ -6,15 +6,15 @@
 
 pub mod db_ext;
 pub mod lmstudio;
+mod queue;
+mod search;
+mod storage;
 pub mod vector;
-pub mod worker;
+mod worker;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::{Arc, Mutex, atomic::Ordering};
 
 use crate::core::EventBus;
 use crate::shared::protocol::{
@@ -24,7 +24,7 @@ use crate::shared::protocol::{
 use super::db::VaultDb;
 use super::session::VaultManager;
 use super::thumbs::ThumbEngine;
-use vector::{VaultVectorIndex, rrf_merge};
+use std::time::{Duration, Instant};
 use worker::JobState;
 
 const AI_CONFIG_FILENAME: &str = "asset-vault-ai.json";
@@ -36,7 +36,9 @@ pub struct AiIndexManager {
     events: Arc<EventBus>,
     config: Mutex<AssetAiConfig>,
     job_state: Arc<Mutex<JobState>>,
-    vector_caches: Mutex<HashMap<String, Arc<Mutex<VaultVectorIndex>>>>,
+    vectors: Mutex<HashMap<String, search::CachedIndex>>,
+    queries: tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::OnceCell<Vec<f32>>>>>,
+    last_search: Mutex<Instant>,
 }
 
 impl AiIndexManager {
@@ -49,7 +51,14 @@ impl AiIndexManager {
         let config_path = config_dir.join(AI_CONFIG_FILENAME);
         let initial = std::fs::read(&config_path)
             .ok()
-            .and_then(|b| serde_json::from_slice::<AssetAiConfig>(&b).ok())
+            .and_then(|b| {
+                let mut v = serde_json::from_slice::<serde_json::Value>(&b).ok()?;
+                if let Some(map) = v.as_object_mut() {
+                    map.entry("organizeMode")
+                        .or_insert(serde_json::json!("auto"));
+                }
+                serde_json::from_value::<AssetAiConfig>(v).ok()
+            })
             .unwrap_or_default();
         Self {
             config_path,
@@ -58,36 +67,95 @@ impl AiIndexManager {
             events,
             config: Mutex::new(initial),
             job_state: Arc::new(Mutex::new(JobState::default())),
-            vector_caches: Mutex::new(HashMap::new()),
+            vectors: Mutex::new(HashMap::new()),
+            queries: tokio::sync::Mutex::new(HashMap::new()),
+            last_search: Mutex::new(Instant::now()),
         }
     }
 
     pub fn get_config(&self) -> AssetAiConfig {
-        self.config.lock().map(|c| c.clone()).unwrap_or_default()
+        let mut cfg = self.config.lock().map(|c| c.clone()).unwrap_or_default();
+        // Never carry consent for background transfer over to a newly opened library.
+        cfg.auto_index &= self
+            .vaults
+            .active_db()
+            .is_some_and(|db| cfg.auto_index_vault_id.as_deref() == Some(db.vault_id.as_str()));
+        cfg
     }
 
     pub fn set_config(&self, mut cfg: AssetAiConfig) -> Result<AssetAiConfig, String> {
+        if cfg.auto_index {
+            let db = self.scoped_db(cfg.auto_index_vault_id.as_deref())?;
+            if cfg.auto_index_vault_id.as_deref() != Some(db.vault_id.as_str()) {
+                return Err("请在当前资产库确认自动索引".into());
+            }
+        } else {
+            cfg.auto_index_vault_id = None;
+        }
         cfg.endpoint = cfg.endpoint.trim().trim_end_matches('/').to_string();
         if cfg.endpoint.is_empty() {
             cfg.endpoint = "http://127.0.0.1:1234/v1".to_string();
         }
         let _ = lmstudio::validate_endpoint(&cfg.endpoint)?;
+        cfg.image_endpoint = cfg.image_endpoint.trim().trim_end_matches('/').to_string();
+        if !cfg.image_endpoint.is_empty() {
+            lmstudio::validate_endpoint(&cfg.image_endpoint)?;
+        }
+        for model in [
+            &mut cfg.embedding_model,
+            &mut cfg.light_vision_model,
+            &mut cfg.full_vision_model,
+            &mut cfg.image_model,
+        ] {
+            *model = model.trim().to_owned();
+        }
+        if !matches!(cfg.organize_mode.as_str(), "search" | "review" | "auto") {
+            return Err("无效的整理模式".into());
+        }
         cfg.concurrency = cfg.concurrency.clamp(1, 8);
         cfg.min_confidence = cfg.min_confidence.clamp(0.1, 0.99);
         cfg.max_tags_per_entry = cfg.max_tags_per_entry.clamp(1, 30);
         cfg.light_thumb_size = cfg.light_thumb_size.clamp(256, 1024);
         cfg.full_thumb_size = cfg.full_thumb_size.clamp(256, 1024);
 
+        // Background consent belongs to the library AND the destination. Saving an
+        // unrelated library's settings cannot silently revoke, transfer or broaden it.
+        let mut latest = self.config.lock().map_err(|e| e.to_string())?;
+        if latest.auto_index {
+            let same_destination =
+                cfg.endpoint == latest.endpoint && cfg.image_endpoint == latest.image_endpoint;
+            if !same_destination {
+                cfg.auto_index = false;
+                cfg.auto_index_vault_id = None;
+            } else if !cfg.auto_index
+                && latest.auto_index_vault_id.as_deref().is_some_and(|owner| {
+                    self.vaults
+                        .active_db()
+                        .is_none_or(|active| active.vault_id != owner)
+                })
+            {
+                cfg.auto_index = true;
+                cfg.auto_index_vault_id = latest.auto_index_vault_id.clone();
+            }
+        }
         if let Some(parent) = self.config_path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let json = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
         std::fs::write(&self.config_path, json).map_err(|e| e.to_string())?;
 
-        if let Ok(mut guard) = self.config.lock() {
-            *guard = cfg.clone();
+        *latest = cfg.clone();
+        drop(latest);
+        if let Ok(st) = self.job_state.lock()
+            && st.running
+            && st.automatic
+            && (!cfg.auto_index
+                || cfg.auto_index_vault_id.as_deref() != Some(st.vault_id.as_str())
+                || st.config_key != queue::config_key(&cfg))
+        {
+            st.cancel.store(true, std::sync::atomic::Ordering::Release);
         }
-        Ok(cfg)
+        Ok(self.get_config())
     }
 
     pub async fn probe_lmstudio(
@@ -97,33 +165,55 @@ impl AiIndexManager {
         auto_start: bool,
     ) -> AssetAiProbeResponse {
         let cfg = self.get_config();
-        let ep = endpoint.filter(|s| !s.trim().is_empty()).unwrap_or(cfg.endpoint);
+        let ep = endpoint
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(cfg.endpoint);
         let key = api_key.unwrap_or(cfg.api_key);
         lmstudio::probe_lmstudio(&ep, &key, auto_start).await
     }
 
-    pub fn vector_index_for(&self, db: &VaultDb) -> Arc<Mutex<VaultVectorIndex>> {
-        let vault_id = db.vault_id.clone();
-        if let Ok(mut map) = self.vector_caches.lock() {
-            if let Some(existing) = map.get(&vault_id) {
-                return Arc::clone(existing);
-            }
-            let rows = db.load_all_embeddings().unwrap_or_default();
-            let idx = Arc::new(Mutex::new(VaultVectorIndex::from_rows(rows)));
-            map.insert(vault_id, Arc::clone(&idx));
-            idx
-        } else {
-            Arc::new(Mutex::new(VaultVectorIndex::default()))
+    fn scoped_db(&self, id: Option<&str>) -> Result<Arc<VaultDb>, String> {
+        let db = self.vaults.require_active_db()?;
+        if id.is_some_and(|id| id != db.vault_id) {
+            return Err("资产库已切换".into());
         }
+        Ok(db)
     }
-
-    pub fn status_snapshot(&self) -> Result<AssetAiStatusSnapshot, String> {
-        let (counts, recent_runs) = match self.vaults.require_active_db() {
-            Ok(db) => db.get_ai_stats().unwrap_or_default(),
-            Err(_) => Default::default(),
+    pub fn entry_status(
+        &self,
+        req: crate::shared::protocol::AssetAiGetEntryRequest,
+    ) -> Result<serde_json::Value, String> {
+        let db = self.scoped_db(req.vault_id.as_deref())?;
+        let cfg = self.get_config();
+        let mut detail = db.get_ai_entry_detail(&req.entry_id)?;
+        let c = db.connection()?;
+        let mut stmt=c.prepare("SELECT stage,signature,status,error FROM ai_stages WHERE entry_id=? ORDER BY stage").map_err(storage::err)?;
+        let stages=stmt.query_map([&req.entry_id],|r|{
+            let stage:String=r.get(0)?;
+            let current=r.get::<_,String>(1)?==storage::signature(&cfg,&stage);
+            let state=if current {r.get::<_,String>(2)?}else{"stale".to_string()};
+            if let Some(d)=&mut detail{
+                if stage=="l1"{d.l1_status=Some(state.clone())}
+                if stage=="l2"{d.l2_status=Some(state.clone())}
+            }
+            Ok(serde_json::json!({"stage":stage,"status":state,"error":r.get::<_,Option<String>>(3)?}))
+        }).map_err(storage::err)?.collect::<Result<Vec<_>,_>>().map_err(storage::err)?;
+        Ok(serde_json::json!({"detail":detail,"stages":stages}))
+    }
+    pub fn status_snapshot(&self, id: Option<&str>) -> Result<AssetAiStatusSnapshot, String> {
+        let db = self.scoped_db(id)?;
+        let (counts, recent_runs, resumable) = db.ai_stats(&self.get_config())?;
+        let state = self.job_state.lock().map_err(|e| e.to_string())?;
+        let empty = JobState::default();
+        let st = if state.vault_id == db.vault_id {
+            &*state
+        } else {
+            &empty
         };
-        let st = self.job_state.lock().map_err(|_| "AI state lock poisoned".to_string())?;
         Ok(AssetAiStatusSnapshot {
+            vault_id: Some(db.vault_id.clone()),
+            resumable: resumable && !st.running,
+            message: st.message.clone(),
             running: st.running,
             paused: st.paused,
             mode: st.mode.clone(),
@@ -138,157 +228,340 @@ impl AiIndexManager {
             recent_runs,
         })
     }
-
-    pub fn start_index(&self, req: AssetAiStartIndexRequest) -> Result<AssetAiStatusSnapshot, String> {
-        let db = self.vaults.require_active_db()?;
-        let cfg = self.get_config();
-        let mode = match req.mode.as_str() {
-            "light" | "full" | "both" | "reembed" => req.mode.clone(),
-            _ => "both".to_string(),
-        };
-
-        if mode == "reembed" && cfg.embedding_model.trim().is_empty() {
-            return Err("请先在 AI 设置中选择 Embedding 向量模型".into());
-        }
-        if mode != "reembed"
-            && cfg.light_vision_model.trim().is_empty()
-            && cfg.full_vision_model.trim().is_empty()
-        {
-            return Err("请先在 AI 设置中探测并选择 LM Studio 视觉模型".into());
-        }
-
-        let run_id = format!("ai-{}", uuid::Uuid::new_v4().simple());
-        let cancel = Arc::new(AtomicBool::new(false));
-        let pause = Arc::new(AtomicBool::new(false));
-
-        {
-            let mut st = self.job_state.lock().map_err(|_| "AI state lock poisoned".to_string())?;
-            if st.running {
-                return Err("已有 AI 索引任务正在运行，请先暂停或取消".into());
-            }
-            st.running = true;
-            st.paused = false;
-            st.mode = Some(mode.clone());
-            st.run_id = Some(run_id.clone());
-            st.processed = 0;
-            st.total = 0;
-            st.succeeded = 0;
-            st.failed = 0;
-            st.skipped = 0;
-            st.current_entry_title = None;
-            st.cancel_flag = Some(Arc::clone(&cancel));
-            st.pause_flag = Some(Arc::clone(&pause));
-        }
-
-        let vec_idx = self.vector_index_for(&db);
-        let thumbs = Arc::clone(&self.thumbs);
-        let events = Arc::clone(&self.events);
-        let state = Arc::clone(&self.job_state);
-        let force = req.force.unwrap_or(false);
-        let entry_ids = req.entry_ids;
-
-        tokio::spawn(async move {
-            worker::run_index_job(
-                db, thumbs, events, vec_idx, state, cfg, mode, run_id, entry_ids, force, cancel, pause,
-            )
-            .await;
-        });
-
-        self.status_snapshot()
-    }
-
-    pub fn control(&self, action: &str) -> Result<AssetAiStatusSnapshot, String> {
-        {
-            let mut st = self.job_state.lock().map_err(|_| "AI state lock poisoned".to_string())?;
-            match action {
-                "pause" => {
-                    st.paused = true;
-                    if let Some(flag) = &st.pause_flag {
-                        flag.store(true, Ordering::Relaxed);
-                    }
-                }
-                "resume" => {
-                    st.paused = false;
-                    if let Some(flag) = &st.pause_flag {
-                        flag.store(false, Ordering::Relaxed);
-                    }
-                }
-                "cancel" => {
-                    st.paused = false;
-                    if let Some(flag) = &st.pause_flag {
-                        flag.store(false, Ordering::Relaxed);
-                    }
-                    if let Some(flag) = &st.cancel_flag {
-                        flag.store(true, Ordering::Relaxed);
-                    }
-                }
-                _ => return Err(format!("未知控制指令：{action}")),
-            }
-        }
-        self.status_snapshot()
-    }
-
-    /// Compute ranked entry IDs for semantic similarity or hybrid RRF search.
-    /// Returns `Ok(None)` when the caller should fall back to standard keyword FTS5.
-    pub async fn compute_ranked_ids(
+    pub fn control(
         &self,
-        db: &VaultDb,
-        query_text: Option<&str>,
-        search_mode: Option<&str>,
-        semantic_similar_id: Option<&str>,
-    ) -> Result<Option<Vec<String>>, String> {
-        if let Some(ref_id) = semantic_similar_id.filter(|s| !s.is_empty()) {
-            let idx = self.vector_index_for(db);
-            let hits: Vec<String> = idx
-                .lock()
-                .map_err(|_| "Vector lock poisoned".to_string())?
-                .search_similar_to(ref_id, 500, 0.25)
-                .into_iter()
-                .map(|(id, _)| id)
-                .collect();
-            return Ok(Some(hits));
+        req: &crate::shared::protocol::AssetAiControlRequest,
+    ) -> Result<AssetAiStatusSnapshot, String> {
+        let db = self.scoped_db(req.vault_id.as_deref())?;
+        {
+            let mut st = self.job_state.lock().map_err(|e| e.to_string())?;
+            if !st.running || st.vault_id != db.vault_id || st.run_id != req.run_id {
+                return Err("该任务已结束或资产库已切换".into());
+            }
+            match req.action.as_str() {
+                "pause" => st.paused = true,
+                "resume" => st.paused = false,
+                "cancel" => st.cancel.store(true, Ordering::Release),
+                _ => return Err("未知控制指令".into()),
+            }
+            db.job_phase(
+                st.run_id.as_deref().unwrap_or_default(),
+                if st.paused { "paused" } else { "running" },
+                None,
+            )?;
         }
-
-        let mode = search_mode.unwrap_or("keyword");
-        if mode == "keyword" {
-            return Ok(None);
-        }
-        let Some(text) = query_text.map(str::trim).filter(|s| !s.is_empty()) else {
-            return Ok(None);
-        };
+        self.status_snapshot(Some(&db.vault_id))
+    }
+    pub fn start_index(
+        self: &Arc<Self>,
+        req: AssetAiStartIndexRequest,
+    ) -> Result<AssetAiStatusSnapshot, String> {
+        let db = self.scoped_db(req.vault_id.as_deref())?;
+        self.launch(db.clone(), req, false)?;
+        self.status_snapshot(Some(&db.vault_id))
+    }
+    fn launch(
+        self: &Arc<Self>,
+        db: Arc<VaultDb>,
+        req: AssetAiStartIndexRequest,
+        auto: bool,
+    ) -> Result<(), String> {
         let cfg = self.get_config();
-        if cfg.embedding_model.trim().is_empty() {
-            return Ok(None);
+        let mut st = self.job_state.lock().map_err(|e| e.to_string())?;
+        if auto
+            && (!cfg.auto_index || cfg.auto_index_vault_id.as_deref() != Some(db.vault_id.as_str()))
+        {
+            return Ok(());
         }
-
-        let idx = self.vector_index_for(db);
-        let has_vecs = idx.lock().map(|g| !g.is_empty()).unwrap_or(false);
-        if !has_vecs {
-            return Ok(None);
+        if st.running {
+            if let Some(ids) = &req.entry_ids
+                && !ids.is_empty()
+                && st.vault_id == db.vault_id
+                && st.config_key == queue::config_key(&cfg)
+                && matches!(req.mode.as_str(), "light" | "full")
+            {
+                st.total += db.prioritize(
+                    st.run_id.as_deref().unwrap_or_default(),
+                    ids,
+                    &req.mode,
+                    &cfg,
+                )?;
+                return Ok(());
+            }
+            return Err("已有索引任务正在运行，请先取消或等待完成".into());
         }
-
-        let vec_res = lmstudio::embed_texts(&cfg.endpoint, &cfg.api_key, &cfg.embedding_model, &[text.to_string()]).await;
-        let Ok(mut vecs) = vec_res else {
-            // Gracefully fall back to FTS5 if LM Studio is offline
-            return Ok(None);
-        };
-        if vecs.is_empty() {
-            return Ok(None);
+        if req.mode == "cleanup" {
+            if cfg.embedding_model.is_empty() && cfg.image_model.is_empty() {
+                return Err("请先配置正在使用的向量模型".into());
+            }
+            let n=db.connection()?.execute("DELETE FROM ai_vectors WHERE (kind='text' AND ?1!='' AND model_sig!=?2) OR (kind='image' AND ?3!='' AND model_sig!=?4)",
+                rusqlite::params![cfg.embedding_model,storage::signature(&cfg,"text"),cfg.image_model,storage::signature(&cfg,"image")]).map_err(storage::err)?;
+            *st = JobState {
+                vault_id: db.vault_id.clone(),
+                message: Some(format!("已清理 {n} 条旧模型向量")),
+                ..Default::default()
+            };
+            return Ok(());
         }
-        let q_vec = vecs.remove(0);
-        let vec_ids: Vec<String> = idx
+        let job = db.prepare_job(
+            &cfg,
+            &req.mode,
+            req.entry_ids.as_deref(),
+            req.force.unwrap_or(false),
+            if auto { -1 } else { 0 },
+        )?;
+        if auto && job.total == 0 {
+            return Ok(());
+        }
+        *st = JobState::new(db.vault_id.clone(), &job, queue::config_key(&cfg));
+        st.automatic = auto;
+        if job.total > 0 {
+            tokio::spawn(worker::run_index_job(
+                self.clone(),
+                db,
+                cfg,
+                job,
+                st.cancel.clone(),
+            ));
+        }
+        Ok(())
+    }
+    fn idle(&self) -> bool {
+        #[cfg(windows)]
+        {
+            #[repr(C)]
+            struct Input {
+                size: u32,
+                tick: u32,
+            }
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn GetLastInputInfo(p: *mut Input) -> i32;
+            }
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetTickCount() -> u32;
+            }
+            let mut info = Input {
+                size: std::mem::size_of::<Input>() as u32,
+                tick: 0,
+            };
+            // SAFETY: LASTINPUTINFO uses two DWORD fields, valid for this synchronous call.
+            unsafe {
+                GetLastInputInfo(&mut info) != 0 && GetTickCount().wrapping_sub(info.tick) > 60_000
+            }
+        }
+        #[cfg(not(windows))]
+        self.last_search
             .lock()
-            .map_err(|_| "Vector lock poisoned".to_string())?
-            .search_by_vector(&q_vec, 1000, 0.22)
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect();
+            .is_ok_and(|t| t.elapsed() > Duration::from_secs(60))
+    }
+    pub fn schedule(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
+        let weak = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut checked = None;
+            loop {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                let Some(m) = weak.upgrade() else { break };
+                let db = m.vaults.active_db();
+                if let Ok(mut map) = m.vectors.lock() {
+                    map.retain(|_, v| db.as_ref().is_some_and(|d| v.belongs_to(d)));
+                }
+                let Some(db) = db else { continue };
+                let cfg = m.get_config();
+                if !cfg.auto_index
+                    || (cfg.resource_mode == "idle" && !m.idle())
+                    || m.job_state.lock().is_ok_and(|st| st.running)
+                {
+                    continue;
+                }
+                let stamp = (
+                    Arc::as_ptr(&db) as usize,
+                    db.vault_id.clone(),
+                    queue::config_key(&cfg),
+                );
+                let changes = db.connection().ok().map(|c| c.total_changes());
+                if checked.as_ref() == Some(&(stamp.clone(), changes)) {
+                    continue;
+                }
+                let database = db.clone();
+                let _=tokio::task::spawn_blocking(move||{
+                    if !m.vaults.active_db().is_some_and(|d|Arc::ptr_eq(&db,&d)){return}
+                    let mode={
+                        let Ok(c)=db.connection() else{return};
+                        let pending=c.query_row("SELECT CASE WHEN priority<0 THEN state ELSE 'manual' END FROM ai_jobs WHERE state IN ('running','paused','interrupted') ORDER BY created_at DESC LIMIT 1",[],|r|r.get::<_,String>(0)).ok();
+                        match pending.as_deref(){Some("running")=>"resume",Some(_)=>return,None=>"incremental"}
+                    };
+                    let _=m.launch(db,AssetAiStartIndexRequest{mode:mode.into(),..Default::default()},true);
+                }).await;
+                checked = Some((stamp, database.connection().ok().map(|c| c.total_changes())));
+            }
+        })
+    }
+}
 
-        if mode == "semantic" {
-            return Ok(Some(vec_ids));
+#[cfg(test)]
+mod integration {
+    use super::*;
+    use crate::core::services::AssetMediaRegistry;
+    use crate::shared::protocol::AssetVaultQuery;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[tokio::test]
+    async fn batch_embedding_query_cache_and_failure_recovery() {
+        let config = tempfile::tempdir().unwrap();
+        let vault = tempfile::tempdir().unwrap();
+        let media = Arc::new(AssetMediaRegistry::new());
+        let events = Arc::new(EventBus::new());
+        let manager = Arc::new(VaultManager::new(
+            config.path().into(),
+            media.clone(),
+            events.clone(),
+        ));
+        manager
+            .create_or_open(vault.path().to_str().unwrap(), None)
+            .unwrap();
+        let ai = Arc::new(AiIndexManager::new(
+            config.path().into(),
+            manager.clone(),
+            Arc::new(ThumbEngine::new(media)),
+            events,
+        ));
+        let db = manager.require_active_db().unwrap();
+        db.connection().unwrap().execute_batch("INSERT INTO entries(id,title,source_id,storage_mode,kind,created_at,updated_at) VALUES
+            ('a','first','s','indexed','asset','t','t'),('b','second','s','indexed','asset','t','t');").unwrap();
+        let mut consent = AssetAiConfig {
+            auto_index: true,
+            ..Default::default()
+        };
+        assert!(ai.set_config(consent.clone()).is_err());
+        consent.auto_index_vault_id = Some(db.vault_id.clone());
+        ai.set_config(consent).unwrap();
+        assert!(ai.get_config().auto_index);
+        let other = tempfile::tempdir().unwrap();
+        manager
+            .create_or_open(other.path().to_str().unwrap(), None)
+            .unwrap();
+        assert!(!ai.get_config().auto_index);
+        // Ordinary save in B still returns disabled in B and retains A's consent.
+        let mut other_prefs = ai.get_config();
+        other_prefs.auto_index_vault_id = None;
+        other_prefs.max_tags_per_entry = 7;
+        assert!(!ai.set_config(other_prefs).unwrap().auto_index);
+        manager.switch_vault(&db.vault_id).unwrap();
+        assert!(ai.get_config().auto_index);
+        let db = manager.require_active_db().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for (j, response) in [
+                r#"{"data":[]}"#,
+                r#"{"data":[{"index":1,"embedding":[0,1]},{"index":0,"embedding":[1,0]}]}"#,
+                r#"{"data":[{"index":0,"embedding":[1,0]}]}"#,
+                r#"{"data":[{"index":0,"embedding":[0,1]}]}"#,
+            ]
+            .iter()
+            .enumerate()
+            {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .unwrap();
+                let mut buf = Vec::new();
+                let mut chunk = [0; 2048];
+                while !buf.ends_with(b"}") {
+                    let n = stream.read(&mut chunk).unwrap();
+                    assert_ne!(n, 0);
+                    buf.extend_from_slice(&chunk[..n]);
+                }
+                let request = String::from_utf8(buf).unwrap();
+                let body: serde_json::Value =
+                    serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+                assert_eq!(
+                    body["input"].as_array().unwrap().len(),
+                    if j >= 2 { 1 } else { 2 }
+                );
+                if j == 3 {
+                    assert_eq!(body["model"], "vision-test");
+                    assert!(
+                        body["input"][0]
+                            .as_str()
+                            .unwrap()
+                            .starts_with("data:image/jpeg;base64,")
+                    );
+                }
+                write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",response.len(),response).unwrap();
+            }
+        });
+        ai.set_config(AssetAiConfig {
+            embedding_model: "fixture".into(),
+            auto_start_lm_studio: false,
+            endpoint,
+            ..Default::default()
+        })
+        .unwrap();
+        for mode in ["reembed", "retry"] {
+            ai.start_index(AssetAiStartIndexRequest {
+                mode: mode.into(),
+                ..Default::default()
+            })
+            .unwrap();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while ai.status_snapshot(None).unwrap().running {
+                    tokio::time::sleep(Duration::from_millis(25)).await
+                }
+            })
+            .await
+            .unwrap();
+            let st = ai.status_snapshot(None).unwrap();
+            if mode == "reembed" {
+                assert_eq!((st.failed, st.counts.embedding_failed), (2, 2));
+            } else {
+                assert_eq!((st.succeeded, st.counts.embedding_ready), (2, 2));
+            }
         }
-        // hybrid RRF
-        let fts_ids = db.search_ai_fts_ids(text, 1000).unwrap_or_default();
-        Ok(Some(rrf_merge(&fts_ids, &vec_ids, 60.0)))
+        for _ in 0..2 {
+            let q = AssetVaultQuery {
+                search_mode: Some("semantic".into()),
+                query: Some("my query".into()),
+                ..Default::default()
+            };
+            let (res, msg, _, _) = ai.search(db.clone(), q).await.unwrap();
+            assert!(msg.is_none(), "{msg:?}");
+            assert_eq!(res.items.len(), 1);
+        }
+        let cfg = ai
+            .set_config(AssetAiConfig {
+                image_model: "vision-test".into(),
+                ..ai.get_config()
+            })
+            .unwrap();
+        let sig = storage::signature(&cfg, "image");
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(8, 8)
+            .write_to(&mut encoded, image::ImageFormat::Jpeg)
+            .unwrap();
+        let jpeg = lmstudio::webp_to_jpeg_base64(encoded.get_ref()).unwrap();
+        db.save_vector("a", "image", &sig, "", &jpeg, &[1., 0.])
+            .unwrap();
+        db.save_vector("b", "image", &sig, "", &jpeg, &[0., 1.])
+            .unwrap();
+        let (res, notice, reasons, _) = ai
+            .search(
+                db.clone(),
+                AssetVaultQuery {
+                    reference_image_base64: Some(jpeg),
+                    ai_status: Some("image_ready".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(notice.is_none(), "{notice:?}");
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].id, "b");
+        assert_eq!(reasons["b"], ["视觉相似"]);
+        server.join().unwrap();
     }
 }

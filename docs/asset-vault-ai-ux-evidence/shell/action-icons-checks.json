@@ -1,0 +1,19 @@
+[
+  {
+    "check": "browser tabs, address, independent sort/group/view menus, preview and file context menu",
+    "samples": 53
+  },
+  {
+    "check": "settings category and maintenance buttons",
+    "samples": 10
+  },
+  {
+    "check": "project top toolbar, folder arrangement and division menu",
+    "samples": 14
+  },
+  {
+    "check": "library navigation, address, inspector/lock controls, and safe menu entries",
+    "samples": 20,
+    "archiveWrites": 0
+  }
+]

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Context } from 'cordis';
 import {
   IPC_COMMANDS,
@@ -16,6 +16,15 @@ export const DEFAULT_AI_CONFIG: AssetAiConfig = {
   lightVisionModel: '',
   fullVisionModel: '',
   embeddingModel: '',
+  imageModel: '',
+  imageTextSearch: false,
+  imageEndpoint: '',
+  imageApiKey: '',
+  autoIndex: false,
+  resourceMode: 'balanced',
+  organizeMode: 'search',
+  deepFavorites: false,
+  ocrDetail: false,
   concurrency: 2,
   autoStartLmStudio: true,
   autoWriteTags: true,
@@ -28,7 +37,39 @@ export const DEFAULT_AI_CONFIG: AssetAiConfig = {
   fullThumbSize: 512,
 };
 
+export function isRemoteAiEndpoint(endpoint: string): boolean {
+  if (!endpoint.trim()) return false;
+  try {
+    const host = new URL(endpoint).hostname.toLowerCase();
+    return !['localhost', '127.0.0.1', '[::1]'].includes(host);
+  } catch {
+    return false;
+  }
+}
+
+export function applyAiProgress(
+  status: AssetAiStatusSnapshot,
+  payload: AssetAiProgressPayload,
+): AssetAiStatusSnapshot {
+  return {
+    ...status,
+    vaultId: payload.vaultId,
+    running: payload.phase === 'running' || payload.phase === 'paused',
+    paused: payload.phase === 'paused',
+    mode: payload.mode,
+    runId: payload.runId,
+    processed: payload.processed,
+    total: payload.total,
+    succeeded: payload.succeeded,
+    failed: payload.failed,
+    skipped: payload.skipped,
+    currentEntryTitle: payload.currentEntryTitle ?? null,
+    message: payload.message ?? undefined,
+  };
+}
+
 export interface AssetAiController {
+  vaultId: string | null;
   isDesktop: boolean;
   config: AssetAiConfig;
   status: AssetAiStatusSnapshot | null;
@@ -38,10 +79,23 @@ export interface AssetAiController {
   error: string | null;
   refresh: () => Promise<void>;
   saveConfig: (next: AssetAiConfig) => Promise<AssetAiConfig>;
-  probeLmStudio: (autoStart?: boolean, override?: { endpoint?: string; apiKey?: string }) => Promise<AssetAiProbeResponse>;
-  startIndex: (mode: AssetAiIndexMode, entryIds?: string[], force?: boolean) => Promise<AssetAiStatusSnapshot>;
+  probeLmStudio: (
+    autoStart?: boolean,
+    override?: { endpoint?: string; apiKey?: string },
+  ) => Promise<AssetAiProbeResponse>;
+  startIndex: (
+    mode: AssetAiIndexMode,
+    entryIds?: string[],
+    force?: boolean,
+  ) => Promise<AssetAiStatusSnapshot>;
   control: (action: 'pause' | 'resume' | 'cancel') => Promise<AssetAiStatusSnapshot>;
   rollback: (req: AssetAiRollbackRequest) => Promise<number>;
+  review: (
+    action: 'list' | 'accept' | 'reject' | 'edit',
+    ids?: number[],
+    entryId?: string,
+    options?: import('@shared/protocol').AssetAiReviewOptions,
+  ) => Promise<import('@shared/protocol').AssetAiReviewResponse>;
 }
 
 export function useAssetAi(ctx: Context, activeVaultId: string | null): AssetAiController {
@@ -52,53 +106,65 @@ export function useAssetAi(ctx: Context, activeVaultId: string | null): AssetAiC
   const [probe, setProbe] = useState<AssetAiProbeResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const vaultRef = useRef(activeVaultId);
+  const refreshVersion = useRef(0);
+  const statusRef = useRef<AssetAiStatusSnapshot | null>(null);
+  const progressRef = useRef<AssetAiProgressPayload | null>(null);
+  vaultRef.current = activeVaultId;
+  statusRef.current = status;
 
   const refresh = useCallback(async () => {
     if (!isDesktop) return;
+    const vaultId = activeVaultId;
+    const version = ++refreshVersion.current;
     try {
       const [cfg, st] = await Promise.all([
         ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_GET_CONFIG, undefined),
-        ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_STATUS, undefined),
+        vaultId
+          ? ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_STATUS, { vaultId })
+          : Promise.resolve(null),
       ]);
-      setConfig(cfg);
+      if (vaultRef.current !== vaultId || refreshVersion.current !== version) return;
+      const normalized = { ...DEFAULT_AI_CONFIG, ...cfg };
+      setConfig((prev) =>
+        JSON.stringify(prev) === JSON.stringify(normalized) ? prev : normalized,
+      );
       setStatus(st);
       setError(null);
     } catch (err) {
+      if (vaultRef.current !== vaultId || refreshVersion.current !== version) return;
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [ctx, isDesktop]);
+  }, [ctx, isDesktop, activeVaultId]);
 
   useEffect(() => {
     if (!isDesktop) return;
+    setStatus(null);
+    setProgress(null);
+    progressRef.current = null;
+    setError(null);
     void refresh();
   }, [isDesktop, activeVaultId, refresh]);
 
   useEffect(() => {
     if (!isDesktop) return;
     const unsub = ctx.on('asset-vault:ai-progress', (payload) => {
+      if (payload.vaultId !== vaultRef.current) return;
+      const current = statusRef.current;
+      if (
+        current?.vaultId === payload.vaultId &&
+        current.runId &&
+        current.runId !== payload.runId &&
+        (current.running || payload.phase !== 'running')
+      )
+        return;
+      ++refreshVersion.current;
+      progressRef.current = payload;
       setProgress(payload);
-      setStatus((prev) =>
-        prev
-          ? {
-              ...prev,
-              running: payload.phase === 'running' || payload.phase === 'paused',
-              paused: payload.phase === 'paused',
-              mode: payload.mode,
-              runId: payload.runId,
-              processed: payload.processed,
-              total: payload.total,
-              succeeded: payload.succeeded,
-              failed: payload.failed,
-              skipped: payload.skipped,
-              currentEntryTitle: payload.currentEntryTitle ?? null,
-            }
-          : prev,
-      );
+      setStatus((prev) => (prev ? applyAiProgress(prev, payload) : prev));
       if (payload.phase === 'done' || payload.phase === 'cancelled' || payload.phase === 'error') {
-        if (payload.phase === 'error' && payload.message) {
-          setError(payload.message);
-        }
         void refresh();
+        if (payload.phase === 'error' && payload.message) setError(payload.message);
       }
     });
     return () => {
@@ -111,7 +177,13 @@ export function useAssetAi(ctx: Context, activeVaultId: string | null): AssetAiC
       setBusy(true);
       setError(null);
       try {
-        const saved = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_SET_CONFIG, next);
+        const vaultId = vaultRef.current;
+        const saved = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_SET_CONFIG, {
+          ...next,
+          autoIndexVaultId: next.autoIndex ? vaultId : null,
+        });
+        if (vaultId !== vaultRef.current) return saved;
+        ++refreshVersion.current;
         setConfig(saved);
         return saved;
       } catch (err) {
@@ -153,15 +225,26 @@ export function useAssetAi(ctx: Context, activeVaultId: string | null): AssetAiC
 
   const startIndex = useCallback(
     async (mode: AssetAiIndexMode, entryIds?: string[], force = false) => {
+      const vaultId = vaultRef.current;
+      if (!vaultId) throw new Error('请先选择资产库');
       setBusy(true);
       setError(null);
       try {
         const st = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_START_INDEX, {
+          vaultId,
           mode,
           entryIds,
           force,
         });
-        setStatus(st);
+        if (vaultRef.current === vaultId) {
+          ++refreshVersion.current;
+          const latest = progressRef.current;
+          if (latest && latest.runId === st.runId) {
+            setStatus(applyAiProgress(st, latest));
+            if (latest.phase === 'done' || latest.phase === 'cancelled' || latest.phase === 'error')
+              void refresh();
+          } else setStatus(st);
+        }
         return st;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -171,25 +254,54 @@ export function useAssetAi(ctx: Context, activeVaultId: string | null): AssetAiC
         setBusy(false);
       }
     },
-    [ctx],
+    [ctx, refresh],
   );
 
   const control = useCallback(
     async (action: 'pause' | 'resume' | 'cancel') => {
+      const vaultId = vaultRef.current;
+      const runId = statusRef.current?.runId;
+      if (
+        !vaultId ||
+        !runId ||
+        (statusRef.current?.vaultId && statusRef.current.vaultId !== vaultId)
+      ) {
+        throw new Error('没有可控制的索引任务');
+      }
       setError(null);
-      const st = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_CONTROL, { action });
-      setStatus(st);
-      return st;
+      try {
+        const st = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_CONTROL, {
+          vaultId,
+          runId,
+          action,
+        });
+        if (vaultRef.current === vaultId && statusRef.current?.runId === runId) {
+          ++refreshVersion.current;
+          const latest = progressRef.current;
+          if (latest?.runId === runId && latest.phase !== 'running' && latest.phase !== 'paused') {
+            setStatus(applyAiProgress(st, latest));
+          } else setStatus(st);
+        }
+        return st;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        throw err;
+      }
     },
     [ctx],
   );
 
   const rollback = useCallback(
     async (req: AssetAiRollbackRequest) => {
+      const vaultId = vaultRef.current;
+      if (!vaultId) throw new Error('请先选择资产库');
       setBusy(true);
       setError(null);
       try {
-        const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_ROLLBACK, req);
+        const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_ROLLBACK, {
+          ...req,
+          vaultId,
+        });
         await refresh();
         return res.removed;
       } catch (err) {
@@ -203,7 +315,25 @@ export function useAssetAi(ctx: Context, activeVaultId: string | null): AssetAiC
     [ctx, refresh],
   );
 
+  const review = useCallback(
+    async (action: 'list' | 'accept' | 'reject' | 'edit', ids?: number[], entryId?: string, options?: import('@shared/protocol').AssetAiReviewOptions) => {
+      const vaultId = vaultRef.current;
+      if (!vaultId) throw new Error('请先选择资产库');
+      const result = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_REVIEW, {
+        ...options,
+        vaultId,
+        action,
+        ids,
+        entryId,
+      });
+      if (action !== 'list' && vaultRef.current === vaultId) await refresh();
+      return result;
+    },
+    [ctx, refresh],
+  );
+
   return {
+    vaultId: activeVaultId,
     isDesktop,
     config,
     status,
@@ -217,5 +347,6 @@ export function useAssetAi(ctx: Context, activeVaultId: string | null): AssetAiC
     startIndex,
     control,
     rollback,
+    review,
   };
 }

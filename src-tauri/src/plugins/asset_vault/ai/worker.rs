@@ -1,26 +1,27 @@
-//! Background Stage-4 AI indexing pipeline reusing `ThumbEngine`.
-
-use super::db_ext::TagVocabulary;
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+//! The DB owns the queue. Only the current batch and its cancellation flags live in memory.
+use super::super::db::VaultDb;
+use super::{
+    AiIndexManager,
+    db_ext::{TagVocabulary, TaxonomyContext},
+    lmstudio,
+    queue::{Item, Job},
+    storage::{digest, image_service, signature, text_input},
 };
-use std::time::Duration;
-
-use tokio::sync::Semaphore;
-
-use crate::core::EventBus;
 use crate::shared::protocol::{
     AssetAiConfig, AssetAiProgressPayload, AssetVaultEntriesChangedPayload, events,
 };
-
-use super::super::db::VaultDb;
-use super::super::thumbs::ThumbEngine;
-use super::lmstudio;
-use super::vector::{VaultVectorIndex, encode_f16_le};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{task::JoinSet, time::sleep};
 
 #[derive(Default)]
-pub struct JobState {
+pub(super) struct JobState {
+    pub vault_id: String,
     pub running: bool,
     pub paused: bool,
     pub mode: Option<String>,
@@ -31,373 +32,453 @@ pub struct JobState {
     pub failed: u64,
     pub skipped: u64,
     pub current_entry_title: Option<String>,
-    pub cancel_flag: Option<Arc<AtomicBool>>,
-    pub pause_flag: Option<Arc<AtomicBool>>,
+    pub message: Option<String>,
+    pub cancel: Arc<AtomicBool>,
+    pub automatic: bool,
+    pub config_key: String,
 }
-
-#[allow(clippy::too_many_arguments)]
-pub async fn run_index_job(
-    db: Arc<VaultDb>,
-    thumbs: Arc<ThumbEngine>,
-    events: Arc<EventBus>,
-    vector_index: Arc<Mutex<VaultVectorIndex>>,
-    state: Arc<Mutex<JobState>>,
-    cfg: AssetAiConfig,
-    mode: String,
-    run_id: String,
-    entry_ids: Option<Vec<String>>,
-    force: bool,
-    cancel: Arc<AtomicBool>,
-    pause: Arc<AtomicBool>,
-) {
-    let vault_id = db.vault_id.clone();
-
-    if cfg.auto_start_lm_studio {
-        let probe = lmstudio::probe_lmstudio(&cfg.endpoint, &cfg.api_key, true).await;
-        if !probe.server_reachable {
-            let msg = probe.error.unwrap_or_else(|| "无法连接 LM Studio 服务".into());
-            finish_job(&state, &events, &vault_id, &run_id, &mode, "error", Some(msg));
-            return;
-        }
-    }
-
-    let targets = match db.list_entries_for_ai(&mode, entry_ids.as_deref(), force, 100_000) {
-        Ok(list) => list,
-        Err(e) => {
-            finish_job(&state, &events, &vault_id, &run_id, &mode, "error", Some(e));
-            return;
-        }
-    };
-
-    let total = targets.len() as u64;
-    {
-        if let Ok(mut st) = state.lock() {
-            st.total = total;
-            st.processed = 0;
-            st.succeeded = 0;
-            st.failed = 0;
-            st.skipped = 0;
-        }
-    }
-    emit_progress(&events, &vault_id, &run_id, &mode, &state, "running", None);
-
-    if total == 0 {
-        finish_job(&state, &events, &vault_id, &run_id, &mode, "done", Some("没有需要索引的素材".into()));
-        return;
-    }
-
-    let mut taxonomy = db.get_taxonomy_context().unwrap_or_default();
-    let known_tags = Arc::new(Mutex::new(TagVocabulary::from_ranked(&mut taxonomy.tags)));
-    taxonomy.tags.truncate(120);
-    let concurrency = cfg.concurrency.clamp(1, 8) as usize;
-    let sem = Arc::new(Semaphore::new(concurrency));
-    let mut handles = Vec::new();
-
-    for (entry_id, title, thumb_key) in targets {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
-        while pause.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
-            emit_progress(&events, &vault_id, &run_id, &mode, &state, "paused", None);
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
-
-        let permit = match Arc::clone(&sem).acquire_owned().await {
-            Ok(p) => p,
-            Err(_) => break,
-        };
-
-        let db_c = Arc::clone(&db);
-        let thumbs_c = Arc::clone(&thumbs);
-        let events_c = Arc::clone(&events);
-        let vec_c = Arc::clone(&vector_index);
-        let state_c = Arc::clone(&state);
-        let cfg_c = cfg.clone();
-        let mode_c = mode.clone();
-        let run_id_c = run_id.clone();
-        let vault_id_c = vault_id.clone();
-        let taxonomy_c = taxonomy.clone();
-        let known_tags_c = known_tags.clone();
-        let cancel_c = Arc::clone(&cancel);
-
-        handles.push(tokio::spawn(async move {
-            let _permit = permit;
-            if cancel_c.load(Ordering::Relaxed) {
-                return;
-            }
-            if let Ok(mut st) = state_c.lock() {
-                st.current_entry_title = Some(title.clone());
-            }
-
-            let outcome = process_one(
-                &db_c,
-                &thumbs_c,
-                &vec_c,
-                &cfg_c,
-                &mode_c,
-                &run_id_c,
-                &entry_id,
-                &title,
-                thumb_key.as_deref(),
-                &taxonomy_c,
-                &known_tags_c,
-            )
-            .await;
-
-            let processed_now = if let Ok(mut st) = state_c.lock() {
-                st.processed += 1;
-                match outcome {
-                    ProcessOutcome::Succeeded => st.succeeded += 1,
-                    ProcessOutcome::Skipped => st.skipped += 1,
-                    ProcessOutcome::Failed => st.failed += 1,
-                }
-                st.processed
-            } else {
-                0
-            };
-
-            if processed_now % 3 == 0 || processed_now == total {
-                emit_progress(&events_c, &vault_id_c, &run_id_c, &mode_c, &state_c, "running", None);
-            }
-            if processed_now % 10 == 0 || processed_now == total {
-                events_c.emit(
-                    events::ASSET_VAULT_ENTRIES_CHANGED,
-                    &AssetVaultEntriesChangedPayload {
-                        vault_id: vault_id_c,
-                        reason: "ai-index".into(),
-                        ids: None,
-                    },
-                );
-            }
-        }));
-    }
-
-    for h in handles {
-        let _ = h.await;
-    }
-
-    let phase = if cancel.load(Ordering::Relaxed) {
-        "cancelled"
-    } else {
-        "done"
-    };
-    finish_job(&state, &events, &vault_id, &run_id, &mode, phase, None);
-    events.emit(
-        events::ASSET_VAULT_ENTRIES_CHANGED,
-        &AssetVaultEntriesChangedPayload {
+impl JobState {
+    pub fn new(vault_id: String, job: &Job, config_key: String) -> Self {
+        Self {
             vault_id,
-            reason: "ai-index".into(),
-            ids: None,
-        },
-    );
-}
-
-enum ProcessOutcome {
-    Succeeded,
-    Skipped,
-    Failed,
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn process_one(
-    db: &Arc<VaultDb>,
-    thumbs: &Arc<ThumbEngine>,
-    vector_index: &Arc<Mutex<VaultVectorIndex>>,
-    cfg: &AssetAiConfig,
-    mode: &str,
-    run_id: &str,
-    entry_id: &str,
-    title: &str,
-    thumb_key: Option<&str>,
-    taxonomy: &super::db_ext::TaxonomyContext,
-    known_tags: &Mutex<TagVocabulary>,
-) -> ProcessOutcome {
-    if mode == "reembed" {
-        if cfg.embedding_model.trim().is_empty() {
-            return ProcessOutcome::Skipped;
-        }
-        let text = db
-            .get_entry_text_for_embedding(entry_id)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| title.to_string());
-        if text.trim().is_empty() {
-            return ProcessOutcome::Skipped;
-        }
-        return match lmstudio::embed_texts(&cfg.endpoint, &cfg.api_key, &cfg.embedding_model, &[text]).await {
-            Ok(mut vecs) if !vecs.is_empty() => {
-                let v = vecs.remove(0);
-                let blob = encode_f16_le(&v);
-                let sig = format!("lmstudio:{}", cfg.embedding_model.trim());
-                if db.upsert_embedding(entry_id, &sig, v.len(), &blob).is_ok() {
-                    if let Ok(mut idx) = vector_index.lock() {
-                        idx.upsert(entry_id.to_string(), &sig, &v);
-                    }
-                    ProcessOutcome::Succeeded
-                } else {
-                    ProcessOutcome::Failed
-                }
-            }
-            Ok(_) => ProcessOutcome::Skipped,
-            Err(_) => ProcessOutcome::Failed,
-        };
-    }
-
-    // Decide which tier(s) to run
-    let run_light = matches!(mode, "light" | "both") && !cfg.light_vision_model.trim().is_empty();
-    let run_full = matches!(mode, "full" | "both") && !cfg.full_vision_model.trim().is_empty();
-    let tiers: Vec<(&str, &str, u32)> = match (run_light, run_full) {
-        (true, true) => vec![
-            ("l1", cfg.light_vision_model.trim(), cfg.light_thumb_size.clamp(256, 1024)),
-            ("l2", cfg.full_vision_model.trim(), cfg.full_thumb_size.clamp(256, 1024)),
-        ],
-        (true, false) => vec![("l1", cfg.light_vision_model.trim(), cfg.light_thumb_size.clamp(256, 1024))],
-        (false, true) => vec![("l2", cfg.full_vision_model.trim(), cfg.full_thumb_size.clamp(256, 1024))],
-        (false, false) => {
-            // Fall back to whichever model is configured
-            if !cfg.full_vision_model.trim().is_empty() {
-                vec![("l2", cfg.full_vision_model.trim(), cfg.full_thumb_size.clamp(256, 1024))]
-            } else if !cfg.light_vision_model.trim().is_empty() {
-                vec![("l1", cfg.light_vision_model.trim(), cfg.light_thumb_size.clamp(256, 1024))]
-            } else {
-                return ProcessOutcome::Failed;
-            }
-        }
-    };
-
-    let mut embed_text_acc: Option<String> = None;
-    for (tier, model, thumb_size) in tiers {
-        // Reuse existing ThumbEngine cache / generator for ALL supported formats
-        let webp_bytes = match thumbs.get_or_generate(Arc::clone(db), entry_id, thumb_size).await {
-            Ok(b) => b,
-            Err(err) => {
-                if err.contains("无可用缩略图提供器") || err.contains("没有本地文件") || err.contains("没有文件信息") {
-                    let _ = db.mark_ai_status(entry_id, tier, "skipped", model, Some(&err));
-                    return ProcessOutcome::Skipped;
-                }
-                let _ = db.mark_ai_status(entry_id, tier, "failed", model, Some(&err));
-                return ProcessOutcome::Failed;
-            }
-        };
-
-        let jpeg_b64 = match lmstudio::webp_to_jpeg_base64(&webp_bytes) {
-            Ok(s) => s,
-            Err(err) => {
-                let _ = db.mark_ai_status(entry_id, tier, "failed", model, Some(&err));
-                return ProcessOutcome::Failed;
-            }
-        };
-
-        let mut prompt_context = taxonomy.clone();
-        if let Ok(vocabulary) = known_tags.lock() {
-            prompt_context.tags.splice(..0, vocabulary.recent.iter().cloned());
-        }
-        let analysis = match lmstudio::analyze_thumbnail(
-            &cfg.endpoint,
-            &cfg.api_key,
-            model,
-            tier,
-            &jpeg_b64,
-            title,
-            &prompt_context,
-            cfg.allow_new_tags,
-            cfg.max_tags_per_entry,
-        )
-        .await
-        {
-            Ok(a) => a,
-            Err(err) => {
-                let _ = db.mark_ai_status(entry_id, tier, "failed", model, Some(&err));
-                return ProcessOutcome::Failed;
-            }
-        };
-
-        let sig = format!("lmstudio:{model}");
-        match db.save_ai_analysis(
-            entry_id,
-            thumb_key,
-            tier,
-            &sig,
-            run_id,
-            &analysis,
-            cfg,
-            &taxonomy.folders,
-            known_tags,
-        ) {
-            Ok(txt) => embed_text_acc = Some(txt),
-            Err(err) => {
-                let _ = db.mark_ai_status(entry_id, tier, "failed", model, Some(&err));
-                return ProcessOutcome::Failed;
-            }
+            running: job.total > 0,
+            mode: Some(job.mode.clone()),
+            run_id: Some(job.id.clone()),
+            total: job.total,
+            succeeded: job.succeeded,
+            failed: job.failed,
+            skipped: job.skipped,
+            config_key,
+            processed: job.succeeded + job.failed + job.skipped,
+            message: (job.total == 0).then(|| "没有待处理素材".into()),
+            ..Default::default()
         }
     }
-
-    if !cfg.embedding_model.trim().is_empty()
-        && let Some(text) = embed_text_acc
-        && !text.trim().is_empty()
-        && let Ok(mut vecs) = lmstudio::embed_texts(&cfg.endpoint, &cfg.api_key, &cfg.embedding_model, &[text]).await
-        && !vecs.is_empty()
-    {
-        let v = vecs.remove(0);
-        let blob = encode_f16_le(&v);
-        let sig = format!("lmstudio:{}", cfg.embedding_model.trim());
-        if db.upsert_embedding(entry_id, &sig, v.len(), &blob).is_ok()
-            && let Ok(mut idx) = vector_index.lock()
-        {
-            idx.upsert(entry_id.to_string(), &sig, &v);
-        }
-    }
-
-    ProcessOutcome::Succeeded
 }
-
-fn emit_progress(
-    events: &EventBus,
-    vault_id: &str,
-    run_id: &str,
-    mode: &str,
-    state: &Arc<Mutex<JobState>>,
-    phase: &str,
-    message: Option<String>,
-) {
-    let payload = if let Ok(st) = state.lock() {
-        AssetAiProgressPayload {
-            vault_id: vault_id.to_string(),
-            run_id: run_id.to_string(),
-            mode: mode.to_string(),
-            phase: phase.to_string(),
+struct Context {
+    manager: Arc<AiIndexManager>,
+    db: Arc<VaultDb>,
+    cfg: AssetAiConfig,
+    job: Job,
+    cancel: Arc<AtomicBool>,
+    taxonomy: TaxonomyContext,
+    tags: Mutex<TagVocabulary>,
+}
+impl Context {
+    fn active(&self) -> bool {
+        !self.cancel.load(Ordering::Acquire)
+            && self
+                .manager
+                .vaults
+                .active_db()
+                .is_some_and(|db| Arc::ptr_eq(&db, &self.db))
+    }
+    fn emit(&self, phase: &str, ids: Vec<String>) {
+        let Ok(st) = self.manager.job_state.lock() else {
+            return;
+        };
+        if st.run_id.as_deref() != Some(self.job.id.as_str()) {
+            return;
+        }
+        let p = AssetAiProgressPayload {
+            vault_id: self.db.vault_id.clone(),
+            mode: self.job.mode.clone(),
+            run_id: self.job.id.clone(),
             processed: st.processed,
             total: st.total,
             succeeded: st.succeeded,
             failed: st.failed,
             skipped: st.skipped,
+            phase: phase.into(),
             current_entry_title: st.current_entry_title.clone(),
-            message,
+            message: st.message.clone(),
+        };
+        drop(st);
+        self.manager
+            .events
+            .emit(events::ASSET_VAULT_AI_PROGRESS, &p);
+        if !ids.is_empty() || matches!(phase, "done" | "error" | "cancelled") {
+            self.manager.events.emit(
+                events::ASSET_VAULT_ENTRIES_CHANGED,
+                &AssetVaultEntriesChangedPayload {
+                    vault_id: self.db.vault_id.clone(),
+                    reason: "ai-index".into(),
+                    ids: (!ids.is_empty()).then_some(ids),
+                },
+            );
         }
-    } else {
-        return;
-    };
-    events.emit(events::ASSET_VAULT_AI_PROGRESS, &payload);
+    }
+    async fn one(&self, i: &Item) -> Result<(), String> {
+        let cfg = &self.cfg;
+        let tier = &i.stage;
+        let (model, size) = match tier.as_str() {
+            "image" => (&cfg.image_model, 512),
+            "l1" => (&cfg.light_vision_model, cfg.light_thumb_size),
+            _ => (
+                if cfg.full_vision_model.is_empty() {
+                    &cfg.light_vision_model
+                } else {
+                    &cfg.full_vision_model
+                },
+                if tier == "ocr" || cfg.ocr_detail {
+                    1024
+                } else {
+                    cfg.full_thumb_size
+                },
+            ),
+        };
+        let mut previews = Vec::new();
+        let primary = self
+            .manager
+            .thumbs
+            .get_or_generate(self.db.clone(), &i.id, size)
+            .await;
+        if let Ok(raw) = &primary {
+            previews.push((String::new(), lmstudio::webp_to_jpeg_base64(raw)?));
+        }
+        if (matches!(tier.as_str(), "l2" | "ocr") || previews.is_empty())
+            && let Some(path) = &i.path
+        {
+            previews.extend(
+                lmstudio::extra_previews(std::path::Path::new(path), &i.ext, previews.is_empty())
+                    .await,
+            );
+        }
+        let Some((_, first)) = previews.first() else {
+            return Err(primary.err().unwrap_or_else(|| "没有可用预览".into()));
+        };
+        let sig = signature(cfg, tier);
+        if tier == "image" {
+            let (ep, key) = image_service(cfg);
+            let v = lmstudio::embed_image(ep, key, model, first).await?;
+            if !self.active() {
+                return Err("任务已停止".into());
+            }
+            return self.db.save_vector(&i.id, tier, &sig, &i.rev, first, &v);
+        }
+        let mut taxonomy = self.taxonomy.clone();
+        if let Ok(tags) = self.tags.lock() {
+            taxonomy.tags.splice(..0, tags.recent.iter().cloned());
+        }
+        let title = if i
+            .title
+            .to_lowercase()
+            .ends_with(&format!(".{}", i.ext.to_lowercase()))
+        {
+            i.title.clone()
+        } else {
+            format!("{}.{}", i.title, i.ext)
+        };
+        let mut merged: Option<super::db_ext::AiAnalysisOutput> = None;
+        for (label, jpeg) in &previews {
+            if !self.active() {
+                return Err("任务已停止".into());
+            }
+            let analysis = lmstudio::analyze_thumbnail(
+                &cfg.endpoint,
+                &cfg.api_key,
+                model,
+                tier,
+                jpeg,
+                &title,
+                &taxonomy,
+                cfg.allow_new_tags,
+                cfg.max_tags_per_entry,
+            )
+            .await?;
+            if let Some(out) = &mut merged {
+                if !analysis.caption.is_empty() {
+                    out.caption
+                        .push_str(&format!("\n{label} {}", analysis.caption));
+                }
+                if !analysis.ocr_text.is_empty() {
+                    out.ocr_text
+                        .push_str(&format!("\n{label} {}", analysis.ocr_text));
+                }
+                out.tags.extend(analysis.tags);
+            } else {
+                merged = Some(analysis)
+            }
+        }
+        if !self.active() {
+            return Err("任务已停止".into());
+        }
+        self.db.save_ai_analysis(
+            &i.id,
+            &i.rev,
+            Some(&digest(first)),
+            tier,
+            &sig,
+            &self.job.id,
+            &merged.ok_or("识别为空")?,
+            cfg,
+            &taxonomy.folders,
+            &self.tags,
+        )?;
+        Ok(())
+    }
+    async fn text_batch(&self, items: &[Item]) -> Result<Vec<Result<(), String>>, String> {
+        let inputs = {
+            let c = self.db.connection()?;
+            items
+                .iter()
+                .map(|i| text_input(&c, &i.id))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let cfg = &self.cfg;
+        let vecs =
+            lmstudio::embed_texts(&cfg.endpoint, &cfg.api_key, &cfg.embedding_model, &inputs)
+                .await?;
+        if !self.active() {
+            return Err("任务已停止".into());
+        }
+        let sig = signature(cfg, "text");
+        Ok(items
+            .iter()
+            .zip(inputs)
+            .zip(vecs)
+            .map(|((i, text), v)| self.db.save_vector(&i.id, "text", &sig, &i.rev, &text, &v))
+            .collect())
+    }
+    async fn batch(
+        self: Arc<Self>,
+        items: Vec<Item>,
+    ) -> Result<Vec<(Item, String, Option<String>)>, String> {
+        let mut attempts = 0;
+        let results = loop {
+            attempts += 1;
+            let res = if items[0].stage == "text" {
+                self.text_batch(&items).await
+            } else {
+                self.one(&items[0]).await.map(|_| vec![Ok(())])
+            };
+            match res {
+                Ok(v) => break v,
+                Err(e) if attempts < 3 && transient(&e) => {
+                    sleep(Duration::from_millis(400 * 4u64.pow(attempts - 1))).await
+                }
+                Err(e) => break vec![Err(e); items.len()],
+            }
+        };
+        let mut done = Vec::new();
+        for (i, result) in items.into_iter().zip(results) {
+            let status = match &result {
+                Ok(_) => "ready",
+                Err(e)
+                    if [
+                        "无可用缩略图提供器",
+                        "没有本地文件",
+                        "没有文件信息",
+                        "没有可用预览",
+                    ]
+                    .iter()
+                    .any(|v| e.contains(v)) =>
+                {
+                    "skipped"
+                }
+                Err(e) if e.contains("忽略过期") => "stale",
+                Err(_) => "failed",
+            };
+            let error = result.err();
+            self.db.finish_item(
+                &self.job.id,
+                &i,
+                &self.cfg,
+                status,
+                error.as_deref(),
+                attempts,
+            )?;
+            done.push((i, status.to_string(), error));
+        }
+        Ok(done)
+    }
+    async fn run(self: &Arc<Self>) -> Result<&'static str, String> {
+        let cfg = &self.cfg;
+        let n = match cfg.resource_mode.as_str() {
+            "eco" | "idle" => 1,
+            "fast" => cfg.concurrency.max(4),
+            _ => cfg.concurrency,
+        }
+        .clamp(1, 8) as usize;
+        let mut consecutive = 0;
+        self.emit("running", vec![]);
+        if cfg.auto_start_lm_studio
+            && cfg.endpoint.starts_with("http://127.0.0.1:1234/")
+            && (cfg.image_endpoint.is_empty() || self.db.connection()?.query_row(
+                "SELECT EXISTS(SELECT 1 FROM ai_job_items WHERE job_id=? AND status='pending' AND stage!='image')",
+                [&self.job.id],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?)
+        {
+            let probe = lmstudio::probe_lmstudio(&cfg.endpoint, &cfg.api_key, true).await;
+            if !probe.server_reachable {
+                return Err(probe
+                    .error
+                    .unwrap_or_else(|| "模型服务离线，任务可以恢复".into()));
+            }
+        }
+        let mut ids = Vec::new();
+        let mut last_refresh = std::time::Instant::now();
+        while self.active() {
+            let paused = self
+                .manager
+                .job_state
+                .lock()
+                .map_err(|e| e.to_string())?
+                .paused;
+            let busy = self
+                .manager
+                .last_search
+                .lock()
+                .is_ok_and(|t| t.elapsed() < Duration::from_millis(400));
+            if paused || busy || (cfg.resource_mode == "idle" && !self.manager.idle()) {
+                sleep(Duration::from_millis(300)).await;
+                continue;
+            }
+            let items = self.db.next_items(&self.job.id, n)?;
+            if items.is_empty() {
+                return Ok("done");
+            }
+            if let Ok(mut state) = self.manager.job_state.lock() {
+                state.current_entry_title =
+                    Some(format!("{} · {}", items[0].stage, items[0].title));
+            }
+            let mut tasks = JoinSet::new();
+            if items[0].stage == "text" {
+                tasks.spawn(self.clone().batch(items));
+            } else {
+                for i in items {
+                    tasks.spawn(self.clone().batch(vec![i]));
+                }
+            }
+            while !tasks.is_empty() {
+                if !self.active() {
+                    tasks.abort_all();
+                    break;
+                }
+                let Ok(Some(res)) =
+                    tokio::time::timeout(Duration::from_millis(150), tasks.join_next()).await
+                else {
+                    continue;
+                };
+                let done = res.map_err(|e| e.to_string())??;
+                let mut st = self.manager.job_state.lock().map_err(|e| e.to_string())?;
+                for (i, state, error) in done {
+                    st.processed += 1;
+                    match state.as_str() {
+                        "ready" => {
+                            st.succeeded += 1;
+                            consecutive = 0;
+                            ids.push(i.id)
+                        }
+                        "failed" => {
+                            st.failed += 1;
+                            consecutive += 1;
+                            st.message = error;
+                        }
+                        _ => st.skipped += 1,
+                    }
+                }
+            }
+            let paused = self
+                .manager
+                .job_state
+                .lock()
+                .map_err(|e| e.to_string())?
+                .paused;
+            if paused || last_refresh.elapsed() >= Duration::from_millis(750) || ids.len() >= 512 {
+                self.emit(
+                    if paused { "paused" } else { "running" },
+                    std::mem::take(&mut ids),
+                );
+                last_refresh = std::time::Instant::now();
+            }
+            if consecutive >= 8 && !self.db.next_items(&self.job.id, 1)?.is_empty() {
+                return Err("连续失败，已停止自动请求。检查模型后恢复任务并重试失败项".into());
+            }
+            if cfg.resource_mode == "eco" {
+                sleep(Duration::from_millis(500)).await
+            }
+        }
+        Ok(if self.cancel.load(Ordering::Acquire) {
+            "cancelled"
+        } else {
+            "interrupted"
+        })
+    }
 }
-
-fn finish_job(
-    state: &Arc<Mutex<JobState>>,
-    events: &EventBus,
-    vault_id: &str,
-    run_id: &str,
-    mode: &str,
-    phase: &str,
-    message: Option<String>,
+fn transient(s: &str) -> bool {
+    [
+        "429",
+        "502",
+        "503",
+        "504",
+        "timeout",
+        "timed out",
+        "请求失败",
+        "连接失败",
+    ]
+    .iter()
+    .any(|v| s.contains(v))
+}
+pub(super) async fn run_index_job(
+    manager: Arc<AiIndexManager>,
+    db: Arc<VaultDb>,
+    cfg: AssetAiConfig,
+    job: Job,
+    cancel: Arc<AtomicBool>,
 ) {
-    emit_progress(events, vault_id, run_id, mode, state, phase, message);
-    if let Ok(mut st) = state.lock() {
+    let mut taxonomy = db.get_taxonomy_context().unwrap_or_default();
+    let tags = Mutex::new(TagVocabulary::from_ranked(&mut taxonomy.tags));
+    taxonomy.tags.truncate(120);
+    let ctx = Arc::new(Context {
+        manager,
+        db,
+        cfg,
+        job,
+        cancel,
+        taxonomy,
+        tags,
+    });
+    let mut run = Box::pin(ctx.run());
+    let result = loop {
+        if !ctx.active() {
+            break Ok(if ctx.cancel.load(Ordering::Acquire) {
+                "cancelled"
+            } else {
+                "interrupted"
+            });
+        }
+        if let Ok(v) = tokio::time::timeout(Duration::from_millis(200), &mut run).await {
+            break v;
+        }
+    };
+    drop(run);
+    let (phase, msg) = match result {
+        Ok(p) => (p, None),
+        Err(e) => ("interrupted", Some(e)),
+    };
+    let persisted = ctx.db.job_phase(&ctx.job.id, phase, msg.as_deref());
+    if let Ok(mut st) = ctx.manager.job_state.lock() {
+        if st.run_id.as_deref() != Some(ctx.job.id.as_str()) {
+            return;
+        }
+        if phase == "done" && st.processed < st.total {
+            // Trashed and permanently deleted entries disappear from the pending cursor.
+            st.skipped += st.total - st.processed;
+            st.processed = st.total;
+        }
         st.running = false;
         st.paused = false;
         st.current_entry_title = None;
-        st.cancel_flag = None;
-        st.pause_flag = None;
+        if let Some(m) = persisted.err().or(msg) {
+            st.message = Some(m)
+        }
     }
+    ctx.emit(
+        if phase == "interrupted" {
+            "error"
+        } else {
+            phase
+        },
+        vec![],
+    );
 }

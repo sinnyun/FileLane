@@ -163,7 +163,7 @@ pub fn tokenize_path(path: Option<&str>, title: &str) -> String {
     out
 }
 
-fn escape_fts_query(raw: &str) -> Option<String> {
+pub(super) fn escape_fts_query(raw: &str) -> Option<String> {
     let tokens: Vec<String> = raw
         .split_whitespace()
         .map(|t| t.trim_matches('"').replace('"', ""))
@@ -376,6 +376,10 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
     // Idempotent column migrations for existing vault.db files
     ensure_column(conn, "entries", "trashed_at", "TEXT")?;
     ensure_column(conn, "entries", "phash", "TEXT")?;
+    ensure_column(conn, "entries", "ai_revision", "TEXT NOT NULL DEFAULT ''")?;
+    let migration=conn.unchecked_transaction().map_err(|e|e.to_string())?;
+    migration.execute_batch(include_str!("ai/schema.sql")).map_err(|e|e.to_string())?;
+    migration.commit().map_err(|e|e.to_string())?;
     ensure_column(conn, "entries", "annotations_json", "TEXT")?;
     ensure_column(conn, "entries", "usage_projects_json", "TEXT")?;
     ensure_column(conn, "virtual_folders", "color", "TEXT")?;
@@ -681,6 +685,7 @@ impl VaultDb {
                     if restored > 0 { changed.push(e.id.clone()); }
                     continue;
                 }
+                refresh_fts_for_entry(&tx, &e.id)?;
                 tx.execute("DELETE FROM entry_colors WHERE entry_id=?1", [&e.id]).map_err(|e| e.to_string())?;
             }
             changed.push(e.id.clone());
@@ -786,6 +791,23 @@ impl VaultDb {
         &self,
         raw_query: &AssetVaultQuery,
         ranked_ids: Option<&[String]>,
+    ) -> Result<QueryLayoutResult, String> {
+        self.query_layout_inner(raw_query, ranked_ids, None)
+    }
+
+    pub(super) fn search_scope(&self, query: &AssetVaultQuery) -> Result<std::collections::HashSet<String>, String> {
+        let mut ids = std::collections::HashSet::new();
+        let layout = self.query_layout_inner(query, None, Some(&mut ids))?;
+        // Exact colour and perceptual distance checks still use the layout path.
+        ids.extend(layout.items.into_iter().map(|item| item.id));
+        Ok(ids)
+    }
+
+    fn query_layout_inner(
+        &self,
+        raw_query: &AssetVaultQuery,
+        ranked_ids: Option<&[String]>,
+        scope: Option<&mut std::collections::HashSet<String>>,
     ) -> Result<QueryLayoutResult, String> {
         let start = Instant::now();
         let conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
@@ -971,6 +993,16 @@ impl VaultDb {
                 _ => {}
             }
         }
+        if let Some(filter)=q.ai_attribute.as_deref().map(str::trim).filter(|s|!s.is_empty()) {
+            let (key,val)=filter.split_once([':', '：']).unwrap_or(("",filter));
+            let field=match key.trim() {
+                "风格"=>"style","构图"=>"composition","材质"=>"materials","用途"=>"useCase","氛围"=>"mood",
+                "主体"=>"subject","光线"=>"lighting","排版"=>"typography", k=>k
+            };
+            clauses.push("EXISTS (SELECT 1 FROM entry_ai_index ai, json_each(CASE WHEN json_valid(ai.structured_json) THEN ai.structured_json ELSE '{}' END) j
+                WHERE ai.entry_id=e.id AND (?='' OR j.key=?) AND instr(lower(CAST(j.value AS TEXT)),lower(?))>0)".into());
+            binds.extend([field.to_owned().into(),field.to_owned().into(),val.trim().to_string().into()]);
+        }
         if let Some(ai_st) = q.ai_status.as_deref().filter(|s| !s.is_empty() && *s != "all") {
             match ai_st {
                 "indexed" => clauses.push(
@@ -989,8 +1021,21 @@ impl VaultDb {
                     "EXISTS (SELECT 1 FROM entry_ai_index ai WHERE ai.entry_id = e.id AND ai.l2_status = 'ready')"
                         .into(),
                 ),
+                "image_ready" | "text_ready" => {
+                    clauses.push("EXISTS (SELECT 1 FROM ai_vectors v WHERE v.entry_id=e.id AND v.kind=? AND v.input_version!='legacy')".into());
+                    binds.push(if ai_st == "image_ready" { "image" } else { "text" }.to_owned().into());
+                }
+                "ocr_ready" => clauses.push(
+                    "EXISTS (SELECT 1 FROM ai_stages s WHERE s.entry_id=e.id AND s.stage='ocr' AND s.status='ready')".into(),
+                ),
+                "review" => clauses.push(
+                    "EXISTS (SELECT 1 FROM ai_suggestions s WHERE s.entry_id=e.id)".into(),
+                ),
+                "stale" => clauses.push(
+                    "EXISTS (SELECT 1 FROM ai_stages s WHERE s.entry_id=e.id AND s.status='stale')".into(),
+                ),
                 "failed" => clauses.push(
-                    "EXISTS (SELECT 1 FROM entry_ai_index ai WHERE ai.entry_id = e.id AND (ai.l1_status = 'failed' OR ai.l2_status = 'failed'))"
+                    "EXISTS (SELECT 1 FROM ai_stages ai WHERE ai.entry_id=e.id AND ai.status='failed')"
                         .into(),
                 ),
                 _ => {}
@@ -1108,6 +1153,18 @@ impl VaultDb {
         };
 
         let need_colors = target_color.is_some() || similar_target.is_some();
+        if !need_colors && let Some(ids) = scope {
+            let mut stmt = conn.prepare(&format!("SELECT e.id FROM entries e {where_sql}"))
+                .map_err(|e| e.to_string())?;
+            for row in stmt.query_map(params_from_iter(binds), |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())? {
+                ids.insert(row.map_err(|e| e.to_string())?);
+            }
+            return Ok(QueryLayoutResult {
+                total_count: ids.len() as u64, items: Vec::new(),
+                elapsed_ms: start.elapsed().as_millis() as u64,
+            });
+        }
         let select_cols = if need_colors {
             "e.id, e.aspect_ratio, e.thumb_state, e.is_directory, e.ext, e.kind, e.storage_mode, e.status, e.thumb_key, e.updated_at, e.dominant_colors_json, e.thumb_provider_ver, e.phash"
         } else {
@@ -1523,6 +1580,9 @@ impl VaultDb {
                         .ok_or("智能文件夹名称不能为空")?;
                     let id = req.id.clone().filter(|s| !s.trim().is_empty())
                         .unwrap_or_else(|| format!("sf-{}", uuid::Uuid::new_v4().simple()));
+                    if req.filter.as_ref().and_then(|f|f.get("referenceImageBase64")).is_some_and(|v|!v.is_null()){
+                        return Err("参考图不能保存到智能文件夹".into());
+                    }
                     let filter_json = serde_json::to_string(
                         req.filter.as_ref().unwrap_or(&serde_json::json!({})),
                     )
@@ -1574,6 +1634,10 @@ impl VaultDb {
         for id in &req.ids {
             let mut changed = false;
             if let Some(cat) = &req.category {
+                tx.execute("INSERT OR IGNORE INTO entry_ai_suppressed(entry_id,kind,value,created_at)
+                    SELECT entry_id,kind,value,?2 FROM entry_ai_provenance WHERE entry_id=?1 AND kind='category' AND value!=?3",
+                    params![id,now,cat]).map_err(|e|e.to_string())?;
+                tx.execute("DELETE FROM entry_ai_provenance WHERE entry_id=?1 AND kind='category'",[id]).map_err(|e|e.to_string())?;
                 tx.execute(
                     "UPDATE entries SET category = ?1, updated_at = ?2 WHERE id = ?3",
                     params![cat, now, id],
@@ -1732,6 +1796,10 @@ impl VaultDb {
                 changed = true;
             }
             if let Some(set_folders) = &req.set_folder_ids {
+                tx.execute("INSERT OR IGNORE INTO entry_ai_suppressed(entry_id,kind,value,created_at)
+                    SELECT entry_id,kind,value,?2 FROM entry_ai_provenance WHERE entry_id=?1 AND kind='folder'",
+                    params![id,now]).map_err(|e|e.to_string())?;
+                tx.execute("DELETE FROM entry_ai_provenance WHERE entry_id=?1 AND kind='folder'",[id]).map_err(|e|e.to_string())?;
                 tx.execute("DELETE FROM entry_folders WHERE entry_id = ?1", params![id])
                     .map_err(|e| e.to_string())?;
                 for fid in set_folders.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
@@ -2216,6 +2284,7 @@ impl VaultDb {
 }
 
 fn merge_smart_query(target: &mut AssetVaultQuery, sf: &AssetVaultQuery) {
+    if target.ai_attribute.is_none() {target.ai_attribute=sf.ai_attribute.clone();}
     if target.query.is_none() {
         target.query = sf.query.clone();
     }
@@ -2394,7 +2463,7 @@ fn query_facet_list(conn: &Connection, sql: &str) -> Result<Vec<AssetFacetCount>
 pub(super) fn upsert_entry_in_tx(
     tx: &rusqlite::Transaction<'_>,
     entry: &PublicArchiveEntry,
-    path_tokens: &str,
+    _path_tokens: &str,
 ) -> Result<(), String> {
     let meta = entry.file_meta.as_ref();
     let ext = meta
@@ -2584,7 +2653,8 @@ pub(super) fn upsert_entry_in_tx(
     .map_err(|e| e.to_string())?;
 
     // Tags
-    tx.execute("DELETE FROM entry_tags WHERE entry_id = ?1", params![entry.id])
+    tx.execute("DELETE FROM entry_tags WHERE entry_id = ?1 AND tag NOT IN (SELECT trim(value) FROM json_each(?2))",
+        params![entry.id,serde_json::to_string(&entry.tags).map_err(|e|e.to_string())?])
         .map_err(|e| e.to_string())?;
     for tag in entry.tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
         tx.execute(
@@ -2620,25 +2690,7 @@ pub(super) fn upsert_entry_in_tx(
         }
     }
 
-    // FTS5 sync
-    tx.execute("DELETE FROM entries_fts WHERE entry_id = ?1", params![entry.id])
-        .map_err(|e| e.to_string())?;
-    let tags_text = entry.tags.join(" ");
-    tx.execute(
-        "INSERT INTO entries_fts (entry_id, title, path_tokens, tags_text, note, ext_text)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            entry.id,
-            entry.title,
-            path_tokens,
-            tags_text,
-            entry.note.as_deref().unwrap_or(""),
-            ext,
-        ],
-    )
-    .map_err(|e| e.to_string())?;
-
-    Ok(())
+    refresh_fts_for_entry(tx, &entry.id)
 }
 
 pub(super) fn refresh_fts_for_entry(tx: &rusqlite::Transaction<'_>, entry_id: &str) -> Result<(), String> {
@@ -2663,20 +2715,20 @@ pub(super) fn refresh_fts_for_entry(tx: &rusqlite::Transaction<'_>, entry_id: &s
         .map_err(|e| e.to_string())?;
     drop(stmt);
 
-    let ai_row: Option<(Option<String>, Option<String>)> = tx
+    let ai_row: Option<(Option<String>, Option<String>, Option<String>)> = tx
         .query_row(
-            "SELECT caption, ocr_text FROM entry_ai_index WHERE entry_id = ?1",
+            "SELECT caption, ocr_text, structured_json FROM entry_ai_index WHERE entry_id = ?1",
             params![entry_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?,r.get(2)?)),
         )
         .optional()
         .map_err(|e| e.to_string())?;
-    let (ai_caption, ai_ocr) = ai_row.unwrap_or((None, None));
+    let (ai_caption, ai_ocr, attributes) = ai_row.unwrap_or_default();
     let note_str = note.unwrap_or_default();
     let tags_joined = tags.join(" ");
 
     let tokens = tokenize_path(source_path.as_deref(), &title);
-    tx.execute("DELETE FROM entries_fts WHERE entry_id = ?1", params![entry_id])
+    tx.execute("DELETE FROM entries_fts WHERE rowid=(SELECT plain FROM ai_fts_links WHERE entry_id=?1) AND entry_id=?1", params![entry_id])
         .map_err(|e| e.to_string())?;
     tx.execute(
         "INSERT INTO entries_fts (entry_id, title, path_tokens, tags_text, note, ext_text)
@@ -2692,19 +2744,24 @@ pub(super) fn refresh_fts_for_entry(tx: &rusqlite::Transaction<'_>, entry_id: &s
     )
     .map_err(|e| e.to_string())?;
 
+    let plain_id=tx.last_insert_rowid();
     let cjk_source = format!(
-        "{title} {tags_joined} {note_str} {} {}",
+        "{title} {tags_joined} {note_str} {} {} {}",
+        super::ai::db_ext::attribute_text(attributes.as_deref()),
         ai_caption.unwrap_or_default(),
         ai_ocr.unwrap_or_default(),
     );
     let cjk_tokens = super::ai::vector::tokenize_cjk_bigrams(&cjk_source);
-    tx.execute("DELETE FROM entries_ai_fts WHERE entry_id = ?1", params![entry_id])
+    tx.execute("DELETE FROM entries_ai_fts WHERE rowid=(SELECT ai FROM ai_fts_links WHERE entry_id=?1) AND entry_id=?1", params![entry_id])
         .map_err(|e| e.to_string())?;
     tx.execute(
         "INSERT INTO entries_ai_fts (entry_id, cjk_tokens) VALUES (?1, ?2)",
         params![entry_id, cjk_tokens],
     )
     .map_err(|e| e.to_string())?;
+    tx.execute("INSERT INTO ai_fts_links(entry_id,plain,ai) VALUES(?,?,?)
+        ON CONFLICT(entry_id) DO UPDATE SET plain=excluded.plain,ai=excluded.ai",
+        params![entry_id,plain_id,tx.last_insert_rowid()]).map_err(|e|e.to_string())?;
     Ok(())
 }
 

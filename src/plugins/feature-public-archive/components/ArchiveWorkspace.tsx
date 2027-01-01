@@ -44,7 +44,7 @@ import {
 import { IPC_COMMANDS, type AssetLayoutItem } from '@shared/protocol';
 import type { PublicArchiveEntry, SmartFolder, VirtualFolder } from '@shared/domain';
 import { useAssetVault } from '../logic/vaultClient';
-import { useAssetAi } from '../logic/aiClient';
+import { isRemoteAiEndpoint, useAssetAi } from '../logic/aiClient';
 import { buildQuickSwitcherItems } from '../logic/assetHelpers';
 import { buildTagColorMap, filterAndSortTags } from '../logic/tagHelpers';
 import { AssetContextMenu, type AssetMenuAnchor } from './AssetContextMenu';
@@ -63,6 +63,10 @@ import { AssetAiModal } from './AssetAiModal';
 import { EntryForm, LabelForm, type ArchiveDraft } from './ArchiveForms';
 import { ArchiveInspector } from './ArchiveInspector';
 import { archiveItem } from '../logic/archiveBrowser';
+import { AssetAiDetailActionsContext } from '../logic/assetAiDetailActions';
+import { AssetSearchTypes, AssetSearchChips } from './AssetSearchFilters';
+import { clearAssetSimilarity, clearSearchRefinements } from '../logic/assetSearch';
+import { ReferenceImageSearch } from './ReferenceImageSearch';
 import './ArchiveWorkspace.css';
 
 type ViewMode = 'masonry' | 'justified' | 'grid' | 'list';
@@ -141,6 +145,8 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const [showDuplicates, setShowDuplicates] = useState(false);
   const [showBatchRename, setShowBatchRename] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
+  const [aiReviewEntry, setAiReviewEntry] = useState<{ id: string; title: string }>();
+  const [showFilters, setShowFilters] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
 
   const [newFolderName, setNewFolderName] = useState('');
@@ -157,6 +163,23 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
 
   const [colorHex, setColorHex] = useState('');
   const [colorTol, setColorTol] = useState(0.22);
+  const [remoteDraft, setRemoteDraft] = useState<string | null>(null);
+  useEffect(() => { setRemoteDraft(null); setShowFilters(false); setAiReviewEntry(undefined); setShowAiModal(false); }, [vault.activeVaultId]);
+  const remoteService = isRemoteAiEndpoint(ai.config.endpoint) ||
+    (ai.config.imageTextSearch && isRemoteAiEndpoint(ai.config.imageEndpoint));
+  // Until config and status arrive together, conservative input must not leave the machine.
+  const remoteTextSearch = desktop && (remoteService || !ai.status || remoteDraft !== null) &&
+    (vault.query.searchMode ?? 'hybrid') !== 'keyword';
+  const submitRemoteText = () => {
+    if (remoteDraft === null) return;
+    const query = remoteDraft;
+    setRemoteDraft(null);
+    vault.setQuery((q) => ({ ...clearAssetSimilarity(q), query, searchMode: q.searchMode ?? 'hybrid' }));
+  };
+  useEffect(() => {
+    setColorHex(vault.query.colorHex ?? '');
+    if (vault.query.colorTolerance != null) setColorTol(vault.query.colorTolerance);
+  }, [vault.query.colorHex, vault.query.colorTolerance]);
   const [tagMode, setTagMode] = useState<'and' | 'or'>('and');
   const [sidebarTagSearch, setSidebarTagSearch] = useState('');
   const [sidebarTagSort, setSidebarTagSort] = useState<'count' | 'name'>('count');
@@ -299,10 +322,17 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       vault.query.untagged ||
       vault.query.trashed ||
       vault.query.similarToEntryId ||
+      vault.query.semanticSimilarToEntryId ||
+      vault.query.imageSimilarToEntryId ||
+      vault.query.styleSimilarToEntryId ||
+      vault.query.referenceImageBase64 ||
+      vault.query.aiStatus || vault.query.maxSizeBytes || vault.query.maxWidthPx || vault.query.minHeightPx || vault.query.maxHeightPx ||
+      vault.query.aiAttribute ||
       vault.query.colorHex,
   );
 
   const clearFilters = () => {
+    setRemoteDraft(null);
     setColorHex('');
     vault.setQuery({});
     setSelectedIds(new Set());
@@ -581,7 +611,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const handleFindSimilar = useCallback(
     (entry: PublicArchiveEntry) => {
       setLightboxId(null);
-      vault.setQuery((q) => ({ ...q, similarToEntryId: entry.id, similarMaxDistance: 14 }));
+      setRemoteDraft(null);
+      setColorHex('');
+      vault.setQuery((q) => ({ ...clearAssetSimilarity(q), query: '', similarToEntryId: entry.id, similarMaxDistance: 14 }));
     },
     [vault],
   );
@@ -827,13 +859,12 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           type="button"
           className="fl-bw-btn"
           disabled={!ready}
-          onClick={() => setShowAiModal(true)}
-          title="AI 智能分类、标签整理与图片内容索引（LM Studio）"
+          onClick={() => { setAiReviewEntry(undefined); setShowAiModal(true); }}
+          aria-label="AI 助手"
+          title="打开 AI 助手，查看索引进度、整理建议和模型设置"
         >
           <SparklesIcon size={14} />
-          {ai.status?.running
-            ? `AI 索引 ${ai.status.processed}/${ai.status.total}`
-            : 'AI 索引'}
+          AI 助手
         </button>
       )}
 
@@ -1568,40 +1599,60 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             }}
           />
         ) : (
-          <ArchiveInspector
-            key={[...selectedIds].join('|')}
-            ctx={ctx}
-            selected={selectedBrowserItems}
-            ids={[...selectedIds]}
-            vaultId={vault.activeVaultId}
-            virtualFolders={facets?.virtualFolders ?? []}
-            allTags={facets?.tags ?? []}
-            tagGroups={facets?.tagGroups ?? []}
-            selectedEntries={selectedEntries}
-            onBatchMutate={
+          <AssetAiDetailActionsContext.Provider
+            value={
               desktop
-                ? (patch) => run(() => vault.batchMutate({ ids: [...selectedIds], ...patch }))
-                : undefined
+                ? {
+                    findSimilar: findAiSimilar,
+                    reviewEntry: (id, title) => {
+                      setAiReviewEntry({ id, title });
+                      setShowAiModal(true);
+                    },
+                  }
+                : null
             }
-            onFilterColor={(hex) => {
-              setColorHex(hex);
-              vault.setQuery((q) => ({ ...q, colorHex: hex, colorTolerance: colorTol, sortBy: 'color', sortDir: 'asc' }));
-            }}
-            onFilterTag={(tag) => vault.setQuery((q) => ({ ...q, tags: [tag] }))}
-            onFindSimilar={desktop ? handleFindSimilar : undefined}
-            onBatchRename={desktop ? () => setShowBatchRename(true) : undefined}
-            onCompare={() => setShowCompare(true)}
-            run={run}
-            edit={(entry) => {
-              setRight(true);
-              setEditor(entry);
-            }}
-            remove={() => {
-              setRight(true);
-              setEditor('remove');
-            }}
-            navigate={() => {}}
-          />
+          >
+            <ArchiveInspector
+              key={[...selectedIds].join('|')}
+              ctx={ctx}
+              selected={selectedBrowserItems}
+              ids={[...selectedIds]}
+              vaultId={vault.activeVaultId}
+              virtualFolders={facets?.virtualFolders ?? []}
+              allTags={facets?.tags ?? []}
+              tagGroups={facets?.tagGroups ?? []}
+              selectedEntries={selectedEntries}
+              onBatchMutate={
+                desktop
+                  ? (patch) => run(() => vault.batchMutate({ ids: [...selectedIds], ...patch }))
+                  : undefined
+              }
+              onFilterColor={(hex) => {
+                setColorHex(hex);
+                vault.setQuery((q) => ({
+                  ...q,
+                  colorHex: hex,
+                  colorTolerance: colorTol,
+                  sortBy: 'color',
+                  sortDir: 'asc',
+                }));
+              }}
+              onFilterTag={(tag) => vault.setQuery((q) => ({ ...q, tags: [tag] }))}
+              onFindSimilar={desktop ? handleFindSimilar : undefined}
+              onBatchRename={desktop ? () => setShowBatchRename(true) : undefined}
+              onCompare={() => setShowCompare(true)}
+              run={run}
+              edit={(entry) => {
+                setRight(true);
+                setEditor(entry);
+              }}
+              remove={() => {
+                setRight(true);
+                setEditor('remove');
+              }}
+              navigate={() => {}}
+            />
+          </AssetAiDetailActionsContext.Provider>
         )}
         <WorkspaceOutlet region="right" />
       </div>
@@ -1623,89 +1674,216 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       .filter(Boolean)
       .join(' · ') || '全部资产';
 
+  function findAiSimilar(id: string, mode: 'image' | 'style' | 'semantic') {
+    setRemoteDraft(null);
+    setColorHex('');
+    vault.setQuery((q) => ({
+      ...clearAssetSimilarity(q),
+      query: '',
+      ...(mode === 'image'
+        ? { imageSimilarToEntryId: id }
+        : mode === 'style'
+          ? { styleSimilarToEntryId: id }
+          : { semanticSimilarToEntryId: id }),
+    }));
+  }
+  function updateSearchText(query: string) {
+    setColorHex('');
+    if (remoteTextSearch) {
+      setRemoteDraft(query);
+      if (
+        vault.query.query ||
+        vault.query.similarToEntryId ||
+        vault.query.semanticSimilarToEntryId ||
+        vault.query.imageSimilarToEntryId ||
+        vault.query.styleSimilarToEntryId ||
+        vault.query.referenceImageBase64 ||
+        vault.query.colorHex
+      ) {
+        vault.setQuery((q) => ({ ...clearAssetSimilarity(q), query: '' }));
+      }
+      return;
+    }
+    setRemoteDraft(null);
+    vault.setQuery((q) => ({
+      ...clearAssetSimilarity(q),
+      query,
+      searchMode: q.searchMode ?? (desktop ? 'hybrid' : 'keyword'),
+    }));
+  }
+  function updateSearchMode(searchMode: 'keyword' | 'hybrid' | 'semantic') {
+    setColorHex('');
+    if ((remoteService || !ai.status) && searchMode !== 'keyword') {
+      setRemoteDraft(remoteDraft ?? vault.query.query ?? '');
+      vault.setQuery((q) => ({ ...clearAssetSimilarity(q), query: '', searchMode }));
+      return;
+    }
+    const query = remoteDraft ?? vault.query.query;
+    setRemoteDraft(null);
+    vault.setQuery((q) => ({ ...clearAssetSimilarity(q), query, searchMode }));
+  }
+  function resetSearch() {
+    setRemoteDraft(null);
+    setColorHex('');
+    vault.setQuery(clearSearchRefinements);
+  }
+
   const center = (
     <div className="fl-bw-center fl-vault-center">
-      <div className="fl-vault-heading">
-        <div className="fl-vault-location">
-          <strong title={locationName}>{locationName}</strong>
-          <small>{effectiveLayout.length} 项</small>
+      <div className="fl-asset-search-controls">
+        <div className="fl-vault-heading fl-asset-search-primary">
+          <div className="fl-vault-search">
+            <SearchIcon size={14} />
+            <input
+              type="search"
+              aria-label="搜索资产"
+              placeholder="搜索文件、画面内容、图片文字…"
+              value={
+                remoteTextSearch
+                  ? (remoteDraft ?? vault.query.query ?? '')
+                  : (vault.query.query ?? '')
+              }
+              onKeyDown={(e) => {
+                if (
+                  remoteTextSearch &&
+                  e.key === 'Enter' &&
+                  !e.nativeEvent.isComposing &&
+                  e.nativeEvent.keyCode !== 229
+                ) {
+                  e.preventDefault();
+                  submitRemoteText();
+                }
+              }}
+              onChange={(e) => updateSearchText(e.target.value)}
+            />
+            {remoteTextSearch && remoteDraft !== null && (
+              <button
+                type="button"
+                className="fl-bw-btn"
+                aria-label="发送搜索词到配置的模型"
+                title="搜索词将发送到配置的模型"
+                onClick={submitRemoteText}
+              >
+                <SearchIcon size={14} />
+              </button>
+            )}
+          </div>
+          {desktop && vault.activeVaultId && (
+            <ReferenceImageSearch
+              key={vault.activeVaultId}
+              toAssetUrl={(path) => ctx.bridge.toAssetUrl(path)}
+              onSearch={(referenceImageBase64) => {
+                setRemoteDraft(null);
+                setColorHex('');
+                vault.setQuery((q) => ({
+                  ...clearAssetSimilarity(q),
+                  query: '',
+                  referenceImageBase64,
+                }));
+              }}
+            />
+          )}
+          <button
+            type="button"
+            className="fl-bw-btn"
+            aria-label="筛选资产"
+            aria-expanded={showFilters}
+            aria-controls="fl-asset-filter-panel"
+            onClick={() => setShowFilters((v) => !v)}
+          >
+            <FilterIcon size={14} />
+            筛选
+          </button>
         </div>
-        {viewMode !== 'list' && (
-          <input
-            type="range"
-            aria-label="缩放卡片大小"
-            className="fl-vault-zoom"
-            min={120}
-            max={360}
-            step={10}
-            value={cardSize}
-            onChange={(e) => setCardSize(Number(e.target.value))}
-          />
-        )}
-
-        <div className="fl-vault-view-modes" role="group" aria-label="视图模式">
-          <button
-            type="button"
-            className="fl-bw-btn"
-            aria-label="瀑布流视图"
-            aria-pressed={viewMode === 'masonry'}
-            onClick={() => setViewMode('masonry')}
-          >
-            <LayoutDashboardIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            aria-label="等高流视图"
-            aria-pressed={viewMode === 'justified'}
-            onClick={() => setViewMode('justified')}
-          >
-            <LayoutGridIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            aria-label="网格视图"
-            aria-pressed={viewMode === 'grid'}
-            onClick={() => setViewMode('grid')}
-          >
-            <GridIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className="fl-bw-btn"
-            aria-label="列表视图"
-            aria-pressed={viewMode === 'list'}
-            onClick={() => setViewMode('list')}
-          >
-            <ListChecksIcon size={14} />
-          </button>
-        </div>
-
-        <div className="fl-vault-search">
-          <SearchIcon size={14} />
-          <input
-            type="search"
-            aria-label="搜索资产"
-            placeholder={
-              vault.query.searchMode === 'hybrid'
-                ? '语义 + 内容搜索画面、文字、标签…'
-                : '全文搜索标题、路径、标签、AI 描述、OCR…'
-            }
-            value={vault.query.query ?? ''}
-            onChange={(e) => vault.setQuery((q) => ({ ...q, query: e.target.value }))}
-          />
+        <div className="fl-asset-browse-row">
           {desktop && (
-            <>
+            <AssetSearchTypes
+              value={vault.query.mediaCategory ?? ''}
+              onChange={(mediaCategory) =>
+                vault.setQuery((q) => ({ ...q, mediaCategory: mediaCategory || null }))
+              }
+            />
+          )}
+          <div className="fl-vault-location">
+            <strong title={locationName}>{locationName}</strong>
+            <small>{effectiveLayout.length} 项</small>
+          </div>
+          {viewMode !== 'list' && (
+            <input
+              type="range"
+              aria-label="缩放卡片大小"
+              className="fl-vault-zoom"
+              min={120}
+              max={360}
+              step={10}
+              value={cardSize}
+              onChange={(e) => setCardSize(Number(e.target.value))}
+            />
+          )}
+
+          <div className="fl-vault-view-modes" role="group" aria-label="视图模式">
+            <button
+              type="button"
+              className="fl-bw-btn"
+              aria-label="瀑布流视图"
+              aria-pressed={viewMode === 'masonry'}
+              onClick={() => setViewMode('masonry')}
+            >
+              <LayoutDashboardIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className="fl-bw-btn"
+              aria-label="等高流视图"
+              aria-pressed={viewMode === 'justified'}
+              onClick={() => setViewMode('justified')}
+            >
+              <LayoutGridIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className="fl-bw-btn"
+              aria-label="网格视图"
+              aria-pressed={viewMode === 'grid'}
+              onClick={() => setViewMode('grid')}
+            >
+              <GridIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className="fl-bw-btn"
+              aria-label="列表视图"
+              aria-pressed={viewMode === 'list'}
+              onClick={() => setViewMode('list')}
+            >
+              <ListChecksIcon size={14} />
+            </button>
+          </div>
+        </div>
+      </div>
+      {showFilters && (
+        <section
+          className="fl-asset-filter-panel"
+          id="fl-asset-filter-panel"
+          aria-label="资产筛选条件"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setShowFilters(false);
+              document
+                .querySelector<HTMLButtonElement>('[aria-controls="fl-asset-filter-panel"]')
+                ?.focus();
+            }
+          }}
+        >
+          {desktop && (
+            <div className="fl-vault-filterbar fl-asset-ai-filters">
+              <span>内容检索</span>
               <select
                 aria-label="搜索模式"
                 className="archive-ai-mode-select"
-                value={vault.query.searchMode ?? 'keyword'}
+                value={vault.query.searchMode ?? 'hybrid'}
                 onChange={(e) =>
-                  vault.setQuery((q) => ({
-                    ...q,
-                    searchMode: e.target.value as 'keyword' | 'hybrid' | 'semantic',
-                  }))
+                  updateSearchMode(e.target.value as 'keyword' | 'hybrid' | 'semantic')
                 }
               >
                 <option value="keyword">关键词</option>
@@ -1722,42 +1900,71 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                     aiStatus:
                       e.target.value === 'all'
                         ? null
-                        : (e.target.value as 'indexed' | 'unindexed' | 'l1_only' | 'l2_ready' | 'failed'),
+                        : (e.target.value as typeof vault.query.aiStatus),
                   }))
                 }
               >
                 <option value="all">全部 AI 状态</option>
-                <option value="indexed">已索引</option>
+                <option value="indexed">已识别</option>
+                <option value="image_ready">有图片向量</option>
+                <option value="text_ready">有文本向量</option>
+                <option value="ocr_ready">有详细 OCR</option>
+                <option value="review">有待审核建议</option>
+                <option value="stale">素材变更待更新</option>
                 <option value="l2_ready">L2 精标</option>
                 <option value="l1_only">仅 L1</option>
-                <option value="unindexed">未索引</option>
-                <option value="failed">识别失败</option>
+                <option value="unindexed">未识别</option>
+                <option value="failed">有失败阶段</option>
               </select>
-            </>
+              <label className="fl-vault-field fl-vault-attribute">
+                <span>属性</span>
+                <input
+                  aria-label="AI 属性筛选"
+                  placeholder="风格、构图、材质…"
+                  value={vault.query.aiAttribute ?? ''}
+                  onChange={(e) => {
+                    const aiAttribute = e.target.value;
+                    setColorHex('');
+                    vault.setQuery((q) => ({ ...clearAssetSimilarity(q), aiAttribute }));
+                  }}
+                />
+              </label>
+            </div>
           )}
-        </div>
-      </div>
-
-      <VaultFilterBar
-        query={vault.query}
-        facets={facets}
-        colorHex={colorHex}
-        colorTol={colorTol}
-        hasFilters={hasFilters}
-        onColorChange={(hex, tol) => {
-          setColorHex(hex);
-          setColorTol(tol);
-          vault.setQuery((q) => ({
-            ...q,
-            colorHex: hex || null,
-            colorTolerance: hex ? tol : null,
-            sortBy: hex ? 'color' : q.sortBy === 'color' ? 'updatedAt' : q.sortBy,
-          }));
-        }}
-        onUpdateQuery={(updater) => vault.setQuery(updater)}
-        onClear={clearFilters}
-      />
-
+          <VaultFilterBar
+            query={vault.query}
+            facets={facets}
+            colorHex={colorHex}
+            colorTol={colorTol}
+            hasFilters={hasFilters}
+            onColorChange={(hex, tol) => {
+              setColorHex(hex);
+              setColorTol(tol);
+              vault.setQuery((q) => ({
+                ...clearAssetSimilarity(q),
+                colorHex: hex || null,
+                colorTolerance: hex ? tol : null,
+                sortBy: hex ? 'color' : q.sortBy === 'color' ? 'updatedAt' : q.sortBy,
+              }));
+            }}
+            onUpdateQuery={(updater) => vault.setQuery(updater)}
+            onClear={resetSearch}
+          />
+        </section>
+      )}
+      {desktop && (
+        <AssetSearchChips
+          query={vault.query}
+          parsed={vault.parsedFilters}
+          onText={updateSearchText}
+          onPatch={(patch) =>
+            patch.searchMode
+              ? updateSearchMode(patch.searchMode)
+              : vault.setQuery((q) => ({ ...q, ...patch }))
+          }
+          onClear={resetSearch}
+        />
+      )}
       {((vault.query.tags?.length ?? 0) > 0 || (vault.query.excludeTags?.length ?? 0) > 0) && (
         <div className="fl-vault-active-tags" role="region" aria-label="当前标签筛选">
           {(vault.query.tags ?? []).map((t) => {
@@ -1848,7 +2055,8 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       {desktop && vault.query.similarToEntryId && (
         <div className="fl-vault-banner">
           <span>
-            <ScanSearchIcon size={13} /> 正在查找与「{similarRefEntry?.title ?? vault.query.similarToEntryId}」视觉相似的资产
+            <ScanSearchIcon size={13} /> 正在查找与「
+            {similarRefEntry?.title ?? vault.query.similarToEntryId}」近似重复的资产
           </span>
           <div className="fl-vault-banner-actions">
             <label className="fl-vault-color-tol">
@@ -1867,12 +2075,50 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             <button
               type="button"
               className="fl-bw-btn"
-              onClick={() => vault.setQuery((q) => ({ ...q, similarToEntryId: null }))}
+              onClick={() => vault.setQuery(clearAssetSimilarity)}
             >
               <XIcon size={13} />
               退出相似搜索
             </button>
           </div>
+        </div>
+      )}
+
+      {desktop &&
+        (vault.query.semanticSimilarToEntryId ||
+          vault.query.imageSimilarToEntryId ||
+          vault.query.styleSimilarToEntryId ||
+          vault.query.referenceImageBase64) && (
+          <div className="fl-vault-banner">
+            <span>
+              <ScanSearchIcon size={13} />{' '}
+              {vault.query.referenceImageBase64
+                ? '参考图片搜索'
+                : vault.query.styleSimilarToEntryId
+                  ? '风格相似搜索'
+                  : vault.query.imageSimilarToEntryId
+                    ? '视觉相似搜索'
+                    : '内容相似搜索'}
+              {(() => {
+                const id =
+                  vault.query.styleSimilarToEntryId ??
+                  vault.query.imageSimilarToEntryId ??
+                  vault.query.semanticSimilarToEntryId;
+                return id ? ` · ${resolveEntry(id)?.title ?? id}` : '';
+              })()}
+            </span>
+            <button
+              type="button"
+              className="fl-bw-btn"
+              onClick={() => vault.setQuery(clearAssetSimilarity)}
+            >
+              <XIcon size={13} /> 退出相似搜索
+            </button>
+          </div>
+        )}
+      {desktop && vault.searchNotice && (
+        <div className="fl-vault-banner" role="status">
+          {vault.searchNotice}
         </div>
       )}
 
@@ -1882,7 +2128,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           <div className="fl-vault-empty">
             <FolderOpenIcon size={40} />
             <strong>选择或新建资产库</strong>
-            <p>一库一目录，同时支持「索引式」订阅目录与「托管拷贝式」素材库。可自动导入旧版档案。</p>
+            <p>
+              一库一目录，同时支持「索引式」订阅目录与「托管拷贝式」素材库。可自动导入旧版档案。
+            </p>
             <button
               type="button"
               className="fl-bw-btn fl-bw-btn-accent"
@@ -1929,6 +2177,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 selectedIds={selectedIds}
                 mediaHeight={rect.mediaHeight}
                 retryEpoch={retryEpoch}
+                matchReasons={vault.matchReasons[item.id]}
                 thumbWidth={cardSize >= 260 ? 512 : 320}
                 onSelect={(e) => handleCardSelect(index, item, e)}
                 onDoubleClick={() => handleCardOpen(item)}
@@ -1958,14 +2207,25 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                     draggable
                     onDragStart={(e) => {
                       const ids = selectedIds.has(item.id) ? [...selectedIds] : [item.id];
-                      e.dataTransfer.setData('application/x-filelane-asset-ids', JSON.stringify(ids));
+                      e.dataTransfer.setData(
+                        'application/x-filelane-asset-ids',
+                        JSON.stringify(ids),
+                      );
                       e.dataTransfer.effectAllowed = 'copyMove';
                     }}
                     onContextMenu={(e) => handleCardContextMenu(index, item, e)}
                     onClick={(e) => handleCardSelect(index, item, e)}
                     onDoubleClick={() => handleCardOpen(item)}
                   >
-                    <span className="fl-vault-list-name">{entry?.title ?? item.id}</span>
+                    <span
+                      className="fl-vault-list-name"
+                      title={vault.matchReasons[item.id]?.join('、')}
+                    >
+                      {entry?.title ?? item.id}
+                      {vault.matchReasons[item.id]?.length ? (
+                        <small className="fl-vault-match">{vault.matchReasons[item.id][0]}</small>
+                      ) : null}
+                    </span>
                     <span className="fl-vault-list-ext">{item.ext.toUpperCase() || '-'}</span>
                     <span className="fl-vault-list-mode">
                       {item.storageMode === 'indexed' ? '索引' : '托管'}
@@ -1995,6 +2255,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                   selectedIds={selectedIds}
                   mediaHeight={Math.round(cardSize * 0.82)}
                   retryEpoch={retryEpoch}
+                  matchReasons={vault.matchReasons[item.id]}
                   thumbWidth={cardSize >= 260 ? 512 : 320}
                   onSelect={(e) => handleCardSelect(index, item, e)}
                   onDoubleClick={() => handleCardOpen(item)}
@@ -2006,51 +2267,64 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         )}
       </div>
 
-      {active && assetMenu && assetMenu.vaultId === vault.activeVaultId && assetMenu.ids === selectedIds && (
-        <AssetContextMenu
-          anchor={assetMenu}
-          desktop={desktop}
-          layout={effectiveLayout}
-          entries={selectedEntries}
-          onClose={closeAssetMenu}
-          onInspect={() => {
-            setRight(true);
-            setEditor(null);
-          }}
-          onPreview={(id) => setLightboxId(id)}
-          onRemove={() => {
-            setRight(true);
-            setEditor('remove');
-          }}
-          onFindSimilar={desktop ? handleFindSimilar : undefined}
-          onFindSemanticSimilar={
-            desktop
-              ? (id) =>
-                  vault.setQuery((q) => ({
-                    ...q,
-                    semanticSimilarToEntryId: id,
-                  }))
-              : undefined
-          }
-          onAiIndex={
-            desktop
-              ? (mode, ids) => {
-                  void ai
-                    .startIndex(mode, ids, true)
-                    .then(() => {
-                      ctx.ui.pushToast(
-                        mode === 'full' ? '已加入 AI 深度精标队列' : '已加入 AI 轻量识别队列',
-                        'info',
-                      );
-                    })
-                    .catch((err) => ctx.ui.pushToast(String(err), 'error'));
-                }
-              : undefined
-          }
-          onBatchRename={desktop ? () => setShowBatchRename(true) : undefined}
-          onCompare={() => setShowCompare(true)}
-        />
-      )}
+      {active &&
+        assetMenu &&
+        assetMenu.vaultId === vault.activeVaultId &&
+        assetMenu.ids === selectedIds && (
+          <AssetContextMenu
+            anchor={assetMenu}
+            desktop={desktop}
+            layout={effectiveLayout}
+            entries={selectedEntries}
+            onClose={closeAssetMenu}
+            onInspect={() => {
+              setRight(true);
+              setEditor(null);
+            }}
+            onPreview={(id) => setLightboxId(id)}
+            onRemove={() => {
+              setRight(true);
+              setEditor('remove');
+            }}
+            onFindSimilar={desktop ? handleFindSimilar : undefined}
+            onFindSemanticSimilar={desktop ? (id) => findAiSimilar(id, 'semantic') : undefined}
+            onFindImageSimilar={desktop ? findAiSimilar : undefined}
+            onFindColor={
+              desktop
+                ? (hex) => {
+                    setRemoteDraft(null);
+                    setColorHex(hex);
+                    setColorTol(0.22);
+                    vault.setQuery((q) => ({
+                      ...clearAssetSimilarity(q),
+                      query: '',
+                      colorHex: hex,
+                      colorTolerance: 0.22,
+                      sortBy: 'color',
+                      sortDir: 'asc',
+                    }));
+                  }
+                : undefined
+            }
+            onAiIndex={
+              desktop
+                ? (mode, ids) => {
+                    void ai
+                      .startIndex(mode, ids, true)
+                      .then(() => {
+                        ctx.ui.pushToast(
+                          mode === 'full' ? '已加入 AI 深度精标队列' : '已加入 AI 轻量识别队列',
+                          'info',
+                        );
+                      })
+                      .catch((err) => ctx.ui.pushToast(String(err), 'error'));
+                  }
+                : undefined
+            }
+            onBatchRename={desktop ? () => setShowBatchRename(true) : undefined}
+            onCompare={() => setShowCompare(true)}
+          />
+        )}
 
       {lightboxEntry && (
         <AssetLightbox
@@ -2105,7 +2379,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         <QuickFolderPopover
           folders={eagle.folders}
           selectedCount={selectedIds.size}
-          existingFolderIds={selectedEntries.length === 1 ? (selectedEntries[0]!.folderIds ?? []) : []}
+          existingFolderIds={
+            selectedEntries.length === 1 ? (selectedEntries[0]!.folderIds ?? []) : []
+          }
           onApply={(change) => vault.batchMutate({ ids: [...selectedIds], ...change })}
           onCreateFolder={async (name) => {
             await vault.manageFolders({ action: 'create', name, parentId: null });
@@ -2160,7 +2436,11 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           ctx={ctx}
           ai={ai}
           open={showAiModal}
-          onClose={() => setShowAiModal(false)}
+          reviewEntry={aiReviewEntry}
+          onClose={() => {
+            setAiReviewEntry(undefined);
+            setShowAiModal(false);
+          }}
         />
       )}
 
@@ -2262,7 +2542,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
               <button
                 type="button"
                 className="archive-ai-status-btn"
-                onClick={() => setShowAiModal(true)}
+                onClick={() => { setAiReviewEntry(undefined); setShowAiModal(true); }}
               >
                 <SparklesIcon size={12} />
                 {`AI ${ai.status.paused ? '已暂停' : '索引中'} ${ai.status.processed}/${ai.status.total}`}

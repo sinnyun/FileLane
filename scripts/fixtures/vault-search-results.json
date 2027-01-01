@@ -1,0 +1,14 @@
+{
+  "queries": [
+    {
+      "id": "street-night",
+      "rankedIds": ["street-02", "street-01", "other-01", "street-03"],
+      "latencyMs": 42.5
+    },
+    {
+      "id": "interior",
+      "rankedIds": ["room-01", "other-02"],
+      "latencyMs": 31
+    }
+  ]
+}

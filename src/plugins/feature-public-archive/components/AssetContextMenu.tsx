@@ -3,7 +3,8 @@ import { FileContextMenu, type FileContextMenuRequest } from '@core/file-tools/F
 import { useFileOperations } from '@core/file-tools/useFileOperations';
 import { useActiveWorkspaceKernel } from '@core/shell/WorkspaceScope';
 import { getPathBaseName } from '@core/shell/projectStore';
-import { Columns2Icon, EyeIcon, InfoIcon, PencilIcon, ScanSearchIcon, SparklesIcon, TrashIcon } from '@shared/icons';
+import { Columns2Icon, EyeIcon, ImageIcon, InfoIcon, PaletteIcon, PencilIcon, ScanSearchIcon, SparklesIcon, TrashIcon } from '@shared/icons';
+import { resolveMediaFormat } from '@core/file-browser';
 import type { PublicArchiveEntry } from '@shared/domain';
 import type { AssetLayoutItem } from '@shared/protocol';
 import { archiveItem } from '../logic/archiveBrowser';
@@ -29,6 +30,8 @@ type Props = {
   onFindSimilar?(entry: PublicArchiveEntry): void;
   onAiIndex?(mode: 'light' | 'full', entryIds: string[]): void;
   onFindSemanticSimilar?(entryId: string): void;
+  onFindImageSimilar?(entryId: string, mode: 'image' | 'style'): void;
+  onFindColor?(hex: string): void;
   onBatchRename?(): void;
   onCompare?(): void;
 };
@@ -56,13 +59,15 @@ export function assetFileRequest(anchor: AssetMenuAnchor, desktop: boolean,
     items: reason ? [] : items, fileActionsUnavailable: reason };
 }
 
-export function AssetContextMenu({ anchor, desktop, layout, entries, onClose, onInspect, onPreview, onRemove, onFindSimilar, onAiIndex, onFindSemanticSimilar, onBatchRename, onCompare }: Props) {
+export function AssetContextMenu({ anchor, desktop, layout, entries, onClose, onInspect, onPreview, onRemove, onFindSimilar, onAiIndex, onFindSemanticSimilar, onFindImageSimilar, onFindColor, onBatchRename, onCompare }: Props) {
   const kernel = useActiveWorkspaceKernel();
   const ops = useFileOperations();
   const request = useMemo(() => assetFileRequest(anchor, desktop, layout, entries),
     [anchor, desktop, layout, entries]);
   if (!kernel || !request) return null;
   const single = entries.length === 1 && anchor.ids.size === 1 ? entries[0] : undefined;
+  const isImage = single && resolveMediaFormat(single.sourcePath ?? `file.${single.fileMeta?.ext ?? ''}`)?.category === 'image';
+  const color = single?.dominantColors?.[0]?.hex ?? single?.paletteColors?.[0];
   const invoke = (action: () => void) => { onClose(); action(); };
   return (
     <FileContextMenu kernel={kernel} request={request} surface="archive"
@@ -83,11 +88,25 @@ export function AssetContextMenu({ anchor, desktop, layout, entries, onClose, on
         </button>}
         {single && onFindSimilar && <button type="button" role="menuitem" className="fl-cm-item"
           onClick={() => invoke(() => onFindSimilar(single))}>
-          <ScanSearchIcon size={14} /> 查找相似图
+          <ScanSearchIcon size={14} /> 查找近似重复图
+        </button>}
+        {single && isImage && onFindImageSimilar && <>
+          <button type="button" role="menuitem" className="fl-cm-item"
+            onClick={() => invoke(() => onFindImageSimilar(single.id, 'image'))}>
+            <ImageIcon size={14} /> 查找视觉相似图
+          </button>
+          <button type="button" role="menuitem" className="fl-cm-item"
+            onClick={() => invoke(() => onFindImageSimilar(single.id, 'style'))}>
+            <PaletteIcon size={14} /> 查找风格相似图
+          </button>
+        </>}
+        {color && onFindColor && <button type="button" role="menuitem" className="fl-cm-item"
+          onClick={() => invoke(() => onFindColor(color))}>
+          <PaletteIcon size={14} /> 查找相似颜色
         </button>}
         {single && onFindSemanticSimilar && <button type="button" role="menuitem" className="fl-cm-item"
           onClick={() => invoke(() => onFindSemanticSimilar(single.id))}>
-          <SparklesIcon size={14} /> 查找语义相似图
+          <SparklesIcon size={14} /> 查找内容相似资产
         </button>}
         {onAiIndex && anchor.ids.size > 0 && <>
           <button type="button" role="menuitem" className="fl-cm-item"

@@ -1,181 +1,259 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   CopyIcon,
+  ImageIcon,
+  ListChecksIcon,
+  PaletteIcon,
   RotateCwIcon,
   ScanSearchIcon,
   SparklesIcon,
 } from '@shared/icons';
-import type { AssetInspectorSectionContribution, AssetInspectorSectionProps } from '@core/services/assetMedia.service';
-import { IPC_COMMANDS, type AssetAiEntryDetail } from '@shared/protocol';
+import type {
+  AssetInspectorSectionContribution,
+  AssetInspectorSectionProps,
+} from '@core/services/assetMedia.service';
+import { IPC_COMMANDS, type AssetAiEntryDetail, type AssetAiStage } from '@shared/protocol';
 import type { Context } from 'cordis';
+import { AssetAiDetailActionsContext } from '../logic/assetAiDetailActions';
+import { describeAiEntry, stageLabels, stateLabels } from '../logic/assetAiDetail';
+import { isRemoteAiEndpoint } from '../logic/aiClient';
+import './AssetAiDetailReview.css';
 
-interface AiInspectorExtraProps extends AssetInspectorSectionProps {
+interface Props extends AssetInspectorSectionProps {
   ctx: Context;
   onStartForEntry?: (mode: 'light' | 'full', entryId: string) => void;
   onFindSemanticSimilar?: (entryId: string) => void;
 }
 
-export function AssetAiInspectorContent({
-  ctx,
-  entry,
-  vaultId,
-  onStartForEntry,
-  onFindSemanticSimilar,
-}: AiInspectorExtraProps) {
-  const isDesktop = ctx.bridge.isTauri();
+export function AssetAiInspectorContent(props: Props) {
+  return props.ctx.bridge.isTauri() && props.vaultId ? (
+    <EntryDetail key={JSON.stringify([props.vaultId, props.entry.id])} {...props} />
+  ) : null;
+}
+
+function EntryDetail({ ctx, entry, vaultId, onStartForEntry, onFindSemanticSimilar }: Props) {
+  const actions = useContext(AssetAiDetailActionsContext);
   const [detail, setDetail] = useState<AssetAiEntryDetail | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [stages, setStages] = useState<AssetAiStage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [copy, setCopy] = useState('');
+  const version = useRef(0);
+  const alive = useRef(false);
 
   const load = useCallback(async () => {
-    if (!isDesktop || !vaultId) {
-      setDetail(null);
-      return;
-    }
+    const current = ++version.current;
     setLoading(true);
+    setError('');
     try {
-      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_GET_ENTRY, {
+      const data = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_GET_ENTRY, {
+        vaultId,
         entryId: entry.id,
       });
-      setDetail(res.detail);
-    } catch {
-      setDetail(null);
+      if (current === version.current) {
+        setDetail(data.detail);
+        setStages(data.stages || []);
+      }
+    } catch (err) {
+      if (current === version.current) {
+        setDetail(null);
+        setStages([]);
+        setError(String(err));
+      }
     } finally {
-      setLoading(false);
+      if (current === version.current) setLoading(false);
     }
-  }, [ctx, isDesktop, vaultId, entry.id]);
-
+  }, [ctx, vaultId, entry.id]);
   useEffect(() => {
+    alive.current = true;
     void load();
-  }, [load, entry.updatedAt]);
+    const off = ctx.on('asset-vault:entries-changed', (p) => {
+      if (p.vaultId === vaultId && (!p.ids?.length || p.ids.includes(entry.id))) void load();
+    });
+    const offProgress = ctx.on('asset-vault:ai-progress', (p) => {
+      if (p.vaultId === vaultId && ['done', 'error', 'cancelled'].includes(p.phase)) void load();
+    });
+    return () => {
+      alive.current = false;
+      ++version.current;
+      off();
+      offProgress();
+    };
+  }, [ctx, load, vaultId, entry.id, entry.updatedAt]);
 
-  if (!isDesktop || !vaultId) return null;
-
-  const statusLabel =
-    detail?.l2Status === 'ready'
-      ? 'L2 已精标'
-      : detail?.l1Status === 'ready'
-        ? 'L1 已索引'
-        : detail?.l1Status === 'failed' || detail?.l2Status === 'failed'
-          ? '识别失败'
-          : detail?.l1Status === 'skipped' || detail?.l2Status === 'skipped'
-            ? '已跳过'
-            : '未索引';
-
-  const structuredEntries = detail?.structured
-    ? Object.entries(detail.structured).filter(([, v]) => typeof v === 'string' && v.trim())
-    : [];
-
+  const { status, attrs, hasImage, hasStyle, hasText } = describeAiEntry(detail, stages);
+  const clip = async () => {
+    if (!detail?.ocrText) return;
+    try {
+      await navigator.clipboard.writeText(detail.ocrText);
+      if (alive.current) setCopy('已复制');
+    } catch {
+      if (alive.current) setCopy('未能复制，请选中文字后手动复制。');
+    }
+  };
+  const findText =
+    onFindSemanticSimilar || (actions ? (id: string) => actions.findSimilar(id, 'semantic') : null);
   return (
-    <section className="archive-ai-inspector">
+    <section className="archive-ai-inspector" aria-label="素材 AI 详情">
       <div className="archive-ai-inspector-head">
-        <span className="archive-ai-title">
-          <SparklesIcon size={13} />
-          AI 识别与内容索引
-        </span>
-        <span className={`archive-ai-badge archive-ai-badge--${detail?.l2Status === 'ready' ? 'l2' : detail?.l1Status === 'ready' ? 'l1' : 'idle'}`}>
-          {loading ? '读取中…' : statusLabel}
+        <strong className="archive-ai-title">
+          <SparklesIcon size={14} />
+          AI 内容识别
+        </strong>
+        <span className="archive-ai-badge" role="status">
+          {loading ? '读取中…' : error ? '读取失败' : status}
         </span>
       </div>
-
-      {detail?.caption && (
-        <div className="archive-ai-block">
-          <div className="archive-ai-label">画面描述</div>
-          <p className="archive-ai-text">{detail.caption}</p>
+      {error && (
+        <div role="alert">
+          无法读取 AI 详情：{error}
+          <button type="button" className="archive-ai-mini-btn" onClick={() => void load()}>
+            <RotateCwIcon size={13} />
+            重试
+          </button>
         </div>
       )}
-
+      {detail?.caption && (
+        <p className="archive-ai-text" aria-label="画面描述">
+          {detail.caption}
+        </p>
+      )}
+      {!loading && !error && !detail && !stages.length && (
+        <p className="archive-ai-info">此素材还没有 AI 索引。</p>
+      )}
+      {attrs.length > 0 && (
+        <dl className="archive-ai-data">
+          {attrs.map((f) => (
+            <div key={f.key} className="archive-ai-data-row">
+              <dt>{f.label}</dt>
+              <dd>{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {detail?.ocrText && (
         <div className="archive-ai-block">
           <div className="archive-ai-label-row">
-            <span className="archive-ai-label">图中文字 (OCR)</span>
+            <span className="archive-ai-label">图片文字 (OCR)</span>
             <button
               type="button"
-              className="archive-ai-mini-btn"
               aria-label="复制图中文字"
-              onClick={() => {
-                void navigator.clipboard?.writeText(detail.ocrText ?? '');
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1200);
-              }}
+              className="archive-ai-mini-btn"
+              onClick={() => void clip()}
             >
-              <CopyIcon size={11} />
-              {copied ? '已复制' : '复制'}
+              <CopyIcon size={12} />
+              复制
             </button>
           </div>
           <p className="archive-ai-text archive-ai-ocr">{detail.ocrText}</p>
+          {copy && <span role="status">{copy}</span>}
         </div>
       )}
-
-      {structuredEntries.length > 0 && (
-        <div className="archive-ai-block">
-          <div className="archive-ai-label">结构化属性</div>
-          <div className="archive-ai-attrs">
-            {structuredEntries.map(([k, v]) => (
-              <span key={k} className="archive-ai-attr-chip">
-                {String(v)}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {detail?.provenance && detail.provenance.length > 0 && (
-        <div className="archive-ai-block">
-          <div className="archive-ai-label">
-            AI 自动写入项（{detail.provenance.length}）
-          </div>
-          <div className="archive-ai-attrs">
-            {detail.provenance.slice(0, 12).map((p) => (
-              <span
-                key={`${p.kind}-${p.value}`}
-                className="archive-ai-prov-chip"
-                title={`来源：${p.source} · 置信度 ${Math.round(p.confidence * 100)}%`}
-              >
-                {p.kind === 'tag' ? '#' : p.kind === 'category' ? '分类:' : '目录:'}
-                {p.value}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {detail?.errorMsg && (
-        <div className="archive-ai-error">{detail.errorMsg}</div>
-      )}
-
-      <div className="archive-ai-actions">
-        {onStartForEntry && (
-          <>
-            <button
-              type="button"
-              className="archive-ai-mini-btn"
-              onClick={() => onStartForEntry('light', entry.id)}
-            >
-              <SparklesIcon size={12} />
-              轻量重标
-            </button>
-            <button
-              type="button"
-              className="archive-ai-mini-btn"
-              onClick={() => onStartForEntry('full', entry.id)}
-            >
-              <RotateCwIcon size={12} />
-              深度精标
-            </button>
-          </>
-        )}
-        {onFindSemanticSimilar && detail?.hasEmbedding && (
+      {actions && (
+        <div className="archive-ai-actions" aria-label="查找相似素材">
           <button
-            type="button"
             className="archive-ai-mini-btn"
-            onClick={() => onFindSemanticSimilar(entry.id)}
+            type="button"
+            disabled={!hasImage || !!error}
+            title={hasImage ? '使用图片索引检索' : '先建立图片相似度索引'}
+            onClick={() => actions.findSimilar(entry.id, 'image')}
           >
-            <ScanSearchIcon size={12} />
-            语义相似
+            <ImageIcon size={13} />
+            找相似图片
           </button>
+          <button
+            className="archive-ai-mini-btn"
+            type="button"
+            disabled={!hasStyle || !!error}
+            title={hasStyle ? '按已有风格特征查找' : '需先识别风格特征或建立图片索引'}
+            onClick={() => actions.findSimilar(entry.id, 'style')}
+          >
+            <PaletteIcon size={13} />
+            找相似风格
+          </button>
+          <button
+            className="archive-ai-mini-btn"
+            type="button"
+            onClick={() => actions.reviewEntry(entry.id, entry.title)}
+          >
+            <ListChecksIcon size={13} />
+            审核此素材建议
+          </button>
+        </div>
+      )}
+      {detail?.errorMsg && <div className="archive-ai-error">{detail.errorMsg}</div>}
+      <details>
+        <summary>索引详情与操作</summary>
+        {stages.length > 0 && (
+          <div className="archive-ai-stages">
+            {stages.map((s) => (
+              <span key={s.stage} data-state={s.status}>
+                {stageLabels[s.stage]} · {stateLabels[s.status]}
+                {s.error ? '：' + s.error : ''}
+              </span>
+            ))}
+          </div>
         )}
-      </div>
+        {(detail?.l1Model || detail?.l2Model) && (
+          <div className="archive-ai-info">
+            {[
+              detail.l1Model && '快速识别：' + detail.l1Model,
+              detail.l2Model && '深度分析：' + detail.l2Model,
+            ]
+              .filter(Boolean)
+              .join('；')}
+          </div>
+        )}
+        {!!detail?.provenance.length && (
+          <div className="archive-ai-block">
+            <div className="archive-ai-label">已写入的 AI 整理项（{detail.provenance.length}）</div>
+            <div className="archive-ai-attrs">
+              {detail.provenance.map((p, i) => (
+                <span
+                  key={i}
+                  className="archive-ai-prov-chip"
+                  title={'来源：' + p.source + ' · 记录分值 ' + Math.round(p.confidence * 100) + '%'}
+                >
+                  {p.kind === 'tag' ? '#' : p.kind === 'category' ? '分类：' : '资料夹：'}
+                  {p.value}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="archive-ai-actions">
+          {onStartForEntry && (
+            <>
+              <button
+                type="button"
+                className="archive-ai-mini-btn"
+                onClick={() => onStartForEntry('light', entry.id)}
+              >
+                <SparklesIcon size={12} />
+                快速识别
+              </button>
+              <button
+                type="button"
+                className="archive-ai-mini-btn"
+                onClick={() => onStartForEntry('full', entry.id)}
+              >
+                <RotateCwIcon size={12} />
+                深度分析
+              </button>
+            </>
+          )}
+          {findText && hasText && (
+            <button
+              type="button"
+              className="archive-ai-mini-btn"
+              onClick={() => findText(entry.id)}
+            >
+              <ScanSearchIcon size={12} />
+              找语义相似
+            </button>
+          )}
+        </div>
+      </details>
     </section>
   );
 }
@@ -190,13 +268,23 @@ export function createAiInspectorSection(ctx: Context): AssetInspectorSectionCon
         ctx={ctx}
         {...props}
         onStartForEntry={(mode, id) => {
-          void ctx.bridge
-            .invoke(IPC_COMMANDS.ASSET_VAULT_AI_START_INDEX, {
+          void (async () => {
+            const config = await ctx.bridge.invoke(
+              IPC_COMMANDS.ASSET_VAULT_AI_GET_CONFIG,
+              undefined,
+            );
+            if (
+              isRemoteAiEndpoint(config.endpoint) &&
+              !window.confirm('此次识别会将选中素材的图像或文字发送到配置的远程 AI 服务。继续？')
+            )
+              return;
+            await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_START_INDEX, {
+              vaultId: props.vaultId!,
               mode,
               entryIds: [id],
               force: true,
-            })
-            .catch((err) => ctx.ui.pushToast(String(err), 'error'));
+            });
+          })().catch((err) => ctx.ui.pushToast(String(err), 'error'));
         }}
       />
     ),

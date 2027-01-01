@@ -140,6 +140,7 @@ pub mod commands {
     pub const ASSET_VAULT_AI_CONTROL: &str = "asset-vault:ai-control";
     pub const ASSET_VAULT_AI_STATUS: &str = "asset-vault:ai-status";
     pub const ASSET_VAULT_AI_GET_ENTRY: &str = "asset-vault:ai-get-entry";
+    pub const ASSET_VAULT_AI_REVIEW: &str = "asset-vault:ai-review";
     pub const ASSET_VAULT_AI_ROLLBACK: &str = "asset-vault:ai-rollback";
 
     pub const REVIEW_EXPORT_PDF: &str = "review:export-pdf";
@@ -1006,6 +1007,10 @@ pub struct AssetVaultQuery {
     pub similar_max_distance: Option<u32>,
     pub search_mode: Option<String>,
     pub ai_status: Option<String>,
+    pub image_similar_to_entry_id: Option<String>,
+    pub style_similar_to_entry_id: Option<String>,
+    pub reference_image_base64: Option<String>,
+    pub ai_attribute: Option<String>,
     pub semantic_similar_to_entry_id: Option<String>,
 }
 
@@ -1290,6 +1295,16 @@ pub struct ImportClipboardImageRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AssetAiConfig {
+    pub image_model: String,
+    pub image_text_search: bool,
+    pub image_endpoint: String,
+    pub image_api_key: String,
+    pub auto_index: bool,
+    pub auto_index_vault_id: Option<String>,
+    pub resource_mode: String,
+    pub organize_mode: String,
+    pub deep_favorites: bool,
+    pub ocr_detail: bool,
     pub endpoint: String,
     pub api_key: String,
     pub light_vision_model: String,
@@ -1312,6 +1327,16 @@ impl Default for AssetAiConfig {
         Self {
             endpoint: "http://127.0.0.1:1234/v1".to_string(),
             api_key: String::new(),
+            image_model: String::new(),
+            image_text_search: false,
+            image_endpoint: String::new(),
+            image_api_key: String::new(),
+            auto_index: false,
+            auto_index_vault_id: None,
+            resource_mode: "balanced".into(),
+            organize_mode: "search".into(),
+            deep_favorites: false,
+            ocr_detail: false,
             light_vision_model: String::new(),
             full_vision_model: String::new(),
             embedding_model: String::new(),
@@ -1332,6 +1357,7 @@ impl Default for AssetAiConfig {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AssetAiStartIndexRequest {
+    pub vault_id: Option<String>,
     pub mode: String,
     pub entry_ids: Option<Vec<String>>,
     pub force: Option<bool>,
@@ -1340,18 +1366,22 @@ pub struct AssetAiStartIndexRequest {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AssetAiControlRequest {
+    pub run_id: Option<String>,
+    pub vault_id: Option<String>,
     pub action: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AssetAiGetEntryRequest {
+    pub vault_id: Option<String>,
     pub entry_id: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AssetAiRollbackRequest {
+    pub vault_id: Option<String>,
     pub run_id: Option<String>,
     pub source: Option<String>,
 }
@@ -1368,6 +1398,8 @@ pub struct AssetAiProbeResponse {
     pub models: Vec<String>,
     pub vision_candidates: Vec<String>,
     pub embedding_candidates: Vec<String>,
+    #[serde(default)]
+    pub image_embedding_candidates: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -1375,6 +1407,13 @@ pub struct AssetAiProbeResponse {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetAiCounts {
+    pub image_ready: u64,
+    pub ocr_ready: u64,
+    pub stale: u64,
+    pub embedding_failed: u64,
+    pub image_failed: u64,
+    pub pending_suggestions: u64,
+    pub previous_ready: u64,
     pub total_entries: u64,
     pub l1_ready: u64,
     pub l2_ready: u64,
@@ -1395,6 +1434,9 @@ pub struct AssetAiRunSummary {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetAiStatusSnapshot {
+    pub vault_id: Option<String>,
+    pub resumable: bool,
+    pub message: Option<String>,
     pub running: bool,
     pub paused: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

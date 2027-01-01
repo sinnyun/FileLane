@@ -1,0 +1,265 @@
+.archive-ai-form select,
+.archive-ai-form input[type='password'] {
+  padding: 6px 8px;
+  border: 1px solid var(--fl-border);
+  border-radius: 6px;
+  background: var(--background, var(--fl-bg));
+  color: inherit;
+  font: inherit;
+}
+.archive-ai-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--fl-text-muted);
+}
+.archive-ai-stages [data-state='failed'] {
+  color: var(--fl-danger);
+}
+.ai-assist-panel {
+  --assist-line: var(--border, var(--fl-border));
+  --assist-muted: var(--muted-foreground, var(--fl-text-muted));
+  --assist-accent: var(--primary, var(--fl-accent));
+  font-size: 13px;
+}
+.ai-assist-panel .fl-floating-panel-header strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+}
+.ai-assist-panel .fl-floating-panel-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.ai-assist-panel .archive-ai-tabs {
+  flex: none;
+  padding: 4px 16px 0;
+  gap: 4px;
+}
+.ai-assist-panel .archive-ai-tabs button {
+  min-height: 38px;
+  opacity: 1;
+  color: var(--assist-muted);
+  border-bottom: 2px solid transparent;
+}
+.ai-assist-panel .archive-ai-tabs button.active {
+  color: var(--foreground, var(--fl-text));
+  border-color: var(--assist-accent);
+}
+.ai-assist-count {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--muted, var(--fl-hover));
+  font-variant-numeric: tabular-nums;
+}
+.ai-assist-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px 24px;
+  container-type: inline-size;
+}
+.ai-assist-body > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+.ai-assist-panel :is(button, select, input, summary):focus-visible {
+  outline: 2px solid var(--assist-accent);
+  outline-offset: 2px;
+}
+.ai-assist-panel :is(h2, h3, p, ul) {
+  margin: 0;
+}
+.ai-assist-setup,
+.ai-assist-overview {
+  display: grid;
+  gap: 14px;
+  line-height: 1.5;
+}
+.ai-assist-panel h2 {
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+.ai-assist-kicker,
+.ai-assist-link,
+.ai-assist-cta,
+.ai-assist-action-row,
+.ai-assist-title-row,
+.ai-assist-controls,
+.ai-assist-controls label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.ai-assist-kicker,
+.ai-assist-intro,
+.ai-assist-footnote {
+  color: var(--assist-muted);
+}
+.ai-assist-kicker,
+.ai-assist-footnote {
+  font-size: 12px;
+}
+.ai-assist-setup > .ai-assist-intro {
+  margin-top: -8px;
+}
+.ai-assist-benefits,
+.ai-assist-coverage {
+  border-block: 1px solid var(--assist-line);
+}
+.ai-assist-benefits > div,
+.ai-assist-coverage > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 1px;
+}
+.ai-assist-benefits > div + div,
+.ai-assist-coverage > div + div {
+  border-top: 1px solid var(--assist-line);
+}
+.ai-assist-benefits > div > svg,
+.ai-assist-coverage > div > svg {
+  color: var(--assist-muted);
+  flex: none;
+}
+.ai-assist-benefits p,
+.ai-assist-detection p {
+  font-size: 12px;
+  color: var(--assist-muted);
+}
+.ai-assist-coverage :is(strong, button) {
+  margin-left: auto;
+  font-size: 12px;
+}
+.ai-assist-title-row {
+  justify-content: space-between;
+}
+.ai-assist-hero,
+.ai-assist-detection {
+  display: grid;
+  gap: 9px;
+  background: var(--muted, var(--fl-hover));
+  padding: 14px;
+  border: 1px solid var(--assist-line);
+  border-radius: 8px;
+}
+.ai-assist-detection ul {
+  padding: 0;
+  list-style: none;
+}
+.ai-assist-detection li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.ai-assist-detection code {
+  overflow-wrap: anywhere;
+}
+.ai-assist-action-row,
+.ai-assist-controls,
+.ai-assist-controls label,
+.ai-assist-panel .archive-ai-progress-btns,
+.ai-assist-panel .archive-ai-label-row {
+  flex-wrap: wrap;
+}
+.ai-assist-cta,
+.ai-assist-link,
+.ai-assist-controls select {
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  min-height: 32px;
+  font: inherit;
+}
+.ai-assist-panel .ai-assist-cta {
+  background: var(--primary, var(--fl-accent));
+  color: var(--primary-foreground, var(--fl-on-accent, #fff));
+  border: 1px solid transparent;
+  font-weight: 600;
+}
+.ai-assist-link {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.ai-assist-controls {
+  justify-content: space-between;
+}
+.ai-assist-controls select {
+  border: 1px solid var(--assist-line);
+  background: var(--background, var(--fl-bg));
+  color: inherit;
+}
+.ai-assist-panel :disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.ai-assist-panel progress {
+  width: 100%;
+  height: 7px;
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 9px;
+  accent-color: var(--assist-accent);
+}
+.ai-assist-panel progress::-webkit-progress-bar {
+  background: var(--assist-line);
+}
+.ai-assist-panel progress::-webkit-progress-value {
+  background: var(--assist-accent);
+}
+.ai-assist-advanced details {
+  border-top: 1px solid var(--assist-line);
+}
+.ai-assist-advanced summary {
+  cursor: pointer;
+  padding: 10px 2px;
+  color: var(--assist-muted);
+}
+.ai-assist-advanced summary svg {
+  display: inline;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.ai-assist-details-body {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 14px;
+}
+.ai-assist-panel .archive-ai-form :is(label, input, select) {
+  min-width: 0;
+}
+.ai-assist-panel .archive-ai-form h3 {
+  padding-top: 10px;
+  border-top: 1px solid var(--assist-line);
+}
+.ai-assist-panel .archive-ai-lm-status strong {
+  margin-right: 6px;
+}
+@container (max-width:440px) {
+  .ai-assist-body .archive-ai-stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ai-assist-body .archive-ai-row-2,
+  .ai-assist-body .archive-ai-launch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-assist-body .archive-ai-save-row {
+    justify-content: stretch;
+  }
+  .ai-assist-panel .archive-ai-run-row {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+}

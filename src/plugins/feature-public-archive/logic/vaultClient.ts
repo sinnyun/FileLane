@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Context } from 'cordis';
 import type { PublicArchiveEntry, SmartFolder, TagGroup, VirtualFolder } from '@shared/domain';
+import { persistentAssetFilter } from './assetSearch';
 import {
   IPC_COMMANDS,
   type AssetBatchMutation,
   type AssetLayoutItem,
+  type AssetParsedFilter,
   type AssetVaultFacets,
   type AssetVaultInfo,
   type AssetVaultQuery,
@@ -29,6 +31,9 @@ export interface VaultController {
   layout: AssetLayoutItem[];
   totalCount: number;
   elapsedMs: number;
+  searchNotice: string | null;
+  parsedFilters: AssetParsedFilter[];
+  matchReasons: Record<string, string[]>;
   scanProgress: AssetVaultScanProgressPayload | null;
   error: string | null;
   loading: boolean;
@@ -73,6 +78,9 @@ export function useAssetVault(ctx: Context): VaultController {
   const [layout, setLayout] = useState<AssetLayoutItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [searchNotice, setSearchNotice] = useState<string | null>(null);
+  const [parsedFilters, setParsedFilters] = useState<AssetParsedFilter[]>([]);
+  const [matchReasons, setMatchReasons] = useState<Record<string, string[]>>({});
   const [scanProgress, setScanProgress] = useState<AssetVaultScanProgressPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -82,12 +90,22 @@ export function useAssetVault(ctx: Context): VaultController {
   const cacheRef = useRef(new Map<string, PublicArchiveEntry>());
   const inFlightRef = useRef(new Map<string, symbol>());
   const layoutRequest = useRef(0);
+  const facetsRequest = useRef(0);
+  const activeVaultRef = useRef(activeVaultId);
+  activeVaultRef.current = activeVaultId;
   const queryRef = useRef(query);
   queryRef.current = query;
 
   const setQuery = useCallback(
     (updater: AssetVaultQuery | ((prev: AssetVaultQuery) => AssetVaultQuery)) => {
-      setQueryState((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+      // Invalidate immediately, including during the debounce interval.
+      layoutRequest.current++;
+      const next = typeof updater === 'function' ? updater(queryRef.current) : updater;
+      queryRef.current = next;
+      setQueryState(next);
+      setSearchNotice(null);
+      setParsedFilters([]);
+      setMatchReasons({});
     },
     [],
   );
@@ -96,6 +114,18 @@ export function useAssetVault(ctx: Context): VaultController {
     cacheRef.current.clear();
     inFlightRef.current.clear();
     setEntriesVersion((v) => v + 1);
+  }, []);
+
+  const resetVaultSearch = useCallback(() => {
+    layoutRequest.current++;
+    facetsRequest.current++;
+    queryRef.current = {};
+    setQueryState({});
+    setLayout([]);
+    setTotalCount(0);
+    setSearchNotice(null);
+    setParsedFilters([]);
+    setMatchReasons({});
   }, []);
 
   const getEntry = useCallback((id: string) => cacheRef.current.get(id), []);
@@ -108,9 +138,13 @@ export function useAssetVault(ctx: Context): VaultController {
         query: queryRef.current,
       });
       if (request !== layoutRequest.current) return;
+      if (activeVaultRef.current && res.vaultId !== activeVaultRef.current) return;
       setLayout(res.items);
       setTotalCount(res.totalCount);
       setElapsedMs(res.elapsedMs);
+      setSearchNotice(res.searchNotice ?? null);
+      setParsedFilters(res.parsedFilters ?? []);
+      setMatchReasons(res.matchReasons ?? {});
       setError(null);
     } catch (err) {
       if (request !== layoutRequest.current) return;
@@ -120,12 +154,14 @@ export function useAssetVault(ctx: Context): VaultController {
 
   const refreshFacets = useCallback(async () => {
     if (!isDesktop) return;
+    const request = ++facetsRequest.current;
     try {
       const f = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_GET_FACETS, {});
+      if (request !== facetsRequest.current) return;
       setFacets(f);
       setActiveVaultId(f.vaultId);
     } catch {
-      setFacets(null);
+      if (request === facetsRequest.current) setFacets(null);
     }
   }, [ctx, isDesktop]);
 
@@ -158,7 +194,12 @@ export function useAssetVault(ctx: Context): VaultController {
 
   useEffect(() => {
     if (!isDesktop || !activeVaultId) return;
-    void refreshLayout();
+    if (!query.query?.trim() && !query.aiAttribute?.trim()) {
+      void refreshLayout();
+      return;
+    }
+    const timer = setTimeout(() => void refreshLayout(), 250);
+    return () => clearTimeout(timer);
   }, [isDesktop, activeVaultId, query, refreshLayout]);
 
   // Subscribe to backend push events via Cordis event bus
@@ -200,6 +241,7 @@ export function useAssetVault(ctx: Context): VaultController {
       scheduleRefresh();
     });
     const offSwitched = ctx.on('asset-vault:vault-switched', (payload) => {
+      if (payload.vaultId !== activeVaultRef.current) resetVaultSearch();
       clearCache();
       setActiveVaultId(payload.vaultId);
       scheduleRefresh();
@@ -212,7 +254,7 @@ export function useAssetVault(ctx: Context): VaultController {
       offChanged();
       offSwitched();
     };
-  }, [ctx, isDesktop, clearCache, refreshFacets, refreshLayout]);
+  }, [ctx, isDesktop, clearCache, refreshFacets, refreshLayout, resetVaultSearch]);
 
   const ensureWindow = useCallback(
     (ids: string[]) => {
@@ -265,29 +307,32 @@ export function useAssetVault(ctx: Context): VaultController {
         directory: dir,
         name,
       });
+      if (res.vault.id !== activeVaultRef.current) resetVaultSearch();
       clearCache();
       setVaults(res.vaults);
       setActiveVaultId(res.vault.id);
       await Promise.all([refreshFacets(), refreshLayout()]);
       return res.migratedLegacy;
     },
-    [ctx, clearCache, refreshFacets, refreshLayout],
+    [ctx, clearCache, refreshFacets, refreshLayout, resetVaultSearch],
   );
 
   const switchVault = useCallback(
     async (vaultId: string) => {
       const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_SWITCH, { vaultId });
+      if (res.vault.id !== activeVaultRef.current) resetVaultSearch();
       clearCache();
       setVaults(res.vaults);
       setActiveVaultId(res.vault.id);
       await Promise.all([refreshFacets(), refreshLayout()]);
     },
-    [ctx, clearCache, refreshFacets, refreshLayout],
+    [ctx, clearCache, refreshFacets, refreshLayout, resetVaultSearch],
   );
 
   const removeVaultFromList = useCallback(
     async (vaultId: string) => {
       const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_REMOVE_FROM_LIST, { vaultId });
+      if (res.activeVaultId !== activeVaultRef.current) resetVaultSearch();
       clearCache();
       setVaults(res.vaults);
       setActiveVaultId(res.activeVaultId);
@@ -299,7 +344,7 @@ export function useAssetVault(ctx: Context): VaultController {
         setTotalCount(0);
       }
     },
-    [ctx, clearCache, refreshFacets, refreshLayout],
+    [ctx, clearCache, refreshFacets, refreshLayout, resetVaultSearch],
   );
 
   const addIndexSource = useCallback(
@@ -357,7 +402,10 @@ export function useAssetVault(ctx: Context): VaultController {
 
   const manageSmartFolders = useCallback(
     async (req: ManageSmartFoldersRequest) => {
-      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_MANAGE_SMART_FOLDERS, req);
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_MANAGE_SMART_FOLDERS, {
+        ...req,
+        filter: req.filter ? persistentAssetFilter(req.filter) : undefined,
+      });
       await refreshFacets();
       return res.smartFolders;
     },
@@ -461,6 +509,9 @@ export function useAssetVault(ctx: Context): VaultController {
       layout,
       totalCount,
       elapsedMs,
+      searchNotice,
+      parsedFilters,
+      matchReasons,
       scanProgress,
       error,
       loading,
@@ -500,6 +551,9 @@ export function useAssetVault(ctx: Context): VaultController {
       layout,
       totalCount,
       elapsedMs,
+      searchNotice,
+      parsedFilters,
+      matchReasons,
       scanProgress,
       error,
       loading,

@@ -1,0 +1,14 @@
+{
+  "queries": [
+    {
+      "id": "street-night",
+      "text": "夜间街景",
+      "relevance": { "street-01": 3, "street-02": 2, "street-03": 1 }
+    },
+    {
+      "id": "interior",
+      "text": "室内空间",
+      "relevance": { "room-01": 3, "room-02": 1 }
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 //! Pure-Rust IEEE-754 f16 vector quantization, parallel cosine search,
 //! CJK 2-gram tokenizer for SQLite FTS5, and Reciprocal Rank Fusion (RRF).
 
-use std::collections::HashMap;
 use rayon::prelude::*;
+use std::collections::HashMap;
 
 /// Convert IEEE-754 `f32` to `f16` bit representation.
 #[inline]
@@ -182,7 +182,22 @@ impl VaultVectorIndex {
         }
     }
 
-    pub fn search_by_vector(&self, raw_query: &[f32], top_k: usize, min_score: f32) -> Vec<(String, f32)> {
+    pub fn search_by_vector(
+        &self,
+        raw_query: &[f32],
+        top_k: usize,
+        min_score: f32,
+    ) -> Vec<(String, f32)> {
+        self.search_filtered(raw_query, top_k, min_score, None, None)
+    }
+    pub fn search_filtered(
+        &self,
+        raw_query: &[f32],
+        top_k: usize,
+        min_score: f32,
+        scope: Option<&std::collections::HashSet<String>>,
+        exclude: Option<&str>,
+    ) -> Vec<(String, f32)> {
         if self.entries.is_empty() || raw_query.len() != self.dim || top_k == 0 {
             return Vec::new();
         }
@@ -190,20 +205,44 @@ impl VaultVectorIndex {
         if !normalize_l2(&mut q) {
             return Vec::new();
         }
-        let mut scored: Vec<(String, f32)> = self
+        let mut scores: Vec<_> = self
             .entries
             .par_iter()
-            .filter_map(|(id, vec16)| {
-                let s = dot_f32_f16(&q, vec16);
-                (s >= min_score).then(|| (id.clone(), s))
+            .filter_map(|(id, v)| {
+                if exclude == Some(id.as_str()) || scope.is_some_and(|set| !set.contains(id)) {
+                    return None;
+                }
+                let s = dot_f32_f16(&q, v);
+                (s >= min_score).then_some((id, s))
             })
             .collect();
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        scored.truncate(top_k);
-        scored
+        let cmp =
+            |a: &(&String, f32), b: &(&String, f32)| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0));
+        if scores.len() > top_k {
+            scores.select_nth_unstable_by(top_k, cmp);
+            scores.truncate(top_k);
+        }
+        scores.sort_unstable_by(cmp);
+        scores.into_iter().map(|(i, s)| (i.clone(), s)).collect()
+    }
+    pub fn vector_for(&self, id: &str) -> Option<Vec<f32>> {
+        let pos = *self.positions.get(id)?;
+        Some(
+            self.entries[pos]
+                .1
+                .iter()
+                .copied()
+                .map(f16_to_f32)
+                .collect(),
+        )
     }
 
-    pub fn search_similar_to(&self, entry_id: &str, top_k: usize, min_score: f32) -> Vec<(String, f32)> {
+    pub fn search_similar_to(
+        &self,
+        entry_id: &str,
+        top_k: usize,
+        min_score: f32,
+    ) -> Vec<(String, f32)> {
         let Some(&pos) = self.positions.get(entry_id) else {
             return Vec::new();
         };
@@ -338,7 +377,7 @@ pub fn rrf_merge(fts_ids: &[String], vec_ids: &[String], k: f32) -> Vec<String> 
         *scores.entry(id.as_str()).or_insert(0.0) += 1.0 / (k + (rank as f32) + 1.0);
     }
     let mut ranked: Vec<(&str, f32)> = scores.into_iter().collect();
-    ranked.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     ranked.into_iter().map(|(id, _)| id.to_string()).collect()
 }
 

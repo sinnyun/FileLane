@@ -80,11 +80,18 @@ async def exercise(page,out,record):
     await title.get_by_role("button",name="设置",exact=True).click()
     settings=page.get_by_role("dialog",name="设置",exact=True)
     await expect(settings).to_be_visible()
-    for n in ("外观","程序","文件浏览","性能与缓存","诊断","设置备份","软件更新"):
-        await button(settings.locator("nav"),n)
-    for n in ("诊断","设置备份"):
-        await settings.locator("nav").get_by_role("button",name=n,exact=True).click()
-        for b in (await settings.locator("button.fl-setting-action").all())[:5]:await glyph(b,(await b.inner_text()).strip())
+    tabs=settings.get_by_role("tablist",name="设置分页")
+    for n in ("界面与启动","文件与浏览","项目与画布","应用与更新","功能扩展","系统与维护"):
+        await glyph(tabs.get_by_role("tab",name=n,exact=True),n)
+    await tabs.get_by_role("tab",name="界面与启动").click()
+    await expect(settings.locator('[data-section-id="ui-theme"]')).to_be_visible()
+    await expect(settings.locator('[data-section-id="program-privilege"]')).to_be_visible()
+    await page.screenshot(path=out/"icons-settings-appearance.png")
+    await tabs.get_by_role("tab",name="系统与维护",exact=True).click()
+    for section in ("diagnostics","backup"):
+        card=settings.locator('[data-section-id="'+section+'"]')
+        await expect(card).to_be_visible()
+        for b in (await card.locator("button.fl-setting-action").all())[:5]:await glyph(b,(await b.inner_text()).strip())
     await page.screenshot(path=out/"icons-settings.png")
     await settings.get_by_role("button",name="关闭设置",exact=True).click()
     ok("settings category and maintenance buttons",samples-before)

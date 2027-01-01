@@ -11,6 +11,7 @@ export function archiveCollection(target: HTMLElement, paths: string[]) {
 export type ExternalDropTarget =
   | { kind: 'shelf'; element: HTMLElement }
   | { kind: 'archive'; element: HTMLElement }
+  | { kind: 'reference-image'; element: HTMLElement }
   | { kind: 'dir'; path: string; element: HTMLElement }
   | { kind: 'pick-dir'; element: HTMLElement }
   | { kind: 'favorite'; groupId: string | null; element: HTMLElement }
@@ -29,6 +30,8 @@ export function resolveExternalDropTarget(x: number, y: number): ExternalDropTar
   if (el.closest('.fl-drop-choice')) return null;
   const shelf = el.closest<HTMLElement>('[data-drop-shelf]');
   if (shelf) return { kind: 'shelf', element: shelf };
+  const reference = el.closest<HTMLElement>('[data-drop-reference-image]');
+  if (reference) return { kind: 'reference-image', element: reference };
   const archive = el.closest<HTMLElement>('[data-drop-archive]');
   if (archive) return { kind: 'archive', element: archive };
 

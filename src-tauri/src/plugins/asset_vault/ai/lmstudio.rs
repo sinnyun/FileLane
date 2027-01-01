@@ -3,6 +3,7 @@
 
 use std::io::Cursor;
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -12,6 +13,9 @@ use crate::core::managed_apps;
 use crate::shared::protocol::AssetAiProbeResponse;
 
 use super::db_ext::{AiAnalysisOutput, AiTagSuggestion, TaxonomyContext};
+
+mod media;
+pub use media::extra_previews;
 
 pub fn validate_endpoint(endpoint: &str) -> Result<reqwest::Url, String> {
     let trimmed = endpoint.trim().trim_end_matches('/');
@@ -26,29 +30,27 @@ pub fn validate_endpoint(endpoint: &str) -> Result<reqwest::Url, String> {
 }
 
 fn build_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(timeout_secs))
-        .build()
-        .map_err(|e| e.to_string())
+    static PROBE: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    static EMBEDDING: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    static VISION: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let slot = match timeout_secs {
+        8 => &PROBE,
+        60 => &EMBEDDING,
+        120 => &VISION,
+        _ => return Err("不支持的模型请求超时设置".into()),
+    };
+    slot.get_or_init(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(timeout_secs))
+            .build()
+            .map_err(|e| e.to_string())
+    })
+    .clone()
 }
 
-fn is_embedding_model_name(id: &str) -> bool {
-    let l = id.to_ascii_lowercase();
-    ["embed", "bge", "nomic", "e5-", "m3e", "gte-", "jina", "text-embedding"]
-        .iter()
-        .any(|k| l.contains(k))
-}
-
-fn is_vision_model_name(id: &str) -> bool {
-    let l = id.to_ascii_lowercase();
-    [
-        "vl", "vision", "llava", "minicpm", "gemma-3", "gemma3", "internvl",
-        "smolvlm", "pixtral", "moondream", "idefics", "qwen2.5-vl", "qwen3-vl",
-    ]
-    .iter()
-    .any(|k| l.contains(k))
-}
+mod models;
 
 /// Attempt to start LM Studio local server via `lms server start` or launching the app.
 pub async fn try_start_lmstudio_server() -> Result<(), String> {
@@ -113,97 +115,56 @@ pub async fn probe_lmstudio(
                 models: Vec::new(),
                 vision_candidates: Vec::new(),
                 embedding_candidates: Vec::new(),
+                image_embedding_candidates: Vec::new(),
                 error: Some(e),
             };
         }
     };
 
-    if auto_start && fetch_models(&base, api_key).await.is_err() {
-        if try_start_lmstudio_server().await.is_ok() {
-            for _ in 0..10 {
-                tokio::time::sleep(Duration::from_millis(400)).await;
-                if fetch_models(&base, api_key).await.is_ok() {
-                    break;
-                }
+    let mut response = AssetAiProbeResponse {
+        lmstudio_installed,
+        exe_path,
+        cli_path,
+        server_reachable: false,
+        models: vec![],
+        vision_candidates: vec![],
+        embedding_candidates: vec![],
+        image_embedding_candidates: vec![],
+        error: None,
+    };
+    let mut catalog = models::fetch(&base, api_key).await;
+    if catalog.is_err()
+        && auto_start
+        && models::local_standard_api(&base).is_some()
+        && try_start_lmstudio_server().await.is_ok()
+    {
+        for _ in 0..10 {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            catalog = models::fetch(&base, api_key).await;
+            if catalog.is_ok() {
+                break;
             }
         }
     }
-
-    match fetch_models(&base, api_key).await {
-        Ok(models) => {
-            let embedding_candidates: Vec<String> = models
-                .iter()
-                .filter(|m| is_embedding_model_name(m))
-                .cloned()
-                .collect();
-            let mut vision_candidates: Vec<String> = models
-                .iter()
-                .filter(|m| is_vision_model_name(m))
-                .cloned()
-                .collect();
-            if vision_candidates.is_empty() {
-                vision_candidates = models
-                    .iter()
-                    .filter(|m| !is_embedding_model_name(m))
-                    .cloned()
-                    .collect();
-            }
-            AssetAiProbeResponse {
-                lmstudio_installed,
-                exe_path,
-                cli_path,
-                server_reachable: true,
-                models,
-                vision_candidates,
-                embedding_candidates,
-                error: None,
-            }
+    match catalog {
+        Ok(c) => {
+            response.server_reachable = true;
+            (
+                response.models,
+                response.vision_candidates,
+                response.embedding_candidates,
+                response.image_embedding_candidates,
+            ) = c.lists();
         }
-        Err(e) => AssetAiProbeResponse {
-            lmstudio_installed,
-            exe_path,
-            cli_path,
-            server_reachable: false,
-            models: Vec::new(),
-            vision_candidates: Vec::new(),
-            embedding_candidates: Vec::new(),
-            error: Some(e),
-        },
+        Err(e) => response.error = Some(e),
     }
-}
-
-async fn fetch_models(base_url: &str, api_key: &str) -> Result<Vec<String>, String> {
-    let client = build_client(8)?;
-    let url = format!("{base_url}/models");
-    let mut req = client.get(&url);
-    if !api_key.trim().is_empty() {
-        req = req.bearer_auth(api_key.trim());
-    }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| format!("无法连接 LM Studio 服务：{e}"))?
-        .error_for_status()
-        .map_err(|e| format!("LM Studio 服务返回错误：{e}"))?
-        .json::<Value>()
-        .await
-        .map_err(|e| format!("解析模型列表失败：{e}"))?;
-
-    let mut out = Vec::new();
-    if let Some(arr) = resp.get("data").and_then(Value::as_array) {
-        for item in arr {
-            if let Some(id) = item.get("id").and_then(Value::as_str) {
-                out.push(id.to_string());
-            }
-        }
-    }
-    Ok(out)
+    response
 }
 
 /// Transcode cached WebP thumbnail bytes into JPEG base64 for universal VLM compatibility.
 pub fn webp_to_jpeg_base64(webp_bytes: &[u8]) -> Result<String, String> {
-    let img = image::load_from_memory(webp_bytes)
-        .map_err(|e| format!("解码缩略图 WebP 失败：{e}"))?;
+    let img =
+        image::load_from_memory(webp_bytes).map_err(|e| format!("解码缩略图 WebP 失败：{e}"))?;
     let rgb = img.to_rgb8();
     let mut buf = Cursor::new(Vec::new());
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 85);
@@ -212,11 +173,22 @@ pub fn webp_to_jpeg_base64(webp_bytes: &[u8]) -> Result<String, String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(buf.into_inner()))
 }
 
-fn build_system_prompt(tier: &str, taxonomy: &TaxonomyContext, allow_new_tags: bool, max_tags: u32) -> String {
+fn build_system_prompt(
+    tier: &str,
+    taxonomy: &TaxonomyContext,
+    allow_new_tags: bool,
+    max_tags: u32,
+) -> String {
     let tags_hint = if taxonomy.tags.is_empty() {
         "（暂无）".to_string()
     } else {
-        taxonomy.tags.iter().take(120).cloned().collect::<Vec<_>>().join("、")
+        taxonomy
+            .tags
+            .iter()
+            .take(120)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("、")
     };
     let folders_hint = if taxonomy.folders.is_empty() {
         "（暂无）".to_string()
@@ -240,6 +212,10 @@ fn build_system_prompt(tier: &str, taxonomy: &TaxonomyContext, allow_new_tags: b
         "只能从下方提供的现有标签中选择，不要发明新标签。"
     };
 
+    if tier == "ocr" {
+        return "你是文字识别助手。仅提取图中清晰可见的文字，尽量保留段落和行序。不要推测模糊文字。没有文字时返回空字符串。严格只输出 JSON：{\"ocr_text\":\"\"}。".to_string();
+    }
+
     if tier == "l2" {
         format!(
             "你是专业的设计素材与图片资产管理助手。请仔细分析图片内容，严格只输出一个 JSON 对象，不要输出任何额外解释。\n\
@@ -252,7 +228,7 @@ fn build_system_prompt(tier: &str, taxonomy: &TaxonomyContext, allow_new_tags: b
              3. category：给出最合适的资产分类名称（优先复用现有分类）。\n\
              4. folder：仅当高度匹配现有文件夹时填写文件夹名称，否则留空字符串。\n\
              5. tags：最多 {max_tags} 个标签对象数组，每项为 {{\"name\":\"标签\",\"confidence\":0.0~1.0}}。{new_tag_rule}\n\
-             6. attributes：对象 {{\"subject\":\"\",\"style\":\"\",\"mood\":\"\",\"composition\":\"\",\"useCase\":\"\"}}。\n\
+             6. attributes：对象 {{\"subject\":\"\",\"style\":\"\",\"mood\":\"\",\"composition\":\"\",\"useCase\":\"\",\"palette\":\"\",\"materials\":\"\",\"lighting\":\"\",\"typography\":\"\",\"layout\":\"\",\"details\":\"\"}}。\n\
              JSON 格式：{{\"caption\":\"\",\"ocr_text\":\"\",\"category\":\"\",\"folder\":\"\",\"tags\":[],\"attributes\":{{}}}}"
         )
     } else {
@@ -283,20 +259,40 @@ pub fn parse_ai_json_response(raw: &str) -> Result<AiAnalysisOutput, String> {
             break;
         }
     }
-    if let Some(fenced) = text.strip_prefix("```json").or_else(|| text.strip_prefix("```")) {
+    if let Some(fenced) = text
+        .strip_prefix("```json")
+        .or_else(|| text.strip_prefix("```"))
+    {
         text = fenced.trim();
         if let Some(end) = text.rfind("```") {
             text = text[..end].trim();
         }
     }
-    let slice = if let (Some(l), Some(r)) = (text.find('{'), text.rfind('}')) {
-        if r >= l { &text[l..=r] } else { text }
-    } else {
-        text
-    };
-
-    let val: Value = serde_json::from_str(slice)
-        .map_err(|e| format!("模型返回的 JSON 无法解析：{e}"))?;
+    // Models sometimes surround a valid object with prose or another fenced block.
+    // Parse complete objects without guessing missing quotes or inventing fields.
+    let val = text
+        .match_indices('{')
+        .find_map(|(offset, _)| {
+            let mut stream =
+                serde_json::Deserializer::from_str(&text[offset..]).into_iter::<Value>();
+            stream
+                .next()
+                .and_then(Result::ok)
+                .filter(Value::is_object)
+                .filter(|v| {
+                    [
+                        "caption",
+                        "ocr_text",
+                        "ocrText",
+                        "category",
+                        "tags",
+                        "attributes",
+                    ]
+                    .iter()
+                    .any(|key| v.get(*key).is_some())
+                })
+        })
+        .ok_or_else(|| "模型返回的 JSON 无法解析或缺少分析字段".to_string())?;
 
     let caption = val
         .get("caption")
@@ -333,6 +329,7 @@ pub fn parse_ai_json_response(raw: &str) -> Result<AiAnalysisOutput, String> {
                     tags.push(AiTagSuggestion {
                         name: n.to_string(),
                         confidence: 0.78,
+                        model_reported: false,
                     });
                 }
             } else if let Some(obj) = item.as_object()
@@ -343,18 +340,34 @@ pub fn parse_ai_json_response(raw: &str) -> Result<AiAnalysisOutput, String> {
                     let conf = obj
                         .get("confidence")
                         .and_then(Value::as_f64)
-                        .unwrap_or(0.75) as f32;
+                        .filter(|x| (0.0..=1.0).contains(x));
                     tags.push(AiTagSuggestion {
                         name: n.to_string(),
-                        confidence: conf.clamp(0.0, 1.0),
+                        confidence: conf.unwrap_or(0.75) as f32,
+                        model_reported: conf.is_some(),
                     });
                 }
             }
         }
     }
 
+    if caption.is_empty()
+        && ocr_text.is_empty()
+        && tags.is_empty()
+        && category.is_none()
+        && folder_name.is_none()
+        && val
+            .get("ocr_text")
+            .or_else(|| val.get("ocrText"))
+            .and_then(Value::as_str)
+            .is_none()
+    {
+        return Err("模型返回的 JSON 没有有效的分析内容".into());
+    }
+
     let structured = val
         .get("attributes")
+        .filter(|v| v.is_object())
         .cloned()
         .unwrap_or_else(|| json!({}));
 
@@ -379,22 +392,29 @@ pub async fn analyze_thumbnail(
     allow_new_tags: bool,
     max_tags: u32,
 ) -> Result<AiAnalysisOutput, String> {
-    let base = validate_endpoint(endpoint)?.as_str().trim_end_matches('/').to_string();
+    let base = validate_endpoint(endpoint)?
+        .as_str()
+        .trim_end_matches('/')
+        .to_string();
     let client = build_client(120)?;
     let url = format!("{base}/chat/completions");
+    if jpeg_base64.trim().is_empty() || model.trim().is_empty() {
+        return Err("模型名称和图片不能为空".into());
+    }
     let sys_prompt = build_system_prompt(tier, taxonomy, allow_new_tags, max_tags);
+    let guidance = asset_guidance(title);
     let data_url = format!("data:image/jpeg;base64,{jpeg_base64}");
 
     let body = json!({
         "model": model,
         "temperature": 0.1,
-        "max_tokens": if tier == "l2" { 768 } else { 320 },
+        "max_tokens": if tier == "l2" { 1200 } else if tier == "ocr" { 768 } else { 400 },
         "messages": [
             { "role": "system", "content": sys_prompt },
             {
                 "role": "user",
                 "content": [
-                    { "type": "text", "text": format!("文件名：{title}。请识别图片并输出 JSON。") },
+                    { "type": "text", "text": format!("文件名：{title}。{guidance} 请识别图片并输出 JSON。") },
                     { "type": "image_url", "image_url": { "url": data_url } }
                 ]
             }
@@ -420,25 +440,117 @@ pub async fn analyze_thumbnail(
         .and_then(Value::as_str)
         .ok_or_else(|| "视觉模型未返回文本内容".to_string())?;
 
-    parse_ai_json_response(content)
+    let parsed = parse_ai_json_response(content)?;
+    if tier == "ocr" {
+        // OCR may legitimately find no text, but must return an OCR field.
+        if !content.contains("\"ocr_text\"") && !content.contains("\"ocrText\"") {
+            return Err("OCR 模型未返回文字字段".into());
+        }
+        return Ok(AiAnalysisOutput {
+            caption: String::new(),
+            ocr_text: parsed.ocr_text,
+            category: None,
+            folder_name: None,
+            tags: Vec::new(),
+            structured: json!({}),
+        });
+    }
+    if parsed.caption.is_empty()
+        && parsed.tags.is_empty()
+        && parsed.category.is_none()
+        && parsed.ocr_text.is_empty()
+    {
+        return Err("视觉模型未返回有效分析内容".into());
+    }
+    Ok(parsed)
 }
 
-pub async fn embed_texts(
+fn asset_guidance(title: &str) -> &'static str {
+    let ext = std::path::Path::new(title)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "pdf" | "ai" | "eps" | "svg" => "关注页面布局、文字层级、图形、色彩和用途。",
+        "psd" | "indd" | "fig" => "关注视觉层级、版式、字体、配色和设计用途。",
+        "blend" | "fbx" | "obj" | "glb" | "gltf" | "3ds" | "max" | "c4d" => {
+            "关注模型可见形态、结构、材质、色彩和可能用途，避免推断不可见细节。"
+        }
+        "mp4" | "mov" | "mkv" | "avi" | "webm" | "m4v" => {
+            "这是视频画面，关注可见主体、场景、光线、构图和视觉风格。"
+        }
+        _ => "关注主体、色彩、材质、光线、构图、风格和设计用途。",
+    }
+}
+
+fn parse_embeddings(resp: &Value, expected: usize) -> Result<Vec<Vec<f32>>, String> {
+    let arr = resp
+        .get("data")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "向量响应缺少 data 数组".to_string())?;
+    if arr.len() != expected || expected == 0 {
+        return Err("向量数量与输入数量不一致".into());
+    }
+    let mut ordered: Vec<Option<Vec<f32>>> = vec![None; expected];
+    let mut dimension = None;
+    for item in arr {
+        let index = item
+            .get("index")
+            .and_then(Value::as_u64)
+            .and_then(|i| usize::try_from(i).ok())
+            .filter(|i| *i < expected)
+            .ok_or_else(|| "向量索引缺失或越界".to_string())?;
+        if ordered[index].is_some() {
+            return Err("向量索引重复".into());
+        }
+        let values = item
+            .get("embedding")
+            .and_then(Value::as_array)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| "向量为空或缺少 embedding".to_string())?;
+        if dimension.is_some_and(|d| d != values.len()) {
+            return Err("向量维度不一致".into());
+        }
+        dimension = Some(values.len());
+        let vector: Vec<f32> = values
+            .iter()
+            .map(|v| {
+                v.as_f64()
+                    .map(|n| n as f32)
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| "向量包含无效数值".to_string())
+            })
+            .collect::<Result<_, _>>()?;
+        let norm_squared: f64 = vector.iter().map(|v| (*v as f64).powi(2)).sum();
+        if !norm_squared.is_finite() || norm_squared <= 0.0 {
+            return Err("向量范数无效".into());
+        }
+        ordered[index] = Some(vector);
+    }
+    ordered
+        .into_iter()
+        .map(|v| v.ok_or_else(|| "向量索引缺失".to_string()))
+        .collect()
+}
+
+async fn request_embeddings(
     endpoint: &str,
     api_key: &str,
     model: &str,
-    texts: &[String],
+    input: Value,
+    expected: usize,
 ) -> Result<Vec<Vec<f32>>, String> {
-    if texts.is_empty() {
-        return Ok(Vec::new());
+    let base = validate_endpoint(endpoint)?
+        .as_str()
+        .trim_end_matches('/')
+        .to_string();
+    if model.trim().is_empty() {
+        return Err("向量模型名称不能为空".into());
     }
-    let base = validate_endpoint(endpoint)?.as_str().trim_end_matches('/').to_string();
     let client = build_client(60)?;
-    let url = format!("{base}/embeddings");
-
-    let mut req = client.post(&url).json(&json!({
-        "model": model,
-        "input": texts,
+    let mut req = client.post(format!("{base}/embeddings")).json(&json!({
+        "model": model, "input": input,
     }));
     if !api_key.trim().is_empty() {
         req = req.bearer_auth(api_key.trim());
@@ -452,28 +564,89 @@ pub async fn embed_texts(
         .json::<Value>()
         .await
         .map_err(|e| format!("解析向量响应失败：{e}"))?;
+    parse_embeddings(&resp, expected)
+}
 
-    let arr = resp
-        .get("data")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "向量响应缺少 data 数组".to_string())?;
-    let mut out = Vec::with_capacity(arr.len());
-    for item in arr {
-        let vec = item
-            .get("embedding")
-            .and_then(Value::as_array)
-            .ok_or_else(|| "向量条目缺少 embedding".to_string())?
-            .iter()
-            .map(|v| v.as_f64().unwrap_or(0.0) as f32)
-            .collect::<Vec<f32>>();
-        out.push(vec);
+pub async fn embed_texts(
+    endpoint: &str,
+    api_key: &str,
+    model: &str,
+    texts: &[String],
+) -> Result<Vec<Vec<f32>>, String> {
+    if texts.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(out)
+    request_embeddings(endpoint, api_key, model, json!(texts), texts.len()).await
+}
+
+/// Requires an embedding server supporting image data URLs in its input array.
+pub async fn embed_image(
+    endpoint: &str,
+    api_key: &str,
+    model: &str,
+    jpeg_base64: &str,
+) -> Result<Vec<f32>, String> {
+    if jpeg_base64.trim().is_empty() {
+        return Err("图片不能为空".into());
+    }
+    let mut vectors = request_embeddings(
+        endpoint,
+        api_key,
+        model,
+        json!([format!("data:image/jpeg;base64,{jpeg_base64}")]),
+        1,
+    )
+    .await?;
+    vectors.pop().ok_or_else(|| "图片向量为空".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embeddings_are_reordered_and_validated() {
+        let response = json!({"data": [
+            {"index": 1, "embedding": [0.0, 2.0]},
+            {"index": 0, "embedding": [3.0, 0.0]}
+        ]});
+        assert_eq!(
+            parse_embeddings(&response, 2).unwrap(),
+            vec![vec![3.0, 0.0], vec![0.0, 2.0]]
+        );
+        for bad in [
+            json!({"data": [{"index": 0, "embedding": [1]}, {"index": 0, "embedding": [2]}]}),
+            json!({"data": [{"index": 0, "embedding": [1]}, {"index": 1, "embedding": [2, 3]}]}),
+            json!({"data": [{"index": 0, "embedding": [0]}, {"index": 1, "embedding": [2]}]}),
+            json!({"data": [{"index": 0, "embedding": ["bad"]}, {"index": 1, "embedding": [2]}]}),
+            json!({"data": [{"index": 0, "embedding": [1]}]}),
+            json!({"data": [{"index": 0, "embedding": [1]}, {"index": 2, "embedding": [2]}]}),
+        ] {
+            assert!(parse_embeddings(&bad, 2).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn handles_prose_and_rejects_invalid_analysis() {
+        assert!(parse_ai_json_response("nothing").is_err());
+        assert!(parse_ai_json_response(r#"{"caption":"","tags":[]}"#).is_err());
+        assert!(parse_ai_json_response(r#"{"ocr_text":""}"#).is_ok());
+        assert_eq!(
+            parse_ai_json_response(r#"result: {"caption":"test"} done"#)
+                .unwrap()
+                .caption,
+            "test"
+        );
+        assert!(parse_ai_json_response(r#"{"caption": broken}"#).is_err());
+    }
+
+    #[test]
+    fn selects_guidance_by_extension() {
+        assert!(asset_guidance("drawing.PDF").contains("页面"));
+        assert!(asset_guidance("scene.blend").contains("模型"));
+        assert!(asset_guidance("clip.mp4").contains("视频"));
+        assert!(asset_guidance("photo.png").contains("色彩"));
+    }
 
     #[test]
     fn parses_json_with_think_block_and_markdown_fence() {
@@ -496,6 +669,8 @@ mod tests {
         assert_eq!(parsed.tags.len(), 2);
         assert_eq!(parsed.tags[0].name, "客厅");
         assert!((parsed.tags[0].confidence - 0.95).abs() < 0.001);
+        assert!(parsed.tags[0].model_reported);
+        assert!(!parsed.tags[1].model_reported);
         assert_eq!(parsed.tags[1].name, "木质");
         assert_eq!(parsed.structured["style"], "极简");
     }

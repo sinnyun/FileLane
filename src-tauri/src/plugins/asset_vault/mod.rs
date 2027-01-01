@@ -187,6 +187,7 @@ impl Plugin for AssetVaultPlugin {
             Arc::clone(&events),
         ));
 
+        let scheduler = ai_manager.schedule();
         // Provide thumb:// resolver & legacy public-archive bridge on Cordis context
         let _ = ctx.provide(Arc::new(AssetThumbResolverService(Arc::new(
             VaultThumbResolver {
@@ -454,19 +455,7 @@ impl Plugin for AssetVaultPlugin {
                     async move {
                         let db = mgr.require_active_db()?;
                         let vault_id = db.vault_id.clone();
-                        let ranked_ids = ai_mgr
-                            .compute_ranked_ids(
-                                &db,
-                                req.query.query.as_deref(),
-                                req.query.search_mode.as_deref(),
-                                req.query.semantic_similar_to_entry_id.as_deref(),
-                            )
-                            .await?;
-                        let mut res = tokio::task::spawn_blocking(move || {
-                            db.query_layout_with_ranked_ids(&req.query, ranked_ids.as_deref())
-                        })
-                        .await
-                        .map_err(|e| e.to_string())??;
+                        let (mut res, notice, reasons, parsed_filters) = ai_mgr.search(db, req.query).await?;
                         let mut sigs=std::collections::HashMap::<String,Option<String>>::new();
                         for item in &mut res.items {
                             if item.thumb_provider_ver.as_deref().is_some_and(|s|s.starts_with("extension:")){
@@ -482,6 +471,9 @@ impl Plugin for AssetVaultPlugin {
                             "totalCount": res.total_count,
                             "items": res.items,
                             "elapsedMs": res.elapsed_ms,
+                            "searchNotice": notice,
+                            "matchReasons": reasons,
+                            "parsedFilters": parsed_filters,
                         }))
                     }
                 },
@@ -998,7 +990,11 @@ impl Plugin for AssetVaultPlugin {
                 commands::ASSET_VAULT_AI_START_INDEX,
                 move |req: AssetAiStartIndexRequest| {
                     let ai_mgr = Arc::clone(&ai_mgr);
-                    async move { ai_mgr.start_index(req) }
+                    async move {
+                        tokio::task::spawn_blocking(move || ai_mgr.start_index(req))
+                            .await
+                            .map_err(|e| e.to_string())?
+                    }
                 },
             )));
         }
@@ -1010,7 +1006,11 @@ impl Plugin for AssetVaultPlugin {
                 commands::ASSET_VAULT_AI_CONTROL,
                 move |req: AssetAiControlRequest| {
                     let ai_mgr = Arc::clone(&ai_mgr);
-                    async move { ai_mgr.control(&req.action) }
+                    async move {
+                        tokio::task::spawn_blocking(move || ai_mgr.control(&req))
+                            .await
+                            .map_err(|e| e.to_string())?
+                    }
                 },
             )));
         }
@@ -1020,33 +1020,65 @@ impl Plugin for AssetVaultPlugin {
             let ai_mgr = Arc::clone(&ai_manager);
             disposers.push(Box::new(bridge.register_typed(
                 commands::ASSET_VAULT_AI_STATUS,
-                move |_: serde_json::Value| {
+                move |req: serde_json::Value| {
                     let ai_mgr = Arc::clone(&ai_mgr);
-                    async move { ai_mgr.status_snapshot() }
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            ai_mgr.status_snapshot(req.get("vaultId").and_then(|v| v.as_str()))
+                        })
+                        .await
+                        .map_err(|e| e.to_string())?
+                    }
                 },
             )));
         }
 
         // asset-vault:ai-get-entry
         {
-            let mgr = Arc::clone(&manager);
+            let ai_mgr = ai_manager.clone();
             disposers.push(Box::new(bridge.register_typed(
                 commands::ASSET_VAULT_AI_GET_ENTRY,
                 move |req: AssetAiGetEntryRequest| {
-                    let mgr = Arc::clone(&mgr);
+                    let ai_mgr = ai_mgr.clone();
                     async move {
-                        let db = mgr.require_active_db()?;
-                        let detail = tokio::task::spawn_blocking(move || {
-                            db.get_ai_entry_detail(&req.entry_id)
-                        })
-                        .await
-                        .map_err(|e| e.to_string())??;
-                        Ok(serde_json::json!({ "detail": detail }))
+                        tokio::task::spawn_blocking(move || ai_mgr.entry_status(req))
+                            .await
+                            .map_err(|e| e.to_string())?
                     }
                 },
             )));
         }
 
+        {
+            let mgr = manager.clone();
+            let ev = events.clone();
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_AI_REVIEW,
+                move |req: ai::db_ext::Review| {
+                    let mgr = mgr.clone();
+                    let ev = ev.clone();
+                    async move {
+                        let db = mgr.require_active_db()?;
+                        let vault_id = db.vault_id.clone();
+                        let changed = req.action == "accept"; // edit/reject only change the review queue.
+                        let data = tokio::task::spawn_blocking(move || db.review_ai(&req))
+                            .await
+                            .map_err(|e| e.to_string())??;
+                        if changed {
+                            ev.emit(
+                                events::ASSET_VAULT_ENTRIES_CHANGED,
+                                &AssetVaultEntriesChangedPayload {
+                                    vault_id,
+                                    reason: "ai-review".into(),
+                                    ids: None,
+                                },
+                            );
+                        }
+                        Ok(data)
+                    }
+                },
+            )));
+        }
         // asset-vault:ai-rollback
         {
             let mgr = Arc::clone(&manager);
@@ -1059,6 +1091,9 @@ impl Plugin for AssetVaultPlugin {
                     async move {
                         let db = mgr.require_active_db()?;
                         let vault_id = db.vault_id.clone();
+                        if req.vault_id.as_ref().is_some_and(|id| id != &db.vault_id) {
+                            return Err("资产库已切换".into());
+                        }
                         let removed = tokio::task::spawn_blocking(move || {
                             db.rollback_ai_writes(req.run_id.as_deref(), req.source.as_deref())
                         })
@@ -1081,6 +1116,7 @@ impl Plugin for AssetVaultPlugin {
         let mgr_dispose = Arc::clone(&manager);
         let _ = ctx
             .effect_sync(move || {
+                scheduler.abort();
                 mgr_dispose.stop_active_session();
                 for d in disposers {
                     d();

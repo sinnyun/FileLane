@@ -56,6 +56,7 @@ export interface AssetCardProps {
   mediaHeight?: number;
   thumbWidth?: number;
   retryEpoch?: number;
+  matchReasons?: readonly string[];
   onSelect: (e: React.MouseEvent) => void;
   onDoubleClick: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
@@ -76,6 +77,7 @@ export const AssetCard = memo(function AssetCard({
   mediaHeight,
   thumbWidth = 320,
   retryEpoch = 0,
+  matchReasons,
   onSelect,
   onDoubleClick,
   onContextMenu,
@@ -147,6 +149,7 @@ export const AssetCard = memo(function AssetCard({
         const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         videoRef.current.currentTime = ratio * videoRef.current.duration;
       }}
+      title={matchReasons?.length ? `匹配依据：${matchReasons.join('、')}` : undefined}
       className={`fl-vault-card${selected ? ' is-selected' : ''}${layoutItem.status !== 'online' ? ' is-offline' : ''}`}
       onClick={onSelect}
       onDoubleClick={onDoubleClick}
@@ -256,6 +259,7 @@ export const AssetCard = memo(function AssetCard({
           {entry?.fileMeta?.sizeBytes != null && (
             <span>{formatFileSize(entry.fileMeta.sizeBytes)}</span>
           )}
+          {matchReasons?.length ? <small className="fl-vault-match" title={`匹配依据：${matchReasons.join('、')}`}>{matchReasons[0]}</small> : null}
           {entry?.rating ? (
             <span className="fl-vault-card-rating" aria-label={`评分 ${entry.rating}`}>
               <StarIcon size={10} />

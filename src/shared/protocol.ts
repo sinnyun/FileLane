@@ -141,6 +141,7 @@ export const IPC_COMMANDS = {
   ASSET_VAULT_AI_CONTROL: 'asset-vault:ai-control',
   ASSET_VAULT_AI_STATUS: 'asset-vault:ai-status',
   ASSET_VAULT_AI_GET_ENTRY: 'asset-vault:ai-get-entry',
+  ASSET_VAULT_AI_REVIEW: 'asset-vault:ai-review',
   ASSET_VAULT_AI_ROLLBACK: 'asset-vault:ai-rollback',
   REVIEW_EXPORT_PDF: 'review:export-pdf',
   ORDER_INSPECT_FILE: 'order:inspect-file',
@@ -630,7 +631,7 @@ export interface IpcCommandMap {
   };
   [IPC_COMMANDS.ASSET_VAULT_QUERY_LAYOUT]: {
     request: { query: AssetVaultQuery };
-    response: { vaultId: string; totalCount: number; items: AssetLayoutItem[]; elapsedMs: number };
+    response: { vaultId: string; totalCount: number; items: AssetLayoutItem[]; elapsedMs: number; searchNotice?: string; parsedFilters?: AssetParsedFilter[]; matchReasons?: Record<string, string[]> };
   };
   [IPC_COMMANDS.ASSET_VAULT_FETCH_WINDOW]: {
     request: { ids: string[] };
@@ -721,12 +722,16 @@ export interface IpcCommandMap {
     response: AssetAiStatusSnapshot;
   };
   [IPC_COMMANDS.ASSET_VAULT_AI_STATUS]: {
-    request: EmptyRequest | void;
+    request: {vaultId?: string | null} | void;
     response: AssetAiStatusSnapshot;
   };
   [IPC_COMMANDS.ASSET_VAULT_AI_GET_ENTRY]: {
-    request: { entryId: string };
-    response: { detail: AssetAiEntryDetail | null };
+    request: { vaultId?:string|null; entryId: string };
+    response: { detail: AssetAiEntryDetail | null; stages?: AssetAiStage[] };
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_REVIEW]: {
+    request: AssetAiReviewOptions & {vaultId:string;action:'list'|'accept'|'reject'|'edit';ids?:number[];entryId?:string};
+    response: AssetAiReviewResponse;
   };
   [IPC_COMMANDS.ASSET_VAULT_AI_ROLLBACK]: {
     request: AssetAiRollbackRequest;
@@ -1313,6 +1318,12 @@ export interface EagleVaultImportResult {
   folders: number;
 }
 
+export interface AssetParsedFilter {
+  kind: 'aspect' | 'color' | 'format' | 'size';
+  label: string;
+  ranges: [number, number][];
+}
+
 export interface AssetVaultQuery {
   query?: string;
   sourceId?: string | null;
@@ -1352,11 +1363,64 @@ export interface AssetVaultQuery {
   similarToEntryId?: string | null;
   similarMaxDistance?: number | null;
   searchMode?: 'keyword' | 'hybrid' | 'semantic' | null;
-  aiStatus?: 'indexed' | 'unindexed' | 'l1_only' | 'l2_ready' | 'failed' | null;
+  aiStatus?:
+    | 'indexed'
+    | 'unindexed'
+    | 'l1_only'
+    | 'l2_ready'
+    | 'failed'
+    | 'image_ready'
+    | 'text_ready'
+    | 'ocr_ready'
+    | 'review'
+    | 'stale'
+    | null;
+  imageSimilarToEntryId?: string | null;
+  styleSimilarToEntryId?: string | null;
+  referenceImageBase64?: string | null;
+  aiAttribute?: string | null;
   semanticSimilarToEntryId?: string | null;
 }
 
+export interface AssetAiReviewOptions {
+  kind?: 'tag'|'category'|'folder';
+  minConfidence?: number;
+  offset?: number;
+  limit?: number;
+  editedValue?: string;
+}
+export interface AssetAiSuggestion {
+  /** Only present for an unedited suggestion with an explicit model-reported score. */
+  modelConfidence?: number|null;
+  currentTags?: string[];
+  currentCategory?: string;
+  currentFolderLabels?: string[];
+  thumbState?: AssetLayoutItem['thumbState'];
+  thumbRevision?: string|null;
+  id: number;
+  entryId: string;
+  title: string;
+  kind: string;
+  value: string;
+  label: string;
+  confidence: number;
+}
+export interface AssetAiReviewResponse {
+  folderChoices?: {id:string;label:string}[];
+  items: AssetAiSuggestion[];
+  total: number;
+}
 export interface AssetAiConfig {
+  imageModel: string;
+  imageTextSearch: boolean;
+  imageEndpoint: string;
+  imageApiKey: string;
+  autoIndex: boolean;
+  autoIndexVaultId?: string | null;
+  resourceMode: 'eco' | 'balanced' | 'fast' | 'idle';
+  organizeMode: 'search' | 'review' | 'auto';
+  deepFavorites: boolean;
+  ocrDetail: boolean;
   endpoint: string;
   apiKey: string;
   lightVisionModel: string;
@@ -1374,19 +1438,34 @@ export interface AssetAiConfig {
   fullThumbSize: number;
 }
 
-export type AssetAiIndexMode = 'light' | 'full' | 'both' | 'reembed';
+export type AssetAiIndexMode =
+  | 'light'
+  | 'full'
+  | 'both'
+  | 'reembed'
+  | 'image'
+  | 'incremental'
+  | 'retry'
+  | 'resume'
+  | 'ocr'
+  | 'favorites'
+  | 'cleanup';
 
 export interface AssetAiStartIndexRequest {
+  vaultId?: string | null;
   mode: AssetAiIndexMode;
   entryIds?: string[];
   force?: boolean;
 }
 
 export interface AssetAiControlRequest {
+  vaultId?: string | null;
+  runId?: string | null;
   action: 'pause' | 'resume' | 'cancel';
 }
 
 export interface AssetAiRollbackRequest {
+  vaultId?: string | null;
   runId?: string;
   source?: 'ai_l1' | 'ai_l2' | 'all';
 }
@@ -1399,10 +1478,18 @@ export interface AssetAiProbeResponse {
   models: string[];
   visionCandidates: string[];
   embeddingCandidates: string[];
+  imageEmbeddingCandidates?: string[];
   error?: string | null;
 }
 
 export interface AssetAiCounts {
+  imageReady?: number;
+  ocrReady?: number;
+  stale?: number;
+  embeddingFailed?: number;
+  imageFailed?: number;
+  pendingSuggestions?: number;
+  previousReady?: number;
   totalEntries: number;
   l1Ready: number;
   l2Ready: number;
@@ -1419,6 +1506,9 @@ export interface AssetAiRunSummary {
 }
 
 export interface AssetAiStatusSnapshot {
+  vaultId?: string | null;
+  resumable?: boolean;
+  message?: string | null;
   running: boolean;
   paused: boolean;
   mode?: string | null;
@@ -1441,6 +1531,11 @@ export interface AssetAiProvenanceItem {
   runId: string;
 }
 
+export interface AssetAiStage {
+  stage: 'l1' | 'l2' | 'image' | 'text' | 'ocr';
+  status: 'ready' | 'stale' | 'failed' | 'skipped';
+  error?: string | null;
+}
 export interface AssetAiEntryDetail {
   entryId: string;
   l1Status?: string | null;
