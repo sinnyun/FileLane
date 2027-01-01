@@ -63,6 +63,7 @@ async def verify(page,out):
     relink='asset-vault:relink-eagle-library'
     nav=page.get_by_role('group',name='工作空间',exact=True)
     await nav.get_by_role('button',name='资产库',exact=True).click()
+    await page.get_by_role('button', name='虚拟文件夹', exact=True).click()
     folder=page.locator('[data-drop-folder="child"] button.fl-archive-link')
     await expect(folder).to_have_attribute('title','活动项目 / 会场')
     await folder.click()
@@ -90,6 +91,7 @@ async def verify(page,out):
     modal=page.get_by_role('dialog',name='索引 Eagle 资源库')
     await expect(modal).to_contain_text('不复制或改写')
     await modal.get_by_role('button',name='建立索引').click()
+    await page.get_by_role('button', name='来源 / 索引目录', exact=True).click()
     pick=page.get_by_role('button',name='重新定位 活动资源')
     await expect(pick).to_be_visible()
     assert (await calls(index))[-1]=={'path':'F:/素材/活动.library','folderId':'child','vaultId':'v'}
@@ -116,6 +118,7 @@ async def verify(page,out):
     await expect(page.get_by_text('舞台左侧留白')).to_be_visible()
     await expect(page.get_by_text('原始备注',exact=True)).to_be_visible()
     ok('选中 Eagle 资产展示已有备注与可展开的原始批注')
+    await page.get_by_role('button', name='虚拟文件夹', exact=True).click()
     await drop(['D:/拖放.EAGLEPACK'])
     modal=page.get_by_role('dialog',name='导入 Eagle 包')
     await expect(modal).to_contain_text('会场')

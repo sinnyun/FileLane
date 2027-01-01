@@ -1,0 +1,270 @@
+{
+  "passed": [
+    "资产状态入口包含原有状态筛选；全部资产始终一键返回",
+    "1440×900：各80项的五个分区均独立滚动，五个标题和全部资产可点；中心几何不变",
+    "1080×720：各80项的五个分区均独立滚动，五个标题和全部资产可点；中心几何不变",
+    "840×600：各80项的五个分区均独立滚动，五个标题和全部资产可点；中心几何不变",
+    "选中分组后跨区筛选标签，不丢选中项；返回时恢复分组内滚动位置",
+    "键盘可展开/全部收起，重开应用恢复所选分区或全部折叠",
+    "拖到已折叠文件夹区自动展开，落到嵌套行仍使用同一归类操作；新建与目录树折叠保留",
+    "普通小库不强行占满留白；来源行移除确认/取消及焦点归还正常"
+  ],
+  "metrics": [
+    {
+      "section": "来源 / 索引目录",
+      "width": 1440,
+      "height": 900,
+      "railHeight": 789,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 530,
+      "listScroll": 1630,
+      "view": [
+        241.390625,
+        184,
+        914.015625,
+        684
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "虚拟文件夹",
+      "width": 1440,
+      "height": 900,
+      "railHeight": 789,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 530,
+      "listScroll": 1630,
+      "view": [
+        241.390625,
+        184,
+        914.015625,
+        684
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "智能文件夹",
+      "width": 1440,
+      "height": 900,
+      "railHeight": 789,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 530,
+      "listScroll": 1630,
+      "view": [
+        241.390625,
+        184,
+        914.015625,
+        684
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "分组",
+      "width": 1440,
+      "height": 900,
+      "railHeight": 789,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 530,
+      "listScroll": 1630,
+      "view": [
+        241.390625,
+        184,
+        914.015625,
+        684
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "标签",
+      "width": 1440,
+      "height": 900,
+      "railHeight": 789,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 499,
+      "listScroll": 3456,
+      "view": [
+        241.390625,
+        184,
+        914.015625,
+        684
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "来源 / 索引目录",
+      "width": 1080,
+      "height": 720,
+      "railHeight": 575,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 316,
+      "listScroll": 1844,
+      "view": [
+        201,
+        218,
+        648,
+        470
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "虚拟文件夹",
+      "width": 1080,
+      "height": 720,
+      "railHeight": 575,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 316,
+      "listScroll": 1844,
+      "view": [
+        201,
+        218,
+        648,
+        470
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "智能文件夹",
+      "width": 1080,
+      "height": 720,
+      "railHeight": 575,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 316,
+      "listScroll": 1844,
+      "view": [
+        201,
+        218,
+        648,
+        470
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "分组",
+      "width": 1080,
+      "height": 720,
+      "railHeight": 575,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 316,
+      "listScroll": 1844,
+      "view": [
+        201,
+        218,
+        648,
+        470
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "标签",
+      "width": 1080,
+      "height": 720,
+      "railHeight": 575,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 285,
+      "listScroll": 3670,
+      "view": [
+        201,
+        218,
+        648,
+        470
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "来源 / 索引目录",
+      "width": 840,
+      "height": 600,
+      "railHeight": 422,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 163,
+      "listScroll": 1997,
+      "view": [
+        201,
+        283,
+        408,
+        285
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "虚拟文件夹",
+      "width": 840,
+      "height": 600,
+      "railHeight": 422,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 163,
+      "listScroll": 1997,
+      "view": [
+        201,
+        283,
+        408,
+        285
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "智能文件夹",
+      "width": 840,
+      "height": 600,
+      "railHeight": 422,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 163,
+      "listScroll": 1997,
+      "view": [
+        201,
+        283,
+        408,
+        285
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "分组",
+      "width": 840,
+      "height": 600,
+      "railHeight": 422,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 163,
+      "listScroll": 1997,
+      "view": [
+        201,
+        283,
+        408,
+        285
+      ],
+      "bodyScroll": 0
+    },
+    {
+      "section": "标签",
+      "width": 840,
+      "height": 600,
+      "railHeight": 422,
+      "railScroll": 0,
+      "hits": true,
+      "listHeight": 132,
+      "listScroll": 3823,
+      "view": [
+        201,
+        283,
+        408,
+        285
+      ],
+      "bodyScroll": 0
+    }
+  ],
+  "scope": "Chrome, real workspace; synthetic native IPC"
+}

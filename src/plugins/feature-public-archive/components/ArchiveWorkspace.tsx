@@ -5,6 +5,7 @@ import { RailToggle } from '@core/shell/WorkspaceControls';
 import { WorkspaceOutlet, useActiveWorkspaceId } from '@core/shell/WorkspaceScope';
 import { useFileOperations } from '@core/file-tools/useFileOperations';
 import { bindMarqueeSelection } from '@shared/marqueeSelection';
+import { VaultNavSection, useVaultNavSections } from './VaultNavSection';
 import { ArchiveDrop } from './ArchiveDrop';
 import { EagleImportConfirm, EagleImportMenu, useEagleImport } from './EagleImport';
 import { IndexedSourceRemoval, type IndexedSourceRemovalTarget } from './IndexedSourceRemoval';
@@ -115,6 +116,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const ops = useFileOperations();
   const active = useActiveWorkspaceId() === 'archive';
   const desktop = vault.isDesktop;
+  const navSections = useVaultNavSections(desktop);
   const eagle = useEagleImport(ctx, vault, active);
 
   const [left, setLeft] = useState(true);
@@ -398,6 +400,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         return;
       }
       await vault.addIndexSource(path);
+      navSections.choose('sources');
       ctx.ui.pushToast('已添加索引目录，正在后台高速扫描入库', 'success');
     });
 
@@ -967,6 +970,8 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
 
       {desktop && (
         <>
+          <VaultNavSection id="status" nav={navSections} label="资产状态"
+            filtered={!!(vault.query.unclassified || vault.query.untagged || vault.query.status || vault.query.trashed)}>
           <button
             type="button"
             className="fl-archive-link"
@@ -1048,9 +1053,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             <small>{facets?.trashedCount ?? 0}</small>
           </button>
 
-          <div className="fl-bw-sidebar-title">
-            <span>来源 / 索引目录</span>
-          </div>
+          </VaultNavSection>
+          <VaultNavSection id="sources" nav={navSections} label="来源 / 索引目录"
+            count={facets?.sources.length ?? 0} filtered={!!vault.query.sourceId}>
           {facets?.sources.map((src) => (
             <div key={src.id} className="fl-vault-sidebar-row" data-drop-archive="" data-drop-source={src.id}>
               <button
@@ -1111,8 +1116,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             </div>
           ))}
 
-          <div className="fl-bw-sidebar-title fl-vault-title-action">
-            <span>虚拟文件夹</span>
+          </VaultNavSection>
+          <VaultNavSection id="folders" nav={navSections} label="虚拟文件夹"
+            count={facets?.virtualFolders.length ?? 0} filtered={!!vault.query.folderId} actions={
             <div style={{ display: 'flex', gap: 2 }}>
               {vault.query.folderId && (
                 <button
@@ -1139,7 +1145,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 <FolderPlusIcon size={13} />
               </button>
             </div>
-          </div>
+          }>
           {showNewFolder && (
             <div className="fl-archive-row fl-vault-inline-create">
               <input
@@ -1335,8 +1341,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             );
           })}
 
-          <div className="fl-bw-sidebar-title fl-vault-title-action">
-            <span>智能文件夹</span>
+          </VaultNavSection>
+          <VaultNavSection id="smart" nav={navSections} label="智能文件夹"
+            count={facets?.smartFolders.length ?? 0} filtered={!!vault.query.smartFolderId} actions={
             <button
               type="button"
               className="fl-vault-mini-btn"
@@ -1345,7 +1352,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             >
               <PlusIcon size={13} />
             </button>
-          </div>
+          }>
           {facets?.smartFolders.map((sf) => (
             <div key={sf.id} className="fl-vault-sidebar-row">
               <button
@@ -1388,10 +1395,12 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
               </button>
             </div>
           ))}
+          </VaultNavSection>
         </>
       )}
 
-      <div className="fl-bw-sidebar-title">分组</div>
+      <VaultNavSection id="categories" nav={navSections} label="分组"
+        count={(desktop ? facets?.categories : store.groups)?.length ?? 0} filtered={vault.query.category != null}>
       {(desktop ? (facets?.categories ?? []) : (store.groups ?? []).map((g) => ({ key: g, count: 0 }))).map(
         (cat) => (
           <button
@@ -1413,8 +1422,9 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         ),
       )}
 
-      <div className="fl-bw-sidebar-title fl-vault-title-action">
-        <span>标签</span>
+      </VaultNavSection>
+      <VaultNavSection id="tags" nav={navSections} label="标签"
+        count={(desktop ? facets?.tags : store.tags)?.length ?? 0} filtered={!!vault.query.tags?.length} actions={
         <div style={{ display: 'flex', gap: 2 }}>
           <button
             type="button"
@@ -1449,8 +1459,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             </button>
           )}
         </div>
-      </div>
-
+      } tools={
       <div className="fl-vault-sidebar-tag-tools">
         <input
           type="search"
@@ -1460,7 +1469,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           onChange={(e) => setSidebarTagSearch(e.target.value)}
         />
       </div>
-
+      }>
       <div
         className="fl-vault-sidebar-tags"
         key={JSON.stringify([vault.activeVaultId, sidebarTagSearch, sidebarTagSort])}
@@ -1511,6 +1520,8 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           <div className="fl-archive-tags-empty">没有匹配的标签</div>
         )}
       </div>
+
+      </VaultNavSection>
 
       <WorkspaceOutlet region="left" />
     </aside>

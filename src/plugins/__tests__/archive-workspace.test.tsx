@@ -113,6 +113,7 @@ async function setup(tags = [{ key: '场地', count: entries.length }]) {
 }
 afterEach(async () => {
   cleanup();
+  localStorage.removeItem('filelane.archive.nav-section.v1.desktop');
   document.elementFromPoint = original;
   await kernel?.dispose();
   vi.restoreAllMocks();
@@ -127,6 +128,7 @@ it('limits sidebar tags while searching the full list and resets after clearing 
       </WorkspaceScope>
     </FileOperationsScope>,
   );
+  fireEvent.click(screen.getByRole('button', { name: '标签' }));
   const more = await screen.findByText('显示更多（剩余 976）');
   expect(screen.queryByText('生成标签24')).toBeNull();
   fireEvent.click(more);
@@ -165,6 +167,7 @@ it('waits for copy or link, targets the dropped virtual folder and cancels witho
       </WorkspaceScope>
     </FileOperationsScope>,
   );
+  fireEvent.click(screen.getByRole('button', { name: '虚拟文件夹' }));
   const folder = await screen.findByText('活动资料');
   document.elementFromPoint = () => folder;
   const send = () => act(() => {

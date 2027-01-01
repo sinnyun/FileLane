@@ -59,7 +59,9 @@ async def verify(page, out):
         await expect(page.get_by_role('button',name='移除索引目录 离线素材',exact=True)).to_be_visible(timeout=20000)
     await open_vault()
     await expect(page.get_by_role('button',name='移除索引目录 托管区',exact=True)).to_have_count(0)
+    await page.get_by_role('button',name='分组',exact=True).click()
     await page.get_by_role('button',name='添加索引目录',exact=True).click()
+    await expect(page.get_by_role('button',name='来源 / 索引目录',exact=True)).to_have_attribute('aria-expanded','true')
     remove=page.get_by_role('button',name='移除索引目录 新增目录',exact=True)
     await expect(remove).to_be_visible()
     assert (await calls('asset-vault:add-source'))[-1]['path']=='D:/fixture/新增目录'

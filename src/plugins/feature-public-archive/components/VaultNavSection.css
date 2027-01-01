@@ -1,0 +1,67 @@
+/* The workspace allocates the rail. Only the selected section's list consumes its spare height. */
+.fl-archive .fl-vault-sidebar {
+  min-height: 0;
+  padding-bottom: 6px;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+}
+.fl-archive .fl-vault-sidebar > .fl-vault-nav-section {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-width: 0;
+  border-top: 1px solid var(--fl-border);
+}
+.fl-archive .fl-vault-sidebar > .fl-vault-nav-section[data-open='true'] {
+  flex-shrink: 1;
+  min-height: 0;
+}
+.fl-vault-nav-heading {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  flex: none;
+}
+.fl-vault-nav-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 30px;
+  flex: 1;
+  padding: 3px 6px;
+  background: transparent;
+  color: var(--fl-text);
+  border: 0;
+  border-radius: var(--fl-radius-sm, 6px);
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.fl-vault-nav-toggle span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fl-vault-nav-toggle svg, .fl-vault-nav-toggle small { flex: none; color: var(--fl-text-muted); }
+.fl-vault-nav-toggle small { margin-left: auto; font-variant-numeric: tabular-nums; }
+.fl-vault-nav-toggle:hover { background: var(--fl-surface-elevated); }
+.fl-vault-nav-section[data-filtered='true'] .fl-vault-nav-toggle { color: var(--fl-accent); }
+.fl-vault-nav-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.fl-vault-nav-panel[hidden] { display: none; }
+.fl-vault-nav-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.fl-vault-nav-list > * { flex-shrink: 0; }
+.fl-vault-nav-panel > .fl-vault-sidebar-tag-tools { flex: none; }
+/* A single scroll owner, including when displaying a large nested group of tags. */
+.fl-vault-nav-list .fl-vault-sidebar-tags { max-height: none; overflow: visible; }
