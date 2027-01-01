@@ -27,6 +27,9 @@ BridgeService.prototype.invoke=async function(cmd,p) {
   case 'asset-vault:ai-probe-lmstudio':return structuredClone(demo.probe);
   case 'asset-vault:ai-start-index':Object.assign(demo.status,{running:true,paused:false,runId:'local-demo',currentEntryTitle:'l1 · 演示.png',mode:p.mode,total:8,processed:3,succeeded:2,failed:1});return structuredClone(demo.status);
   case 'asset-vault:ai-control':demo.status.paused=p.action==='pause';if(p.action==='cancel'){demo.status.running=false;demo.status.resumable=true;}return structuredClone(demo.status);
+  case 'asset-vault:ai-tools':
+    if(p.action==='save') demo.policy=p.policy;
+    return {policy:demo.policy||{groups:[],categories:[],excluded:[],useExamples:false},members:[['风格','极简']],captions:7,sparse:1,aligned:4,missing:3};
   case 'asset-vault:ai-review':return {items:[],total:0};
   default:return {};
   }
@@ -119,6 +122,17 @@ async def verify(page,out):
     await expect(ui).to_be_visible()
     await ui.screenshot(path=out/'04-narrow.png')
     assert await ui.locator('.ai-assist-body').evaluate('x=>x.scrollWidth<=x.clientWidth+1')
+    await ui.get_by_role('tab',name='词表与评测').click()
+    await btn('载入设计素材示例').click()
+    await ui.get_by_label('允许的分组').fill('海报\n包装')
+    await btn('保存规则').click()
+    await expect(ui.get_by_text('已保存到当前资产库。仅后续识别使用新规则。')).to_be_visible()
+    assert (await calls('tools'))[-1]['policy']['categories']==['海报','包装']
+    assert len((await calls('tools'))[-1]['policy']['groups'])==6
+    assert await ui.locator('.ai-assist-body').evaluate('x=>x.scrollWidth<=x.clientWidth+1')
+    assert await ui.locator('.archive-ai-tabs').evaluate('x=>x.scrollWidth<=x.clientWidth+1')
+    await ui.screenshot(path=out/'05-rules.png')
+    await ok('窄屏可配置并保存当前资产库的分组和六个维度')
     await btn('关闭 AI 资产助手').click()
     await expect(ui).to_have_count(0)
     await ok('窄窗口无横溢，关闭不触发额外索引')

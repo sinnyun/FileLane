@@ -141,8 +141,10 @@ export const IPC_COMMANDS = {
   ASSET_VAULT_AI_CONTROL: 'asset-vault:ai-control',
   ASSET_VAULT_AI_STATUS: 'asset-vault:ai-status',
   ASSET_VAULT_AI_GET_ENTRY: 'asset-vault:ai-get-entry',
+  ASSET_VAULT_AI_TOOLS: 'asset-vault:ai-tools',
   ASSET_VAULT_AI_REVIEW: 'asset-vault:ai-review',
   ASSET_VAULT_AI_ROLLBACK: 'asset-vault:ai-rollback',
+  ASSET_VAULT_AI_FOLDERS: 'asset-vault:ai-folders',
   REVIEW_EXPORT_PDF: 'review:export-pdf',
   ORDER_INSPECT_FILE: 'order:inspect-file',
   ORDER_EXECUTE_PACK: 'order:execute-pack',
@@ -631,7 +633,7 @@ export interface IpcCommandMap {
   };
   [IPC_COMMANDS.ASSET_VAULT_QUERY_LAYOUT]: {
     request: { query: AssetVaultQuery };
-    response: { vaultId: string; totalCount: number; items: AssetLayoutItem[]; elapsedMs: number; searchNotice?: string; parsedFilters?: AssetParsedFilter[]; matchReasons?: Record<string, string[]> };
+    response: { vaultId: string; totalCount: number; items: AssetLayoutItem[]; elapsedMs: number; searchNotice?: string; diagnostics?: AssetSearchDiagnostics; parsedFilters?: AssetParsedFilter[]; matchReasons?: Record<string, string[]> };
   };
   [IPC_COMMANDS.ASSET_VAULT_FETCH_WINDOW]: {
     request: { ids: string[] };
@@ -729,9 +731,17 @@ export interface IpcCommandMap {
     request: { vaultId?:string|null; entryId: string };
     response: { detail: AssetAiEntryDetail | null; stages?: AssetAiStage[] };
   };
+  [IPC_COMMANDS.ASSET_VAULT_AI_TOOLS]: {
+    request: {vaultId: string; action: 'read'|'save'|'preview'|'compare'; policy?: AssetAiPolicy; ids?: string[]; models?: string[]; query?: string};
+    response: AssetAiToolsResult;
+  };
   [IPC_COMMANDS.ASSET_VAULT_AI_REVIEW]: {
     request: AssetAiReviewOptions & {vaultId:string;action:'list'|'accept'|'reject'|'edit';ids?:number[];entryId?:string};
     response: AssetAiReviewResponse;
+  };
+  [IPC_COMMANDS.ASSET_VAULT_AI_FOLDERS]: {
+    request: AssetAiFolderMaintenanceRequest;
+    response: AssetAiFolderMaintenancePreview;
   };
   [IPC_COMMANDS.ASSET_VAULT_AI_ROLLBACK]: {
     request: AssetAiRollbackRequest;
@@ -1376,6 +1386,8 @@ export interface AssetVaultQuery {
     | 'stale'
     | null;
   imageSimilarToEntryId?: string | null;
+  similarityFacet?: AssetSimilarityFacet | null;
+  confirmedOnly?: boolean;
   styleSimilarToEntryId?: string | null;
   referenceImageBase64?: string | null;
   aiAttribute?: string | null;
@@ -1406,11 +1418,33 @@ export interface AssetAiSuggestion {
   confidence: number;
 }
 export interface AssetAiReviewResponse {
+  tagChoices?: string[];
   folderChoices?: {id:string;label:string}[];
   items: AssetAiSuggestion[];
   total: number;
 }
+export type AssetSimilarityFacet = 'style'|'subject'|'composition'|'materials'|'palette';
+export interface AssetSearchDiagnostics {
+  scope: number; weak: number; filtered: number; vector: number; aligned: number; lexical: number; candidates: number; reranked: boolean;
+}
+export interface AssetAiPolicy {
+  groups: {name: string; description: string; limit: number; minimum: number; terms: string[]}[];
+  categories: string[];
+  excluded: string[];
+  useExamples: boolean;
+}
+export interface AssetAiToolRow {
+  title?: string; tags?: string[]; category?: string; examples?: string[];
+  model?: string; hits?: [string,number][]; elapsed?: number; error?: string; ranking?: string[];
+}
+export interface AssetAiToolsResult {
+  policy?: AssetAiPolicy; captions?: number; sparse?: number; aligned?: number;
+  missing?: number; members?: [string,string][]; rows?: AssetAiToolRow[];
+  history?: {title:string;kind:string;action:string;value:string;original:string;createdAt:string}[];
+}
 export interface AssetAiConfig {
+  rerankModel: string;
+  compactText: boolean;
   imageModel: string;
   imageTextSearch: boolean;
   imageEndpoint: string;
@@ -1462,6 +1496,31 @@ export interface AssetAiControlRequest {
   vaultId?: string | null;
   runId?: string | null;
   action: 'pause' | 'resume' | 'cancel';
+}
+
+/** Folder maintenance is never a whole-vault implicit action. The execution
+ * token binds the exact preview to the vault, selection and cleanup options. */
+export interface AssetAiFolderMaintenanceScope {
+  vaultId: string;
+  folderIds: string[];
+  sourceIds: string[];
+  includeSubfolders: boolean;
+  removeAutomatic: boolean;
+}
+
+export type AssetAiFolderMaintenanceRequest = AssetAiFolderMaintenanceScope & (
+  { action: 'preview'; token?: never } |
+  { action: 'clear' | 'rebuild'; token: string }
+);
+
+export interface AssetAiFolderMaintenancePreview {
+  matched: number;
+  affected: number;
+  suggestions: number;
+  automatic: number;
+  folderLinks: number;
+  outsideFolders: number;
+  token: string;
 }
 
 export interface AssetAiRollbackRequest {

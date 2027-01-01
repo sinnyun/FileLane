@@ -905,6 +905,7 @@ impl VaultDb {
         }
         if let Some(cat) = q.category.as_deref() {
             clauses.push("e.category = ?".into());
+            if q.confirmed_only==Some(true){clauses.push("NOT EXISTS(SELECT 1 FROM entry_ai_provenance p WHERE p.entry_id=e.id AND p.kind='category' AND p.value=e.category)".into())}
             binds.push(cat.to_string().into());
         }
         if let Some(min_r) = q.min_rating.filter(|r| *r > 0) {
@@ -972,6 +973,7 @@ impl VaultDb {
                 }
             }
         }
+        let confirmed=if q.confirmed_only==Some(true){" AND NOT EXISTS(SELECT 1 FROM entry_ai_provenance p WHERE p.entry_id=e.id AND p.kind='tag' AND p.value=et.tag)"}else{""};
         if !q.tags.is_empty() {
             let is_or = q.tag_mode.as_deref() == Some("or");
             if is_or {
@@ -979,7 +981,7 @@ impl VaultDb {
                     .collect::<Vec<_>>()
                     .join(",");
                 clauses.push(format!(
-                    "EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag IN ({ph}))"
+                    "EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag IN ({ph}){confirmed})"
                 ));
                 for t in &q.tags {
                     binds.push(t.clone().into());
@@ -987,8 +989,7 @@ impl VaultDb {
             } else {
                 for t in &q.tags {
                     clauses.push(
-                        "EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag = ?)"
-                            .into(),
+                        format!("EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag = ?{confirmed})"),
                     );
                     binds.push(t.clone().into());
                 }
@@ -996,8 +997,7 @@ impl VaultDb {
         }
         for ex_tag in &q.exclude_tags {
             clauses.push(
-                "NOT EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag = ?)"
-                    .into(),
+                format!("NOT EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag = ?{confirmed})"),
             );
             binds.push(ex_tag.clone().into());
         }

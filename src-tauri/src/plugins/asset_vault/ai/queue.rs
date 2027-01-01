@@ -77,8 +77,22 @@ impl VaultDb {
     ) -> Result<Job, String> {
         let mut conn = self.connection()?;
         let tx = conn.transaction().map_err(err)?;
+        let job = Self::prepare_job_tx(&tx, cfg, mode, ids, force, priority)?;
+        tx.commit().map_err(err)?;
+        Ok(job)
+    }
+
+    pub(super) fn prepare_job_tx(
+        tx: &rusqlite::Transaction<'_>,
+        cfg: &AssetAiConfig,
+        mode: &str,
+        ids: Option<&[String]>,
+        force: bool,
+        priority: i32,
+    ) -> Result<Job, String> {
         let key = config_key(cfg);
-        let (id, mode) = if mode == "resume" {
+        let resume = mode == "resume";
+        let (id, mode) = if resume {
             let (id,mode,saved):(String,String,String)=tx.query_row("SELECT id,mode,config FROM ai_jobs WHERE state IN ('running','paused','interrupted')
                  ORDER BY created_at DESC LIMIT 1",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(err)?.ok_or("没有待恢复的索引任务")?;
             if saved != key {
@@ -130,6 +144,7 @@ impl VaultDb {
                     SELECT ?1,e.id,?2,?4 FROM entries e LEFT JOIN ai_stages s ON s.entry_id=e.id AND s.stage=?2
                     WHERE e.trashed_at IS NULL AND e.is_directory=0 AND (?5=0 OR e.id IN (SELECT id FROM ai_selection))
                     AND (?6=0 OR e.rating>=4) AND (?7=0 OR s.status IS NOT 'failed' OR s.signature IS NOT ?3)
+                    AND (?7=0 OR NOT EXISTS (SELECT 1 FROM ai_manual_clear m WHERE m.entry_id=e.id AND m.revision=e.ai_revision))
                     AND (({missing}) OR (?2='text' AND EXISTS(SELECT 1 FROM ai_job_items i WHERE i.job_id=?1 AND i.entry_id=e.id AND i.stage IN ('l1','l2','ocr'))))
                     AND (?2!='l1' OR ?8='' OR NOT EXISTS(SELECT 1 FROM ai_stages d WHERE d.entry_id=e.id AND d.stage='l2' AND d.status='ready' AND d.signature=?8))"),
                     params![id,stage,sig,order,ids.is_some(),fav,priority<0,if !force && mode!="retry" {signature(cfg,"l2")} else {String::new()}]).map_err(err)?;
@@ -143,7 +158,9 @@ impl VaultDb {
                 .map_err(err)?;
         }
         tx.execute("DELETE FROM ai_jobs WHERE id IN (SELECT id FROM ai_jobs WHERE state IN ('done','cancelled') ORDER BY created_at DESC LIMIT -1 OFFSET 30)",[]).map_err(err)?;
-        tx.commit().map_err(err)?;
+        if priority >= 0 && !resume {
+            tx.execute("DELETE FROM ai_manual_clear WHERE entry_id IN (SELECT entry_id FROM ai_job_items WHERE job_id=?)",[&job.id]).map_err(err)?;
+        }
         Ok(job)
     }
     pub(super) fn next_items(&self, job: &str, n: usize) -> Result<Vec<Item>, String> {
@@ -195,7 +212,7 @@ impl VaultDb {
                   ON CONFLICT(entry_id) DO UPDATE SET {col}=excluded.{col},error_msg=excluded.error_msg,updated_at=excluded.updated_at"),params![i.id,state,error,now_rfc3339()]).map_err(err)?;
             }
         }
-        tx.execute("UPDATE ai_job_items SET attempts=attempts+?,status=?,error=? WHERE job_id=? AND entry_id=? AND stage=?",params![attempts,state,error,job,i.id,i.stage]).map_err(err)?;
+        tx.execute("UPDATE ai_job_items SET attempts=attempts+?,status=?,error=? WHERE job_id=? AND entry_id=? AND stage=? AND status='pending'",params![attempts,state,error,job,i.id,i.stage]).map_err(err)?;
         tx.commit().map_err(err)
     }
     pub(super) fn job_phase(
@@ -232,6 +249,15 @@ impl VaultDb {
                 count+=tx.execute("UPDATE ai_job_items SET status='pending',error=NULL WHERE job_id=? AND entry_id=? AND stage=? AND status!='pending'",params![job,id,stage]).map_err(err)?;
                 tx.execute("UPDATE ai_job_items SET priority=? WHERE job_id=? AND entry_id=? AND stage=? AND status='pending'",params![pos as i32-10,job,id,stage]).map_err(err)?;
             }
+        }
+        // Explicit priority indexing releases a manual-clear hold for those exact assets.
+        for id in ids {
+            tx.execute(
+                "DELETE FROM ai_manual_clear WHERE entry_id=?1 AND EXISTS(
+                SELECT 1 FROM ai_job_items WHERE entry_id=?1 AND job_id=?2 AND status='pending')",
+                params![id, job],
+            )
+            .map_err(err)?;
         }
         tx.commit().map_err(err)?;
         Ok(count as u64)

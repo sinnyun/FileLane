@@ -48,11 +48,23 @@ CREATE TABLE IF NOT EXISTS ai_suggestion_scores (
     suggestion_id INTEGER PRIMARY KEY REFERENCES ai_suggestions(id) ON DELETE CASCADE,
     model_confidence REAL NOT NULL CHECK(model_confidence BETWEEN 0 AND 1)
 );
+CREATE TABLE IF NOT EXISTS ai_review_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, original TEXT NOT NULL, value TEXT NOT NULL,
+    action TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_history_by_entry ON ai_review_history(entry_id);
 CREATE TABLE IF NOT EXISTS ai_review_edits (
     suggestion_id INTEGER PRIMARY KEY REFERENCES ai_suggestions(id) ON DELETE CASCADE,
     original_value TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ai_suggestions_by_kind ON ai_suggestions(kind,id);
+-- A manual clear stays cleared until a user indexes the item again or the file changes.
+CREATE TABLE IF NOT EXISTS ai_manual_clear (
+    entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    revision TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS ai_jobs (
     id TEXT PRIMARY KEY, mode TEXT NOT NULL, config TEXT NOT NULL, state TEXT NOT NULL,
     created_at TEXT NOT NULL, message TEXT, priority INTEGER NOT NULL DEFAULT 0

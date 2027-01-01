@@ -171,6 +171,27 @@ function EntryDetail({ ctx, entry, vaultId, onStartForEntry, onFindSemanticSimil
             <PaletteIcon size={13} />
             找相似风格
           </button>
+          {(
+            [
+              ['subject', '主体', ['subject', 'subjects']],
+              ['composition', '构图', ['composition', 'layout', 'negativeSpace', 'negative_space']],
+              ['materials', '材质', ['materials', 'material']],
+              ['palette', '配色', []],
+            ] as const
+          ).map(([mode, label, keys]) => (
+            <button
+              className="archive-ai-mini-btn"
+              key={mode}
+              type="button"
+              disabled={
+                mode !== 'palette' && (!!error || !attrs.some((a) => keys.some((k) => a.key === k)))
+              }
+              title={mode === 'palette' ? '使用素材已提取的颜色' : '使用已识别的' + label + '属性'}
+              onClick={() => actions.findSimilar(entry.id, mode)}
+            >
+              找相似{label}
+            </button>
+          ))}
           <button
             className="archive-ai-mini-btn"
             type="button"
@@ -212,7 +233,13 @@ function EntryDetail({ ctx, entry, vaultId, onStartForEntry, onFindSemanticSimil
                 <span
                   key={i}
                   className="archive-ai-prov-chip"
-                  title={'来源：' + p.source + ' · 记录分值 ' + Math.round(p.confidence * 100) + '%'}
+                  title={
+                    '来源：' +
+                    p.source +
+                    (p.confidence
+                      ? ' · 记录分值 ' + Math.round(p.confidence * 100) + '%'
+                      : ' · 未提供分值')
+                  }
                 >
                   {p.kind === 'tag' ? '#' : p.kind === 'category' ? '分类：' : '资料夹：'}
                   {p.value}

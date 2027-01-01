@@ -68,7 +68,7 @@ export function AssetSearchTypes({
   );
 }
 
-const TITLES = { aspect: '比例', color: '颜色', format: '格式', size: '尺寸' } as const;
+const TITLES = { aspect: '比例', color: '颜色偏好', format: '格式', size: '尺寸' } as const;
 const STATUS: Record<string, string> = {
   indexed: '已识别',
   image_ready: '有图片向量',
@@ -85,6 +85,7 @@ const SIZES: Record<string, string> = { landscape: '横图', portrait: '竖图',
 type ManualChip = [label: string, remove: Partial<AssetVaultQuery>];
 function manualChips(q: AssetVaultQuery): ManualChip[] {
   const chips: ManualChip[] = [];
+  if (q.confirmedOnly) chips.push(['仅已确认标签和分组', { confirmedOnly: false }]);
   if (q.aiStatus) chips.push([STATUS[q.aiStatus] ?? q.aiStatus, { aiStatus: null }]);
   if (q.aiAttribute) chips.push(['属性：' + q.aiAttribute, { aiAttribute: null }]);
   if (q.aspectFilter && q.aspectFilter !== 'any')
@@ -161,7 +162,7 @@ export function AssetSearchChips({
           TITLES[f.kind] + '：' + (f.kind === 'format' ? f.label.toUpperCase() : f.label);
         return (
           <button
-            key={f.kind}
+            key={f.kind + f.label + JSON.stringify(f.ranges)}
             type="button"
             className="fl-search-chip"
             aria-label={'移除' + title}

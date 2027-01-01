@@ -9,11 +9,16 @@ export function clearAssetSimilarity(query: AssetVaultQuery): AssetVaultQuery {
     semanticSimilarToEntryId: null,
     imageSimilarToEntryId: null,
     styleSimilarToEntryId: null,
+    similarityFacet: null,
     referenceImageBase64: null,
     colorHex: null,
     colorTolerance: null,
     sortBy: query.sortBy === 'color' ? 'updatedAt' : query.sortBy,
   };
+}
+
+export function prepareTextSearch(q: AssetVaultQuery): AssetVaultQuery {
+  return { ...clearAssetSimilarity(q), colorHex: q.colorHex, colorTolerance: q.colorTolerance };
 }
 
 /** Remove only ranges reported by Rust for this exact request. Never parse the text again in UI. */

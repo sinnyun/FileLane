@@ -1,0 +1,107 @@
+/* Scoped to the existing AI assistant's page; no additional shell or panel. */
+.ai-assist-panel .ai-folder-maintenance {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  line-height: 1.5;
+}
+.ai-folder-maintenance header { display: grid; gap: 6px; }
+.ai-folder-maintenance :is(p, small, strong) { overflow-wrap: anywhere; }
+.ai-folder-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--assist-line);
+  border-radius: 6px;
+  color: var(--assist-muted);
+  min-width: 0;
+}
+.ai-folder-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground, var(--fl-text));
+  font: inherit;
+}
+.ai-folder-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+.ai-folder-picker fieldset {
+  min-width: 0;
+  border: 1px solid var(--assist-line);
+  border-radius: 6px;
+  padding: 0 3px 4px;
+  margin: 0;
+}
+.ai-folder-picker legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+.ai-folder-picker legend span, .ai-folder-row small {
+  color: var(--assist-muted);
+  font-size: 11px;
+}
+.ai-folder-list {
+  min-height: 32px;
+  max-height: 240px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ai-folder-list p { padding: 6px; }
+.ai-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ai-folder-row:hover, .ai-folder-row:has(input:checked) {
+  background: var(--muted, var(--fl-hover));
+}
+.ai-folder-row > :is(input, svg, small) { flex: none; }
+.ai-folder-row-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+}
+.ai-folder-row-name strong { font-size: 12px; }
+.ai-folder-row-name small { overflow-wrap: anywhere; }
+.ai-folder-options {
+  display: grid;
+  gap: 7px;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+}
+.ai-folder-options label {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+}
+.ai-folder-options input, .ai-folder-row input { accent-color: var(--assist-accent); }
+.ai-folder-options input { flex: none; margin-top: 4px; }
+.ai-folder-report {
+  display: grid;
+  gap: 9px;
+  border: 1px solid var(--assist-line);
+  border-radius: 8px;
+  padding: 12px;
+}
+.ai-folder-report dl { margin: 0; min-width: 0; display: grid; gap: 5px; }
+.ai-folder-report dl > div { display: flex; align-items: baseline; gap: 8px; justify-content: space-between; }
+.ai-folder-report dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ai-folder-warning { padding: 8px; border-radius: 5px; background: var(--muted, var(--fl-hover)); }
+.ai-folder-maintenance .archive-ai-mini-btn { min-height: 30px; font-size: inherit; }
+.ai-folder-maintenance .ai-folder-danger { color: var(--fl-danger); }
+@container (max-width: 490px) {
+  .ai-folder-picker { grid-template-columns: minmax(0, 1fr); }
+  .ai-folder-list { max-height: 170px; }
+}

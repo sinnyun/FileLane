@@ -87,6 +87,14 @@ function ReviewList({ ai, entryId, entryTitle }: Props) {
     };
   }, [review, vaultId, entryId, kind, minimum, offset, reload]);
   const { items, total, folderChoices = [] } = result;
+  const chosen = items.filter((i) => selected.has(i.id));
+  const known = new Set(result.tagChoices);
+  const newTags = new Set(
+    chosen.filter((i) => i.kind === 'tag' && !known.has(i.value)).map((i) => i.value),
+  );
+  const conflicts = chosen.filter(
+    (i) => i.kind === 'category' && i.currentCategory && i.currentCategory !== i.value,
+  );
   const apply = async (
     action: 'accept' | 'reject' | 'edit',
     ids: number[],
@@ -212,6 +220,19 @@ function ReviewList({ ai, entryId, entryTitle }: Props) {
       )}
       {items.length > 0 && (
         <>
+          {chosen.length > 0 && (
+            <p className="archive-ai-muted">
+              涉及 {new Set(chosen.map((i) => i.entryId)).size} 项素材 · 新标签 {newTags.size} 个 ·
+              已有其他分组 {conflicts.length} 项{!!newTags.size && ' · ' + [...newTags].join('、')}
+            </p>
+          )}
+          {editing !== null && (
+            <datalist id="ai-existing-tags">
+              {result.tagChoices?.map((t) => (
+                <option key={t} value={t} />
+              ))}
+            </datalist>
+          )}
           <div className="ai-review-bulk">
             <label>
               <input
@@ -350,6 +371,10 @@ function ReviewList({ ai, entryId, entryTitle }: Props) {
                           <input
                             autoFocus
                             type="text"
+                            list={item.kind === 'tag' ? 'ai-existing-tags' : undefined}
+                            placeholder={
+                              item.kind === 'tag' ? '选择已有标签合并或输入名称' : undefined
+                            }
                             maxLength={160}
                             value={draft}
                             disabled={busy}

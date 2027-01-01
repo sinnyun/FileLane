@@ -5,10 +5,15 @@
 //! - Hybrid RRF & semantic similarity search helpers
 
 pub mod db_ext;
+mod facets;
 pub mod lmstudio;
+pub mod maintenance;
 mod queue;
+mod ranking;
 mod search;
 mod storage;
+mod taxonomy;
+pub mod tools;
 pub mod vector;
 mod worker;
 
@@ -102,6 +107,7 @@ impl AiIndexManager {
             lmstudio::validate_endpoint(&cfg.image_endpoint)?;
         }
         for model in [
+            &mut cfg.rerank_model,
             &mut cfg.embedding_model,
             &mut cfg.light_vision_model,
             &mut cfg.full_vision_model,
@@ -313,6 +319,11 @@ impl AiIndexManager {
         if auto && job.total == 0 {
             return Ok(());
         }
+        self.start_prepared(&mut st,db,cfg,job,auto);
+        Ok(())
+    }
+
+    fn start_prepared(self:&Arc<Self>,st:&mut JobState,db:Arc<VaultDb>,cfg:AssetAiConfig,job:queue::Job,auto:bool){
         *st = JobState::new(db.vault_id.clone(), &job, queue::config_key(&cfg));
         st.automatic = auto;
         if job.total > 0 {
@@ -324,7 +335,6 @@ impl AiIndexManager {
                 st.cancel.clone(),
             ));
         }
-        Ok(())
     }
     fn idle(&self) -> bool {
         #[cfg(windows)]
@@ -457,9 +467,13 @@ mod integration {
         let server = std::thread::spawn(move || {
             for (j, response) in [
                 r#"{"data":[]}"#,
-                r#"{"data":[{"index":1,"embedding":[0,1]},{"index":0,"embedding":[1,0]}]}"#,
+                // The weak neighbour clears the old fixed 0.22 cosine threshold.
+                r#"{"data":[{"index":1,"embedding":[0.4,1]},{"index":0,"embedding":[1,0]}]}"#,
                 r#"{"data":[{"index":0,"embedding":[1,0]}]}"#,
                 r#"{"data":[{"index":0,"embedding":[0,1]}]}"#,
+                r#"{"data":[{"index":0,"embedding":[1,0]},{"index":1,"embedding":[0,1]},{"index":2,"embedding":[1,0]}]}"#,
+                r#"{"data":[{"index":0,"embedding":[1,0]},{"index":1,"embedding":[1,0]},{"index":2,"embedding":[0,1]}]}"#,
+                r#"{"results":[{"index":1,"relevance_score":0.95},{"index":0,"relevance_score":0.1}]}"#,
             ]
             .iter()
             .enumerate()
@@ -478,10 +492,12 @@ mod integration {
                 let request = String::from_utf8(buf).unwrap();
                 let body: serde_json::Value =
                     serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
-                assert_eq!(
-                    body["input"].as_array().unwrap().len(),
-                    if j >= 2 { 1 } else { 2 }
-                );
+                if j==6 {
+                    assert!(request.starts_with("POST /v1/rerank "));
+                    assert_eq!(body["documents"].as_array().unwrap().len(),2);
+                } else {
+                    assert_eq!(body["input"].as_array().unwrap().len(), match j {0|1=>2,2|3=>1,_=>3});
+                }
                 if j == 3 {
                     assert_eq!(body["model"], "vision-test");
                     assert!(
@@ -527,7 +543,7 @@ mod integration {
                 query: Some("my query".into()),
                 ..Default::default()
             };
-            let (res, msg, _, _) = ai.search(db.clone(), q).await.unwrap();
+            let (res, msg, _, _, _) = ai.search(db.clone(), q).await.unwrap();
             assert!(msg.is_none(), "{msg:?}");
             assert_eq!(res.items.len(), 1);
         }
@@ -547,7 +563,7 @@ mod integration {
             .unwrap();
         db.save_vector("b", "image", &sig, "", &jpeg, &[0., 1.])
             .unwrap();
-        let (res, notice, reasons, _) = ai
+        let (res, notice, reasons, _, _) = ai
             .search(
                 db.clone(),
                 AssetVaultQuery {
@@ -562,6 +578,43 @@ mod integration {
         assert_eq!(res.items.len(), 1);
         assert_eq!(res.items[0].id, "b");
         assert_eq!(reasons["b"], ["视觉相似"]);
+        let tools_request = |data| serde_json::from_value::<tools::Request>(data).unwrap();
+        let rules = serde_json::json!({"categories":["插画"]});
+        ai.tools(tools_request(
+            serde_json::json!({"vaultId":db.vault_id,"action":"save","policy":rules}),
+        ))
+        .await
+        .unwrap();
+        let read = ai
+            .tools(tools_request(
+                serde_json::json!({"vaultId":db.vault_id,"action":"read"}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(read["policy"]["categories"], rules["categories"]);
+        let report=ai.tools(tools_request(serde_json::json!({"vaultId":db.vault_id,"action":"compare","query":"客厅","ids":["a","b"]}))).await.unwrap();
+        assert_eq!(report["rows"][0]["hits"][0][0], "2. second");
+        assert_eq!(report["rows"][1]["hits"][0][0], "1. first");
+        let order = tools::rerank(
+            &db,
+            &AssetAiConfig {
+                rerank_model: "rank".into(),
+                ..cfg
+            },
+            "客厅",
+            &["a".into(), "b".into()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(order, [1, 0]);
+        assert_eq!(
+            db.connection()
+                .unwrap()
+                .query_row("SELECT count(*) FROM ai_vectors", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            4
+        );
         server.join().unwrap();
     }
 }

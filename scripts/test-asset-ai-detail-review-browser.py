@@ -21,7 +21,7 @@ BridgeService.prototype.invoke=async function(cmd,p){
  window.__assetCalls.push([cmd,p]);
  if(cmd==='asset-vault:ai-get-config')return {lightVisionModel:'sample-local',endpoint:'http://127.0.0.1:1234/v1'};
  if(cmd==='asset-vault:ai-status')return {vaultId:'v',runId:null,running:false,paused:false,processed:0,total:1,succeeded:0,failed:0,skipped:0,recentRuns:[],counts:{totalEntries:4,unindexed:2,pendingSuggestions:reviewFixture.suggestions.length,embeddingReady:1,imageReady:1}};
- if(cmd==='asset-vault:ai-get-entry')return p.entryId==='managed'?{detail:{entryId:'managed',l2Status:'ready',caption:'窗边的山林海报。',ocrText:'春日山林',structured:{style:['极简','木刻'],composition:'左右分割',useCase:['邀请函','桌卡']},hasEmbedding:true,provenance:[]},stages:[{stage:'image',status:'ready'},{stage:'l2',status:'ready'}]}:{detail:null,stages:[]};
+ if(cmd==='asset-vault:ai-get-entry')return p.entryId==='managed'?{detail:{entryId:'managed',l2Status:'ready',caption:'窗边的山林海报。',ocrText:'春日山林',structured:{subject:'海报',materials:['纸张'],style:['极简','木刻'],composition:'左右分割',useCase:['邀请函','桌卡']},hasEmbedding:true,provenance:[]},stages:[{stage:'image',status:'ready'},{stage:'l2',status:'ready'}]}:{detail:null,stages:[]};
  if(cmd==='asset-vault:ai-review'){
    const s=reviewFixture; s.actions.push({...p});
    if(p.action!=='list'){
@@ -69,7 +69,11 @@ async def verify(page,out):
         await detail.get_by_role('button',name=title).click()
         await page.wait_for_function("key=>window.__assetCalls.some(([c,p])=>c==='asset-vault:query-layout'&&p.query[key]==='managed')",arg=key)
         await card.click()
-    ok('点击相似图片/风格，工作区分别发起对应查询且引用选中素材')
+    for label,facet in [('主体','subject'),('材质','materials'),('构图','composition'),('配色','palette')]:
+        await detail.get_by_role('button',name='找相似'+label).click()
+        await page.wait_for_function("facet=>window.__assetCalls.some(([c,p])=>c==='asset-vault:query-layout'&&p.query.styleSimilarToEntryId==='managed'&&p.query.similarityFacet===facet)",arg=facet)
+        await card.click()
+    ok('图片、风格、主体、材质、构图和配色分别发起对应查询且引用选中素材')
     await detail.get_by_role('button',name='审核此素材建议').click()
     panel=page.get_by_role('region',name='整理建议审核')
     await expect(panel).to_contain_text('托管海报 · 整理建议')

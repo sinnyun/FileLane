@@ -140,6 +140,8 @@ pub mod commands {
     pub const ASSET_VAULT_AI_CONTROL: &str = "asset-vault:ai-control";
     pub const ASSET_VAULT_AI_STATUS: &str = "asset-vault:ai-status";
     pub const ASSET_VAULT_AI_GET_ENTRY: &str = "asset-vault:ai-get-entry";
+    pub const ASSET_VAULT_AI_FOLDERS: &str = "asset-vault:ai-folders";
+    pub const ASSET_VAULT_AI_TOOLS: &str = "asset-vault:ai-tools";
     pub const ASSET_VAULT_AI_REVIEW: &str = "asset-vault:ai-review";
     pub const ASSET_VAULT_AI_ROLLBACK: &str = "asset-vault:ai-rollback";
 
@@ -1008,6 +1010,8 @@ pub struct AssetVaultQuery {
     pub search_mode: Option<String>,
     pub ai_status: Option<String>,
     pub image_similar_to_entry_id: Option<String>,
+    pub similarity_facet: Option<String>,
+    pub confirmed_only: Option<bool>,
     pub style_similar_to_entry_id: Option<String>,
     pub reference_image_base64: Option<String>,
     pub ai_attribute: Option<String>,
@@ -1296,6 +1300,8 @@ pub struct ImportClipboardImageRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AssetAiConfig {
+    pub rerank_model:String,
+    pub compact_text:bool,
     pub image_model: String,
     pub image_text_search: bool,
     pub image_endpoint: String,
@@ -1326,6 +1332,8 @@ pub struct AssetAiConfig {
 impl Default for AssetAiConfig {
     fn default() -> Self {
         Self {
+            rerank_model:String::new(),
+            compact_text:false,
             endpoint: "http://127.0.0.1:1234/v1".to_string(),
             api_key: String::new(),
             image_model: String::new(),
@@ -1346,7 +1354,7 @@ impl Default for AssetAiConfig {
             auto_write_tags: true,
             auto_write_category: true,
             auto_write_folders: true,
-            allow_new_tags: true,
+            allow_new_tags: false,
             min_confidence: 0.65,
             max_tags_per_entry: 8,
             light_thumb_size: 384,

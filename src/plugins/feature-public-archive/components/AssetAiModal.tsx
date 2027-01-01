@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Context } from 'cordis';
-import type { AssetAiConfig, AssetAiIndexMode } from '@shared/protocol';
-import { ListChecksIcon, SettingsIcon, SparklesIcon } from '@shared/icons';
+import type { AssetAiConfig, AssetAiIndexMode, AssetVaultFacets } from '@shared/protocol';
+import { FolderIcon, ListChecksIcon, SettingsIcon, SparklesIcon } from '@shared/icons';
 import { FloatingPanel } from '@core/floating-panel';
 import { type AssetAiController } from '../logic/aiClient';
 import {
@@ -14,14 +14,18 @@ import { AssetAiSetup } from './AssetAiSetup';
 import { AssetAiOverview } from './AssetAiOverview';
 import { AssetAiSettings } from './AssetAiSettings';
 import { AssetAiReviewPanel } from './AssetAiReviewPanel';
+import { AssetAiLab } from './AssetAiLab';
+import { AssetAiFolderMaintenance } from './AssetAiFolderMaintenance';
 import './AssetAiModal.css';
 
-type Tab = 'index' | 'review' | 'config';
+type Tab = 'index' | 'review' | 'config' | 'rules' | 'folders';
 type Props = {
   ctx: Context;
   ai: AssetAiController;
   open: boolean;
   onClose: () => void;
+  selectedIds?: string[];
+  facets?: AssetVaultFacets | null;
   reviewEntry?: { id: string; title: string } | null;
 };
 export function AssetAiModal({ open, ...props }: Props) {
@@ -29,7 +33,7 @@ export function AssetAiModal({ open, ...props }: Props) {
     <Assistant key={JSON.stringify([props.ai.vaultId, props.reviewEntry?.id])} {...props} />
   ) : null;
 }
-function Assistant({ ctx, ai, onClose, reviewEntry }: Omit<Props, 'open'>) {
+function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<Props, 'open'>) {
   const [tab, setTab] = useState<Tab>(reviewEntry ? 'review' : 'index');
   const [draft, setDraft] = useState(ai.config);
   const [notice, setNotice] = useState('');
@@ -169,6 +173,8 @@ function Assistant({ ctx, ai, onClose, reviewEntry }: Omit<Props, 'open'>) {
   const tabs = [
     ['index', '概览', SparklesIcon],
     ['review', '整理建议', ListChecksIcon],
+    ['rules', '词表与评测', ListChecksIcon],
+    ['folders', '索引维护', FolderIcon],
     ['config', '高级设置', SettingsIcon],
   ] as const;
   return (
@@ -200,13 +206,13 @@ function Assistant({ ctx, ai, onClose, reviewEntry }: Omit<Props, 'open'>) {
               const idx = tabs.findIndex((t) => t[0] === v);
               const dest =
                 e.key === 'ArrowLeft'
-                  ? (idx + 2) % 3
+                  ? (idx + tabs.length - 1) % tabs.length
                   : e.key === 'ArrowRight'
-                    ? (idx + 1) % 3
+                    ? (idx + 1) % tabs.length
                     : e.key === 'Home'
                       ? 0
                       : e.key === 'End'
-                        ? 2
+                        ? tabs.length - 1
                         : -1;
               if (dest < 0) return;
               e.preventDefault();
@@ -228,7 +234,6 @@ function Assistant({ ctx, ai, onClose, reviewEntry }: Omit<Props, 'open'>) {
         ))}
       </nav>
       <div
-        key={tab}
         id="ai-assist-content"
         className="archive-ai-modal-body ai-assist-body"
         role="tabpanel"
@@ -238,6 +243,21 @@ function Assistant({ ctx, ai, onClose, reviewEntry }: Omit<Props, 'open'>) {
           <p role="status" className="archive-ai-notice">
             {notice || ai.error}
           </p>
+        )}
+        <div hidden={tab !== 'rules'}>
+          {ai.vaultId && ai.isDesktop ? (
+            <AssetAiLab
+              ctx={ctx}
+              ai={bound}
+              selectedIds={selectedIds ?? []}
+              visible={tab === 'rules'}
+            />
+          ) : (
+            '请先在桌面端打开资产库。'
+          )}
+        </div>
+        {tab === 'folders' && (
+          <AssetAiFolderMaintenance ai={bound} facets={facets} />
         )}
         {tab === 'review' && (
           <AssetAiReviewPanel ai={ai} entryId={reviewEntry?.id} entryTitle={reviewEntry?.title} />

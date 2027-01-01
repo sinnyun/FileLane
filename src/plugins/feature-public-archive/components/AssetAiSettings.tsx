@@ -232,7 +232,7 @@ export function AssetAiSettings({
           />
         </label>
         <label>
-          <span>最低置信度 ({Math.round(draft.minConfidence * 100)}%)</span>
+          <span>标签最低置信度 ({Math.round(draft.minConfidence * 100)}%)</span>
           <input
             type="number"
             min={0.1}
@@ -278,6 +278,23 @@ export function AssetAiSettings({
         <label>
           <input
             type="checkbox"
+            checked={draft.compactText}
+            onChange={(e) => setDraft({ ...draft, compactText: e.target.checked })}
+          />
+          用精简描述生成文字向量，图片文字仍可按关键词搜索。切换后需更新语义索引。
+        </label>
+        <label>
+          本机重排模型（可选）
+          <input
+            type="text"
+            value={draft.rerankModel}
+            placeholder="文字服务需支持 /rerank"
+            onChange={(e) => setDraft({ ...draft, rerankModel: e.target.value.trim() })}
+          />
+        </label>
+        <label>
+          <input
+            type="checkbox"
             checked={draft.imageTextSearch}
             onChange={(e) => setDraft({ ...draft, imageTextSearch: e.target.checked })}
           />
@@ -314,7 +331,7 @@ export function AssetAiSettings({
             disabled={draft.organizeMode !== 'auto'}
             onChange={(e) => setDraft({ ...draft, autoWriteTags: e.target.checked })}
           />
-          自动写入标签
+          自动写入已有标签
         </label>
         <label>
           <input
@@ -323,7 +340,7 @@ export function AssetAiSettings({
             disabled={draft.organizeMode !== 'auto'}
             onChange={(e) => setDraft({ ...draft, autoWriteCategory: e.target.checked })}
           />
-          自动写入分类
+          自动归入已有分组
         </label>
         <label>
           <input
@@ -337,13 +354,15 @@ export function AssetAiSettings({
         <label>
           <input
             type="checkbox"
-            checked={draft.allowNewTags}
+            checked={draft.organizeMode === 'review' && draft.allowNewTags}
+            disabled={draft.organizeMode !== 'review'}
             onChange={(e) => setDraft({ ...draft, allowNewTags: e.target.checked })}
           />
-          允许补充新标签（每次分析最多 2 个）
+          人工审核时允许建议新标签（每项最多 2 个）
         </label>
       </div>
       <p className="archive-ai-muted">
+        只匹配库中已有的分组和文件夹。没有合适的标签时可留空，检索关键词不会自动变成标签。
         整理方式仅影响后续识别，已有结果可通过重标更新。自动索引仅在授权库打开时运行。图像、文字和标签可能发送至配置的服务，包括远程
         HTTPS 地址。
       </p>

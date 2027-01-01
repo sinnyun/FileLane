@@ -136,6 +136,17 @@ impl VaultManager {
             .ok_or_else(|| "尚未打开或创建资产库，请先选择资产库文件夹".to_string())
     }
 
+    // Keep a confirmed operation on the same active database until its transaction
+    // commits; a concurrent switch must wait rather than silently act on an old vault.
+    pub(super) fn with_active_db<T>(
+        &self, id: &str, operation: impl FnOnce(&Arc<VaultDb>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let active = self.active.read().map_err(|e| e.to_string())?;
+        let session = active.as_ref().filter(|s| s.db.vault_id == id)
+            .ok_or_else(|| "资产库已切换".to_string())?;
+        operation(&session.db)
+    }
+
     pub fn list_vaults(&self) -> Result<(Option<String>, Vec<AssetVaultInfo>), String> {
         let active_id = self.active_db().map(|d| d.vault_id.clone());
         let reg = self

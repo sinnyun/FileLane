@@ -427,7 +427,7 @@ impl Plugin for AssetVaultPlugin {
                     async move {
                         let db = mgr.require_active_db()?;
                         let vault_id = db.vault_id.clone();
-                        let (mut res, notice, reasons, parsed_filters) = ai_mgr.search(db, req.query).await?;
+                        let (mut res, notice, reasons, parsed_filters, diagnostics) = ai_mgr.search(db, req.query).await?;
                         let mut sigs=std::collections::HashMap::<String,Option<String>>::new();
                         for item in &mut res.items {
                             if item.thumb_provider_ver.as_deref().is_some_and(|s|s.starts_with("extension:")){
@@ -446,6 +446,7 @@ impl Plugin for AssetVaultPlugin {
                             "searchNotice": notice,
                             "matchReasons": reasons,
                             "parsedFilters": parsed_filters,
+                            "diagnostics": diagnostics,
                         }))
                     }
                 },
@@ -914,6 +915,16 @@ impl Plugin for AssetVaultPlugin {
             )));
         }
 
+        {
+            let ai_mgr = ai_manager.clone();
+            disposers.push(Box::new(bridge.register_typed(
+                commands::ASSET_VAULT_AI_TOOLS,
+                move |req: ai::tools::Request| {
+                    let mgr = ai_mgr.clone();
+                    async move { mgr.tools(req).await }
+                },
+            )));
+        }
         // asset-vault:ai-get-config
         {
             let ai_mgr = Arc::clone(&ai_manager);
@@ -1051,6 +1062,7 @@ impl Plugin for AssetVaultPlugin {
                 },
             )));
         }
+        ai::maintenance::register_folder_maintenance(&bridge, &ai_manager, &mut disposers);
         // asset-vault:ai-rollback
         {
             let mgr = Arc::clone(&manager);

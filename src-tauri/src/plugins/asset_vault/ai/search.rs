@@ -32,7 +32,29 @@ pub struct ParsedFilter {
     // UTF-16 ranges point into the unmodified input, even with repeated tokens or emoji.
     pub ranges: Vec<(usize, usize)>,
 }
-type SearchResult = (QueryLayoutResult, Option<String>, Reasons, Vec<ParsedFilter>);
+type SearchResult = (
+    QueryLayoutResult,
+    Option<String>,
+    Reasons,
+    Vec<ParsedFilter>,
+    Option<serde_json::Value>,
+);
+
+// Scores are sorted and already restricted to the user's scope. Estimate the
+// background separately in each embedding space, keeping close neighbours even
+// in small or tightly clustered result sets.
+fn semantic_ids(hits: Vec<(String, f32)>, margin: f32) -> Vec<String> {
+    let Some((_, best)) = hits.first() else {
+        return Vec::new();
+    };
+    let median = hits[hits.len() / 2].1;
+    let cutoff = (median + (best - median) * 0.25).min(best - margin);
+    hits.into_iter()
+        .take_while(|(_, score)| *score >= cutoff)
+        .map(|(id, _)| id)
+        .collect()
+}
+
 fn reasons(map: &mut Reasons, ids: &[String], why: &str) {
     for id in ids {
         map.entry(id.clone()).or_default().push(why.into())
@@ -59,36 +81,33 @@ fn query_filters(q: &mut AssetVaultQuery) -> Vec<ParsedFilter> {
         ] {
             if text.contains(word) {
                 q.aspect_filter = Some(v.into());
-                let ranges = text.match_indices(word).map(|(i, w)| as_range(i, w)).collect();
+                let ranges = text
+                    .match_indices(word)
+                    .map(|(i, w)| as_range(i, w))
+                    .collect();
                 // Equal byte length keeps offsets valid after masking consumed Chinese phrases.
                 text = text.replace(word, &" ".repeat(word.len()));
-                labels.push(ParsedFilter { kind: "aspect", label: word.into(), ranges });
+                labels.push(ParsedFilter {
+                    kind: "aspect",
+                    label: word.into(),
+                    ranges,
+                });
                 break;
             }
         }
     }
-    if q.color_hex.is_none() {
-        for (word, hex) in [
-            ("蓝色", "#3275cf"),
-            ("红色", "#df3939"),
-            ("绿色", "#40a456"),
-            ("黄色", "#f3d24c"),
-            ("橙色", "#ed862d"),
-            ("紫色", "#8e52c3"),
-            ("粉色", "#f7a8ba"),
-            ("黑色", "#111111"),
-            ("白色", "#fafafa"),
-            ("米白", "#f5efdb"),
-            ("灰色", "#909090"),
-        ] {
-            if text.contains(word) {
-                q.color_hex = Some(hex.into());
-                let ranges = text.match_indices(word).map(|(i, w)| as_range(i, w)).collect();
-                // Equal byte length keeps offsets valid after masking consumed Chinese phrases.
-                text = text.replace(word, &" ".repeat(word.len()));
-                labels.push(ParsedFilter { kind: "color", label: word.into(), ranges });
-                break;
-            }
+    // A color mentioned in a phrase may describe a small subject or background.
+    for (word, _) in super::ranking::COLORS {
+        if text.contains(word) {
+            let ranges = text
+                .match_indices(word)
+                .map(|(i, w)| as_range(i, w))
+                .collect();
+            labels.push(ParsedFilter {
+                kind: "color",
+                label: word.into(),
+                ranges,
+            });
         }
     }
     let mut terms = Vec::new();
@@ -96,7 +115,10 @@ fn query_filters(q: &mut AssetVaultQuery) -> Vec<ParsedFilter> {
         let w = word.to_lowercase();
         let format = w.trim_start_matches('.');
         let offset = word.as_ptr() as usize - text.as_ptr() as usize;
-        if let Some(existing) = labels.iter_mut().find(|f| f.kind == "format" && f.label == format) {
+        if let Some(existing) = labels
+            .iter_mut()
+            .find(|f| f.kind == "format" && f.label == format)
+        {
             existing.ranges.push(as_range(offset, word));
             continue;
         }
@@ -119,7 +141,11 @@ fn query_filters(q: &mut AssetVaultQuery) -> Vec<ParsedFilter> {
             )
         {
             q.ext = Some(format.into());
-            labels.push(ParsedFilter { kind: "format", label: format.into(), ranges: vec![as_range(offset, word)] });
+            labels.push(ParsedFilter {
+                kind: "format",
+                label: format.into(),
+                ranges: vec![as_range(offset, word)],
+            });
             continue;
         }
         if let Some((a, b)) = w.split_once(['x', '×'])
@@ -135,7 +161,11 @@ fn query_filters(q: &mut AssetVaultQuery) -> Vec<ParsedFilter> {
                 existing.label = word.into();
                 existing.ranges.push(as_range(offset, word));
             } else {
-                labels.push(ParsedFilter { kind: "size", label: word.into(), ranges: vec![as_range(offset, word)] });
+                labels.push(ParsedFilter {
+                    kind: "size",
+                    label: word.into(),
+                    ranges: vec![as_range(offset, word)],
+                });
             }
             continue;
         }
@@ -182,28 +212,6 @@ impl VaultDb {
             &search("entries_ai_fts", escape_ai_fts_query(text))?,
             60.,
         ))
-    }
-    fn style_hits(&self, id: &str, scope: &HashSet<String>) -> Result<Vec<String>, String> {
-        let c = self.connection()?;
-        let mut stmt=c.prepare("WITH features AS (
-            SELECT a.entry_id,j.key,j.value FROM entry_ai_index a, json_each(CASE WHEN json_valid(a.structured_json) THEN a.structured_json ELSE '{}' END) j
-            WHERE j.key IN ('style','styles','mood','materials','composition','lighting','typography') AND j.value NOT IN ('','[]','{}'))
-          SELECT b.entry_id FROM features a JOIN features b ON a.key=b.key AND a.value=b.value
-          WHERE a.entry_id=?1 AND b.entry_id!=?1 GROUP BY b.entry_id ORDER BY sum(CASE WHEN a.key='style' THEN 3 ELSE 1 END) DESC,b.entry_id").map_err(err)?;
-        let mut ids = Vec::new();
-        for id in stmt
-            .query_map([id], |r| r.get::<_, String>(0))
-            .map_err(err)?
-        {
-            let id = id.map_err(err)?;
-            if scope.contains(&id) {
-                ids.push(id)
-            }
-            if ids.len() == 500 {
-                break;
-            }
-        }
-        Ok(ids)
     }
 }
 impl AiIndexManager {
@@ -315,7 +323,7 @@ impl AiIndexManager {
         .await
         .cloned()
     }
-    async fn index(
+    pub(super) async fn index(
         self: &Arc<Self>,
         db: &Arc<VaultDb>,
         kind: &'static str,
@@ -339,10 +347,22 @@ impl AiIndexManager {
     ) -> Result<SearchResult, String> {
         let start = Instant::now();
         let parsed_filters = query_filters(&mut q);
-        let labels: Vec<String> = parsed_filters.iter().map(|f| f.label.clone()).collect();
+        let labels: Vec<String> = parsed_filters
+            .iter()
+            .filter(|f| f.kind != "color")
+            .map(|f| f.label.clone())
+            .collect();
         let cfg = self.get_config();
         let image = q.reference_image_base64.take();
         let style = q.style_similar_to_entry_id.take();
+        let facet = q.similarity_facet.take().unwrap_or_else(|| "style".into());
+        if !matches!(
+            facet.as_str(),
+            "style" | "subject" | "composition" | "materials" | "palette"
+        ) {
+            return Err("不支持的相似度维度".into());
+        }
+        let facet_only = style.is_some() && facet != "style";
         let visual = image.is_some() || q.image_similar_to_entry_id.is_some() || style.is_some();
         let reference = q
             .image_similar_to_entry_id
@@ -365,16 +385,11 @@ impl AiIndexManager {
         }
         let mut notice = None;
         let cross = use_ai && !explicit && cfg.image_text_search && !cfg.image_model.is_empty();
-        let idx = self.index(&db, kind, &cfg, use_ai && enabled).await?;
+        let idx = self
+            .index(&db, kind, &cfg, use_ai && enabled && !facet_only)
+            .await?;
         let images = self.index(&db, "image", &cfg, cross).await?;
-        if !use_ai || (!explicit && idx.is_empty() && images.is_empty()) {
-            if use_ai {
-                notice = Some(if !enabled && !cross {
-                    "未配置搜索模型，已使用本地全文搜索".into()
-                } else {
-                    "当前模型暂无向量，已使用本地全文搜索".into()
-                })
-            }
+        if !use_ai {
             let mut res = tokio::task::spawn_blocking(move || db.query_layout(&q))
                 .await
                 .map_err(|e| e.to_string())??;
@@ -387,12 +402,15 @@ impl AiIndexManager {
                     .map(|i| (i.id.clone(), labels.clone()))
                     .collect()
             };
-            return Ok((res, notice, map, parsed_filters));
+            return Ok((res, notice, map, parsed_filters, None));
         }
         if !idx.is_empty() && idx.model_sig != signature(&cfg, kind) {
             notice = Some("新模型索引尚未覆盖原有数量，正在使用原模型检索".into())
         }
         let primary = async {
+            if facet_only {
+                return Ok(Vec::new());
+            }
             if idx.is_empty() && !explicit {
                 return Err("文本索引尚未建立".to_string());
             }
@@ -437,30 +455,39 @@ impl AiIndexManager {
             } else {
                 format!("{e}，已使用本地全文搜索")
             });
-            if !explicit {
+            if !explicit && semantic {
                 let mut res = tokio::task::spawn_blocking(move || db.query_layout(&q))
                     .await
                     .map_err(|e| e.to_string())??;
                 res.elapsed_ms = start.elapsed().as_millis() as u64;
-                return Ok((res, notice, HashMap::new(), parsed_filters));
+                return Ok((res, notice, HashMap::new(), parsed_filters, None));
             }
         }
         q.query = None;
-        tokio::task::spawn_blocking(move || {
+        let db_id = db.vault_id.clone();
+        let rerank = !explicit && !semantic && !cfg.rerank_model.trim().is_empty();
+        let query_text = text.clone();
+        let (mut result,mut notice,mut why,filters,mut diagnostics)=tokio::task::spawn_blocking(move || -> Result<SearchResult,String> {
             let scope = db.search_scope(&q)?;
             let mut why = HashMap::new();
+            let mut weak=0;
             let vec_ids = vector
                 .map(|v| {
-                    idx.search_filtered(
+                    let hits = idx.search_filtered(
                         &v,
                         if explicit { 500 } else { 1000 },
                         if explicit { 0.25 } else { 0.22 },
                         Some(&scope),
                         reference.as_deref(),
-                    )
-                    .into_iter()
-                    .map(|(id, _)| id)
-                    .collect::<Vec<_>>()
+                    );
+                    if visual {
+                        hits.into_iter().map(|(id, _)| id).collect()
+                    } else {
+                        let n=hits.len();
+                        let ids=semantic_ids(hits, 0.08);
+                        weak+=n-ids.len();
+                        ids
+                    }
                 })
                 .unwrap_or_default();
             reasons(
@@ -472,25 +499,27 @@ impl AiIndexManager {
                     "内容语义"
                 },
             );
+            let vector_count=vec_ids.len();
+            let mut aligned_count=0;
             let vec_ids = if let Some(aligned) = aligned {
-                let ids = images
-                    .search_filtered(&aligned, 1000, 0.15, Some(&scope), None)
-                    .into_iter()
-                    .map(|(id, _)| id)
-                    .collect::<Vec<_>>();
+                let hits=images.search_filtered(&aligned, 1000, 0.15, Some(&scope), None);
+                let n=hits.len();
+                let ids=semantic_ids(hits,0.03);
+                weak+=n-ids.len();
+                aligned_count=ids.len();
                 reasons(&mut why, &ids, "图文相似");
                 rrf_merge(&vec_ids, &ids, 60.)
             } else {
                 vec_ids
             };
             let ranked = if let Some(id) = style {
-                let style_ids = db.style_hits(&id, &scope)?;
-                reasons(&mut why, &style_ids, "风格属性");
+                let style_ids = db.facet_hits(&id, &scope,&facet)?;
+                let label=match facet.as_str(){"subject"=>"相似主体","composition"=>"相似构图","materials"=>"相似材质","palette"=>"相似配色",_=>"风格属性"};
+                reasons(&mut why, &style_ids, label);
+                if style_ids.is_empty() && vec_ids.is_empty(){notice=Some("该维度暂无匹配，请检查参考素材与候选的识别属性".into())}
                 rrf_merge(&style_ids, &vec_ids, 60.)
             } else if !explicit && !semantic {
-                let words = db.ranked_keywords(&text, &scope)?;
-                reasons(&mut why, &words, "关键词 / OCR");
-                rrf_merge(&words, &vec_ids, 60.)
+                db.rank_hybrid(&text, &scope, &vec_ids, &mut why)?
             } else {
                 vec_ids
             };
@@ -500,16 +529,132 @@ impl AiIndexManager {
             }
             res.total_count = res.items.len() as u64;
             res.elapsed_ms = start.elapsed().as_millis() as u64;
-            Ok((res, notice, why, parsed_filters))
-        })
-        .await
-        .map_err(|e| e.to_string())?
+            let lexical_count=why.values().filter(|row|row.iter().any(|s|matches!(s.as_str(),"关键词 / OCR"|"分词 / 同义词"|"待审核建议"|"分组匹配"))).count();
+            let diag=serde_json::json!({"scope":scope.len(),"weak":weak,"filtered":ranked.len().saturating_sub(res.items.len()),"vector":vector_count,"aligned":aligned_count,"lexical":lexical_count,"candidates":ranked.len(),"reranked":false});
+            Ok((res, notice, why, parsed_filters,Some(diag)))
+        }).await.map_err(|e| e.to_string())??;
+        if rerank && result.items.len() > 1 {
+            let ids = result
+                .items
+                .iter()
+                .take(50)
+                .map(|x| x.id.clone())
+                .collect::<Vec<_>>();
+            match super::tools::rerank(
+                self.scoped_db(Some(&db_id))?.as_ref(),
+                &cfg,
+                &query_text,
+                &ids,
+            )
+            .await
+            {
+                Ok(order) => {
+                    let mut head = result.items[..ids.len()].to_vec();
+                    for (slot, i) in order.into_iter().enumerate() {
+                        head[slot] = result.items[i].clone();
+                        why.entry(head[slot].id.clone())
+                            .or_default()
+                            .push("本机模型重排".into());
+                    }
+                    result.items[..ids.len()].clone_from_slice(&head);
+                    if let Some(d) = diagnostics.as_mut() {
+                        d["reranked"] = true.into()
+                    }
+                }
+                Err(e) => notice = Some(format!("本机重排不可用，沿用字段排序。{e}")),
+            }
+        }
+        result.elapsed_ms = start.elapsed().as_millis() as u64;
+        Ok((result, notice, why, filters, diagnostics))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn segmented_design_terms_isolate_ocr_colors_and_facets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (db, _) = VaultDb::open_or_create(tmp.path(), None).unwrap();
+        db.connection()
+            .unwrap()
+            .execute_batch(
+                r#"
+            INSERT INTO entries(id,source_id,storage_mode,kind,title,ext,created_at,updated_at)
+               VALUES ('a','','indexed','asset','室内','png','',''),
+                      ('b','','indexed','asset','文档','png','',''),
+                      ('c','','indexed','asset','海报','png','','');
+            INSERT INTO entry_ai_index(entry_id,caption,ocr_text,structured_json,updated_at) VALUES
+                ('a','客厅 实木 sofa','','{"materials":["木质"],"subject":"沙发"}',''),
+                ('b','','木质客厅','{"subject":"沙发"}',''),
+                ('c','沙发','','{"materials":"木质"}','');
+            INSERT INTO entries_ai_fts(entry_id,cjk_tokens) VALUES
+                ('a','客厅 实木 sofa'),('b','木质 质客 客厅'),('c','沙发');
+            INSERT INTO entry_colors VALUES('b',0,0.99,0,0,1),('c',0,0.98,0,0,1),('a',0,0.11,0,0,1);
+            "#,
+            )
+            .unwrap();
+        let scope = HashSet::from(["a".into(), "b".into(), "c".into()]);
+        let search = |q| db.rank_hybrid(q, &scope, &[], &mut HashMap::new()).unwrap();
+        assert_eq!(search("木质客厅")[0], "a");
+        assert_eq!(search("文字包含木质客厅"), ["b"]);
+        assert!(search("沙发").contains(&"a".to_string()));
+        assert!(search("白色沙发").contains(&"a".to_string()));
+        assert_eq!(search("白色").len(), 2);
+        assert_eq!(db.facet_hits("a", &scope, "subject").unwrap(), ["b"]);
+        assert_eq!(db.facet_hits("a", &scope, "materials").unwrap(), ["c"]);
+        assert_eq!(db.facet_hits("b", &scope, "palette").unwrap(), ["c"]);
+        assert!(
+            db.facet_hits("a", &scope, "composition")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn semantic_cutoff_keeps_close_neighbors_and_drops_the_weak_tail() {
+        let ids = |scores: &[f32]| {
+            semantic_ids(
+                scores
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &s)| (i.to_string(), s))
+                    .collect(),
+                0.08,
+            )
+        };
+        assert!(ids(&[]).is_empty());
+        assert_eq!(ids(&[0.6]), ["0"]);
+        assert_eq!(ids(&[0.82, 0.81, 0.78, 0.77]), ["0", "1", "2", "3"]);
+        assert_eq!(ids(&[0.82, 0.75, 0.46, 0.44, 0.39]), ["0", "1"]);
+        assert_eq!(ids(&[0.66, 0.45]), ["0"]);
+    }
+
+    #[test]
+    fn hybrid_promotes_exact_metadata_over_a_shared_ocr_and_vector_hit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (db, _) = VaultDb::open_or_create(tmp.path(), None).unwrap();
+        db.connection().unwrap().execute_batch(
+            "INSERT INTO entries(id,source_id,storage_mode,kind,title,ext,created_at,updated_at)
+               VALUES ('a','','indexed','asset','截图','png','',''),
+                      ('b','','indexed','asset','海报.png','png','',''),
+                      ('c','','indexed','asset','宣传','png','',''),
+                      ('d','','indexed','asset','海报','png','','');
+             INSERT INTO entry_tags(entry_id,tag) VALUES ('c','海报');
+             INSERT INTO entries_ai_fts(entry_id,cjk_tokens)
+               VALUES ('a','海报'),('b','海报'),('c','海报'),('d','海报');"
+        ).unwrap();
+        let scope = HashSet::from(["a".into(), "b".into(), "c".into()]);
+        let mut why = HashMap::new();
+        let ids = db
+            .rank_hybrid("海报", &scope, &["a".into()], &mut why)
+            .unwrap();
+        assert_eq!(ids, ["c", "b", "a"]);
+        assert_eq!(why["b"].len(), 2);
+        assert_eq!(why["a"], ["关键词 / OCR"]);
+        assert!(!why.contains_key("d"));
+    }
+
     #[test]
     fn scope_precedes_both_top_k_limits() {
         let tmp = tempfile::tempdir().unwrap();
@@ -545,16 +690,21 @@ mod tests {
     fn chips_identify_only_consumed_utf16_ranges_and_respect_manual_facets() {
         let source = "📁PSD攻略/蓝色横版  .PSD psd 1920×1080";
         let mut q = AssetVaultQuery {
-            query: Some(source.into()), search_mode: Some("hybrid".into()),
-            aspect_filter: Some("square".into()), ..Default::default()
+            query: Some(source.into()),
+            search_mode: Some("hybrid".into()),
+            aspect_filter: Some("square".into()),
+            ..Default::default()
         };
         let chips = query_filters(&mut q);
         let utf16: Vec<u16> = source.encode_utf16().collect();
         assert_eq!(chips.len(), 3);
         let ranges = &chips.iter().find(|p| p.kind == "format").unwrap().ranges;
-        let matched: Vec<_> = ranges.iter().map(|&(a,b)| String::from_utf16(&utf16[a..b]).unwrap()).collect();
+        let matched: Vec<_> = ranges
+            .iter()
+            .map(|&(a, b)| String::from_utf16(&utf16[a..b]).unwrap())
+            .collect();
         assert_eq!(matched, [".PSD", "psd"]);
-        assert_eq!(q.query.as_deref(), Some("📁PSD攻略/ 横版"));
+        assert_eq!(q.query.as_deref(), Some("📁PSD攻略/蓝色横版"));
         assert_eq!(q.aspect_filter.as_deref(), Some("square"));
     }
     #[test]
@@ -566,7 +716,7 @@ mod tests {
         assert!(query_filters(&mut q).is_empty());
         q.search_mode = Some("hybrid".into());
         assert_eq!(query_filters(&mut q).len(), 4);
-        assert_eq!(q.query.as_deref(), Some("海报"));
+        assert_eq!(q.query.as_deref(), Some("蓝色 海报"));
         assert_eq!(q.min_height_px, Some(1080));
         assert_eq!(q.aspect_filter.as_deref(), Some("landscape"));
     }

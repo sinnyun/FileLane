@@ -2,17 +2,17 @@
 use super::super::db::VaultDb;
 use super::{
     AiIndexManager,
-    db_ext::{TagVocabulary, TaxonomyContext},
+    db_ext::TaxonomyContext,
     lmstudio,
     queue::{Item, Job},
-    storage::{check_revision, digest, image_service, signature, text_input},
+    storage::{check_revision, digest, embedding_input, image_service, signature},
 };
 use crate::shared::protocol::{
     AssetAiConfig, AssetAiProgressPayload, AssetVaultEntriesChangedPayload, events,
 };
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -62,7 +62,7 @@ struct Context {
     job: Job,
     cancel: Arc<AtomicBool>,
     taxonomy: TaxonomyContext,
-    tags: Mutex<TagVocabulary>,
+    neighbors: tokio::sync::OnceCell<Arc<super::vector::VaultVectorIndex>>,
 }
 impl Context {
     fn active(&self) -> bool {
@@ -109,7 +109,7 @@ impl Context {
         }
     }
     async fn one(&self, i: &Item) -> Result<(), String> {
-        check_revision(&*self.db.connection()?,&i.id,&i.rev)?;
+        check_revision(&*self.db.connection()?, &i.id, &i.rev)?;
         let cfg = &self.cfg;
         let tier = &i.stage;
         let (model, size) = match tier.as_str() {
@@ -140,7 +140,7 @@ impl Context {
         if (matches!(tier.as_str(), "l2" | "ocr") || previews.is_empty())
             && let Some(path) = &i.path
         {
-            check_revision(&*self.db.connection()?,&i.id,&i.rev)?;
+            check_revision(&*self.db.connection()?, &i.id, &i.rev)?;
             previews.extend(
                 lmstudio::extra_previews(std::path::Path::new(path), &i.ext, previews.is_empty())
                     .await,
@@ -151,17 +151,13 @@ impl Context {
         };
         let sig = signature(cfg, tier);
         if tier == "image" {
-            check_revision(&*self.db.connection()?,&i.id,&i.rev)?;
+            check_revision(&*self.db.connection()?, &i.id, &i.rev)?;
             let (ep, key) = image_service(cfg);
             let v = lmstudio::embed_image(ep, key, model, first).await?;
             if !self.active() {
                 return Err("任务已停止".into());
             }
             return self.db.save_vector(&i.id, tier, &sig, &i.rev, first, &v);
-        }
-        let mut taxonomy = self.taxonomy.clone();
-        if let Ok(tags) = self.tags.lock() {
-            taxonomy.tags.splice(..0, tags.recent.iter().cloned());
         }
         let title = if i
             .title
@@ -172,12 +168,22 @@ impl Context {
         } else {
             format!("{}.{}", i.title, i.ext)
         };
+        let examples =
+            if self.taxonomy.policy.use_examples && tier != "ocr" && !cfg.image_model.is_empty() {
+                let index = self
+                    .neighbors
+                    .get_or_try_init(|| self.manager.index(&self.db, "image", cfg, true))
+                    .await?;
+                super::tools::neighbors(&self.db, index, &i.id, &self.taxonomy)?
+            } else {
+                Vec::new()
+            };
         let mut merged: Option<super::db_ext::AiAnalysisOutput> = None;
         for (label, jpeg) in &previews {
             if !self.active() {
                 return Err("任务已停止".into());
             }
-            check_revision(&*self.db.connection()?,&i.id,&i.rev)?;
+            check_revision(&*self.db.connection()?, &i.id, &i.rev)?;
             let analysis = lmstudio::analyze_thumbnail(
                 &cfg.endpoint,
                 &cfg.api_key,
@@ -185,8 +191,9 @@ impl Context {
                 tier,
                 jpeg,
                 &title,
-                &taxonomy,
-                cfg.allow_new_tags,
+                &examples,
+                &self.taxonomy,
+                cfg.organize_mode == "review" && cfg.allow_new_tags,
                 cfg.max_tags_per_entry,
             )
             .await?;
@@ -198,6 +205,13 @@ impl Context {
                 if !analysis.ocr_text.is_empty() {
                     out.ocr_text
                         .push_str(&format!("\n{label} {}", analysis.ocr_text));
+                }
+                if let Some(words) = analysis.structured["keywords"].as_array() {
+                    if let Some(existing) = out.structured["keywords"].as_array_mut() {
+                        existing.extend(words.iter().cloned());
+                    } else {
+                        out.structured["keywords"] = analysis.structured["keywords"].clone();
+                    }
                 }
                 out.tags.extend(analysis.tags);
             } else {
@@ -216,34 +230,47 @@ impl Context {
             &self.job.id,
             &merged.ok_or("识别为空")?,
             cfg,
-            &taxonomy.folders,
-            &self.tags,
+            &self.taxonomy,
         )?;
         Ok(())
     }
     async fn text_batch(&self, items: &[Item]) -> Result<Vec<Result<(), String>>, String> {
         // A removed indexed source can disappear after this batch is reserved.
         // Filter stale items independently so unrelated sources still complete.
-        let mut positions=Vec::new();
-        let mut inputs=Vec::new();
-        let mut results=Vec::with_capacity(items.len());
+        let mut positions = Vec::new();
+        let mut inputs = Vec::new();
+        let mut results = Vec::with_capacity(items.len());
         {
-            let conn=self.db.connection()?;
-            for (index,item) in items.iter().enumerate(){
-                match check_revision(&conn,&item.id,&item.rev).and_then(|_|text_input(&conn,&item.id)){
-                    Ok(input)=>{positions.push(index);inputs.push(input);results.push(Ok(()));}
-                    Err(e)=>results.push(Err(e)),
+            let conn = self.db.connection()?;
+            for (index, item) in items.iter().enumerate() {
+                match check_revision(&conn, &item.id, &item.rev)
+                    .and_then(|_| embedding_input(&conn, &item.id, self.cfg.compact_text))
+                {
+                    Ok(input) => {
+                        positions.push(index);
+                        inputs.push(input);
+                        results.push(Ok(()));
+                    }
+                    Err(e) => results.push(Err(e)),
                 }
             }
         }
-        if inputs.is_empty(){return Ok(results)}
-        let cfg=&self.cfg;
-        let vectors=lmstudio::embed_texts(&cfg.endpoint,&cfg.api_key,&cfg.embedding_model,&inputs).await?;
-        if !self.active(){return Err("任务已停止".into())}
-        let sig=signature(cfg,"text");
-        for ((index,text),v) in positions.into_iter().zip(inputs).zip(vectors){
-            let item=&items[index];
-            results[index]=self.db.save_vector(&item.id,"text",&sig,&item.rev,&text,&v);
+        if inputs.is_empty() {
+            return Ok(results);
+        }
+        let cfg = &self.cfg;
+        let vectors =
+            lmstudio::embed_texts(&cfg.endpoint, &cfg.api_key, &cfg.embedding_model, &inputs)
+                .await?;
+        if !self.active() {
+            return Err("任务已停止".into());
+        }
+        let sig = signature(cfg, "text");
+        for ((index, text), v) in positions.into_iter().zip(inputs).zip(vectors) {
+            let item = &items[index];
+            results[index] = self
+                .db
+                .save_vector(&item.id, "text", &sig, &item.rev, &text, &v);
         }
         Ok(results)
     }
@@ -433,19 +460,23 @@ pub(super) async fn run_index_job(
     job: Job,
     cancel: Arc<AtomicBool>,
 ) {
-    let mut taxonomy = db.get_taxonomy_context().unwrap_or_default();
-    let tags = Mutex::new(TagVocabulary::from_ranked(&mut taxonomy.tags));
-    taxonomy.tags.truncate(120);
+    let taxonomy = db.get_taxonomy_context();
+    let taxonomy_error = taxonomy.as_ref().err().cloned();
     let ctx = Arc::new(Context {
         manager,
         db,
         cfg,
         job,
         cancel,
-        taxonomy,
-        tags,
+        taxonomy: taxonomy.unwrap_or_default(),
+        neighbors: Default::default(),
     });
-    let mut run = Box::pin(ctx.run());
+    let mut run = Box::pin(async {
+        if let Some(error) = taxonomy_error {
+            return Err(format!("无法读取资产库分组和标签：{error}"));
+        }
+        ctx.run().await
+    });
     let result = loop {
         if !ctx.active() {
             break Ok(if ctx.cancel.load(Ordering::Acquire) {

@@ -1,7 +1,6 @@
 //! AI indexing persistence extensions for `VaultDb`.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
 
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
@@ -16,6 +15,124 @@ pub struct AiTagSuggestion {
     pub model_reported: bool,
     pub name: String,
     pub confidence: f32,
+}
+
+pub(super) fn suppressed_items(
+    tx: &rusqlite::Connection,
+    entry_id: &str,
+) -> Result<HashSet<(String, String)>, String> {
+    // Load user-suppressed AI writes for this entry
+    let mut suppressed: HashSet<(String, String)> = HashSet::new();
+    {
+        let mut stmt = tx
+                .prepare("SELECT kind, value FROM entry_ai_suppressed WHERE entry_id = ?1
+                    UNION ALL SELECT s.kind,s.value FROM ai_suggestions s JOIN ai_review_edits x ON x.suggestion_id=s.id WHERE s.entry_id=?1
+                    UNION ALL SELECT s.kind,x.original_value FROM ai_suggestions s JOIN ai_review_edits x ON x.suggestion_id=s.id WHERE s.entry_id=?1")
+                .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![entry_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            suppressed.insert(row.map_err(|e| e.to_string())?);
+        }
+    }
+
+    Ok(suppressed)
+}
+
+pub(super) fn selected_tags<'a>(
+    tx: &rusqlite::Connection,
+    entry_id: &str,
+    taxonomy: &'a TaxonomyContext,
+    analysis: &'a AiAnalysisOutput,
+    cfg: &AssetAiConfig,
+    suppressed: &HashSet<(String, String)>,
+    replacing_tier: Option<&str>,
+) -> Result<Vec<(&'a str, &'a AiTagSuggestion)>, String> {
+    let review = cfg.organize_mode == "review";
+    let mut selected = Vec::new();
+    let mut new_tags = 0;
+    let mut per_group = vec![0usize; taxonomy.policy.groups.len()];
+    let vocabulary = &taxonomy.tag_names;
+    let mut seen = HashSet::new();
+    for (kind, value) in suppressed {
+        if kind == "tag" {
+            seen.insert(taxonomy.canonical(value));
+        }
+    }
+    let mut counted = HashSet::new();
+    let mut stmt = tx
+        .prepare(
+            "SELECT t.tag FROM entry_tags t WHERE t.entry_id = ?1 AND (?2 IS NULL OR NOT EXISTS (
+            SELECT 1 FROM entry_ai_provenance p WHERE p.entry_id=t.entry_id AND p.kind='tag'
+            AND p.value=t.tag AND (p.source='ai_l1' OR ?2='l2')))",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![entry_id, replacing_tier], |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        let key = taxonomy.canonical(&row.map_err(|e| e.to_string())?);
+        seen.insert(key.clone());
+        if counted.insert(key.clone())
+            && let Some(i) = taxonomy.dimensions.get(&key)
+        {
+            per_group[*i] += 1;
+        }
+    }
+    let max_tags = cfg.max_tags_per_entry.clamp(1, 30) as usize;
+    let mut candidates: Vec<_> = analysis
+        .tags
+        .iter()
+        .map(|tag| (tag_key(&tag.name), tag))
+        .collect();
+    candidates.sort_by(|(a, x), (b, y)| {
+        vocabulary
+            .contains_key(b)
+            .cmp(&vocabulary.contains_key(a))
+            .then_with(|| y.confidence.total_cmp(&x.confidence))
+    });
+    for (key, tag_sug) in candidates {
+        if selected.len() >= max_tags {
+            break;
+        }
+        let t = tag_sug.name.trim();
+        if t.is_empty() || !tag_sug.meets_threshold(cfg) {
+            continue;
+        }
+        let canonical = taxonomy.canonical(t);
+        if taxonomy.excluded.contains(&canonical) || !seen.insert(canonical) {
+            continue;
+        }
+        let known = vocabulary.get(&key);
+        if known.is_none() && (!review || !cfg.allow_new_tags || new_tags >= 2) {
+            continue;
+        }
+        if let Some(&i) = taxonomy.dimensions.get(&key) {
+            let group = &taxonomy.policy.groups[i];
+            if tag_sug.confidence < group.minimum || per_group[i] >= group.limit {
+                continue;
+            }
+            per_group[i] += 1;
+        }
+        let t = known.map(String::as_str).unwrap_or(t);
+
+        if known.is_none() {
+            new_tags += 1;
+        }
+        selected.push((t, tag_sug));
+    }
+    Ok(selected)
+}
+
+impl AiTagSuggestion {
+    pub(super) fn meets_threshold(&self, cfg: &AssetAiConfig) -> bool {
+        self.model_reported && (cfg.min_confidence..=1.0).contains(&self.confidence)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -33,10 +150,14 @@ pub struct TaxonomyContext {
     pub folders: Vec<(String, String)>,
     pub tags: Vec<String>,
     pub categories: Vec<String>,
+    pub(super) policy: super::taxonomy::Policy,
+    pub(super) dimensions: HashMap<String, usize>,
+    pub(super) excluded: HashSet<String>,
+    pub(super) tag_names: HashMap<String, String>,
 }
 
 // Only merge explicit equivalents. Preserve punctuation and meaningful qualifiers.
-fn tag_key(tag: &str) -> String {
+pub(super) fn tag_key(tag: &str) -> String {
     let key = tag
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -53,68 +174,74 @@ fn tag_key(tag: &str) -> String {
     }
 }
 
-#[derive(Default)]
-pub(super) struct TagVocabulary {
-    names: HashMap<String, String>,
-    pub(super) recent: Vec<String>,
-}
-
-impl TagVocabulary {
-    pub(super) fn from_ranked(tags: &mut Vec<String>) -> Self {
-        let mut vocabulary = Self::default();
+impl TaxonomyContext {
+    fn from_ranked(
+        mut tags: Vec<String>,
+        categories: Vec<String>,
+        folders: Vec<(String, String)>,
+    ) -> Self {
+        let mut tag_names = HashMap::new();
         tags.retain(|tag| {
-            if let std::collections::hash_map::Entry::Vacant(slot) =
-                vocabulary.names.entry(tag_key(tag))
-            {
+            if let std::collections::hash_map::Entry::Vacant(slot) = tag_names.entry(tag_key(tag)) {
                 slot.insert(tag.clone());
                 true
             } else {
                 false
             }
         });
-        vocabulary
+        Self {
+            tags,
+            tag_names,
+            categories,
+            folders,
+            ..Default::default()
+        }
     }
 }
 
 impl VaultDb {
     pub fn get_taxonomy_context(&self) -> Result<TaxonomyContext, String> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| "DB lock poisoned".to_string())?;
-        let mut ctx = TaxonomyContext::default();
-
-        if let Ok(mut stmt) =
-            conn.prepare("SELECT id, name FROM virtual_folders ORDER BY sort_order, name")
-        {
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)));
-            if let Ok(iter) = rows {
-                for row in iter.flatten() {
-                    ctx.folders.push(row);
-                }
-            }
-        }
-        if let Ok(mut stmt) =
-            conn.prepare("SELECT tag FROM entry_tags GROUP BY tag ORDER BY COUNT(*) DESC, tag ASC")
-        {
-            let rows = stmt.query_map([], |r| r.get::<_, String>(0));
-            if let Ok(iter) = rows {
-                for row in iter.flatten() {
-                    ctx.tags.push(row);
-                }
-            }
-        }
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT DISTINCT category FROM entries WHERE TRIM(category) != '' ORDER BY category LIMIT 60",
-        ) {
-            let rows = stmt.query_map([], |r| r.get::<_, String>(0));
-            if let Ok(iter) = rows {
-                for row in iter.flatten() {
-                    ctx.categories.push(row);
-                }
-            }
-        }
-        Ok(ctx)
+        self.taxonomy_with(self.policy()?)
+    }
+    pub(super) fn taxonomy_with(
+        &self,
+        policy: super::taxonomy::Policy,
+    ) -> Result<TaxonomyContext, String> {
+        let conn = self.connection()?;
+        let load = |sql: &str| -> rusqlite::Result<Vec<String>> {
+            conn.prepare(sql)?.query_map([], |r| r.get(0))?.collect()
+        };
+        // Include unused managed names. An old automatic write alone must not
+        // turn a model invention into an approved term for the next run.
+        let tags = load(
+            "SELECT tag FROM (
+                SELECT t.tag, COUNT(*) AS uses FROM entry_tags t JOIN entries e ON e.id=t.entry_id
+                WHERE e.trashed_at IS NULL AND NOT EXISTS (
+                    SELECT 1 FROM entry_ai_provenance p WHERE p.entry_id=t.entry_id AND p.kind='tag' AND p.value=t.tag)
+                GROUP BY t.tag
+                UNION ALL SELECT tag, 0 FROM tag_group_members
+                UNION ALL SELECT j.value, 0 FROM vault_meta m, json_each(m.value_json) j
+                    WHERE m.key='tags' AND j.type='text'
+            ) WHERE TRIM(tag)!='' GROUP BY tag ORDER BY MAX(uses) DESC, tag"
+        ).map_err(|e| e.to_string())?;
+        let categories = load(
+            "SELECT category FROM entries e WHERE e.trashed_at IS NULL AND TRIM(category)!=''
+                AND NOT EXISTS (SELECT 1 FROM entry_ai_provenance p
+                    WHERE p.entry_id=e.id AND p.kind='category' AND p.value=e.category)
+             UNION SELECT j.value FROM vault_meta m, json_each(m.value_json) j
+                WHERE m.key='groups' AND j.type='text' AND TRIM(j.value)!='' ORDER BY 1",
+        )
+        .map_err(|e| e.to_string())?;
+        let folders = conn
+            .prepare("SELECT id, name FROM virtual_folders ORDER BY sort_order, name")
+            .map_err(|e| e.to_string())?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let mut taxonomy = TaxonomyContext::from_ranked(tags, categories, folders);
+        taxonomy.apply_policy(policy);
+        Ok(taxonomy)
     }
 
     /// Persist AI analysis and auto-write tags/category/folders while respecting
@@ -129,27 +256,44 @@ impl VaultDb {
         run_id: &str,
         analysis: &AiAnalysisOutput,
         cfg: &AssetAiConfig,
-        known_folders: &[(String, String)],
-        known_tags: &Mutex<TagVocabulary>,
+        taxonomy: &TaxonomyContext,
     ) -> Result<(), String> {
         let now = now_rfc3339();
         let source = if tier == "l2" { "ai_l2" } else { "ai_l1" };
-        let mut structured = analysis.structured.clone();
-        if !structured.is_object() {
-            structured = serde_json::json!({})
+        // Search keywords are descriptive only. Never promote them to vault tags.
+        let mut attrs = analysis.structured.as_object().cloned().unwrap_or_default();
+        for field in ["category", "tags", "folder"] {
+            attrs.remove(field);
         }
-        structured["keywords"] = serde_json::json!(
-            analysis
-                .tags
-                .iter()
-                .take(30)
-                .map(|v| &v.name)
-                .collect::<Vec<_>>()
-        );
-        if let Some(category) = &analysis.category {
-            structured["category"] = Value::String(category.clone());
+        let keywords = attrs.remove("keywords").unwrap_or_default();
+        let mut seen = HashSet::new();
+        let words = keywords
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .chain(
+                analysis
+                    .tags
+                    .iter()
+                    .filter(|tag| tag.meets_threshold(cfg))
+                    .map(|tag| tag.name.as_str())
+                    .take(cfg.max_tags_per_entry.clamp(1, 30) as usize),
+            )
+            .map(str::trim)
+            .filter(|word| !word.is_empty() && seen.insert(tag_key(word)))
+            .take(30)
+            .collect::<Vec<_>>();
+        attrs.insert("keywords".into(), serde_json::json!(words));
+        let category = analysis
+            .category
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| taxonomy.categories.iter().any(|known| known == name));
+        if let Some(category) = category {
+            attrs.insert("category".into(), Value::String(category.to_owned()));
         }
-        let structured_json = structured.to_string();
+        let structured_json = Value::Object(attrs).to_string();
 
         let mut conn = self
             .conn
@@ -220,29 +364,13 @@ impl VaultDb {
         }
         tx.execute("DELETE FROM ai_suggestions WHERE entry_id=?1 AND NOT EXISTS (SELECT 1 FROM ai_review_edits WHERE suggestion_id=ai_suggestions.id)", params![entry_id])
             .map_err(|e| e.to_string())?;
-        if cfg.organize_mode == "search" {
+        if !matches!(cfg.organize_mode.as_str(), "auto" | "review") {
             refresh_fts_for_entry(&tx, entry_id)?;
             tx.commit().map_err(|e| e.to_string())?;
             return Ok(());
         }
         let review = cfg.organize_mode == "review";
-        // Load user-suppressed AI writes for this entry
-        let mut suppressed: HashSet<(String, String)> = HashSet::new();
-        {
-            let mut stmt = tx
-                .prepare("SELECT kind, value FROM entry_ai_suppressed WHERE entry_id = ?1
-                    UNION ALL SELECT s.kind,s.value FROM ai_suggestions s JOIN ai_review_edits x ON x.suggestion_id=s.id WHERE s.entry_id=?1
-                    UNION ALL SELECT s.kind,x.original_value FROM ai_suggestions s JOIN ai_review_edits x ON x.suggestion_id=s.id WHERE s.entry_id=?1")
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map(params![entry_id], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-                })
-                .map_err(|e| e.to_string())?;
-            for row in rows.flatten() {
-                suppressed.insert(row);
-            }
-        }
+        let suppressed = suppressed_items(&tx, entry_id)?;
 
         // L2 smoothly replaces prior L1 provenance writes on this entry (never touches manual items)
         if !review {
@@ -292,56 +420,10 @@ impl VaultDb {
         }
 
         // Auto-write tags
-        let mut applied_tags: Vec<String> = Vec::new();
-        let mut vocabulary = known_tags
-            .lock()
-            .map_err(|_| "Tag vocabulary lock poisoned".to_string())?;
-        let mut new_tags = Vec::new();
         if cfg.auto_write_tags || review {
-            let mut seen = HashSet::new();
-            for (kind, value) in &suppressed {
-                if kind == "tag" {
-                    seen.insert(tag_key(value));
-                }
-            }
-            let mut stmt = tx
-                .prepare("SELECT tag FROM entry_tags WHERE entry_id = ?1")
-                .map_err(|e| e.to_string())?;
-            let rows = stmt
-                .query_map([entry_id], |row| row.get::<_, String>(0))
-                .map_err(|e| e.to_string())?;
-            for row in rows {
-                seen.insert(tag_key(&row.map_err(|e| e.to_string())?));
-            }
-            let max_tags = cfg.max_tags_per_entry.clamp(1, 30) as usize;
-            let mut candidates: Vec<_> = analysis
-                .tags
-                .iter()
-                .map(|tag| (tag_key(&tag.name), tag))
-                .collect();
-            candidates.sort_by(|(a, x), (b, y)| {
-                vocabulary
-                    .names
-                    .contains_key(b)
-                    .cmp(&vocabulary.names.contains_key(a))
-                    .then_with(|| y.confidence.total_cmp(&x.confidence))
-            });
-            for (key, tag_sug) in candidates {
-                if applied_tags.len() >= max_tags {
-                    break;
-                }
-                let t = tag_sug.name.trim();
-                if t.is_empty() || tag_sug.confidence < cfg.min_confidence {
-                    continue;
-                }
-                if !seen.insert(key.clone()) {
-                    continue;
-                }
-                let known = vocabulary.names.get(&key);
-                if known.is_none() && (!cfg.allow_new_tags || new_tags.len() >= 2) {
-                    continue;
-                }
-                let t = known.map(String::as_str).unwrap_or(t);
+            for (t, tag_sug) in
+                selected_tags(&tx, entry_id, taxonomy, analysis, cfg, &suppressed, None)?
+            {
                 if review {
                     suggest(
                         &tx,
@@ -352,10 +434,6 @@ impl VaultDb {
                         tag_sug.confidence,
                         tag_sug.model_reported,
                     )?;
-                    applied_tags.push(t.to_string());
-                    if known.is_none() {
-                        new_tags.push((key, t.to_string()));
-                    }
                     continue;
                 }
                 let inserted = tx
@@ -371,21 +449,13 @@ impl VaultDb {
                         params![entry_id, t, source, tag_sug.confidence, run_id, now],
                     )
                     .map_err(|e| e.to_string())?;
-                    applied_tags.push(t.to_string());
-                    if known.is_none() {
-                        new_tags.push((key, t.to_string()));
-                    }
                 }
             }
         }
 
         // Auto-write category only if currently empty or previously AI-written
         if (cfg.auto_write_category || review)
-            && let Some(cat) = analysis
-                .category
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
+            && let Some(cat) = category
             && !suppressed.contains(&("category".to_string(), cat.to_string()))
         {
             let current_cat: String = tx
@@ -430,7 +500,7 @@ impl VaultDb {
                 tx.execute(
                     "INSERT INTO entry_ai_provenance (entry_id, kind, value, source, confidence, run_id, created_at)
                      VALUES (?1, 'category', ?2, ?3, ?4, ?5, ?6)",
-                    params![entry_id, cat, source, cfg.min_confidence, run_id, now],
+                    params![entry_id, cat, source, 0.0, run_id, now],
                 )
                 .map_err(|e| e.to_string())?;
             }
@@ -446,7 +516,8 @@ impl VaultDb {
             && let Some((fid, _)) = {
                 // The model knows names rather than folder IDs. Never guess from two
                 // equal leaves under different parents, especially in automatic mode.
-                let mut matches = known_folders
+                let mut matches = taxonomy
+                    .folders
                     .iter()
                     .filter(|(_, name)| name.eq_ignore_ascii_case(fname));
                 matches.next().filter(|_| matches.next().is_none())
@@ -468,7 +539,7 @@ impl VaultDb {
                     tx.execute(
                     "INSERT OR REPLACE INTO entry_ai_provenance (entry_id, kind, value, source, confidence, run_id, created_at)
                      VALUES (?1, 'folder', ?2, ?3, ?4, ?5, ?6)",
-                    params![entry_id, fid, source, cfg.min_confidence, run_id, now],
+                    params![entry_id, fid, source, 0.0, run_id, now],
                 )
                 .map_err(|e| e.to_string())?;
                 }
@@ -478,11 +549,6 @@ impl VaultDb {
 
         tx.commit().map_err(|e| e.to_string())?;
 
-        for (key, name) in new_tags {
-            vocabulary.recent.insert(0, name.clone());
-            vocabulary.recent.truncate(24);
-            vocabulary.names.insert(key, name);
-        }
         Ok(())
     }
 
@@ -749,14 +815,171 @@ mod tests {
     }
 
     #[test]
+    fn vault_rules_limit_aliases_exclusions_and_automatic_results() {
+        use super::super::taxonomy::{KEY, Policy};
+        let (_tmp, db, id) = seed_db();
+        let policy = serde_json::json!({"categories":["家居"],"excluded":["金属"],
+          "groups":[{"name":"主体","description":"主要物件","limit":1,"minimum":0.88,"terms":["沙发=couch","桌子","椅子"]},
+              {"name":"材质","description":"","limit":2,"minimum":0.97,"terms":["木质","金属=metal"]}]});
+        db.set_meta(KEY, &policy).unwrap();
+        let taxonomy = db.get_taxonomy_context().unwrap();
+        let mut invalid: Policy = serde_json::from_value(policy).unwrap();
+        invalid.groups[1].terms.push("别名=COUCH".into());
+        assert!(invalid.validate().is_err());
+        let analysis = super::super::lmstudio::parse_ai_json_response(
+            r#"{
+            "caption":"客厅","category":"家居","tags":[{"name":"couch","confidence":0.98},
+             {"name":"桌子","confidence":0.92},{"name":"木质","confidence":0.96},
+             {"name":"metal","confidence":1.0},{"name":"自创","confidence":1.0}]}"#,
+        )
+        .unwrap();
+        let cfg = AssetAiConfig {
+            organize_mode: "auto".into(),
+            auto_write_tags: true,
+            auto_write_category: true,
+            ..Default::default()
+        };
+        db.save_ai_analysis(
+            &id, "", None, "l1", "model", "run", &analysis, &cfg, &taxonomy,
+        )
+        .unwrap();
+        let q = crate::shared::protocol::AssetVaultQuery {
+            tags: vec!["沙发".into()],
+            ..Default::default()
+        };
+        assert_eq!(db.query_layout(&q).unwrap().total_count, 1);
+        let mut q = q;
+        q.confirmed_only = Some(true);
+        assert_eq!(db.query_layout(&q).unwrap().total_count, 0);
+        let c = db.connection().unwrap();
+        assert_eq!(
+            c.query_row("SELECT count(*) FROM entry_tags", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        let filtered =
+            selected_tags(&c, &id, &taxonomy, &analysis, &cfg, &HashSet::new(), None).unwrap();
+        assert!(filtered.is_empty());
+        drop(c);
+        let (_tmp2, other, _) = seed_db();
+        assert!(other.policy().unwrap().groups.is_empty());
+    }
+
+    #[test]
     fn tag_vocabulary_prefers_frequent_names_and_keeps_distinct_styles() {
-        let mut tags = vec!["北欧风格".into(), "北欧风".into(), "3D渲染".into()];
-        let vocabulary = TagVocabulary::from_ranked(&mut tags);
-        assert_eq!(tags, ["北欧风格", "3D渲染"]);
-        assert_eq!(vocabulary.names[&tag_key("北欧风")], "北欧风格");
-        assert_eq!(vocabulary.names[&tag_key("三维渲染图")], "3D渲染");
+        let tags = vec!["北欧风格".into(), "北欧风".into(), "3D渲染".into()];
+        let vocabulary = TaxonomyContext::from_ranked(tags, vec![], vec![]);
+        assert_eq!(vocabulary.tags, ["北欧风格", "3D渲染"]);
+        assert_eq!(vocabulary.tag_names[&tag_key("北欧风")], "北欧风格");
+        assert_eq!(vocabulary.tag_names[&tag_key("三维渲染图")], "3D渲染");
         assert_eq!(tag_key(" UI  Design "), tag_key("ui design"));
         assert_ne!(tag_key("现代简约"), tag_key("极简"));
+    }
+
+    #[test]
+    fn only_managed_or_active_non_ai_terms_seed_the_vocabulary() {
+        let (_tmp, db, _) = seed_db();
+        db.set_meta("groups", &serde_json::json!(["海报"])).unwrap();
+        db.set_meta("tags", &serde_json::json!(["极简"])).unwrap();
+        db.connection()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO tag_groups(id,name) VALUES('g','风格');
+             INSERT INTO tag_group_members(group_id,tag) VALUES('g','插画');
+             UPDATE entries SET category='摄影';",
+            )
+            .unwrap();
+        let taxonomy = db.get_taxonomy_context().unwrap();
+        assert_eq!(taxonomy.categories, ["摄影", "海报"]);
+        assert_eq!(taxonomy.tags, ["手工标签", "插画", "极简"]);
+        db.connection()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO entry_ai_provenance(entry_id,kind,value,source,run_id,created_at)
+                SELECT id,'category',category,'ai_l1','old','' FROM entries;
+             INSERT INTO entry_tags(entry_id,tag) SELECT id,'旧模型标签' FROM entries;
+             INSERT INTO entry_ai_provenance(entry_id,kind,value,source,run_id,created_at)
+                SELECT id,'tag','旧模型标签','ai_l1','old','' FROM entries;",
+            )
+            .unwrap();
+        let taxonomy = db.get_taxonomy_context().unwrap();
+        assert_eq!(taxonomy.categories, ["海报"]);
+        assert!(!taxonomy.tags.contains(&"旧模型标签".to_string()));
+        db.connection()
+            .unwrap()
+            .execute("UPDATE entries SET trashed_at='now'", [])
+            .unwrap();
+        assert_eq!(db.get_taxonomy_context().unwrap().tags, ["插画", "极简"]);
+    }
+
+    #[test]
+    fn model_cannot_expand_groups_or_auto_tags_even_with_legacy_settings() {
+        let (_tmp, db, id) = seed_db();
+        db.set_meta("tags", &serde_json::json!(["极简", "无评分", "低分"]))
+            .unwrap();
+        let taxonomy = db.get_taxonomy_context().unwrap();
+        let analysis = super::super::lmstudio::parse_ai_json_response(
+            r#"{
+            "caption":"森林中的木屋", "ocr_text":"假日",
+            "category":"新分组", "folder":"未知文件夹",
+            "attributes":{"category":"伪分组","keywords":["树林"],"style":"手绘"},
+            "tags":["无评分",{"name":"低分","confidence":0.1},
+                    {"name":"极简风格","confidence":0.93},
+                    {"name":"新一","confidence":0.99},{"name":"新二","confidence":0.98},
+                    {"name":"新三","confidence":0.97}]
+        }"#,
+        )
+        .unwrap();
+        let save = |mode: &str, allow_new_tags| {
+            let cfg = AssetAiConfig {
+                organize_mode: mode.into(),
+                allow_new_tags,
+                ..Default::default()
+            };
+            db.save_ai_analysis(
+                &id, "", None, "l1", "model", "run", &analysis, &cfg, &taxonomy,
+            )
+            .unwrap();
+        };
+        let pending = || {
+            db.review_ai(&Review {
+                vault_id: db.vault_id.clone(),
+                action: "list".into(),
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        assert!(!AssetAiConfig::default().allow_new_tags);
+        save("review", false);
+        assert_eq!(pending()["total"], 1);
+        assert_eq!(pending()["items"][0]["value"], "极简");
+        for _ in 0..2 {
+            save("review", true);
+            assert_eq!(pending()["total"], 3);
+            assert!(
+                !pending()["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|s| s["value"] == "新三")
+            );
+        }
+        save("auto", true);
+        let entry = db.get_entry(&id).unwrap().unwrap();
+        assert!(entry.category.is_empty());
+        assert_eq!(entry.tags.len(), 2);
+        assert!(entry.tags.contains(&"极简".into()));
+        assert_eq!(pending()["total"], 0);
+        let detail = db.get_ai_entry_detail(&id).unwrap().unwrap();
+        assert_eq!(detail.provenance.len(), 1);
+        assert!(detail.structured.get("category").is_none());
+        assert_eq!(detail.structured["style"], "手绘");
+        assert_eq!(detail.structured["keywords"][0], "树林");
+        let words = detail.structured["keywords"].as_array().unwrap();
+        assert!(!words.iter().any(|word| word == "低分" || word == "无评分"));
+        assert_eq!(detail.caption.as_deref(), Some("森林中的木屋"));
+        assert_eq!(detail.ocr_text.as_deref(), Some("假日"));
     }
 
     #[test]
@@ -767,7 +990,7 @@ mod tests {
             max_tags_per_entry: 1,
             ..Default::default()
         };
-        let known = Mutex::new(TagVocabulary::from_ranked(&mut vec!["北欧风格".into()]));
+        let known = TaxonomyContext::from_ranked(vec!["北欧风格".into()], vec![], vec![]);
         let analysis = AiAnalysisOutput {
             caption: String::new(),
             ocr_text: String::new(),
@@ -787,19 +1010,8 @@ mod tests {
             ],
             structured: serde_json::json!({}),
         };
-        db.save_ai_analysis(
-            &id,
-            "",
-            None,
-            "l1",
-            "model",
-            "run",
-            &analysis,
-            &cfg,
-            &[],
-            &known,
-        )
-        .unwrap();
+        db.save_ai_analysis(&id, "", None, "l1", "model", "run", &analysis, &cfg, &known)
+            .unwrap();
         let entry = db.get_entry(&id).unwrap().unwrap();
         assert!(entry.tags.contains(&"北欧风格".to_string()));
         assert!(!entry.tags.contains(&"新标签".to_string()));
@@ -812,7 +1024,11 @@ mod tests {
             organize_mode: "auto".into(),
             ..Default::default()
         };
-        let known_tags = Mutex::new(TagVocabulary::default());
+        db.set_meta("groups", &serde_json::json!(["室内设计", "家居摄影"]))
+            .unwrap();
+        db.set_meta("tags", &serde_json::json!(["极简", "客厅", "北欧风"]))
+            .unwrap();
+        let taxonomy = db.get_taxonomy_context().unwrap();
 
         // 1. L1 auto-write
         let l1 = AiAnalysisOutput {
@@ -853,8 +1069,7 @@ mod tests {
             "run-1",
             &l1,
             &cfg,
-            &[],
-            &known_tags,
+            &taxonomy,
         )
         .unwrap();
 
@@ -915,8 +1130,7 @@ mod tests {
             "run-2",
             &l2,
             &cfg,
-            &[],
-            &known_tags,
+            &taxonomy,
         )
         .unwrap();
 
@@ -1027,8 +1241,7 @@ mod lifecycle_tests {
             "run",
             &a,
             cfg,
-            &[],
-            &Mutex::new(TagVocabulary::default()),
+            &db.get_taxonomy_context()?,
         )
     }
     #[test]
@@ -1116,6 +1329,9 @@ mod lifecycle_tests {
     #[test]
     fn pending_review_is_scoped_and_accepted_values_survive_rollback() {
         let (_tmp, db, id) = seed_db();
+        db.set_meta("groups", &serde_json::json!(["包装"])).unwrap();
+        db.set_meta("tags", &serde_json::json!(["网格排版"]))
+            .unwrap();
         let mut cfg = cfg();
         cfg.organize_mode = "review".into();
         analyze(&db, &id, &cfg).unwrap();
@@ -1128,6 +1344,12 @@ mod lifecycle_tests {
         req.vault_id = db.vault_id.clone();
         let list = db.review_ai(&req).unwrap();
         assert_eq!(list["total"], 2);
+        assert!(
+            list["tagChoices"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("网格排版"))
+        );
         for item in list["items"].as_array().unwrap() {
             req.ids = vec![item["id"].as_i64().unwrap()];
             req.action = if item["kind"] == "tag" {
@@ -1145,10 +1367,24 @@ mod lifecycle_tests {
         assert!(entry.tags.contains(&"网格排版".to_owned()));
         assert!(entry.category.is_empty());
         assert!(db.rollback_ai_writes(None, Some("unknown")).is_err());
+        assert_eq!(
+            db.connection()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM ai_review_history WHERE entry_id=?",
+                    [id],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            2
+        );
     }
     #[test]
     fn review_page_edit_reindex_and_manual_ownership() {
         let (_tmp, db, id) = seed_db();
+        db.set_meta("groups", &serde_json::json!(["包装"])).unwrap();
+        db.set_meta("tags", &serde_json::json!(["网格排版"]))
+            .unwrap();
         let mut cfg = cfg();
         cfg.organize_mode = "review".into();
         analyze(&db, &id, &cfg).unwrap();

@@ -6,6 +6,7 @@ describe('asset AI configuration', () => {
   it('defaults to search only with automatic indexing disabled', () => {
     expect(DEFAULT_AI_CONFIG).toMatchObject({
       organizeMode: 'search',
+      allowNewTags: false,
       autoIndex: false,
       imageEndpoint: '',
       imageModel: '',

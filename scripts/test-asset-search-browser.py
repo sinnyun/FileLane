@@ -15,7 +15,7 @@ BridgeService.prototype.invoke=async function(cmd,p){
  if(cmd==='asset-vault:query-layout' && p.query?.query){
    const q=p.query, defs=q.searchMode==='hybrid' ? [['aspect','横版','横版'],['color','蓝色','蓝色'],['format','psd','.PSD']] : [];
    const parsedFilters=defs.filter(([,label,w])=>q.query.includes(w)).map(([kind,label,w])=>({kind,label,ranges:[[q.query.indexOf(w),q.query.indexOf(w)+w.length]]}));
-   return {...result,parsedFilters,searchNotice:'未配置搜索模型，已使用本地全文搜索',matchReasons:{managed:['关键词 / OCR']}};
+   return {...result,parsedFilters,diagnostics:{scope:10,candidates:2,weak:3,filtered:0,vector:0,aligned:0,lexical:2,reranked:false},searchNotice:'未配置搜索模型，已使用本地全文搜索',matchReasons:{managed:['关键词 / OCR']}};
  }
  return result;
 };
@@ -70,7 +70,12 @@ async def verify(page,out):
     await page.get_by_role('button',name='移除格式：PSD').click()
     await expect(search).to_have_value('📁PSD指南 蓝色横版')
     await expect(page.get_by_role('button',name='移除格式：PSD')).to_have_count(0)
-    await expect(page.get_by_role('button',name='移除颜色：蓝色')).to_be_visible()
+    await expect(page.get_by_role('button',name='移除颜色偏好：蓝色')).to_be_visible()
+    trace=page.locator('.fl-asset-diagnostics')
+    await trace.locator('summary').click()
+    await expect(trace).to_contain_text('低相关向量已移除 3 次')
+    await trace.locator('summary').click()
+    ok('诊断区可展开查看弱匹配过滤统计')
     await page.get_by_role('button',name='清空搜索条件').click();await expect(search).to_have_value('')
     ok('真实查询栏：只撤销后端给出的 UTF-16 区间，保留同名文件词和其他条件，显示本地降级并可清空')
     await page.get_by_role('button',name='以图搜索',exact=True).click()

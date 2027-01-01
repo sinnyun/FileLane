@@ -31,6 +31,7 @@ export interface VaultController {
   layout: AssetLayoutItem[];
   totalCount: number;
   elapsedMs: number;
+  diagnostics: import('@shared/protocol').AssetSearchDiagnostics | null;
   searchNotice: string | null;
   parsedFilters: AssetParsedFilter[];
   matchReasons: Record<string, string[]>;
@@ -54,10 +55,21 @@ export interface VaultController {
   batchMutate: (mutation: AssetBatchMutation) => Promise<void>;
   manageFolders: (req: ManageFoldersRequest) => Promise<VirtualFolder[]>;
   manageSmartFolders: (req: ManageSmartFoldersRequest) => Promise<SmartFolder[]>;
-  relinkMissing: (searchDirs?: string[]) => Promise<{ checked: number; relinked: number; offlineUpdated: number }>;
-  importManaged: (paths?: string[], group?: string, tags?: string[], folderIds?: string[]) => Promise<number>;
-  deleteFilesDangerous: (ids: string[]) => Promise<{ deleted: number; failed: Array<{ id: string; error: string }> }>;
-  manageTagGroups: (req: ManageTagGroupsRequest) => Promise<{ tagGroups: TagGroup[]; affected: number }>;
+  relinkMissing: (
+    searchDirs?: string[],
+  ) => Promise<{ checked: number; relinked: number; offlineUpdated: number }>;
+  importManaged: (
+    paths?: string[],
+    group?: string,
+    tags?: string[],
+    folderIds?: string[],
+  ) => Promise<number>;
+  deleteFilesDangerous: (
+    ids: string[],
+  ) => Promise<{ deleted: number; failed: Array<{ id: string; error: string }> }>;
+  manageTagGroups: (
+    req: ManageTagGroupsRequest,
+  ) => Promise<{ tagGroups: TagGroup[]; affected: number }>;
   findDuplicates: () => Promise<DuplicateGroup[]>;
   mergeDuplicates: (req: MergeDuplicatesRequest) => Promise<{ merged: number; removed: number }>;
   batchRename: (req: BatchRenameRequest) => Promise<BatchRenameResultItem[]>;
@@ -78,6 +90,9 @@ export function useAssetVault(ctx: Context): VaultController {
   const [layout, setLayout] = useState<AssetLayoutItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [diagnostics, setDiagnostics] = useState<
+    import('@shared/protocol').AssetSearchDiagnostics | null
+  >(null);
   const [searchNotice, setSearchNotice] = useState<string | null>(null);
   const [parsedFilters, setParsedFilters] = useState<AssetParsedFilter[]>([]);
   const [matchReasons, setMatchReasons] = useState<Record<string, string[]>>({});
@@ -103,6 +118,7 @@ export function useAssetVault(ctx: Context): VaultController {
       const next = typeof updater === 'function' ? updater(queryRef.current) : updater;
       queryRef.current = next;
       setQueryState(next);
+      setDiagnostics(null);
       setSearchNotice(null);
       setParsedFilters([]);
       setMatchReasons({});
@@ -123,6 +139,7 @@ export function useAssetVault(ctx: Context): VaultController {
     setQueryState({});
     setLayout([]);
     setTotalCount(0);
+    setDiagnostics(null);
     setSearchNotice(null);
     setParsedFilters([]);
     setMatchReasons({});
@@ -142,6 +159,7 @@ export function useAssetVault(ctx: Context): VaultController {
       setLayout(res.items);
       setTotalCount(res.totalCount);
       setElapsedMs(res.elapsedMs);
+      setDiagnostics(res.diagnostics ?? null);
       setSearchNotice(res.searchNotice ?? null);
       setParsedFilters(res.parsedFilters ?? []);
       setMatchReasons(res.matchReasons ?? {});
@@ -373,8 +391,12 @@ export function useAssetVault(ctx: Context): VaultController {
       if (activeVaultRef.current !== vaultId) return res.removedEntries;
       clearCache();
       // Retain the current search/filters, but never leave an empty view scoped to a deleted source.
-      if (queryRef.current.sourceId === sourceId) setQuery(q => ({ ...q, sourceId: null }));
-      setFacets(prev => prev?.vaultId === vaultId ? { ...prev, sources: prev.sources.filter(source => source.id !== sourceId) } : prev);
+      if (queryRef.current.sourceId === sourceId) setQuery((q) => ({ ...q, sourceId: null }));
+      setFacets((prev) =>
+        prev?.vaultId === vaultId
+          ? { ...prev, sources: prev.sources.filter((source) => source.id !== sourceId) }
+          : prev,
+      );
       await Promise.all([refreshFacets(), refreshLayout()]);
       return res.removedEntries;
     },
@@ -517,6 +539,7 @@ export function useAssetVault(ctx: Context): VaultController {
       layout,
       totalCount,
       elapsedMs,
+      diagnostics,
       searchNotice,
       parsedFilters,
       matchReasons,
@@ -559,6 +582,7 @@ export function useAssetVault(ctx: Context): VaultController {
       layout,
       totalCount,
       elapsedMs,
+      diagnostics,
       searchNotice,
       parsedFilters,
       matchReasons,

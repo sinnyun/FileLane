@@ -29,7 +29,11 @@ pub(super) fn signature(cfg: &AssetAiConfig, stage: &str) -> String {
         "text" => (
             &cfg.embedding_model,
             cfg.endpoint.as_str(),
-            "text-v2".to_string(),
+            if cfg.compact_text {
+                "text-v3-compact".to_string()
+            } else {
+                "text-v2".to_string()
+            },
         ),
         "l1" => (
             &cfg.light_vision_model,
@@ -67,6 +71,32 @@ pub(super) fn mark_stage(
         params![id,stage,sig,state,error,now_rfc3339()]).map_err(err)?;
     Ok(())
 }
+pub(super) fn embedding_input(
+    conn: &Connection,
+    id: &str,
+    compact: bool,
+) -> Result<String, String> {
+    if !compact {
+        return text_input(conn, id);
+    }
+    conn.query_row("SELECT e.title,e.category,a.caption,a.structured_json,
+        (SELECT group_concat(tag,' ' ORDER BY tag) FROM entry_tags WHERE entry_id=e.id)
+        FROM entries e LEFT JOIN entry_ai_index a ON a.entry_id=e.id WHERE e.id=? AND e.trashed_at IS NULL",[id],|r|{
+        let mut words=Vec::new();
+        for i in [2,3,0,1,4]{
+            if let Some(text)=r.get::<_,Option<String>>(i)?{
+                if i==3{
+                    let v:serde_json::Value=serde_json::from_str(&text).unwrap_or_default();
+                    for key in ["subject","subjects","style","composition","materials","layout","keywords"]{
+                        let part=attribute_text(Some(&v[key].to_string()));
+                        if !part.is_empty(){words.push(part)}
+                    }
+                }else if !text.trim().is_empty(){words.push(text)}
+            }
+        }
+        Ok(words.join("\n").chars().take(1200).collect())
+    }).map_err(err)
+}
 pub(super) fn text_input(conn: &Connection, id: &str) -> Result<String, String> {
     conn.query_row("SELECT e.title,e.category,e.note,a.caption,a.ocr_text,a.structured_json,
        (SELECT group_concat(tag,' ' ORDER BY tag) FROM entry_tags WHERE entry_id=e.id)
@@ -103,7 +133,9 @@ impl VaultDb {
         let mut c = self.connection()?;
         let tx = c.transaction().map_err(err)?;
         check_revision(&tx, id, rev)?;
-        if stage == "text" && text_input(&tx, id)? != input {
+        if stage == "text"
+            && embedding_input(&tx, id, sig.starts_with("text-v3-compact:"))? != input
+        {
             return Err("素材文字已变化，忽略过期结果".into());
         }
         let dim: Option<usize> = tx

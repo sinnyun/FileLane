@@ -3,6 +3,8 @@ import type { Context } from 'cordis';
 import {
   IPC_COMMANDS,
   type AssetAiConfig,
+  type AssetAiFolderMaintenanceRequest,
+  type AssetAiFolderMaintenancePreview,
   type AssetAiIndexMode,
   type AssetAiProbeResponse,
   type AssetAiProgressPayload,
@@ -17,6 +19,8 @@ export const DEFAULT_AI_CONFIG: AssetAiConfig = {
   fullVisionModel: '',
   embeddingModel: '',
   imageModel: '',
+  rerankModel: '',
+  compactText: false,
   imageTextSearch: false,
   imageEndpoint: '',
   imageApiKey: '',
@@ -30,7 +34,7 @@ export const DEFAULT_AI_CONFIG: AssetAiConfig = {
   autoWriteTags: true,
   autoWriteCategory: true,
   autoWriteFolders: true,
-  allowNewTags: true,
+  allowNewTags: false,
   minConfidence: 0.65,
   maxTagsPerEntry: 8,
   lightThumbSize: 384,
@@ -90,6 +94,7 @@ export interface AssetAiController {
   ) => Promise<AssetAiStatusSnapshot>;
   control: (action: 'pause' | 'resume' | 'cancel') => Promise<AssetAiStatusSnapshot>;
   rollback: (req: AssetAiRollbackRequest) => Promise<number>;
+  maintainFolders: (req: AssetAiFolderMaintenanceRequest) => Promise<AssetAiFolderMaintenancePreview>;
   review: (
     action: 'list' | 'accept' | 'reject' | 'edit',
     ids?: number[],
@@ -315,6 +320,26 @@ export function useAssetAi(ctx: Context, activeVaultId: string | null): AssetAiC
     [ctx, refresh],
   );
 
+  const maintainFolders = useCallback(
+    async (req: AssetAiFolderMaintenanceRequest) => {
+      if (req.vaultId !== vaultRef.current || !req.vaultId)
+        throw new Error('资产库已切换，请重新选择');
+      if (!req.folderIds.length && !req.sourceIds.length)
+        throw new Error('请至少选择一个文件夹或索引目录');
+      setBusy(true);
+      try {
+        const result = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_AI_FOLDERS, req);
+        if (req.vaultId !== vaultRef.current)
+          throw new Error('资产库已切换，请重新选择');
+        if (req.action !== 'preview') await refresh();
+        return result;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [ctx, refresh],
+  );
+
   const review = useCallback(
     async (action: 'list' | 'accept' | 'reject' | 'edit', ids?: number[], entryId?: string, options?: import('@shared/protocol').AssetAiReviewOptions) => {
       const vaultId = vaultRef.current;
@@ -347,6 +372,7 @@ export function useAssetAi(ctx: Context, activeVaultId: string | null): AssetAiC
     startIndex,
     control,
     rollback,
+    maintainFolders,
     review,
   };
 }

@@ -68,7 +68,7 @@ import { ArchiveInspector } from './ArchiveInspector';
 import { archiveItem } from '../logic/archiveBrowser';
 import { AssetAiDetailActionsContext } from '../logic/assetAiDetailActions';
 import { AssetSearchTypes, AssetSearchChips } from './AssetSearchFilters';
-import { clearAssetSimilarity, clearSearchRefinements } from '../logic/assetSearch';
+import { clearAssetSimilarity, clearSearchRefinements, prepareTextSearch } from '../logic/assetSearch';
 import { ReferenceImageSearch } from './ReferenceImageSearch';
 import './ArchiveWorkspace.css';
 
@@ -186,7 +186,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     if (remoteDraft === null) return;
     const query = remoteDraft;
     setRemoteDraft(null);
-    vault.setQuery((q) => ({ ...clearAssetSimilarity(q), query, searchMode: q.searchMode ?? 'hybrid' }));
+    vault.setQuery((q) => ({ ...prepareTextSearch(q), query, searchMode: q.searchMode ?? 'hybrid' }));
   };
   useEffect(() => {
     setColorHex(vault.query.colorHex ?? '');
@@ -340,6 +340,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       vault.query.referenceImageBase64 ||
       vault.query.aiStatus || vault.query.maxSizeBytes || vault.query.maxWidthPx || vault.query.minHeightPx || vault.query.maxHeightPx ||
       vault.query.aiAttribute ||
+      vault.query.confirmedOnly ||
       vault.query.colorHex,
   );
 
@@ -1719,7 +1720,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       .filter(Boolean)
       .join(' · ') || '全部资产';
 
-  function findAiSimilar(id: string, mode: 'image' | 'style' | 'semantic') {
+  function findAiSimilar(id: string, mode: 'image' | import('@shared/protocol').AssetSimilarityFacet | 'semantic') {
     setRemoteDraft(null);
     setColorHex('');
     vault.setQuery((q) => ({
@@ -1727,13 +1728,12 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       query: '',
       ...(mode === 'image'
         ? { imageSimilarToEntryId: id }
-        : mode === 'style'
-          ? { styleSimilarToEntryId: id }
-          : { semanticSimilarToEntryId: id }),
+        : mode === 'semantic'
+          ? { semanticSimilarToEntryId: id }
+          : { styleSimilarToEntryId: id, similarityFacet: mode }),
     }));
   }
   function updateSearchText(query: string) {
-    setColorHex('');
     if (remoteTextSearch) {
       setRemoteDraft(query);
       if (
@@ -1742,30 +1742,28 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         vault.query.semanticSimilarToEntryId ||
         vault.query.imageSimilarToEntryId ||
         vault.query.styleSimilarToEntryId ||
-        vault.query.referenceImageBase64 ||
-        vault.query.colorHex
+        vault.query.referenceImageBase64
       ) {
-        vault.setQuery((q) => ({ ...clearAssetSimilarity(q), query: '' }));
+        vault.setQuery((q) => ({ ...prepareTextSearch(q), query: '' }));
       }
       return;
     }
     setRemoteDraft(null);
     vault.setQuery((q) => ({
-      ...clearAssetSimilarity(q),
+      ...prepareTextSearch(q),
       query,
       searchMode: q.searchMode ?? (desktop ? 'hybrid' : 'keyword'),
     }));
   }
   function updateSearchMode(searchMode: 'keyword' | 'hybrid' | 'semantic') {
-    setColorHex('');
     if ((remoteService || !ai.status) && searchMode !== 'keyword') {
       setRemoteDraft(remoteDraft ?? vault.query.query ?? '');
-      vault.setQuery((q) => ({ ...clearAssetSimilarity(q), query: '', searchMode }));
+      vault.setQuery((q) => ({ ...prepareTextSearch(q), query: '', searchMode }));
       return;
     }
     const query = remoteDraft ?? vault.query.query;
     setRemoteDraft(null);
-    vault.setQuery((q) => ({ ...clearAssetSimilarity(q), query, searchMode }));
+    vault.setQuery((q) => ({ ...prepareTextSearch(q), query, searchMode }));
   }
   function resetSearch() {
     setRemoteDraft(null);
@@ -1922,6 +1920,11 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         >
           {desktop && (
             <div className="fl-vault-filterbar fl-asset-ai-filters">
+              <label title="仅影响标签和分组筛选，排除未经确认的自动写入项">
+                <input type="checkbox" checked={!!vault.query.confirmedOnly}
+                  onChange={(e) => vault.setQuery((q) => ({ ...q, confirmedOnly: e.target.checked }))} />
+                仅已确认标签和分组
+              </label>
               <span>内容检索</span>
               <select
                 aria-label="搜索模式"
@@ -1969,8 +1972,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                   value={vault.query.aiAttribute ?? ''}
                   onChange={(e) => {
                     const aiAttribute = e.target.value;
-                    setColorHex('');
-                    vault.setQuery((q) => ({ ...clearAssetSimilarity(q), aiAttribute }));
+                    vault.setQuery((q) => ({ ...prepareTextSearch(q), aiAttribute }));
                   }}
                 />
               </label>
@@ -2140,7 +2142,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
               {vault.query.referenceImageBase64
                 ? '参考图片搜索'
                 : vault.query.styleSimilarToEntryId
-                  ? '风格相似搜索'
+                  ? ({ style: '风格', subject: '主体', materials: '材质', composition: '构图', palette: '配色' }[vault.query.similarityFacet ?? 'style'] + '相似搜索')
                   : vault.query.imageSimilarToEntryId
                     ? '视觉相似搜索'
                     : '内容相似搜索'}
@@ -2167,6 +2169,19 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
         </div>
       )}
 
+      {desktop && vault.diagnostics && (
+        <details className="fl-asset-diagnostics">
+          <summary>搜索诊断 · {vault.diagnostics.candidates} 个候选 · {vault.elapsedMs} ms</summary>
+          范围 {vault.diagnostics.scope} · 关键词 {vault.diagnostics.lexical} · 主向量 {vault.diagnostics.vector}
+          {' '}· 图文补充 {vault.diagnostics.aligned} · {vault.diagnostics.reranked ? '模型重排' : '本地排序'}
+          <div>低相关向量已移除 {vault.diagnostics.weak} 次 · 最终条件过滤 {vault.diagnostics.filtered} 项</div>
+          <ol>
+            {vault.layout.slice(0, 10).map(({ id }) => (
+              <li key={id}>{resolveEntry(id)?.title ?? id} · {vault.matchReasons[id]?.join('、') || '相似度'}</li>
+            ))}
+          </ol>
+        </details>
+      )}
       {/* Main virtualized viewport */}
       <div className="fl-vault-viewport" ref={viewportRef}>
         {!ready && desktop ? (
@@ -2478,6 +2493,8 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
 
       {showAiModal && desktop && (
         <AssetAiModal
+          selectedIds={[...selectedIds]}
+          facets={facets}
           ctx={ctx}
           ai={ai}
           open={showAiModal}

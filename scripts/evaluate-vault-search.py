@@ -77,11 +77,22 @@ def evaluate(truth_document, result_document):
         ideal = dcg(sorted(relevance.values(), reverse=True)[:10])
         recall = len(relevant.intersection(ranked[:20])) / len(relevant) if relevant else None
         ndcg = dcg([relevance.get(item, 0) for item in ranked[:10]]) / ideal if ideal else None
-        rows.append({"id": query_id, "recallAt20": recall, "ndcgAt10": ndcg, "latencyMs": latency})
+        full = query.get("fullGrade", max(relevance.values(), default=0))
+        if type(full) is not int or not 0 <= full <= 10 or (relevant and not full):
+            raise ValueError(f"{query_id}: invalid fullGrade")
+        first = next((rank for rank, key in enumerate(ranked, 1)
+                      if full and relevance.get(key, 0) >= full), None)
+        rows.append({"id": query_id, "recallAt20": recall, "ndcgAt10": ndcg, "latencyMs": latency,
+                     "hitAt50": bool(relevant.intersection(ranked[:50])) if relevant else None,
+                     "firstFullRank": first, "falseReturn": bool(ranked) if not relevant else None})
 
     scored = [row for row in rows if row["recallAt20"] is not None]
+    no_answer = [row for row in rows if row["falseReturn"] is not None]
     return {
         "queryCount": len(rows),
+        "hitAt50": sum(row["hitAt50"] for row in scored) / len(scored) if scored else None,
+        "noAnswerCount": len(no_answer),
+        "falseReturnRate": sum(row["falseReturn"] for row in no_answer) / len(no_answer) if no_answer else None,
         "scoredQueryCount": len(scored),
         "recallAt20": sum(row["recallAt20"] for row in scored) / len(scored) if scored else None,
         "ndcgAt10": sum(row["ndcgAt10"] for row in scored) / len(scored) if scored else None,
@@ -111,9 +122,21 @@ class EvaluationTests(unittest.TestCase):
         ranked = [str(i) for i in range(20)] + ["target"]
         results = {"queries": [{"id": str(i), "rankedIds": ranked, "latencyMs": i + 1} for i in range(20)]}
         report = evaluate(truth, results)
+        self.assertEqual(report["queries"][0]["firstFullRank"], 21)
         self.assertEqual(report["recallAt20"], 0)
         self.assertEqual(report["ndcgAt10"], 0)
         self.assertEqual(report["latencyP95Ms"], 19)
+
+    def test_missing_full_match_and_false_return(self):
+        truth = {"queries": [{"id": "a", "relevance": {"x": 1}, "fullGrade": 2},
+                             {"id": "b", "relevance": {}}]}
+        results = {"queries": [{"id": "a", "rankedIds": ["x"], "latencyMs": 1},
+                               {"id": "b", "rankedIds": ["y"], "latencyMs": 2}]}
+        report = evaluate(truth, results)
+        self.assertIsNone(report["queries"][0]["firstFullRank"])
+        self.assertEqual(report["hitAt50"], 1)
+        self.assertEqual(report["falseReturnRate"], 1)
+        self.assertEqual(report["noAnswerCount"], 1)
 
     def test_invalid_inputs(self):
         truth = {"queries": [{"id": "a", "relevance": {"x": 1}}]}
@@ -159,6 +182,8 @@ def main():
         print(f"Queries: {report['queryCount']} ({report['scoredQueryCount']} scored)")
         print(f"Recall@20: {metric(report['recallAt20'])}")
         print(f"nDCG@10: {metric(report['ndcgAt10'])}")
+        print(f"Hit@50: {metric(report['hitAt50'])}")
+        print(f"No-answer false return rate: {metric(report['falseReturnRate'])}")
         print(f"Search p95: {report['latencyP95Ms']:.2f} ms")
     return 0
 

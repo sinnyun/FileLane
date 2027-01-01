@@ -51,6 +51,27 @@ fn page(tx: &Transaction, req: &Review) -> Result<Value, String> {
     }))).map_err(map_db)?.collect::<SqlResult<Vec<_>>>().map_err(map_db)?;
     let show_choices = items.iter().any(|v| v["kind"] == "folder");
     let mut response = json!({"items":items,"total":total});
+    if items.iter().any(|v| v["kind"] == "tag") {
+        let mut tags = tx
+            .prepare(
+                "SELECT DISTINCT t.tag FROM entry_tags t JOIN entries e ON e.id=t.entry_id
+          WHERE e.trashed_at IS NULL AND NOT EXISTS (SELECT 1 FROM entry_ai_provenance p
+          WHERE p.entry_id=e.id AND p.kind='tag' AND p.value=t.tag)
+          UNION SELECT tag FROM tag_group_members
+          UNION SELECT j.value FROM vault_meta m,json_each(m.value_json) j
+              WHERE m.key='tags' AND j.type='text'
+          UNION SELECT trim(substr(t.value,1,instr(t.value||'=','=')-1))
+              FROM vault_meta m,json_each(m.value_json,'$.groups') g,json_each(g.value,'$.terms') t
+              WHERE m.key='aiTaxonomyV1' AND t.type='text' ORDER BY 1",
+            )
+            .map_err(map_db)?;
+        response["tagChoices"] = json!(
+            tags.query_map([], |r| r.get::<_, String>(0))
+                .map_err(map_db)?
+                .collect::<SqlResult<Vec<_>>>()
+                .map_err(map_db)?
+        );
+    }
     if show_choices {
         let mut stmt = tx
             .prepare("WITH RECURSIVE paths(id,label) AS (
@@ -220,6 +241,8 @@ impl VaultDb {
                 if original != v {
                     suppress(&tx, &entry, &k, &original, &now)?
                 }
+                tx.execute("INSERT INTO ai_review_history(entry_id,kind,original,value,action,created_at) VALUES(?,?,?,?,?,?)",
+                    params![entry,k,original,v,req.action,now]).map_err(map_db)?;
                 tx.execute("DELETE FROM ai_suggestions WHERE id=?", [id])
                     .map_err(map_db)?;
             }
