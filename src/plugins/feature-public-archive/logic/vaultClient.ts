@@ -49,7 +49,7 @@ export interface VaultController {
   switchVault: (vaultId: string) => Promise<void>;
   removeVaultFromList: (vaultId: string) => Promise<void>;
   addIndexSource: (path: string, name?: string, watchEnabled?: boolean) => Promise<void>;
-  removeSource: (sourceId: string, removeEntries?: boolean) => Promise<void>;
+  removeSource: (vaultId: string, sourceId: string) => Promise<number>;
   rescanSource: (sourceId?: string) => Promise<void>;
   batchMutate: (mutation: AssetBatchMutation) => Promise<void>;
   manageFolders: (req: ManageFoldersRequest) => Promise<VirtualFolder[]>;
@@ -362,15 +362,23 @@ export function useAssetVault(ctx: Context): VaultController {
   );
 
   const removeSource = useCallback(
-    async (sourceId: string, removeEntries = true) => {
-      await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_REMOVE_SOURCE, {
+    async (vaultId: string, sourceId: string) => {
+      if (activeVaultRef.current !== vaultId) throw new Error('资产库已切换，请重新确认索引目录');
+      const res = await ctx.bridge.invoke(IPC_COMMANDS.ASSET_VAULT_REMOVE_SOURCE, {
+        vaultId,
         sourceId,
-        removeEntries,
+        removeEntries: true,
       });
+      if (!res.removed) throw new Error('索引目录未移除，可能已变化，请刷新后重试');
+      if (activeVaultRef.current !== vaultId) return res.removedEntries;
       clearCache();
+      // Retain the current search/filters, but never leave an empty view scoped to a deleted source.
+      if (queryRef.current.sourceId === sourceId) setQuery(q => ({ ...q, sourceId: null }));
+      setFacets(prev => prev?.vaultId === vaultId ? { ...prev, sources: prev.sources.filter(source => source.id !== sourceId) } : prev);
       await Promise.all([refreshFacets(), refreshLayout()]);
+      return res.removedEntries;
     },
-    [ctx, clearCache, refreshFacets, refreshLayout],
+    [ctx, clearCache, setQuery, refreshFacets, refreshLayout],
   );
 
   const rescanSource = useCallback(

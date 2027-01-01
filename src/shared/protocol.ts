@@ -622,7 +622,7 @@ export interface IpcCommandMap {
     response: { source: AssetSourceRoot; taskId: string };
   };
   [IPC_COMMANDS.ASSET_VAULT_REMOVE_SOURCE]: {
-    request: { sourceId: string; removeEntries?: boolean };
+    request: { vaultId: string; sourceId: string; removeEntries?: boolean };
     response: { removed: boolean; removedEntries: number };
   };
   [IPC_COMMANDS.ASSET_VAULT_RESCAN_SOURCE]: {

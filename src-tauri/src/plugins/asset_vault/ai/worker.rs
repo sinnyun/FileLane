@@ -5,7 +5,7 @@ use super::{
     db_ext::{TagVocabulary, TaxonomyContext},
     lmstudio,
     queue::{Item, Job},
-    storage::{digest, image_service, signature, text_input},
+    storage::{check_revision, digest, image_service, signature, text_input},
 };
 use crate::shared::protocol::{
     AssetAiConfig, AssetAiProgressPayload, AssetVaultEntriesChangedPayload, events,
@@ -109,6 +109,7 @@ impl Context {
         }
     }
     async fn one(&self, i: &Item) -> Result<(), String> {
+        check_revision(&*self.db.connection()?,&i.id,&i.rev)?;
         let cfg = &self.cfg;
         let tier = &i.stage;
         let (model, size) = match tier.as_str() {
@@ -139,6 +140,7 @@ impl Context {
         if (matches!(tier.as_str(), "l2" | "ocr") || previews.is_empty())
             && let Some(path) = &i.path
         {
+            check_revision(&*self.db.connection()?,&i.id,&i.rev)?;
             previews.extend(
                 lmstudio::extra_previews(std::path::Path::new(path), &i.ext, previews.is_empty())
                     .await,
@@ -149,6 +151,7 @@ impl Context {
         };
         let sig = signature(cfg, tier);
         if tier == "image" {
+            check_revision(&*self.db.connection()?,&i.id,&i.rev)?;
             let (ep, key) = image_service(cfg);
             let v = lmstudio::embed_image(ep, key, model, first).await?;
             if !self.active() {
@@ -174,6 +177,7 @@ impl Context {
             if !self.active() {
                 return Err("任务已停止".into());
             }
+            check_revision(&*self.db.connection()?,&i.id,&i.rev)?;
             let analysis = lmstudio::analyze_thumbnail(
                 &cfg.endpoint,
                 &cfg.api_key,
@@ -218,27 +222,30 @@ impl Context {
         Ok(())
     }
     async fn text_batch(&self, items: &[Item]) -> Result<Vec<Result<(), String>>, String> {
-        let inputs = {
-            let c = self.db.connection()?;
-            items
-                .iter()
-                .map(|i| text_input(&c, &i.id))
-                .collect::<Result<Vec<_>, _>>()?
-        };
-        let cfg = &self.cfg;
-        let vecs =
-            lmstudio::embed_texts(&cfg.endpoint, &cfg.api_key, &cfg.embedding_model, &inputs)
-                .await?;
-        if !self.active() {
-            return Err("任务已停止".into());
+        // A removed indexed source can disappear after this batch is reserved.
+        // Filter stale items independently so unrelated sources still complete.
+        let mut positions=Vec::new();
+        let mut inputs=Vec::new();
+        let mut results=Vec::with_capacity(items.len());
+        {
+            let conn=self.db.connection()?;
+            for (index,item) in items.iter().enumerate(){
+                match check_revision(&conn,&item.id,&item.rev).and_then(|_|text_input(&conn,&item.id)){
+                    Ok(input)=>{positions.push(index);inputs.push(input);results.push(Ok(()));}
+                    Err(e)=>results.push(Err(e)),
+                }
+            }
         }
-        let sig = signature(cfg, "text");
-        Ok(items
-            .iter()
-            .zip(inputs)
-            .zip(vecs)
-            .map(|((i, text), v)| self.db.save_vector(&i.id, "text", &sig, &i.rev, &text, &v))
-            .collect())
+        if inputs.is_empty(){return Ok(results)}
+        let cfg=&self.cfg;
+        let vectors=lmstudio::embed_texts(&cfg.endpoint,&cfg.api_key,&cfg.embedding_model,&inputs).await?;
+        if !self.active(){return Err("任务已停止".into())}
+        let sig=signature(cfg,"text");
+        for ((index,text),v) in positions.into_iter().zip(inputs).zip(vectors){
+            let item=&items[index];
+            results[index]=self.db.save_vector(&item.id,"text",&sig,&item.rev,&text,&v);
+        }
+        Ok(results)
     }
     async fn batch(
         self: Arc<Self>,

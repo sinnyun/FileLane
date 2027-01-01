@@ -1931,3 +1931,7 @@
 
 .fl-vault-match { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-size:10px; color:var(--fl-accent); }
 .fl-vault-list-name .fl-vault-match { display:block; line-height:1.3; }
+
+/* A visible safe action for sources; never imply deleting the original folder. */
+.fl-vault-sidebar-row .fl-index-remove-btn { display:inline-flex; align-items:center; justify-content:center; gap:2px; flex:none; width:auto; padding:2px 4px; border-radius:var(--fl-radius-sm,6px); font-size:11px; white-space:nowrap; }
+.fl-vault-sidebar-row .fl-index-remove-btn:hover:not(:disabled), .fl-vault-sidebar-row .fl-index-remove-btn:focus-visible { color:var(--fl-accent); background:var(--fl-accent-soft); }

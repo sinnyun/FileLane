@@ -27,6 +27,7 @@ pub(super) fn save(
     parent: Option<&str>,
     key: &str,
     descriptor: &Value,
+    require_existing: bool,
 ) -> R<EagleReport> {
     let managed = source.is_none();
     let mut report = EagleReport {
@@ -80,6 +81,13 @@ pub(super) fn save(
     let mut published = vec![];
     let mut conn = db.conn.lock().map_err(err)?;
     let tx = conn.transaction().map_err(err)?;
+    // Rescan/relink may finish enumeration after a user removes this source.
+    // Never re-create its library, source descriptor, folder tree or rows.
+    if require_existing && let Some(id)=source.as_ref()
+        && !tx.query_row("SELECT EXISTS(SELECT 1 FROM sources WHERE id=? AND mode='indexed' AND kind='eagle_library')",[id],|r|r.get::<_,bool>(0)).map_err(err)? {
+        return Err("Eagle 索引来源已移除".into());
+    }
+
     if let Some(fid) = parent {
         if !tx
             .query_row(

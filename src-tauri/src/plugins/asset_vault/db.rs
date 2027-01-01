@@ -625,30 +625,36 @@ impl VaultDb {
         Ok(())
     }
 
+    pub(super) fn indexed_source_exists(&self, id: &str) -> Result<bool, String> {
+        let conn=self.conn.lock().map_err(|e|e.to_string())?;
+        indexed_source_exists(&conn,id)
+    }
+
+    /// Remove from the index only; never touch a source's on-disk data.
     pub fn remove_source(&self, source_id: &str, remove_entries: bool) -> Result<(bool, u64), String> {
         if source_id == DEFAULT_MANAGED_SOURCE_ID {
             return Err("无法移除默认托管拷贝区".into());
         }
-        let mut conn = self.conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        let mut conn=self.conn.lock().map_err(|e|e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        let mut removed_entries = 0u64;
-        if remove_entries {
-            // Delete FTS rows for removed entries first
-            tx.execute(
-                "DELETE FROM entries_fts WHERE entry_id IN (SELECT id FROM entries WHERE source_id = ?1)",
-                params![source_id],
-            )
-            .map_err(|e| e.to_string())?;
-            removed_entries = tx
-                .execute("DELETE FROM entries WHERE source_id = ?1", params![source_id])
-                .map_err(|e| e.to_string())? as u64;
+        let source:Option<(String,String)>=tx.query_row("SELECT mode,kind FROM sources WHERE id=?",[source_id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|e|e.to_string())?;
+        let Some((mode,kind))=source else{return Ok((false,0))};
+        if mode!="indexed" || !matches!(kind.as_str(),"watch_folder"|"pinned"|"eagle_library") {
+            return Err("只允许移除索引来源，不能移除托管文件来源".into());
         }
-        let removed = tx
-            .execute("DELETE FROM sources WHERE id = ?1", params![source_id])
-            .map_err(|e| e.to_string())?
-            > 0;
-        tx.commit().map_err(|e| e.to_string())?;
-        Ok((removed, removed_entries))
+        let count:u64=tx.query_row("SELECT COUNT(*) FROM entries WHERE source_id=?",[source_id],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if count!=0 && !remove_entries{return Err("来源仍有索引记录，请确认移除这些索引（不会删除本地文件）".into())}
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM entries WHERE source_id=? AND storage_mode!='indexed')",[source_id],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())? {
+            return Err("来源含有托管记录，无法安全地移除索引".into());
+        }
+        // ai_remove_fulltext plus ON DELETE CASCADE clear FTS links, tags/folders/colors,
+        // AI analysis/vectors/suggestions and queued jobs. No external files are altered.
+        let removed=tx.execute("DELETE FROM entries WHERE source_id=?",[source_id]).map_err(|e|e.to_string())? as u64;
+        if kind=="eagle_library"{super::eagle::remove_index_metadata(&tx,source_id)?;}
+        tx.execute("DELETE FROM sources WHERE id=?",[source_id]).map_err(|e|e.to_string())?;
+        tx.execute("DELETE FROM ai_jobs WHERE NOT EXISTS (SELECT 1 FROM ai_job_items i WHERE i.job_id=ai_jobs.id)",[]).map_err(|e|e.to_string())?;
+        tx.commit().map_err(|e|e.to_string())?;
+        Ok((true,removed))
     }
 
     // Scanning only owns disk metadata. Never replace labels or virtual folder memberships.
@@ -656,8 +662,18 @@ impl VaultDb {
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let mut changed = Vec::new();
+        let mut registered=HashMap::new();
         for rec in records {
             let e = &rec.entry;
+            let Some(source)=e.source_id.as_deref() else {continue};
+            // Source removal and batch ingestion share this same transaction lock.
+            // A queued scan or watcher must never re-create entries for a retired ID.
+            let live=match registered.get(source) {
+                Some(live)=>*live,
+                None=>{let live=indexed_source_exists(&tx,source)?; registered.insert(source,live);live}
+            };
+            if !live {continue}
+
             let Some(m) = &e.file_meta else { continue };
             let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM entries WHERE id=?1)",
                 [&e.id], |r| r.get(0)).map_err(|e| e.to_string())?;
@@ -2458,6 +2474,10 @@ fn query_facet_list(conn: &Connection, sql: &str) -> Result<Vec<AssetFacetCount>
         })
         .map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+pub(super) fn indexed_source_exists(conn:&Connection, id:&str)->Result<bool,String>{
+    conn.query_row("SELECT EXISTS(SELECT 1 FROM sources WHERE id=? AND mode='indexed')",[id],|r|r.get(0)).map_err(|e|e.to_string())
 }
 
 pub(super) fn upsert_entry_in_tx(

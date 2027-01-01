@@ -279,6 +279,7 @@ pub fn watch_source(
                 Ok(notify_debouncer_mini::DebouncedEventBatch::Events(batch)) => batch,
                 _ => return,
             };
+            if !db.indexed_source_exists(&source.id).unwrap_or(false) {return}
             let mut changed_ids = Vec::new();
             let mut records = Vec::new();
             let now = super::db::now_rfc3339();
@@ -310,7 +311,7 @@ pub fn watch_source(
             for chunk in records.chunks(1000) {
                 if let Ok(ids) = db.merge_indexed(chunk) { changed_ids.extend(ids); }
             }
-            if !changed_ids.is_empty() {
+            if !changed_ids.is_empty() && db.indexed_source_exists(&source.id).unwrap_or(false) {
                 events.emit(
                     events::ASSET_VAULT_ENTRIES_CHANGED,
                     &AssetVaultEntriesChangedPayload {

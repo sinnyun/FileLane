@@ -655,3 +655,64 @@ fn original_pack_and_sidecar_metadata_disagreements_are_not_silently_discarded()
         Some(URL)
     );
 }
+
+#[test]
+fn remove_index_source_preserves_eagle_bytes_and_rejects_stale_rescan() {
+    let c = Case::new();
+    let upstream = scratch_lib(c.tmp.path(), "移除索引.library", "ITEM01");
+    let before = files(&upstream);
+    let id = c
+        .act(Mode::Index, &upstream, None, None)
+        .unwrap()
+        .source_id
+        .unwrap();
+    assert_eq!(c.db.list_virtual_folders().unwrap().len(), 2);
+    assert_eq!(c.db.remove_source(&id, true).unwrap(), (true, 1));
+    assert!(c.rows().is_empty());
+    assert!(c.db.list_virtual_folders().unwrap().is_empty());
+    assert!(
+        c.db.get_meta::<Value>(&format!("eagle.source.{id}"))
+            .unwrap()
+            .is_none()
+    );
+    assert!(c.act(Mode::Rescan, &upstream, None, Some(&id)).is_err());
+    assert!(c.rows().is_empty());
+    let new = c
+        .act(Mode::Index, &upstream, None, None)
+        .unwrap()
+        .source_id
+        .unwrap();
+    assert_ne!(new, id);
+    assert_eq!(c.rows().len(), 1);
+    assert_eq!(files(&upstream), before);
+}
+
+#[test]
+fn removing_eagle_index_does_not_remove_manually_created_child_folder() {
+    let c = Case::new();
+    let upstream = scratch_lib(c.tmp.path(), "用户目录.library", "ITEM01");
+    let id = c
+        .act(Mode::Index, &upstream, None, None)
+        .unwrap()
+        .source_id
+        .unwrap();
+    let parent =
+        c.db.list_virtual_folders()
+            .unwrap()
+            .into_iter()
+            .find(|f| f.name == "子分类")
+            .unwrap()
+            .id;
+    c.db.manage_folders(&ManageFoldersRequest {
+        action: "create".into(),
+        id: Some("user-child".into()),
+        parent_id: Some(parent),
+        name: Some("我的分类".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    c.db.remove_source(&id, true).unwrap();
+    let folders = c.db.list_virtual_folders().unwrap();
+    assert_eq!(folders.len(), 3);
+    assert!(folders.iter().any(|f| f.id == "user-child"));
+}

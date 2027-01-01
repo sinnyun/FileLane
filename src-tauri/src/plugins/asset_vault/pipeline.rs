@@ -99,9 +99,10 @@ pub fn scan_indexed_source(
         .root_path
         .as_deref()
         .ok_or("索引源缺少路径")?;
+    if !db.indexed_source_exists(&source.id)? || cancel.load(Ordering::Relaxed) { return Ok(0); }
     if source.kind == crate::shared::domain::AssetSourceKind::EagleLibrary {
-        let report = super::eagle::apply(&db, &media, super::eagle::Mode::Index, super::eagle::EagleRequest {
-            path: root_str.into(), vault_id: db.vault_id.clone(), folder_id: None, source_id: None,
+        let report = super::eagle::apply(&db, &media, super::eagle::Mode::Rescan, super::eagle::EagleRequest {
+            path: root_str.into(), vault_id: db.vault_id.clone(), folder_id: None, source_id: Some(source.id.clone()),
         });
         events.emit(events::ASSET_VAULT_SCAN_PROGRESS, &AssetVaultScanProgressPayload {
             vault_id: db.vault_id.clone(), task_id, source_id: source.id, phase: if report.is_ok() {"done"} else {"error"}.into(),
@@ -148,9 +149,10 @@ pub fn scan_indexed_source(
         .build();
 
     let thumbs = db.vault_dir.join(".thumbs");
-    for dent in walker.flatten() {
-        if cancel.load(Ordering::Relaxed) {
-            break;
+    for (position,dent) in walker.flatten().enumerate() {
+        if cancel.load(Ordering::Relaxed) || (position%64==0 && !db.indexed_source_exists(&source.id)?) {
+            emit_progress("done",processed,Some("索引已停止".into()));
+            return Ok(0);
         }
         let path = dent.path();
         if !path.is_file() || path.starts_with(&thumbs) {
@@ -181,6 +183,7 @@ pub fn scan_indexed_source(
         if batch.len() >= BATCH_SIZE {
             db.merge_indexed(&batch)?;
             batch.clear();
+            if !db.indexed_source_exists(&source.id)? {emit_progress("done",processed,Some("索引来源已移除".into()));return Ok(0)}
             emit_progress("scanning", processed, None);
             events.emit(
                 events::ASSET_VAULT_ENTRIES_CHANGED,
@@ -198,6 +201,10 @@ pub fn scan_indexed_source(
         batch.clear();
     }
 
+    if !db.indexed_source_exists(&source.id)? || cancel.load(Ordering::Relaxed) {
+        emit_progress("done",processed,Some("索引已停止".into()));
+        return Ok(0);
+    }
     emit_progress("done", processed, Some(format!("已完成扫描，共 {processed} 项")));
     events.emit(
         events::ASSET_VAULT_ENTRIES_CHANGED,

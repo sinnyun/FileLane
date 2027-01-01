@@ -28,6 +28,7 @@ pub(super) enum Mode {
     Pack,
     Index,
     Relink,
+    Rescan,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -177,6 +178,14 @@ pub(super) fn apply(
     if req.vault_id != db.vault_id {
         return Err("资产库已经切换，请重新选择".into());
     }
+    if mode == Mode::Rescan
+        && !req
+            .source_id
+            .as_deref()
+            .is_some_and(|id| db.indexed_source_exists(id).unwrap_or(false))
+    {
+        return Err("Eagle 索引来源已移除".into());
+    }
     let src = original_root(Path::new(&req.path))?;
     let home = original_root(&db.vault_dir)?;
     if src.starts_with(&home) || home.starts_with(&src) {
@@ -208,6 +217,11 @@ pub(super) fn apply(
                 .as_deref()
                 .is_some_and(|p| path_key(Path::new(p)) == path_key(&src))
     });
+    if mode == Mode::Rescan
+        && !same.is_some_and(|s| Some(s.id.as_str()) == req.source_id.as_deref())
+    {
+        return Err("Eagle 索引来源已移除或位置已改变".into());
+    }
     let source_id = if pack {
         None
     } else if mode == Mode::Relink {
@@ -291,6 +305,9 @@ pub(super) fn apply(
         }));
     let descriptor =
         json!({"header":header,"anchors":anchors,"folderId":target,"folderState":folder_state});
+    let existing = source_id
+        .as_ref()
+        .is_some_and(|id| sources.iter().any(|s| &s.id == id));
     store::save(
         db,
         media,
@@ -301,5 +318,57 @@ pub(super) fn apply(
         target.as_deref(),
         &key,
         &descriptor,
+        existing,
     )
+}
+
+/// Drop imported Eagle folder definitions only when still unmodified and unreferenced;
+/// user-added children, cross-source memberships and custom folder settings are preserved.
+pub(super) fn remove_index_metadata(tx: &rusqlite::Transaction, source_id: &str) -> R<()> {
+    use rusqlite::{OptionalExtension, params};
+    let key = format!("eagle.source.{source_id}");
+    let prior: Option<String> = tx
+        .query_row(
+            "SELECT value_json FROM vault_meta WHERE key=?",
+            [&key],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    if let Some(prior) = prior.and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        && let Some(folders) = prior["folderState"].as_object()
+    {
+        // Only these IDs were created by this Eagle source. Keep manually relocated or
+        // renamed definitions, even if empty. Descendants protect their existing parent.
+        let mut candidates = Vec::new();
+        for (fid, old) in folders {
+            let id = model::id(source_id, "folder", fid);
+            let parent = old["parent"]
+                .as_str()
+                .map(|p| model::id(source_id, "folder", p))
+                .or_else(|| prior["folderId"].as_str().map(String::from));
+            candidates.push((
+                id,
+                old["name"].as_str().unwrap_or_default(),
+                parent,
+                old["order"].as_i64().unwrap_or_default(),
+            ));
+        }
+        loop {
+            let mut removed = 0;
+            for (id, name, parent, order) in &candidates {
+                removed+=tx.execute("DELETE FROM virtual_folders WHERE id=?1 AND name=?2 AND parent_id IS ?3 AND sort_order=?4
+                    AND color IS NULL AND icon IS NULL AND (auto_tags_json IS NULL OR auto_tags_json='[]')
+                    AND NOT EXISTS(SELECT 1 FROM entry_folders WHERE folder_id=?1)
+                    AND NOT EXISTS(SELECT 1 FROM virtual_folders f WHERE f.parent_id=?1)
+                    AND NOT EXISTS(SELECT 1 FROM smart_folders WHERE instr(filter_json,?1)>0)",params![id,name,parent,order]).map_err(err)?;
+            }
+            if removed == 0 {
+                break;
+            }
+        }
+    }
+    tx.execute("DELETE FROM vault_meta WHERE key=?", [key])
+        .map_err(err)?;
+    Ok(())
 }

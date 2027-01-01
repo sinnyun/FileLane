@@ -8,6 +8,7 @@ pub mod ai;
 pub mod color;
 pub mod db;
 mod db_extras;
+mod sources;
 mod eagle;
 pub mod healing;
 pub mod pipeline;
@@ -35,7 +36,7 @@ use crate::shared::protocol::{
     AssetBatchMutation, AssetVaultAddSourceRequest, AssetVaultCreateOrOpenRequest,
     AssetVaultDeleteFilesRequest, AssetVaultEntriesChangedPayload, AssetVaultFetchWindowRequest,
     AssetVaultFetchWindowResponse, AssetVaultIdRequest, AssetVaultImportManagedRequest,
-    AssetVaultQueryLayoutRequest, AssetVaultRelinkRequest, AssetVaultRemoveSourceRequest,
+    AssetVaultQueryLayoutRequest, AssetVaultRelinkRequest,
     AssetVaultRescanSourceRequest, AssetAiConfig, AssetAiControlRequest,
     AssetAiGetEntryRequest, AssetAiRollbackRequest, AssetAiStartIndexRequest,
     BatchRenameRequest, ImportClipboardImageRequest,
@@ -298,6 +299,9 @@ impl Plugin for AssetVaultPlugin {
                         let session = mgr
                             .active_session()
                             .ok_or_else(|| "尚未打开资产库".to_string())?;
+                        if req.mode==Some(AssetStorageMode::Managed) {
+                            return Err("添加文件夹索引时只能使用索引模式，托管文件请走导入入口".into());
+                        }
                         let path = PathBuf::from(req.path.trim());
                         if !path.exists() {
                             return Err(format!("路径不存在：{}", path.display()));
@@ -354,39 +358,7 @@ impl Plugin for AssetVaultPlugin {
             )));
         }
 
-        // asset-vault:remove-source
-        {
-            let mgr = Arc::clone(&manager);
-            let events = Arc::clone(&events);
-            disposers.push(Box::new(bridge.register_typed(
-                commands::ASSET_VAULT_REMOVE_SOURCE,
-                move |req: AssetVaultRemoveSourceRequest| {
-                    let mgr = Arc::clone(&mgr);
-                    let events = Arc::clone(&events);
-                    async move {
-                        let session = mgr.active_session().ok_or("未打开资产库")?;
-                        let db = session.db.clone();
-                        session.watchers.lock().map_err(|e| e.to_string())?.remove(&req.source_id);
-                        let (removed, count) = tokio::task::spawn_blocking(move || {
-                            db.remove_source(&req.source_id, req.remove_entries.unwrap_or(true))
-                        })
-                        .await
-                        .map_err(|e| e.to_string())??;
-                        if let Some(d) = mgr.active_db() {
-                            events.emit(
-                                events::ASSET_VAULT_ENTRIES_CHANGED,
-                                &AssetVaultEntriesChangedPayload {
-                                    vault_id: d.vault_id.clone(),
-                                    reason: "mutate".into(),
-                                    ids: None,
-                                },
-                            );
-                        }
-                        Ok(serde_json::json!({ "removed": removed, "removedEntries": count }))
-                    }
-                },
-            )));
-        }
+        sources::register_remove(&bridge,&manager,&events,&mut disposers);
 
         // asset-vault:rescan-source
         {

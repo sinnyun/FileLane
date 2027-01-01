@@ -7,6 +7,7 @@ import { useFileOperations } from '@core/file-tools/useFileOperations';
 import { bindMarqueeSelection } from '@shared/marqueeSelection';
 import { ArchiveDrop } from './ArchiveDrop';
 import { EagleImportConfirm, EagleImportMenu, useEagleImport } from './EagleImport';
+import { IndexedSourceRemoval, type IndexedSourceRemovalTarget } from './IndexedSourceRemoval';
 import { eaglePathMode } from '../logic/eagleVault';
 import { VirtualMasonryGrid } from '@shared/VirtualMasonryGrid';
 import { VirtualScrollGrid } from '@shared/VirtualScrollGrid';
@@ -28,6 +29,7 @@ import {
   LayoutGridIcon,
   LinkIcon,
   ListChecksIcon,
+  MinusIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -121,7 +123,15 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
   const [cardSize, setCardSize] = useState(280);
   const [retryEpoch, setRetryEpoch] = useState(0);
   const [workspaceBusy, setBusy] = useState(false);
-  const busy = workspaceBusy || eagle.pending !== null || eagle.target !== null;
+  const [sourceRemoval, setSourceRemoval] = useState<IndexedSourceRemovalTarget | null>(null);
+  const sourceRemovalTrigger = useRef<HTMLElement | null>(null);
+  const busy = workspaceBusy || eagle.pending !== null || eagle.target !== null || sourceRemoval !== null;
+  const currentScope = useRef<string | null>(null);
+  currentScope.current = active ? vault.activeVaultId : null;
+  useEffect(() => {
+    // Never carry a confirmation across workspace switches or between vaults.
+    setSourceRemoval(prev => prev?.vaultId === (active ? vault.activeVaultId : null) ? prev : null);
+  }, [active, vault.activeVaultId]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const selectedIdsRef = useRef(selectedIds);
   selectedIdsRef.current = selectedIds;
@@ -336,6 +346,19 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     setColorHex('');
     vault.setQuery({});
     setSelectedIds(new Set());
+  };
+
+  const confirmRemoveSource = async (target: IndexedSourceRemovalTarget) => {
+    if (currentScope.current !== target.vaultId) throw new Error('资产库已切换，请重新确认索引目录');
+    const count = await vault.removeSource(target.vaultId, target.source.id);
+    if (currentScope.current !== target.vaultId) return;
+    setSourceRemoval(null);
+    // Removed cards cannot remain selected even when filters other than this source are active.
+    setSelectedIds(new Set());
+    lastClickedIndexRef.current = null;
+    setEditor(null);
+    setLightboxId(null);
+    ctx.ui.pushToast(`已移除索引目录「${target.source.name}」，清除 ${count} 条索引记录，原文件未删除。`, 'success');
   };
 
   const handleOpenOrCreateVault = () =>
@@ -1026,14 +1049,14 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
           </button>
 
           <div className="fl-bw-sidebar-title">
-            <span>来源</span>
+            <span>来源 / 索引目录</span>
           </div>
           {facets?.sources.map((src) => (
             <div key={src.id} className="fl-vault-sidebar-row" data-drop-archive="" data-drop-source={src.id}>
               <button
                 type="button"
                 className="fl-archive-link"
-                title={src.kind === 'eagle_library' ? `Eagle 原地索引 · ${src.rootPath ?? src.name}` : undefined}
+                title={src.kind === 'eagle_library' ? `Eagle 原地索引 · ${src.rootPath ?? src.name}` : src.rootPath ?? src.name}
                 aria-pressed={vault.query.sourceId === src.id}
                 onClick={() =>
                   vault.setQuery((q) => ({
@@ -1064,6 +1087,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                   className="fl-vault-mini-btn"
                   aria-label={`重新扫描 ${src.name}`}
                   title="重新扫描"
+                  disabled={busy}
                   onClick={() =>
                     void run(async () => {
                       await vault.rescanSource(src.id);
@@ -1072,6 +1096,16 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                   }
                 >
                   <RotateCwIcon size={12} />
+                </button>
+              )}
+              {src.mode === 'indexed' && vault.activeVaultId && (
+                <button type="button" className="fl-vault-mini-btn fl-index-remove-btn"
+                  aria-label={`移除索引目录 ${src.name}`} title={`移除索引目录：${src.rootPath ?? src.name}（不删除原文件）`}
+                  disabled={busy} onClick={e => {
+                    sourceRemovalTrigger.current = e.currentTarget;
+                    if (vault.activeVaultId) setSourceRemoval({vaultId: vault.activeVaultId, source: src});
+                  }}>
+                  <MinusIcon size={13}/><span>移除</span>
                 </button>
               )}
             </div>
@@ -2506,6 +2540,8 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 }}
                 copyToFolder={(paths, dir) => ops.handleTransferPaths(paths, dir, 'copy')}
               />
+              {sourceRemoval && <IndexedSourceRemoval target={sourceRemoval} returnFocusTo={sourceRemovalTrigger.current}
+                onRemove={confirmRemoveSource} onCancel={() => setSourceRemoval(null)}/>}
               {eagle.target && (
                 <EagleImportConfirm
                   target={eagle.target}

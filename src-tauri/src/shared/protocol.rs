@@ -1093,6 +1093,7 @@ pub struct AssetVaultAddSourceRequest {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AssetVaultRemoveSourceRequest {
+    pub vault_id: Option<String>,
     pub source_id: String,
     pub remove_entries: Option<bool>,
 }
