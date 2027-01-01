@@ -1475,6 +1475,10 @@ export interface AssetAiConfig {
   compactText: boolean;
   imageModel: string;
   imageTextSearch: boolean;
+  /** Existing installations continue to send data URL strings unless explicitly changed. */
+  imageEmbeddingProtocol?: 'data-url' | 'openai-content';
+  /** Model-specific prefix applied to text-to-image queries only. */
+  imageQueryPrefix?: string;
   imageEndpoint: string;
   imageApiKey: string;
   autoIndex: boolean;

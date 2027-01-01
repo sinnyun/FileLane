@@ -10,7 +10,7 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use crate::core::managed_apps;
-use crate::shared::protocol::AssetAiProbeResponse;
+use crate::shared::protocol::{AssetAiProbeResponse, AssetImageEmbeddingProtocol};
 
 use super::db_ext::{AiAnalysisOutput, AiTagSuggestion, TaxonomyContext};
 
@@ -591,24 +591,26 @@ pub async fn embed_texts(
     request_embeddings(endpoint, api_key, model, json!(texts), texts.len()).await
 }
 
-/// Requires an embedding server supporting image data URLs in its input array.
+/// Encode the image according to the selected server wire contract; never
+/// silently fall back from an explicit multimodal protocol to a text string.
 pub async fn embed_image(
     endpoint: &str,
     api_key: &str,
     model: &str,
     jpeg_base64: &str,
+    protocol: AssetImageEmbeddingProtocol,
 ) -> Result<Vec<f32>, String> {
     if jpeg_base64.trim().is_empty() {
         return Err("图片不能为空".into());
     }
-    let mut vectors = request_embeddings(
-        endpoint,
-        api_key,
-        model,
-        json!([format!("data:image/jpeg;base64,{jpeg_base64}")]),
-        1,
-    )
-    .await?;
+    let data_url = format!("data:image/jpeg;base64,{jpeg_base64}");
+    let input = match protocol {
+        AssetImageEmbeddingProtocol::DataUrl => json!([data_url]),
+        AssetImageEmbeddingProtocol::OpenaiContent => json!([{
+            "content":[{"type":"image_url","image_url":{"url":data_url}}]
+        }]),
+    };
+    let mut vectors = request_embeddings(endpoint, api_key, model, input, 1).await?;
     vectors.pop().ok_or_else(|| "图片向量为空".into())
 }
 

@@ -5,6 +5,8 @@
 //! - Hybrid RRF & semantic similarity search helpers
 
 pub mod db_ext;
+#[cfg(test)]
+mod embedding_protocol_tests;
 mod facets;
 pub mod lmstudio;
 pub mod maintenance;
@@ -117,6 +119,10 @@ impl AiIndexManager {
             &mut cfg.image_model,
         ] {
             *model = model.trim().to_owned();
+        }
+        // Preserve literal spacing: some multimodal models require a trailing space.
+        if cfg.image_query_prefix.chars().count() > 512 || cfg.image_query_prefix.chars().any(char::is_control) {
+            return Err("图文搜索前缀必须不超过 512 字且不含控制符".into());
         }
         if !matches!(cfg.organize_mode.as_str(), "search" | "review" | "auto") {
             return Err("无效的整理模式".into());

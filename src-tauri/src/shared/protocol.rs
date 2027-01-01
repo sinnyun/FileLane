@@ -1298,12 +1298,33 @@ pub struct ImportClipboardImageRequest {
 
 // ── Asset Vault AI Index & Classification DTOs ─────────────────────
 
+/// Image input encoding for the configured embedding service. Legacy servers
+/// accept a data URL string; OpenAI-compatible multimodal servers may require
+/// an object containing an image_url content part.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AssetImageEmbeddingProtocol {
+    #[default]
+    #[serde(rename = "data-url")]
+    DataUrl,
+    #[serde(rename = "openai-content")]
+    OpenaiContent,
+}
+impl AssetImageEmbeddingProtocol {
+    fn is_legacy(&self) -> bool {
+        *self == Self::DataUrl
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AssetAiConfig {
     pub rerank_model:String,
     pub compact_text:bool,
     pub image_model: String,
+    #[serde(skip_serializing_if = "AssetImageEmbeddingProtocol::is_legacy")]
+    pub image_embedding_protocol: AssetImageEmbeddingProtocol,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub image_query_prefix: String,
     pub image_text_search: bool,
     pub image_endpoint: String,
     pub image_api_key: String,
@@ -1338,6 +1359,8 @@ impl Default for AssetAiConfig {
             endpoint: "http://127.0.0.1:1234/v1".to_string(),
             api_key: String::new(),
             image_model: String::new(),
+            image_embedding_protocol: AssetImageEmbeddingProtocol::default(),
+            image_query_prefix: String::new(),
             image_text_search: false,
             image_endpoint: String::new(),
             image_api_key: String::new(),

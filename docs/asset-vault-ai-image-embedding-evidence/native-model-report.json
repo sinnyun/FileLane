@@ -1,0 +1,221 @@
+{
+  "cases": [
+    {
+      "actual": "banner-regular → banner-wide",
+      "elapsedMs": 0,
+      "expected": "banner-wide、banner-regular",
+      "group": "检索与筛选",
+      "id": "keyword-prefix",
+      "status": "pass",
+      "title": "中文标题前缀"
+    },
+    {
+      "actual": "banner-wide",
+      "elapsedMs": 0,
+      "expected": "banner-wide",
+      "group": "检索与筛选",
+      "id": "keyword-infix",
+      "status": "pass",
+      "title": "中文标题内部词"
+    },
+    {
+      "actual": "room",
+      "elapsedMs": 2,
+      "expected": "room",
+      "group": "检索与筛选",
+      "id": "hybrid-cjk",
+      "status": "pass",
+      "title": "中文复合词与同义召回"
+    },
+    {
+      "actual": "banner-wide",
+      "elapsedMs": 0,
+      "expected": "banner-wide",
+      "group": "检索与筛选",
+      "id": "hybrid-aspect",
+      "status": "pass",
+      "title": "实际查询解析：精确尺寸+格式"
+    },
+    {
+      "actual": "无匹配",
+      "elapsedMs": 0,
+      "expected": "无匹配",
+      "group": "检索与筛选",
+      "id": "hybrid-zero",
+      "status": "pass",
+      "title": "严格尺寸无匹配"
+    },
+    {
+      "actual": "手工标签、沙发",
+      "elapsedMs": 3,
+      "expected": "仅人工标签、沙发（couch）",
+      "group": "分类治理",
+      "id": "taxonomy-tags",
+      "status": "pass",
+      "title": "维度上限、置信度、别名、排除词"
+    },
+    {
+      "actual": "分组：无；文件夹：manual-folder",
+      "elapsedMs": 0,
+      "expected": "空分组，保留人工文件夹",
+      "group": "分类治理",
+      "id": "taxonomy-category",
+      "status": "pass",
+      "title": "分组与虚拟文件夹白名单"
+    },
+    {
+      "actual": "实木客厅设计图",
+      "elapsedMs": 0,
+      "expected": "实木客厅设计图",
+      "group": "分类治理",
+      "id": "taxonomy-caption",
+      "status": "pass",
+      "title": "自由描述仍保留"
+    },
+    {
+      "actual": "room",
+      "elapsedMs": 1,
+      "expected": "room",
+      "group": "检索与筛选",
+      "id": "taxonomy-alias-search",
+      "status": "pass",
+      "title": "词表别名混合检索"
+    },
+    {
+      "actual": "手工标签",
+      "elapsedMs": 1,
+      "expected": "手工标签",
+      "group": "分类治理",
+      "id": "taxonomy-rollback",
+      "status": "pass",
+      "title": "撤销机器写入，保护人工标签"
+    },
+    {
+      "actual": "深蓝色背景上两条金色波浪线条装饰图案",
+      "detail": "已通过实际 AI 持久化入口保存识别结果到临时库",
+      "elapsedMs": 1155,
+      "expected": "蓝色",
+      "group": "真实模型",
+      "id": "vision-banner-wide",
+      "status": "pass",
+      "title": "合成素材视觉识别：banner-wide"
+    },
+    {
+      "actual": "棕色木质桌子，简约几何设计，平面构图，暖光背景。",
+      "detail": "已通过实际 AI 持久化入口保存识别结果到临时库",
+      "elapsedMs": 1038,
+      "expected": "家具或椅子",
+      "group": "真实模型",
+      "id": "vision-room",
+      "status": "fail",
+      "title": "合成素材视觉识别：room"
+    },
+    {
+      "actual": "红色圆形图案下方配有一条深色横线，背景为浅色。",
+      "detail": "已通过实际 AI 持久化入口保存识别结果到临时库",
+      "elapsedMs": 787,
+      "expected": "红色",
+      "group": "真实模型",
+      "id": "vision-red-poster",
+      "status": "pass",
+      "title": "合成素材视觉识别：red-poster"
+    },
+    {
+      "actual": "3 项 1024 维",
+      "elapsedMs": 46,
+      "expected": "3 项、非零维向量",
+      "group": "真实模型",
+      "id": "text-index",
+      "status": "pass",
+      "title": "实际文本嵌入并写入索引"
+    },
+    {
+      "actual": "banner-wide",
+      "detail": "向量实际参与：true；描述来源：真实视觉模型",
+      "elapsedMs": 18,
+      "expected": "banner-wide",
+      "group": "真实模型",
+      "id": "text-rank-1",
+      "status": "pass",
+      "title": "纯语义检索：蓝色背景金色飘带的会议主视觉"
+    },
+    {
+      "actual": "room",
+      "detail": "向量实际参与：true；描述来源：真实视觉模型",
+      "elapsedMs": 12,
+      "expected": "room",
+      "group": "真实模型",
+      "id": "text-rank-2",
+      "status": "pass",
+      "title": "纯语义检索：暖色实木座椅家居设计"
+    },
+    {
+      "actual": "red-poster",
+      "detail": "向量实际参与：true；描述来源：真实视觉模型",
+      "elapsedMs": 9,
+      "expected": "red-poster",
+      "group": "真实模型",
+      "id": "text-rank-3",
+      "status": "pass",
+      "title": "纯语义检索：红色圆形图案极简海报"
+    },
+    {
+      "actual": "banner-wide",
+      "detail": "向量候选 1",
+      "elapsedMs": 13,
+      "expected": "只有 3840×960 蓝色会议背景",
+      "group": "真实模型",
+      "id": "text-size-hybrid",
+      "status": "pass",
+      "title": "智能混合：精确尺寸与色彩"
+    },
+    {
+      "actual": "实际完成 3 项",
+      "elapsedMs": 3504,
+      "expected": "3 项图片向量",
+      "group": "真实模型",
+      "id": "image-index",
+      "status": "pass",
+      "title": "图片嵌入与索引"
+    },
+    {
+      "actual": "banner-wide → red-poster → room",
+      "elapsedMs": 1255,
+      "expected": "banner-wide 位于第一",
+      "group": "真实模型",
+      "id": "image-rank",
+      "status": "pass",
+      "title": "以图检索同一合成素材"
+    },
+    {
+      "actual": "banner-wide",
+      "detail": "图文候选实际参与：true",
+      "elapsedMs": 44,
+      "expected": "图文向量参与且 banner-wide 第一",
+      "group": "真实模型",
+      "id": "cross-rank",
+      "status": "pass",
+      "title": "图文跨模态实际参与"
+    }
+  ],
+  "elapsedMs": 8002,
+  "metrics": {
+    "caseCount": 21,
+    "fail": 1,
+    "imageEmbeddingProtocol": "openai-content",
+    "imageModel": "embeddinggemma-2-q8-local",
+    "imageQueryPrefixApplied": "未配置",
+    "pass": 20,
+    "skip": 0,
+    "textCorpus": "真实视觉描述",
+    "textDimensions": 1024,
+    "textModel": "text-embedding-qwen3-embedding-0.6b",
+    "textQueries": 3,
+    "textTop1": 3,
+    "visionModel": "qwen3-vl-4b-instruct",
+    "visionStored": 3
+  },
+  "mode": "model",
+  "startedAt": "2027-01-01T14:22:07.098Z",
+  "suiteVersion": "1.0.0"
+}

@@ -1,6 +1,6 @@
 use super::super::db::{VaultDb, now_rfc3339};
 use super::{db_ext::attribute_text, vector};
-use crate::shared::protocol::{AssetAiConfig, AssetAiCounts, AssetAiRunSummary};
+use crate::shared::protocol::{AssetAiConfig, AssetAiCounts, AssetAiRunSummary, AssetImageEmbeddingProtocol};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
@@ -17,6 +17,11 @@ pub(super) fn image_service(cfg: &AssetAiConfig) -> (&str, &str) {
         (&cfg.image_endpoint, &cfg.image_api_key)
     }
 }
+/// Prefix only text encoded in the image embedding space. Literal trailing
+/// spaces are retained. Image vectors themselves do not depend on this prefix.
+pub(super) fn image_query_input(cfg: &AssetAiConfig, text: &str) -> String {
+    format!("{}{}", cfg.image_query_prefix, text)
+}
 // Version the prompt and preprocessing independently from the embedding space.
 // Do not persist credentials or URLs in portable vaults.
 pub(super) fn signature(cfg: &AssetAiConfig, stage: &str) -> String {
@@ -24,7 +29,11 @@ pub(super) fn signature(cfg: &AssetAiConfig, stage: &str) -> String {
         "image" => (
             &cfg.image_model,
             image_service(cfg).0,
-            "image-v1-512".to_string(),
+            match cfg.image_embedding_protocol {
+                // Retain original signature for existing data-url indexes.
+                AssetImageEmbeddingProtocol::DataUrl => "image-v1-512",
+                AssetImageEmbeddingProtocol::OpenaiContent => "image-v2-openai-content-512",
+            }.to_string(),
         ),
         "text" => (
             &cfg.embedding_model,

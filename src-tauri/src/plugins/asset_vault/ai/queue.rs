@@ -28,6 +28,8 @@ pub(super) fn config_key(cfg: &AssetAiConfig) -> String {
     copy.resource_mode.clear();
     copy.auto_index = false;
     copy.auto_index_vault_id = None;
+    // The query-only prefix must not invalidate an already running image-index job.
+    copy.image_query_prefix.clear();
     digest(serde_json::to_vec(&copy).unwrap_or_default())
 }
 fn stages(cfg: &AssetAiConfig, mode: &str) -> Result<Vec<&'static str>, String> {

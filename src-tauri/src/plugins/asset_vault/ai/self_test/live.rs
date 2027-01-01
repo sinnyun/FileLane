@@ -61,6 +61,8 @@ pub(super) async fn run_live(report: &mut Report, mut cfg: AssetAiConfig) -> Res
     report.metrics["visionModel"] = json!(safe_text(&vision, &cfg, 120));
     report.metrics["textModel"] = json!(safe_text(&cfg.embedding_model, &cfg, 120));
     report.metrics["imageModel"] = json!(safe_text(&cfg.image_model, &cfg, 120));
+    report.metrics["imageEmbeddingProtocol"] = json!(cfg.image_embedding_protocol);
+    report.metrics["imageQueryPrefixApplied"] = json!(if cfg.image_query_prefix.is_empty() {"未配置"} else {"已配置"});
     let mut vision_ok = 0usize;
     if vision.is_empty() {
         skip(report, "vision-config", "视觉识别", "未配置视觉模型");
@@ -421,7 +423,7 @@ pub(super) async fn run_live(report: &mut Report, mut cfg: AssetAiConfig) -> Res
             let jpg = image_jpeg(id).map_err(|_| "合成图片生成失败")?;
             match tokio::time::timeout(
                 Duration::from_secs(25),
-                lmstudio::embed_image(ep, key, &cfg.image_model, &jpg),
+                lmstudio::embed_image(ep, key, &cfg.image_model, &jpg, cfg.image_embedding_protocol),
             )
             .await
             {

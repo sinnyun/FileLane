@@ -61,6 +61,8 @@ export function AssetSearchEvaluation({
     config.embeddingModel,
     config.imageModel,
     config.imageTextSearch,
+    config.imageEmbeddingProtocol ?? 'data-url',
+    config.imageQueryPrefix ?? '',
     config.rerankModel,
     config.compactText,
   ]);

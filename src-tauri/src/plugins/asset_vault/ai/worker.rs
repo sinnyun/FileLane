@@ -153,7 +153,7 @@ impl Context {
         if tier == "image" {
             check_revision(&*self.db.connection()?, &i.id, &i.rev)?;
             let (ep, key) = image_service(cfg);
-            let v = lmstudio::embed_image(ep, key, model, first).await?;
+            let v = lmstudio::embed_image(ep, key, model, first, cfg.image_embedding_protocol).await?;
             if !self.active() {
                 return Err("任务已停止".into());
             }

@@ -66,7 +66,7 @@ export function AssetAiLab({
   const sampleKey = JSON.stringify(selectedIds);
   useEffect(() => {
     setRows([]);
-  }, [sampleKey]);
+  }, [sampleKey, ai.config.imageEmbeddingProtocol, ai.config.imageQueryPrefix]);
   const vaultId = ai.vaultId!;
   useEffect(() => {
     if (!visible) return;
@@ -352,8 +352,7 @@ export function AssetAiLab({
           />
         </label>
         <p>
-          模型需已在本机服务中加载，支持文字和
-          image_url。可留空，仅比较完整文本与短描述。请对照同一批素材的排名，跨模型分数不可直接比较。
+          模型需已在本机服务中加载并支持文字和图片输入。使用高级设置中保存的图片向量接口格式与图文检索提示前缀。可留空，仅比较完整文本与短描述。请对照同一批素材的排名，跨模型分数不可直接比较。
         </p>
         {button('对比搜索结果', () => void run('compare'), noSample || !query.trim())}
         <p>在高级设置保存选定模型，再更新以下索引。只处理选中项，其他素材需另行补齐。</p>

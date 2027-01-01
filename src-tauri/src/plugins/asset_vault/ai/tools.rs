@@ -3,7 +3,7 @@ use super::{
     AiIndexManager,
     db_ext::TaxonomyContext,
     lmstudio,
-    storage::{check_revision, embedding_input, err, image_service, signature},
+    storage::{check_revision, embedding_input, err, image_query_input, image_service, signature},
     taxonomy::{KEY, Policy},
     vector::{VaultVectorIndex, normalize_l2},
 };
@@ -379,13 +379,13 @@ impl AiIndexManager {
                 let start = Instant::now();
                 let result: Result<Vec<(String, f32)>, String> = async {
                     current()?;
-                    let q = lmstudio::embed_texts(ep, key, model, std::slice::from_ref(&req.query))
+                    let q = lmstudio::embed_texts(ep, key, model, &[image_query_input(&cfg, &req.query)])
                         .await?
                         .remove(0);
                     let mut hits = vec![];
                     for (_, title, _, jpeg) in &samples {
                         current()?;
-                        let v = lmstudio::embed_image(ep, key, model, jpeg).await?;
+                        let v = lmstudio::embed_image(ep, key, model, jpeg, cfg.image_embedding_protocol).await?;
                         hits.push((title.clone(), cosine(q.clone(), v)?))
                     }
                     hits.sort_by(|a, b| b.1.total_cmp(&a.1));

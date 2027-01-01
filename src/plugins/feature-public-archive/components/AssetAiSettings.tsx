@@ -3,6 +3,7 @@ import { RotateCwIcon, PlayIcon, SaveIcon } from '@shared/icons';
 import type { AssetAiConfig } from '@shared/protocol';
 import { isRemoteAiEndpoint, type AssetAiController } from '../logic/aiClient';
 import { isLoopbackService, validModelService, keepServiceKey } from '../logic/aiAssistant';
+import { AssetAiImageEmbeddingOptions } from './AssetAiImageEmbeddingOptions';
 export function AssetAiSettings({
   ai,
   draft,
@@ -154,6 +155,11 @@ export function AssetAiSettings({
           placeholder="支持图片输入的 embedding 模型"
         />
       </label>
+      <AssetAiImageEmbeddingOptions
+        config={draft}
+        disabled={ai.busy || !!ai.status?.running}
+        onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+      />
       <h3>运行与整理规则</h3>
       <label>
         <span>资源使用</span>

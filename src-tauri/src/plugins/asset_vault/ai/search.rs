@@ -1,7 +1,7 @@
 use super::super::db::{QueryLayoutResult, VaultDb, escape_fts_query};
 use super::{
     AiIndexManager, lmstudio,
-    storage::{digest, err, image_service, signature},
+    storage::{digest, err, image_query_input, image_service, signature},
     vector::{VaultVectorIndex, escape_ai_fts_query, rrf_merge},
 };
 use crate::shared::protocol::{AssetAiConfig, AssetVaultQuery};
@@ -278,7 +278,12 @@ impl AiIndexManager {
         input: &str,
         image: bool,
     ) -> Result<Vec<f32>, String> {
-        let cache_key = digest(format!("{}:{image}:{}", idx.model_sig, input));
+        let prepared = if !image && idx.model_sig.starts_with("image-") {
+            image_query_input(cfg, input)
+        } else {
+            input.to_owned()
+        };
+        let cache_key = digest(format!("{}:{image}:{}", idx.model_sig, prepared));
         let cell = {
             let mut cache = self.queries.lock().await;
             if cache.len() >= 96 && !cache.contains_key(&cache_key) {
@@ -303,14 +308,14 @@ impl AiIndexManager {
                     return Err("参考图片必须为 JPEG".into());
                 }
                 let (ep, key) = image_service(cfg);
-                lmstudio::embed_image(ep, key, model, input).await?
+                lmstudio::embed_image(ep, key, model, input, cfg.image_embedding_protocol).await?
             } else {
                 let (endpoint, key) = if idx.model_sig.starts_with("image-") {
                     image_service(cfg)
                 } else {
                     (cfg.endpoint.as_str(), cfg.api_key.as_str())
                 };
-                lmstudio::embed_texts(endpoint, key, model, &[input.to_owned()])
+                lmstudio::embed_texts(endpoint, key, model, &[prepared])
                     .await?
                     .pop()
                     .ok_or("向量服务无结果")?

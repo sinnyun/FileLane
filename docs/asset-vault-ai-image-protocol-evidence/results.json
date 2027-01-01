@@ -1,0 +1,8 @@
+{
+  "scope": "real headless Chromium UI, simulated IPC",
+  "passed": [
+    "原有未定义配置仍为 data-url，前缀为空，进入设置不写数据",
+    "显式保存完整协议及尾部空格，原模型不变、不自动启用图文检索或启动索引",
+    "关闭重开仍保留配置，380px 窗口无横向溢出"
+  ]
+}

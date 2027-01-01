@@ -39,7 +39,7 @@ export function AssetAiSelfTest({ ctx, ai, locked }: { ctx: Context; ai: AssetAi
   const hasModels = usesMain || usesImage;
   const localOnly = (!usesMain || isLoopbackService(cfg.endpoint)) && (!usesImage || isLoopbackService(cfg.imageEndpoint?.trim() || cfg.endpoint));
   // Config values are compared only in ephemeral React memory; no endpoint/key enters the history.
-  const profile = JSON.stringify([ai.vaultId, cfg.endpoint, cfg.imageEndpoint, cfg.lightVisionModel, cfg.fullVisionModel, cfg.embeddingModel, cfg.imageModel, cfg.rerankModel, cfg.imageTextSearch, cfg.compactText, cfg.apiKey, cfg.imageApiKey]);
+  const profile = JSON.stringify([ai.vaultId, cfg.endpoint, cfg.imageEndpoint, cfg.lightVisionModel, cfg.fullVisionModel, cfg.embeddingModel, cfg.imageModel, cfg.rerankModel, cfg.imageTextSearch, cfg.imageEmbeddingProtocol ?? 'data-url', cfg.imageQueryPrefix ?? '', cfg.compactText, cfg.apiKey, cfg.imageApiKey]);
   const current = useRef(profile);
   const mounted = useRef(false);
   current.current = profile;

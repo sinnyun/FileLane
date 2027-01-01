@@ -28,6 +28,8 @@ export const DEFAULT_AI_CONFIG: AssetAiConfig = {
   rerankModel: '',
   compactText: false,
   imageTextSearch: false,
+  imageEmbeddingProtocol: 'data-url',
+  imageQueryPrefix: '',
   imageEndpoint: '',
   imageApiKey: '',
   autoIndex: false,

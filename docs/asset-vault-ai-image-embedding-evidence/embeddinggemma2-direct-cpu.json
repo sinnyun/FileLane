@@ -1,0 +1,583 @@
+{
+  "model": "embeddinggemma-2-q8-local",
+  "weight_revision": "6ea3e3a309d12a4779cfda98b8c19800d2d5da71",
+  "runtime": "llama.cpp b13865",
+  "backend": "CPU",
+  "scope": "synthetic fixtures only; direct localhost actual image/text encoding, no captions or user data; not FileLane workspace accuracy",
+  "dimensions": 768,
+  "ping_ms": 4.98,
+  "warmup_image_ms": 18952.67,
+  "images": [
+    {
+      "id": "blue-gold-wide",
+      "ms": 1399.61,
+      "raw_norm": 1.0
+    },
+    {
+      "id": "blue-gold-21x9",
+      "ms": 1379.26,
+      "raw_norm": 1.0
+    },
+    {
+      "id": "blue-gold-portrait",
+      "ms": 8789.42,
+      "raw_norm": 1.0
+    },
+    {
+      "id": "red-tech",
+      "ms": 1301.55,
+      "raw_norm": 1.0
+    },
+    {
+      "id": "wood-room",
+      "ms": 1256.32,
+      "raw_norm": 1.0
+    },
+    {
+      "id": "blue-tech",
+      "ms": 1213.98,
+      "raw_norm": 1.0
+    }
+  ],
+  "image_median_ms": 1340.405,
+  "repeat_image_ms": 1410.62,
+  "same_image_cosine": 1.0,
+  "different_image_cosine": 0.7671104,
+  "resized_image_ms": 1333.12,
+  "resized_image_rank": [
+    {
+      "id": "blue-gold-wide",
+      "similarity": 0.9722083
+    },
+    {
+      "id": "blue-gold-21x9",
+      "similarity": 0.9570185
+    },
+    {
+      "id": "blue-gold-portrait",
+      "similarity": 0.9408979
+    },
+    {
+      "id": "blue-tech",
+      "similarity": 0.7694183
+    },
+    {
+      "id": "wood-room",
+      "similarity": 0.7380232
+    },
+    {
+      "id": "red-tech",
+      "similarity": 0.7249616
+    }
+  ],
+  "text_evaluation": {
+    "raw": {
+      "queries": [
+        {
+          "query": "蓝金会议背景，上方蓝色留白，下方金色飘带",
+          "expected": [
+            "blue-gold-wide",
+            "blue-gold-21x9",
+            "blue-gold-portrait"
+          ],
+          "rank": [
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.7509785
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.7453691
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.731284
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.604381
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.5877228
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.5537849
+            }
+          ],
+          "first_correct": 1,
+          "ms": 92.15,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "超宽4:1的蓝金会议背景，底部只有细的金色飘带",
+          "expected": [
+            "blue-gold-wide"
+          ],
+          "rank": [
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.7436742
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.727634
+            },
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.7275452
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.6086887
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.5952175
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.5744819
+            }
+          ],
+          "first_correct": 2,
+          "ms": 108.12,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "竖版9:16的蓝金会议背景",
+          "expected": [
+            "blue-gold-portrait"
+          ],
+          "rank": [
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.7427528
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.7112744
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.7056033
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.6178619
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.59465
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.573302
+            }
+          ],
+          "first_correct": 1,
+          "ms": 73.83,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "红色科技汽车海报，红色速度线",
+          "expected": [
+            "red-tech"
+          ],
+          "rank": [
+            {
+              "id": "red-tech",
+              "similarity": 0.6919269
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.6572977
+            },
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.60521
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.6036493
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.5993447
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.5485346
+            }
+          ],
+          "first_correct": 1,
+          "ms": 74.8,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "原木家居客厅，暖色沙发和木质桌",
+          "expected": [
+            "wood-room"
+          ],
+          "rank": [
+            {
+              "id": "wood-room",
+              "similarity": 0.6554433
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.5260515
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.5234398
+            },
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.5140427
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.4839569
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.4781665
+            }
+          ],
+          "first_correct": 1,
+          "ms": 82.01,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "蓝色科技汽车海报，蓝色速度线",
+          "expected": [
+            "blue-tech"
+          ],
+          "rank": [
+            {
+              "id": "blue-tech",
+              "similarity": 0.6989774
+            },
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.6749799
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.6701667
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.6685834
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.6636996
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.568274
+            }
+          ],
+          "first_correct": 1,
+          "ms": 63.29,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "金色飘带较宽较厚、蓝金横向会议背景",
+          "expected": [
+            "blue-gold-21x9"
+          ],
+          "rank": [
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.754912
+            },
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.7517146
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.7395603
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.6010226
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.5845164
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.5603682
+            }
+          ],
+          "first_correct": 1,
+          "ms": 81.83,
+          "raw_norm": 1.0
+        }
+      ],
+      "top1": 6,
+      "recall5": 7,
+      "median_ms": 81.83
+    },
+    "retrieval_query_prefix": {
+      "queries": [
+        {
+          "query": "蓝金会议背景，上方蓝色留白，下方金色飘带",
+          "expected": [
+            "blue-gold-wide",
+            "blue-gold-21x9",
+            "blue-gold-portrait"
+          ],
+          "rank": [
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.7276244
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.7150186
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.6998319
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.5700634
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.5583624
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.5252032
+            }
+          ],
+          "first_correct": 1,
+          "ms": 104.27,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "超宽4:1的蓝金会议背景，底部只有细的金色飘带",
+          "expected": [
+            "blue-gold-wide"
+          ],
+          "rank": [
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.705136
+            },
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.6990972
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.691251
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.5700758
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.5628227
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.5462143
+            }
+          ],
+          "first_correct": 3,
+          "ms": 116.96,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "竖版9:16的蓝金会议背景",
+          "expected": [
+            "blue-gold-portrait"
+          ],
+          "rank": [
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.6861353
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.6543015
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.6471643
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.5871667
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.5709812
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.5580127
+            }
+          ],
+          "first_correct": 1,
+          "ms": 98.02,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "红色科技汽车海报，红色速度线",
+          "expected": [
+            "red-tech"
+          ],
+          "rank": [
+            {
+              "id": "red-tech",
+              "similarity": 0.6634192
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.6193136
+            },
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.5514782
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.5490854
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.5424746
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.4933911
+            }
+          ],
+          "first_correct": 1,
+          "ms": 83.3,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "原木家居客厅，暖色沙发和木质桌",
+          "expected": [
+            "wood-room"
+          ],
+          "rank": [
+            {
+              "id": "wood-room",
+              "similarity": 0.6446552
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.4902242
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.4892051
+            },
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.4801142
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.4610539
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.4496423
+            }
+          ],
+          "first_correct": 1,
+          "ms": 59.54,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "蓝色科技汽车海报，蓝色速度线",
+          "expected": [
+            "blue-tech"
+          ],
+          "rank": [
+            {
+              "id": "blue-tech",
+              "similarity": 0.6693596
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.6372445
+            },
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.6349495
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.6264815
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.621185
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.5203123
+            }
+          ],
+          "first_correct": 1,
+          "ms": 74.71,
+          "raw_norm": 1.0
+        },
+        {
+          "query": "金色飘带较宽较厚、蓝金横向会议背景",
+          "expected": [
+            "blue-gold-21x9"
+          ],
+          "rank": [
+            {
+              "id": "blue-gold-portrait",
+              "similarity": 0.7362732
+            },
+            {
+              "id": "blue-gold-21x9",
+              "similarity": 0.7311342
+            },
+            {
+              "id": "blue-gold-wide",
+              "similarity": 0.7134152
+            },
+            {
+              "id": "wood-room",
+              "similarity": 0.5911429
+            },
+            {
+              "id": "blue-tech",
+              "similarity": 0.5788088
+            },
+            {
+              "id": "red-tech",
+              "similarity": 0.5632528
+            }
+          ],
+          "first_correct": 2,
+          "ms": 85.5,
+          "raw_norm": 1.0
+        }
+      ],
+      "top1": 5,
+      "recall5": 7,
+      "median_ms": 85.5
+    }
+  }
+}
