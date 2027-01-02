@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FrontendKernel } from '@core/kernel';
 import { waitFor } from '@testing-library/react';
-import featureExtensionHost from '../../feature-extension-host';
+import featureExtensionHost from '../feature-extension-host';
 import type { PublicArchiveStoreFile, TemplateSlotDescriptor } from '@shared/domain';
 import type { ExtensionRecord } from '@shared/extensionHost';
 import { IPC_COMMANDS, type IpcCommandMap } from '@shared/protocol';
-import { featurePublicArchivePlugin } from '../index';
-import { templateScannerOptions } from '../components/TemplateScannerPicker';
-import { capabilityDescriptors, capabilityExtensions } from '../../feature-extension-host/logic/capabilities';
-import { masterSlots } from '../../feature-project-scaffold/logic/batchWorkbenchModel';
+import { featurePublicArchivePlugin } from '../feature-public-archive';
+import { templateScannerOptions } from '../feature-public-archive/components/TemplateScannerPicker';
+import { capabilityDescriptors, capabilityExtensions } from '../feature-extension-host/logic/capabilities';
+import { masterSlots } from '../feature-project-scaffold/logic/batchWorkbenchModel';
 
 type ScanResponse = IpcCommandMap[typeof IPC_COMMANDS.PUBLIC_ARCHIVE_INSPECT_FILE]['response'];
 const selection = { id:'io.filelane.extensions.tdraw-template-scan', capabilityId:'tdraw_scan' };

@@ -146,6 +146,34 @@
   white-space: normal;
   border-radius: 5px;
 }
+/* The template action belongs to its metadata, not the capped general-action grid. */
+.fl-archive .fl-vault-template-scan {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-sm, 6px);
+}
+.fl-archive .fl-vault-template-scan label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.fl-archive .fl-vault-template-scan select {
+  width: 100%;
+  box-sizing: border-box;
+}
+.fl-archive .fl-vault-template-scan small {
+  color: var(--fl-text-muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.fl-archive .fl-vault-template-scan button {
+  width: 100%;
+  justify-content: center;
+  white-space: normal;
+}
 .fl-archive .fl-bw-preview-media {
   display: flex;
   justify-content: center;

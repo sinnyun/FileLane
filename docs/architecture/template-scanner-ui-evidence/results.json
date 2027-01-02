@@ -1,0 +1,187 @@
+{
+  "scope": "Headless Chromium actual FileLane UI/Cordis. Desktop IPC simulated; worker slots and error replay direct protocol 5 capture; no native FileLane host, real storage or document rendering.",
+  "workerSha256": "c3ad280234a626bac33721c77d75f73e75ee5df8afb8777880943b82c291d7dc",
+  "checks": [
+    {
+      "check": "默认内置，无外置扫描请求；真实槽位完整保存且资产详细视图刷新"
+    },
+    {
+      "check": "CDR 保留原有扫描操作，不展示 .tdraw 扩展扫描器"
+    },
+    {
+      "check": "显式选择已启用独立扩展，IPC 带真实能力 ID；重复槽位/图像/页码/默认值顺序完全保留",
+      "slots": [
+        {
+          "key": "TPL_桌卡",
+          "kind": "frame",
+          "label": "TPL_桌卡",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": ""
+        },
+        {
+          "key": "姓名",
+          "kind": "text",
+          "label": "姓名",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": "张三"
+        },
+        {
+          "key": "姓名",
+          "kind": "text",
+          "label": "姓名",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": "重复"
+        },
+        {
+          "key": "Logo",
+          "kind": "image",
+          "label": "Logo",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": ""
+        },
+        {
+          "key": "TPL_展签",
+          "kind": "frame",
+          "label": "TPL_展签",
+          "pageIndex": 2,
+          "layerName": "TPL_展签",
+          "defaultValue": ""
+        },
+        {
+          "key": "项目名称",
+          "kind": "text",
+          "label": "项目名称",
+          "pageIndex": 2,
+          "layerName": "TPL_展签",
+          "defaultValue": "项目示例"
+        }
+      ]
+    },
+    {
+      "check": "实际 malformed Worker warning 可见；保留上次真实槽位及扫描时间"
+    },
+    {
+      "check": "既有工作室直接消费同一资产库槽位：两组变量可见可切换，无额外扫描入口/副本"
+    },
+    {
+      "check": "工作室快捷资产库共享选择及扫描后的全部描述符"
+    },
+    {
+      "check": "快捷旧扫描晚到不覆盖资产库第二次真实扫描；没有旧请求额外写入"
+    },
+    {
+      "check": "真实设置禁用包后，扫描器即时退回内置；请求不携带禁用扩展 ID，已有字段保留"
+    },
+    {
+      "check": "重新启用独立包后恢复同一身份选择"
+    }
+  ],
+  "geometry": {
+    "01-builtin-default.png": {
+      "width": 230.59375,
+      "height": 32,
+      "visibleWidth": 230.59375,
+      "visibleHeight": 32
+    },
+    "02-extension-selected.png": {
+      "width": 230.59375,
+      "height": 32,
+      "visibleWidth": 230.59375,
+      "visibleHeight": 32
+    },
+    "03-scan-error-retains-old.png": {
+      "width": 230.59375,
+      "height": 32,
+      "visibleWidth": 230.59375,
+      "visibleHeight": 32
+    },
+    "06-quick-template.png": {
+      "width": 231,
+      "height": 29,
+      "visibleWidth": 231,
+      "visibleHeight": 29
+    },
+    "07-disabled-fallback.png": {
+      "width": 230.59375,
+      "height": 32,
+      "visibleWidth": 230.59375,
+      "visibleHeight": 32
+    }
+  },
+  "scans": [
+    {
+      "p": {
+        "path": "D:/filelane-template-fixture/母版.tdraw",
+        "scanTemplate": true
+      },
+      "mode": "fresh"
+    },
+    {
+      "p": {
+        "path": "D:/filelane-template-fixture/母版.tdraw",
+        "scanTemplate": true,
+        "templateScanner": {
+          "id": "io.filelane.extensions.tdraw-template-scan",
+          "capabilityId": "tdraw_scan"
+        }
+      },
+      "mode": "fresh"
+    },
+    {
+      "p": {
+        "path": "D:/filelane-template-fixture/母版.tdraw",
+        "scanTemplate": true,
+        "templateScanner": {
+          "id": "io.filelane.extensions.tdraw-template-scan",
+          "capabilityId": "tdraw_scan"
+        }
+      },
+      "mode": "bad"
+    },
+    {
+      "p": {
+        "path": "D:/filelane-template-fixture/母版.tdraw",
+        "scanTemplate": true,
+        "templateScanner": {
+          "id": "io.filelane.extensions.tdraw-template-scan",
+          "capabilityId": "tdraw_scan"
+        }
+      },
+      "mode": "late"
+    },
+    {
+      "p": {
+        "path": "D:/filelane-template-fixture/母版.tdraw",
+        "scanTemplate": true,
+        "templateScanner": {
+          "id": "io.filelane.extensions.tdraw-template-scan",
+          "capabilityId": "tdraw_scan"
+        }
+      },
+      "mode": "fresh"
+    },
+    {
+      "p": {
+        "path": "D:/filelane-template-fixture/母版.tdraw",
+        "scanTemplate": true
+      },
+      "mode": "fresh"
+    },
+    {
+      "p": {
+        "path": "D:/filelane-template-fixture/母版.tdraw",
+        "scanTemplate": true,
+        "templateScanner": {
+          "id": "io.filelane.extensions.tdraw-template-scan",
+          "capabilityId": "tdraw_scan"
+        }
+      },
+      "mode": "fresh"
+    }
+  ],
+  "saves": 6
+}

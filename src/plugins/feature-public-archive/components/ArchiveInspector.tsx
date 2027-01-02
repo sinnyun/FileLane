@@ -380,6 +380,28 @@ export function ArchiveInspector({
           </>
         )}
       </dl>
+      {entry && (item?.ext === 'cdr' || item?.ext === 'tdraw') && (
+        <div className="fl-vault-template-scan">
+          {templateScanner.picker}
+          <button
+            type="button"
+            className="fl-bw-btn"
+            onClick={() =>
+              run(async () => {
+                if (entry.kind !== 'template')
+                  await service.upsertEntry(
+                    { ...entry, kind: 'template' },
+                    { storageDir: store.storageDir ?? null, original: entry },
+                  );
+                await service.scanTemplateSlots(entry.id, templateScanner.selection);
+              })
+            }
+          >
+            <LayersIcon size={14} />
+            {entry.kind === 'template' ? '扫描槽位' : item.ext === 'tdraw' ? '设为 TraceDraw 模板' : '设为 CDR 模板'}
+          </button>
+        </div>
+      )}
       {entry && entry.usageProjects && entry.usageProjects.length > 0 && (
         <div className="fl-vault-usage-projects">
           <span className="fl-vault-mini-label">使用足迹（{entry.usageProjects.length} 个项目）</span>
@@ -461,29 +483,6 @@ export function ArchiveInspector({
                 <ScanSearchIcon size={14} />
                 查找相似图
               </button>
-            )}
-            {(item?.ext === 'cdr' || item?.ext === 'tdraw') && (
-              <>
-              {templateScanner.picker}
-              <button
-                onClick={() =>
-                  run(async () => {
-                    if (entry.kind !== 'template')
-                      await service.upsertEntry(
-                        { ...entry, kind: 'template' },
-                        {
-                          storageDir: store.storageDir ?? null,
-                          original: entry,
-                        },
-                      );
-                    await service.scanTemplateSlots(entry.id, templateScanner.selection);
-                  })
-                }
-              >
-                <LayersIcon size={14} />
-                {entry.kind === 'template' ? '扫描槽位' : item.ext === 'tdraw' ? '设为 TraceDraw 模板' : '设为 CDR 模板'}
-              </button>
-              </>
             )}
           </>
         )}

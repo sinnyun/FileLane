@@ -192,6 +192,29 @@
   max-height: 90px;
   overflow: auto;
 }
+.fl-pa-root .fl-template-scanner-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.fl-pa-root .fl-template-scanner-picker select {
+  min-height: 28px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 8px;
+  box-sizing: border-box;
+  background: var(--fl-bg);
+  color: var(--fl-text);
+  border: 1px solid var(--fl-border);
+  border-radius: var(--fl-radius-sm, 6px);
+}
+.fl-pa-root .fl-template-scanner-picker small {
+  color: var(--fl-text-muted);
+  overflow-wrap: anywhere;
+}
 .fl-pa-root button {
   cursor: pointer;
 }

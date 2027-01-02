@@ -1,0 +1,119 @@
+{
+  "scope": "Direct Windows protocol 5 Worker executable, synthetic fresh gzipped/old plain/malformed files, original bytes unchanged.",
+  "workerSha256": "c3ad280234a626bac33721c77d75f73e75ee5df8afb8777880943b82c291d7dc",
+  "manifest": {
+    "schemaVersion": 1,
+    "id": "io.filelane.extensions.tdraw-template-scan",
+    "name": "TraceDraw 模板变量扫描",
+    "version": "1.0.0",
+    "description": "只读扫描 TraceDraw 母版槽位；需要支持模板扫描协议5的 FileLane 宿主。无外部绘图应用。",
+    "worker": {
+      "entry": "bin/worker.exe",
+      "protocolVersion": 5
+    },
+    "capabilities": [
+      {
+        "kind": "template_scan",
+        "id": "tdraw_scan",
+        "label": "模板变量扫描",
+        "extensions": [
+          "tdraw"
+        ]
+      }
+    ]
+  },
+  "cases": {
+    "fresh": {
+      "inputSha256": "261e2fc628db42e60b19f82e8cff980482bafdb306b14ddc3fddafa42c13958b",
+      "inputBytesHex": "1f8b080000000000020aab562a484c4f2d56b28aae56ca49ac4c2d82308b33120ba0a27989b9a94a564a21013ef1cf16f63ced5da8a4a3949d9997a26455ad54525900924b2fca2f2d000a276764e6a414a5e621eb5379ba7cf2d309bd989a4a522b4a80a2c5058979108bc002564a4ff72c78b2a353a936b6b656076e4a5e6a71496a0a69363b800cb422d5fa97edbd4f97f4a259ef90990b0c252b9ffcf47c4c9392324b72130b946a415ac02816a49360603edd38f5f9da7da479c9c72d3e20c8dfcbd53924decfd1d795045f2ddcf97cf6bae74b763dd9d7ad84e4d0d85a0047048ad101020000",
+      "response": {
+        "ok": true
+      },
+      "slots": [
+        {
+          "key": "TPL_桌卡",
+          "kind": "frame",
+          "label": "TPL_桌卡",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": ""
+        },
+        {
+          "key": "姓名",
+          "kind": "text",
+          "label": "姓名",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": "张三"
+        },
+        {
+          "key": "姓名",
+          "kind": "text",
+          "label": "姓名",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": "重复"
+        },
+        {
+          "key": "Logo",
+          "kind": "image",
+          "label": "Logo",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": ""
+        },
+        {
+          "key": "TPL_展签",
+          "kind": "frame",
+          "label": "TPL_展签",
+          "pageIndex": 2,
+          "layerName": "TPL_展签",
+          "defaultValue": ""
+        },
+        {
+          "key": "项目名称",
+          "kind": "text",
+          "label": "项目名称",
+          "pageIndex": 2,
+          "layerName": "TPL_展签",
+          "defaultValue": "项目示例"
+        }
+      ]
+    },
+    "old": {
+      "inputSha256": "90ef7ad7b609f55da06de98ca6d004dbe38d8b5b8db0894272d9d521cf042d19",
+      "inputBytesHex": "7b227061676573223a5b7b226c6179657273223a5b7b22736861706573223a5b7b226e616d65223a2254504c5fe6a18ce58da1222c226b696e64223a7b2274797065223a2267726f7570222c226368696c6472656e223a5b7b226e616d65223a2224e8bf87e69c9fe5ad97e6aeb5222c226b696e64223a7b2274797065223a2274657874222c227370616e73223a5b7b2274657874223a22e697a7e58685e5aeb9227d5d7d7d5d7d7d5d7d5d7d5d7d",
+      "response": {
+        "ok": true
+      },
+      "slots": [
+        {
+          "key": "TPL_桌卡",
+          "kind": "frame",
+          "label": "TPL_桌卡",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": ""
+        },
+        {
+          "key": "过期字段",
+          "kind": "text",
+          "label": "过期字段",
+          "pageIndex": 1,
+          "layerName": "TPL_桌卡",
+          "defaultValue": "旧内容"
+        }
+      ]
+    },
+    "bad": {
+      "inputSha256": "9b60fca5ee82ffb9afc0d382b727815b0b0e70a096b08a1ccb82cc2ec8909066",
+      "inputBytesHex": "7b696e76616c69642d6a736f6e",
+      "response": {
+        "error": "无法读取 TraceDraw 模板：key must be a string at line 1 column 2",
+        "ok": false
+      },
+      "slots": null
+    }
+  },
+  "packageSha256": "4267959927783990e3aacf95e466eecb5afcc44f8ad2eee1f8989448ba26f7b4"
+}

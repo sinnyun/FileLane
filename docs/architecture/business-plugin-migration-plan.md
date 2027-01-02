@@ -1,9 +1,11 @@
-# FileLane 现有业务插件 → 功能扩展迁移规划（第 5 项，待审阅）
+# FileLane 现有业务插件 → 功能扩展迁移规划（第 5 项，历史决策）
 
-**结论：不是把 29 个前端插件、11 个 Rust 工厂全部变成 ZIP。** FileLane 的产品价值在于统一文件浏览、画布、资产库、项目库和工作室。应将可独立演进的格式／计算能力从现有业务调用方拆出来；数据、文件事务、复杂交互和系统协调仍由宿主或现有内置 Cordis 插件负责。用户批准的是规划，不是业务迁移；本页不改变启用偏好、不卸载内置插件、不发布扩展。
+> **已执行阶段性实施。** 用户于 2027-01-02 批准执行第 5 项，本页保留审批前逐项规划与判断依据，正文中“待审阅、建议、待验证”是当时的状态，而非当前完成情况。实际改动、可用能力、标准 ZIP、测试、尚未放行范围以 [第 5 项实施与验收](business-plugin-migration-implementation.md) 为准。审批并不意味着外置生产写入和高风险业务已完成迁移。
+
+**结论：不是把 29 个前端插件、11 个 Rust 工厂全部变成 ZIP。** FileLane 的产品价值在于统一文件浏览、画布、资产库、项目库和工作室。应将可独立演进的格式／计算能力从现有业务调用方拆出来；数据、文件事务、复杂交互和系统协调仍由宿主或现有内置 Cordis 插件负责。原规划阶段尚未执行业务迁移；本页作为历史设计不改变启用偏好、不卸载内置插件、不发布扩展。
 
 - 审查基线：FileLane `b63e620`（2027-01-02，A1–A7 改造后）；独立 FileLane-Extensions 本机 checkout `19691fd`。统计 29 个 `src/plugins/*/index.ts`、11 个 Cargo feature 工厂，以及独立仓库六种扩展。这里的数量不是建议外置数量。
-- 相关现行约束：[插件架构 C](../plugin-architecture.md)、[宿主改造及验收](roadmap.md)、[现行源码索引](../ARCHITECTURE_CURRENT.md)、[前端审计](frontend-audit.md)、[原生审计](native-audit.md)。本轮 1–4 项已完成整合与验收，见 [架构整合验收总表](integration-acceptance.md)。这只放行进入 M1 的评审，不代表本规划中的业务能力已经迁移。
+- 相关现行约束：[插件架构 C](../plugin-architecture.md)、[宿主改造及验收](roadmap.md)、[现行源码索引](../ARCHITECTURE_CURRENT.md)、[前端审计](frontend-audit.md)、[原生审计](native-audit.md)。本轮 1–4 项已完成整合与验收，见 [架构整合验收总表](integration-acceptance.md)。这份规划当时只为 M1 评审定范围；此后实际阶段见上方实施与验收。
 - **“插件”两种交付方式**：内置 TS/Rust Cordis 插件（随 FileLane 安装包发布）与可单独安装/更新的 ExtensionHost 子扩展（独立 EXE + manifest）。两者各用原有实例及生命周期，不能为了移动业务，把 TS/Rust Context、业务数据库或 Windows 句柄给 EXE。由设置统一展示管理信息，不代表运行方式相同。
 
 ## 一、推荐清单：按迁移收益而非代码量排序

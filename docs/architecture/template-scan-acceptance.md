@@ -52,7 +52,7 @@ cargo test --offline --lib actual_template_scan_package_and_fallback -- --ignore
 
 真实 host 使用临时 JSON/gzip 3 组 2 页 fixture：8 个槽位（含 Unicode、两次姓名、Logo、默认文字）完整对比内置输出；空模板成功，损坏与重复组失败；禁用/卸载回退，原文件逐字节未改。标准包复测已使用上面的正式命名 staging 路径。前端真实 Cordis store 定向4/4（warning保留旧槽位、成功空结果清空、重复扫描迟到不覆盖、Studio最新动态字段及协议能力隔离）；Chromium 用户入口9/9（实际资产库/快捷资产库界面与工作室、扩展选择、错误/启停、晚到，IPC 使用实际独立 worker 的扫描结果夹具而非原生桌面直接点击）。不宣称对实际用户真文件批量生成或图形化 TraceDraw MCP 调用进行验收。
 
-前端定向测试：`bun x vitest run src/plugins/feature-public-archive/logic/templateScan.test.ts`。原生 Bridge 与 Chromium 分层验收，不等同完整实机 GUI 端到端；Worker扫描过程中的主动取消依托已有 Runtime/Task取消机制，本阶段未单独构造 M3 超时或中途源文件变动的真实探针。
+前端定向测试：`bun x vitest run src/plugins/__tests__/template-scan-integration.test.ts`。原生 Bridge 与 Chromium 分层验收，不等同完整实机 GUI 端到端；Worker扫描过程中的主动取消依托已有 Runtime/Task取消机制，本阶段未单独构造 M3 超时或中途源文件变动的真实探针。
 
 独立仓复测（无需编译主程序）：
 

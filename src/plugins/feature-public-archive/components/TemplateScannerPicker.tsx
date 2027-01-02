@@ -37,7 +37,7 @@ export function useTemplateScanner(ctx: Context, path?: string | null) {
   return {
     selection: chosen?.selection,
     picker: supports ? (
-      <label title="仅扫描 .tdraw 的模板槽位，不打开 TraceDraw 或修改文件">
+      <label className="fl-template-scanner-picker" title="仅扫描 .tdraw 的模板槽位，不打开 TraceDraw 或修改文件">
         <span>扫描器 </span>
         <select aria-label="模板槽位扫描器" value={chosen ? valueFor(chosen.selection) : BUILTIN}
           onChange={e => setSaved(e.target.value)}>
