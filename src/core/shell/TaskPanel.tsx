@@ -239,8 +239,8 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCo
                           <CopyIcon size={14} />复制
                         </button>
                         {record.status === 'running' && tasks.getCancelHandler(record.id) && (
-                          <button type="button" onClick={tasks.getCancelHandler(record.id)}>
-                            <XIcon size={14} />取消
+                          <button type="button" disabled={record.cancelRequested} onClick={() => void tasks.requestCancel(record.id)}>
+                            <XIcon size={14} />{record.cancelRequested ? '已请求取消' : '取消'}
                           </button>
                         )}
                         <span className={`fl-task-status fl-task-status--${record.status}`}>

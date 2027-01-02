@@ -51,3 +51,61 @@ it('tracks a manual run and cancellation request separately from native schedule
   expect(store.getSnapshot().pending).toEqual({});
   store.dispose();kernel.dispose();
 });
+
+
+it('re-enables cancellation on native refusal or transport error without ending the run', async () => {
+  const kernel = new FrontendKernel(), store = new BackgroundJobStore(kernel.ctx);
+  const paused = {...job,paths:['D:/fixture/a.txt']};
+  let finish!: (value:ExtensionBackgroundJob)=>void;
+  let attempt = 0;
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_LIST_BACKGROUND, () => ({jobs:[paused]}));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_RUN_BACKGROUND, () => new Promise(resolve => { finish = resolve; }));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_CANCEL_TASK, () => {
+    attempt++;
+    if (attempt === 2) throw new Error('transport offline');
+    return {cancelled:attempt === 3};
+  });
+  await store.refresh();
+  const running = store.run(paused);
+  const key = backgroundKey(job);
+  await store.cancel(paused);
+  expect(store.getSnapshot().pending[key]).toMatchObject({kind:'run',cancelling:false});
+  expect(store.getSnapshot().errors[key]).toContain('无法取消');
+  await store.cancel(paused);
+  expect(store.getSnapshot().pending[key]).toMatchObject({kind:'run',cancelling:false});
+  expect(store.getSnapshot().errors[key]).toContain('transport offline');
+  await store.cancel(paused);
+  await store.cancel(paused);
+  expect(attempt).toBe(3);
+  expect(store.getSnapshot().pending[key]).toMatchObject({kind:'run',cancelling:true});
+  finish({...paused,error:'任务已取消'});
+  await running;
+  expect(store.getSnapshot().pending).toEqual({});
+  store.dispose(); kernel.dispose();
+});
+
+it('does not allow a late cancellation rejection to overwrite a newer run', async () => {
+  const kernel = new FrontendKernel(), store = new BackgroundJobStore(kernel.ctx);
+  const paused = {...job,paths:['D:/fixture/a.txt']};
+  const finishes: Array<(value:ExtensionBackgroundJob)=>void> = [];
+  let rejectOld!: (error: unknown)=>void;
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_LIST_BACKGROUND, ()=>({jobs:[paused]}));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_RUN_BACKGROUND, () => new Promise(resolve => { finishes.push(resolve); }));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_CANCEL_TASK, () => new Promise((_,reject) => { rejectOld=reject; }));
+  await store.refresh();
+  const first = store.run(paused);
+  const cancelling = store.cancel(paused);
+  finishes[0]!(paused);
+  await first;
+  const second = store.run(paused);
+  const key = backgroundKey(job);
+  const current = store.getSnapshot().pending[key];
+  expect(current).toBeDefined();
+  rejectOld(new Error('旧取消响应'));
+  await cancelling;
+  expect(store.getSnapshot().pending[key]).toEqual(current);
+  expect(store.getSnapshot().errors[key]).toBeUndefined();
+  finishes[1]!(paused);
+  await second;
+  store.dispose(); kernel.dispose();
+});

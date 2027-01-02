@@ -97,13 +97,23 @@ export class BackgroundJobStore {
     const pending = this.snapshot.pending[key];
     if (!pending?.requestId || pending.cancelling) return;
     this.update({ pending: { ...this.snapshot.pending, [key]: { ...pending, cancelling: true } } });
+    let problem: string;
     try {
       const { cancelled } = await this.ctx.bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_CANCEL_TASK, { requestId: pending.requestId });
-      if (!cancelled && this.snapshot.pending[key]?.requestId === pending.requestId) {
-        this.update({ errors: { ...this.snapshot.errors, [key]: '任务已结束或无法取消，请等待最新状态。' } });
-      }
+      if (cancelled) return;
+      problem = '任务已结束或无法取消，请等待最新状态。';
+    } catch (error) {
+      problem = String(error);
     }
-    catch (error) { this.update({ errors: { ...this.snapshot.errors, [key]: String(error) } }); }
+    // Cancellation replies may arrive after this run has drained and another
+    // run has started. Never write its error or flags into a newer request.
+    const current = this.snapshot.pending[key];
+    if (current?.requestId === pending.requestId) {
+      this.update({
+        pending: { ...this.snapshot.pending, [key]: { ...current, cancelling: false } },
+        errors: { ...this.snapshot.errors, [key]: problem },
+      });
+    }
   };
   dispose() {
     if (this.disposed) return;

@@ -13,7 +13,7 @@ import { ExtensionSettings } from './components/ExtensionSettings';
 
 export const featureExtensionHost: FrontendPluginDefinition = {
   manifest: extensionHostManifest,
-  inject: ['bridge', 'ui', 'assetMedia', 'floatingPanels'],
+  inject: ['bridge', 'ui', 'assetMedia', 'floatingPanels', 'tasks'],
   apply(ctx) {
     const host = new ExtensionHostService(ctx);
     ctx.set('extensionHost', host);

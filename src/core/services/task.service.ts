@@ -14,6 +14,8 @@ export interface TaskRecord {
   startedAt: number;
   finishedAt: number | null;
   error?: string;
+  /** Cancellation requested, not proof that the executor has stopped. */
+  cancelRequested?: boolean;
 }
 
 export interface StartTaskInput {
@@ -35,6 +37,7 @@ export interface UpdateTaskPatch {
 }
 
 export type TaskListener = () => void;
+type CancelHandler = () => void | Promise<boolean | void>;
 
 const MAX_TASK_HISTORY = 100;
 
@@ -62,9 +65,9 @@ export class TaskService extends Service {
   private readonly order: string[] = [];
   private readonly listeners: Set<TaskListener> = new Set();
   /** Tracks which thumbnail task owns each in-flight entry id so `thumb:batch-ready` updates exact progress. */
-  private readonly thumbTaskByEntryId: Map<string, { taskId: string; received: Set<string> }> =
-    new Map();
+  private readonly thumbTaskByEntryId = new Map<string, string>();
   private readonly thumbPendingByTaskId: Map<string, Set<string>> = new Map();
+  private readonly thumbSupersededByTaskId = new Map<string, number>();
   private snapshot: readonly TaskRecord[] = [];
   private seq = 0;
 
@@ -96,18 +99,19 @@ export class TaskService extends Service {
               id: payload.taskId,
               category: 'folder',
               title: `扫描文件夹 · ${pathLeaf(payload.rootPath)}`,
-              total: payload.totalIndexed,
+              total: payload.cancelled ? 0 : payload.totalIndexed,
               completed: payload.totalIndexed,
             });
           }
           if (payload.cancelled) {
+            this.updateTask(payload.taskId, { completed: payload.totalIndexed });
             this.cancelTask(
               payload.taskId,
               `已取消 · 已索引 ${payload.totalIndexed} 项`,
             );
           } else {
             this.updateTask(payload.taskId, {
-              total: payload.totalIndexed,
+              total: payload.cancelled ? 0 : payload.totalIndexed,
               completed: payload.totalIndexed,
             });
             this.completeTask(
@@ -126,11 +130,10 @@ export class TaskService extends Service {
             if (!owner) {
               continue;
             }
-            const pending = this.thumbPendingByTaskId.get(owner.taskId);
+            const pending = this.thumbPendingByTaskId.get(owner);
             if (pending && pending.delete(ready.id)) {
               this.thumbTaskByEntryId.delete(ready.id);
-              owner.received.add(ready.id);
-              touched.add(owner.taskId);
+              touched.add(owner);
             }
           }
           for (const taskId of touched) {
@@ -139,19 +142,22 @@ export class TaskService extends Service {
             if (!record || !pending) {
               continue;
             }
-            const completed = record.total - pending.size;
+            // Only this event advances a generated count. Superseded entries
+            // removed from the older batch are never counted as generated.
+            const superseded = this.thumbSupersededByTaskId.get(taskId) ?? 0;
+            const completed = record.total - pending.size - superseded;
             if (pending.size === 0) {
-              this.thumbPendingByTaskId.delete(taskId);
               const elapsed = Date.now() - record.startedAt;
-              this.updateTask(taskId, { completed: record.total });
-              this.completeTask(
-                taskId,
-                `${record.total}/${record.total} · ${formatDurationMs(elapsed)}`,
-              );
+              this.updateTask(taskId, { completed });
+              if (superseded) {
+                this.cancelTask(taskId, `${completed}/${record.total} · ${superseded} 项已转入新批次`);
+              } else {
+                this.completeTask(taskId, `${completed}/${record.total} · ${formatDurationMs(elapsed)}`);
+              }
             } else {
               this.updateTask(taskId, {
                 completed,
-                detail: `${completed}/${record.total}`,
+                detail: superseded ? `${completed}/${record.total} · ${superseded} 项已转入新批次` : `${completed}/${record.total}`,
               });
             }
           }
@@ -162,6 +168,10 @@ export class TaskService extends Service {
         for (const dispose of disposers) {
           dispose();
         }
+        this.cancelHandlers.clear();
+        this.thumbTaskByEntryId.clear();
+        this.thumbPendingByTaskId.clear();
+        this.thumbSupersededByTaskId.clear();
       };
     });
   }
@@ -177,16 +187,38 @@ export class TaskService extends Service {
     };
   }
 
-  private readonly cancelHandlers = new Map<string, () => void>();
+  private readonly cancelHandlers = new Map<string, CancelHandler>();
 
-  setCancelHandler(id: string, handler?: () => void): void {
-    if (handler) this.cancelHandlers.set(id, handler);
+  setCancelHandler(id: string, handler?: CancelHandler): void {
+    if (handler && this.tasksById.get(id)?.status === 'running') this.cancelHandlers.set(id, handler);
     else this.cancelHandlers.delete(id);
     this.emit();
   }
 
-  getCancelHandler(id: string): (() => void) | undefined {
+  getCancelHandler(id: string): CancelHandler | undefined {
     return this.cancelHandlers.get(id);
+  }
+
+  /** Requests cancellation at most once until the executor settles or refuses.
+   * A successful request is not terminal; the executor still owns the result. */
+  async requestCancel(id: string): Promise<void> {
+    const record = this.tasksById.get(id);
+    const handler = this.cancelHandlers.get(id);
+    if (!record || record.status !== 'running' || record.cancelRequested || !handler) return;
+    this.tasksById.set(id, { ...record, cancelRequested: true, detail: '已请求取消，等待执行器结束。' });
+    this.emit();
+    let problem: string;
+    try {
+      if (await handler() !== false) return;
+      problem = '未确认取消；任务仍在等待实际结果。';
+    } catch (error) {
+      problem = '请求取消失败：' + String(error);
+    }
+    const current = this.tasksById.get(id);
+    if (current?.status === 'running' && current.cancelRequested) {
+      this.tasksById.set(id, { ...current, cancelRequested: false, detail: problem });
+      this.emit();
+    }
   }
 
   startTask(input: StartTaskInput): string {
@@ -216,7 +248,7 @@ export class TaskService extends Service {
 
   updateTask(id: string, patch: UpdateTaskPatch): void {
     const existing = this.tasksById.get(id);
-    if (!existing) {
+    if (!existing || existing.status !== 'running') {
       return;
     }
     const next: TaskRecord = {
@@ -234,14 +266,16 @@ export class TaskService extends Service {
       next.finishedAt === null
     ) {
       next.finishedAt = Date.now();
+      next.cancelRequested = false;
     }
     this.tasksById.set(id, next);
+    if (next.status !== 'running') this.releaseTask(id);
     this.emit();
   }
 
   incrementTask(id: string, delta = 1, detail?: string): void {
     const existing = this.tasksById.get(id);
-    if (!existing) {
+    if (!existing || existing.status !== 'running') {
       return;
     }
     const completed =
@@ -256,7 +290,7 @@ export class TaskService extends Service {
 
   completeTask(id: string, detail?: string): void {
     const existing = this.tasksById.get(id);
-    if (!existing) {
+    if (!existing || existing.status !== 'running') {
       return;
     }
     const finishedAt = existing.finishedAt ?? Date.now();
@@ -264,43 +298,46 @@ export class TaskService extends Service {
     this.tasksById.set(id, {
       ...existing,
       status: 'completed',
+      cancelRequested: false,
       total,
       completed: total > 0 ? total : existing.completed,
       finishedAt,
-      detail: detail ?? existing.detail ?? formatDurationMs(finishedAt - existing.startedAt),
+      detail: detail ?? (existing.cancelRequested ? '已完成（取消请求未在结束前生效）' : existing.detail) ?? formatDurationMs(finishedAt - existing.startedAt),
     });
-    this.cleanupThumbTracking(id);
+    this.releaseTask(id);
     this.emit();
   }
 
   failTask(id: string, error: string, detail?: string): void {
     const existing = this.tasksById.get(id);
-    if (!existing) {
+    if (!existing || existing.status !== 'running') {
       return;
     }
     this.tasksById.set(id, {
       ...existing,
       status: 'failed',
+      cancelRequested: false,
       error,
       detail: detail ?? error,
       finishedAt: existing.finishedAt ?? Date.now(),
     });
-    this.cleanupThumbTracking(id);
+    this.releaseTask(id);
     this.emit();
   }
 
   cancelTask(id: string, detail?: string): void {
     const existing = this.tasksById.get(id);
-    if (!existing) {
+    if (!existing || existing.status !== 'running') {
       return;
     }
     this.tasksById.set(id, {
       ...existing,
       status: 'cancelled',
-      detail: detail ?? existing.detail ?? '已取消',
+      cancelRequested: false,
+      detail: detail ?? (existing.cancelRequested ? '已取消' : existing.detail) ?? '已取消',
       finishedAt: existing.finishedAt ?? Date.now(),
     });
-    this.cleanupThumbTracking(id);
+    this.releaseTask(id);
     this.emit();
   }
 
@@ -322,16 +359,23 @@ export class TaskService extends Service {
       return taskId;
     }
     const pending = new Set<string>(uniqueIds);
-    const received = new Set<string>();
     this.thumbPendingByTaskId.set(taskId, pending);
     for (const entryId of uniqueIds) {
       // Remove stale ownership if an entry is re-requested.
       const prevOwner = this.thumbTaskByEntryId.get(entryId);
-      if (prevOwner && prevOwner.taskId !== taskId) {
-        const prevPending = this.thumbPendingByTaskId.get(prevOwner.taskId);
-        prevPending?.delete(entryId);
+      const prevPending = prevOwner ? this.thumbPendingByTaskId.get(prevOwner) : undefined;
+      if (prevOwner && prevPending?.delete(entryId)) {
+        const superseded = (this.thumbSupersededByTaskId.get(prevOwner) ?? 0) + 1;
+        this.thumbSupersededByTaskId.set(prevOwner, superseded);
+        if (prevPending.size === 0) {
+          const old = this.tasksById.get(prevOwner);
+          if (old) this.cancelTask(prevOwner, `${old.completed}/${old.total} · ${superseded} 项已转入新批次`);
+        } else {
+          const old = this.tasksById.get(prevOwner);
+          if (old) this.updateTask(prevOwner, { detail: `${old.completed}/${old.total} · ${superseded} 项已转入新批次` });
+        }
       }
-      this.thumbTaskByEntryId.set(entryId, { taskId, received });
+      this.thumbTaskByEntryId.set(entryId, taskId);
     }
     return taskId;
   }
@@ -344,7 +388,7 @@ export class TaskService extends Service {
       if (!record || record.status !== 'running') {
         this.order.splice(i, 1);
         this.tasksById.delete(id);
-        this.cleanupThumbTracking(id);
+        this.releaseTask(id);
         changed = true;
       }
     }
@@ -353,13 +397,15 @@ export class TaskService extends Service {
     }
   }
 
-  private cleanupThumbTracking(taskId: string): void {
+  private releaseTask(taskId: string): void {
+    this.cancelHandlers.delete(taskId);
+    this.thumbSupersededByTaskId.delete(taskId);
     const pending = this.thumbPendingByTaskId.get(taskId);
     if (!pending) {
       return;
     }
     for (const entryId of pending) {
-      if (this.thumbTaskByEntryId.get(entryId)?.taskId === taskId) {
+      if (this.thumbTaskByEntryId.get(entryId) === taskId) {
         this.thumbTaskByEntryId.delete(entryId);
       }
     }
@@ -376,7 +422,7 @@ export class TaskService extends Service {
       if (!record || record.status !== 'running') {
         this.order.splice(i, 1);
         this.tasksById.delete(id);
-        this.cleanupThumbTracking(id);
+        this.releaseTask(id);
       }
     }
   }

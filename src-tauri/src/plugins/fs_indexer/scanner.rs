@@ -17,11 +17,14 @@ pub const DEFAULT_INITIAL_WINDOW_LIMIT: usize = 500;
 pub const DEFAULT_MAX_CHUNK_SIZE: usize = 200;
 pub const STREAM_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
 
+// Scan IDs travel across IPC and can outlive an enabled plugin instance.
+// Share the sequence across registry generations, not cancellation state.
+static NEXT_SCAN_ID: AtomicU64 = AtomicU64::new(0);
+
 /// Tracks active directory scans and their cooperative cancellation flags.
 #[derive(Clone, Default)]
 pub struct ScanRegistry {
     tasks: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
-    seq: Arc<AtomicU64>,
 }
 
 impl ScanRegistry {
@@ -30,7 +33,7 @@ impl ScanRegistry {
     }
 
     fn allocate(&self) -> (String, Arc<AtomicBool>) {
-        let id = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let id = NEXT_SCAN_ID.fetch_add(1, Ordering::Relaxed) + 1;
         let task_id = format!("scan-{id}");
         let flag = Arc::new(AtomicBool::new(false));
         if let Ok(mut map) = self.tasks.lock() {
@@ -301,5 +304,27 @@ fn flush_batch(
                 window_truncated: *window_truncated,
             },
         );
+    }
+}
+
+
+#[cfg(test)]
+mod task_identity_tests {
+    use super::*;
+
+    #[test]
+    fn scan_ids_do_not_repeat_across_plugin_registry_generations() {
+        let old = ScanRegistry::new();
+        let (old_id, old_flag) = old.allocate();
+        let new = ScanRegistry::new();
+        let (new_id, new_flag) = new.allocate();
+        assert_ne!(old_id, new_id);
+        assert!(!new.cancel(&old_id));
+        assert!(!old.cancel(&new_id));
+        assert!(old.cancel(&old_id));
+        assert!(old_flag.load(Ordering::Relaxed));
+        assert!(!new_flag.load(Ordering::Relaxed));
+        new.finish(&new_id);
+        assert!(!new.cancel(&new_id));
     }
 }

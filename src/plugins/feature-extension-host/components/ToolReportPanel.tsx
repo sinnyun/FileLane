@@ -9,7 +9,10 @@ const none = () => null;
 export function ToolReportPanel({ ctx }: { ctx: Context }) {
   const runner = ctx.extensionHost?.toolRunner;
   const task = useSyncExternalStore(runner?.subscribe ?? noSubscribe, runner?.getSnapshot ?? none);
+  const tasks = ctx.tasks;
+  const records = useSyncExternalStore(listener => tasks.subscribe(listener), () => tasks.getSnapshot(), () => tasks.getSnapshot());
   if (!runner || !task) return null;
+  const record = records.find(row => row.id === task.taskId);
   return <FloatingPanel ctx={ctx} panelId="extension-tool-report" ariaLabel="扩展工具报告"
     mode="modeless" header={<span className="fl-extension-report-head"><PuzzleIcon size={16} /> {task.label}</span>}
     initialSize={{ width: 540, height: 420 }} onClose={runner.close} className="fl-extension-tool-panel">
@@ -21,8 +24,11 @@ export function ToolReportPanel({ ctx }: { ctx: Context }) {
       </details>
       {task.status === 'running' ? (
         <div role="status" className="fl-extension-tool-status">正在执行扩展工具…
-          <button className="fl-bw-btn" onClick={runner.close}><XIcon size={14} /> 取消任务</button>
+          <button className="fl-bw-btn" disabled={record?.cancelRequested} onClick={runner.cancel}><XIcon size={14} /> {record?.cancelRequested ? '已请求取消，等待结束' : '取消任务'}</button>
+          {record?.detail?.includes('取消') && <small>{record.detail}</small>}
         </div>
+      ) : task.status === 'cancelled' ? (
+        <div role="status" className="fl-extension-tool-status">任务已取消</div>
       ) : task.status === 'error' ? (
         <div role="alert" className="fl-extension-error"><TriangleAlertIcon size={15} /> {task.error}</div>
       ) : task.report ? (
