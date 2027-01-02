@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { waitFor } from '@testing-library/react';
 import { FrontendKernel } from '@core/kernel';
+import { toolSelection } from '@core/file-tools/fileExtensionActions';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { ExtensionRecord } from '@shared/extensionHost';
 import featureExtensionHost from '../index';
@@ -120,6 +121,83 @@ function extended(id: string, enabled = true, protocol: 1 | 2 = 2): ExtensionRec
   ];
   return result;
 }
+
+it('routes built-in and packaged tools through one selection contract with independent owners', async () => {
+  kernel = new FrontendKernel();
+  const id = 'test.packaged';
+  const calls: string[] = [];
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_LIST, () => ({ extensions: [extended(id)] }));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_RUN_TOOL, req => {
+    if (req.capabilityId !== 'calculate') throw new Error('Unexpected tool capability');
+    calls.push(req.id + ':' + req.paths.join(','));
+    return { extensionId: req.id, capabilityId: req.capabilityId, label: '计算', report: { fields: [] } };
+  });
+  kernel.registerPlugin({
+    manifest: { id: 'feature-example', category: 'feature', name: 'Example', version: '1', description: '' },
+    inject: ['ui'],
+    apply(ctx) {
+      ctx.effect(() => ctx.ui.registerFileTool({
+        id: 'feature-example:calculate', label: '计算', extensionName: 'Example', extensions: ['txt'],
+        run: targets => { calls.push('builtin:' + targets.map(item => item.path).join(',')); },
+      }));
+    },
+  });
+  kernel.registerPlugin(featureExtensionHost);
+  await kernel.boot({ loadConfig: false });
+  const tools = () => kernel.ui.getSnapshot().fileTools;
+  await waitFor(() => expect(tools().map(tool => tool.id)).toEqual([
+    'feature-example:calculate', id + ':calculate',
+  ]));
+  const item = { path: 'D:/fixtures/a.txt', name: 'a.txt', isDir: false, size: 1 };
+  for (const tool of tools()) {
+    expect(toolSelection([item, { ...item, name: 'b.png', path: 'D:/fixtures/b.png' }], tool)).toBeNull();
+    const targets = toolSelection([item], tool);
+    expect(targets).toEqual([{ path: item.path, name: item.name }]);
+    tool.run(targets!);
+  }
+  await waitFor(() => expect(calls).toEqual(['builtin:' + item.path, id + ':' + item.path]));
+  const original = tools()[0];
+  await kernel.disablePlugin('feature-extension-host');
+  expect(tools()).toEqual([original]);
+  await kernel.enablePlugin('feature-extension-host');
+  await waitFor(() => expect(tools()).toHaveLength(2));
+  await kernel.disablePlugin('feature-example');
+  expect(tools().map(tool => tool.id)).toEqual([id + ':calculate']);
+});
+
+it('preserves one contribution per capability on refresh and replaces it on parent restart', async () => {
+  const id = 'test.multiple';
+  await boot([extended(id)]);
+  const host = kernel.ctx.extensionHost!;
+  const tools = () => kernel.ui.getSnapshot().fileTools;
+  const inspectors = () => kernel.ctx.assetMedia.getFileInspectors('txt');
+  await waitFor(() => expect(tools()).toHaveLength(1));
+  const original = tools()[0];
+  expect(inspectors()).toHaveLength(1);
+  // A new JSON object with the same manifest must not churn the Cordis child.
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_LIST, () => ({ extensions: [extended(id)] }));
+  expect(await host.refresh()).toBe(true);
+  expect(tools()[0]).toBe(original);
+  await kernel.disablePlugin('feature-extension-host');
+  expect(tools()).toHaveLength(0);
+  expect(inspectors()).toHaveLength(0);
+  await kernel.enablePlugin('feature-extension-host');
+  await waitFor(() => expect(tools()).toHaveLength(1));
+  expect(kernel.ctx.extensionHost).not.toBe(host);
+  expect(tools()[0]).not.toBe(original);
+  expect(inspectors().map(item => item.id)).toEqual([id + ':details']);
+  expect(await host.refresh()).toBe(false);
+  expect(tools().map(item => item.id)).toEqual([id + ':calculate']);
+  const calls: string[] = [];
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_RUN_TOOL, request => {
+    calls.push(request.id);
+    return { extensionId: id, capabilityId: 'calculate', label: '计算', report: { fields: [] } };
+  });
+  const targets = [{ name: 'draft.txt', path: 'D:/fixtures/draft.txt' }];
+  original.run(targets);
+  tools()[0].run(targets);
+  await waitFor(() => expect(calls).toEqual([id]));
+});
 
 it('V2 contributes tools and inspectors, v1 legacy declarations stay inert, disable removes only selected owner', async () => {
   await boot([extended('test.first'), extended('test.second'), extended('test.legacy', true, 1)]);

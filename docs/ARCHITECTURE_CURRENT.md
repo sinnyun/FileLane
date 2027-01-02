@@ -1,4 +1,4 @@
-# FileLane 0.1.4 现行架构与代码索引
+# FileLane 现行架构与代码索引
 
 工作空间布局和图标扩展以[工作空间与图标契约](workspace-architecture.md)为准。所有功能围绕现有 Cordis 双端微内核、共享文件能力及单 React Flow 画布扩展。
 
@@ -16,7 +16,12 @@
 | IPC/类型 | [前端协议](../src/shared/protocol.ts) · [Rust 协议](../src-tauri/src/shared/protocol.rs) | 所有宿主命令经唯一 `ipc_invoke` 到 BridgeRegistry；事件用 `ipc:push`，保持双端合同对齐 |
 | 后端插件 | [src-tauri/src/plugins](../src-tauri/src/plugins/) · [Cargo features](../src-tauri/Cargo.toml) | 文件索引、监听、缩略、压缩包、项目智能、项目库；可按 feature 编译 |
 
-守卫以 [architecture-guard.test.ts](../src/core/__tests__/architecture-guard.test.ts) · [cordis-guard.test.ts](../src/core/__tests__/cordis-guard.test.ts) · [cordis-runtime.test.ts](../src/core/__tests__/cordis-runtime.test.ts) 为准。不要为局部功能绕过 `BridgeService`、直接导入其它插件/React Flow 或新增平行宿主。共享纯数据和接口位于 [src/shared](../src/shared/)；跨插件入口使用 Cordis 可选服务/事件。Windows Shell/COM 路径走既有 Win32 转换边界。
+`bun run guard:plugins` 运行[通用架构守卫](../src/core/__tests__/architecture-guard.test.ts)、[前端 Cordis 守卫](../src/core/__tests__/cordis-guard.test.ts)、[原生插件源码守卫](../src/core/__tests__/cordis-native-guard.test.ts)、[内核运行时测试](../src/core/__tests__/cordis-runtime.test.ts)和[扩展子作用域测试](../src/plugins/feature-extension-host/logic/service.test.ts)。不要为局部功能绕过 `BridgeService`、直接导入其它插件/React Flow 或新增平行宿主。共享纯数据和接口位于 [src/shared](../src/shared/)；跨插件入口使用 Cordis 可选服务/事件。Windows Shell/COM 路径走既有 Win32 转换边界。
+
+本轮插件审计基线为 v0.1.17 的 59c8ee1 及当前工作区变更；这是**插件架构审计**，不表示本索引所列每项业务都重新做过发布验收。
+- [统一插件架构规格](plugin-architecture.md)：一个能力入口，多种交付与运行方式；区分目标约束与今天的实现。
+- [前端与工作区审计](architecture/frontend-audit.md) / [原生与扩展宿主审计](architecture/native-audit.md)：代码所有者、复用点、实际缺口与检查证据。
+- [七阶段改造与验收计划](architecture/roadmap.md)：先处理配置、事件与清理，再扩展能力，**不迁移具体业务**。[旧业务试点](tracedraw/extension-pilot.md)仅保留备查。
 
 ## 2. 实际功能 → 代码位置
 

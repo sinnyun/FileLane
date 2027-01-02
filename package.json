@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "tauri dev",
     "dev:web": "vite",
-    "guard:plugins": "vitest run src/core/__tests__/architecture-guard.test.ts src/core/__tests__/cordis-guard.test.ts src/core/__tests__/cordis-runtime.test.ts",
+    "guard:plugins": "vitest run src/core/__tests__/architecture-guard.test.ts src/core/__tests__/cordis-guard.test.ts src/core/__tests__/cordis-native-guard.test.ts src/core/__tests__/cordis-frontend-contract.test.ts src/core/__tests__/cordis-runtime.test.ts src/plugins/feature-extension-host/logic/service.test.ts",
     "build": "bun run guard:plugins && tsc -b && vite build",
     "build:app": "tauri build",
     "preview:web": "vite preview",

@@ -1,4 +1,5 @@
 import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
+import { IPC_COMMANDS } from '@shared/protocol';
 import { Inject } from 'cordis';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,8 +11,31 @@ afterAll(() => api.close());
 
 const app = 'src/App.tsx';
 const kernel = 'src/core/kernel/kernel.ts';
+const extensionHost = 'src/plugins/feature-extension-host/logic/service.ts';
 const registry = 'src/plugins/registry.ts';
 const pluginRoot = 'src/plugins/';
+const manager = 'src/core/shell/PluginManagerModal.tsx';
+
+// A combined settings view reads snapshots and delegates to the existing writers.
+// It must never independently persist the same preference via IPC.
+const mutationOwners = new Map<string, string>([
+  [IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG, kernel],
+  [IPC_COMMANDS.HOST_SET_BACKEND_PLUGIN, manager],
+  [IPC_COMMANDS.EXTENSION_HOST_INSTALL, extensionHost],
+  [IPC_COMMANDS.EXTENSION_HOST_INSTALL_REMOTE, extensionHost],
+  [IPC_COMMANDS.EXTENSION_HOST_SET_ENABLED, extensionHost],
+  [IPC_COMMANDS.EXTENSION_HOST_UNINSTALL, extensionHost],
+]);
+const serviceOwners = [
+  ['ui', 'UIService', kernel],
+  ['tasks', 'TaskService', kernel],
+  ['assetMedia', 'AssetMediaService', kernel],
+  ['bridge', 'BridgeService', kernel],
+  ['workspace', 'WorkspaceService', kernel],
+  ['extensionHost', 'ExtensionHostService', 'src/plugins/feature-extension-host/index.ts'],
+] as const;
+const sharedServices = new Map<string, string>(serviceOwners.map(([, name, file]) => [name, file]));
+const sharedKeys = new Map<string, string>(serviceOwners.map(([key, , file]) => [key, file]));
 
 // Existing modal, drag and editing shortcuts. No new global handlers outside UIService.
 // Budget by source and handler, not line number. Decrease when migrating a handler.
@@ -54,8 +78,11 @@ function scan(file: string, source: string) {
   let contextCount = 0;
   let kernelCount = 0;
   let mounts = 0;
+  let childMounts = 0;
   let discovery = 0;
   const roots = new Set(['Context', 'FrontendKernel']);
+  const serviceAliases = new Map<string, string>();
+  const constructed = new Set<string>();
   const line = (node: ts.Node) => ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1;
   const fail = (node: ts.Node, message: string) =>
     errors.push(file + ':' + line(node) + ' ' + message);
@@ -87,16 +114,45 @@ function scan(file: string, source: string) {
     if (/^@cordisjs\/loader|^cordis\/cli/.test(spec)) fail(node, 'Use the WebView plugin registry');
   }
   function visit(node: ts.Node) {
+    // The kernel exports this helper for the existing ZIP host. It must not
+    // become a second plugin entry point in feature modules or shared code.
+    if (
+      (ts.isIdentifier(node) ||
+        ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+          (ts.isElementAccessExpression(node.parent) || ts.isBindingElement(node.parent) ||
+            ts.isImportSpecifier(node.parent) || ts.isExportSpecifier(node.parent)))) &&
+      node.text === 'mountCordisPlugin' &&
+      file !== kernel
+    ) {
+      const parent = node.parent;
+      if (file === extensionHost && ts.isCallExpression(parent) && parent.expression === node) {
+        childMounts++;
+      } else if (
+        !(file === extensionHost && ts.isImportSpecifier(parent) && !parent.propertyName) &&
+        !(file === 'src/core/kernel/index.ts' && ts.isExportSpecifier(parent))
+      ) {
+        fail(node, 'Only the existing extension host may mount Cordis children');
+      }
+    }
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       if (node.moduleSpecifier) checkImport(node, literal(node.moduleSpecifier));
       const bindings = ts.isImportDeclaration(node) && node.importClause?.namedBindings;
       if (bindings && ts.isNamedImports(bindings))
         for (const item of bindings.elements) {
-          if (roots.has(item.propertyName?.text ?? item.name.text)) roots.add(item.name.text);
+          const original = item.propertyName?.text ?? item.name.text;
+          if (roots.has(original)) roots.add(item.name.text);
+          if (sharedServices.has(original)) serviceAliases.set(item.name.text, original);
         }
     }
     if (ts.isNewExpression(node)) {
       const name = node.expression.getText(ast).split('.').at(-1)!;
+      const service = serviceAliases.get(name) ?? name;
+      const serviceOwner = sharedServices.get(service);
+      if (serviceOwner) {
+        if (file !== serviceOwner || constructed.has(service))
+          fail(node, 'Inject the existing ' + service + ' instead of creating another instance');
+        constructed.add(service);
+      }
       if (name === 'Context') contextCount++;
       if (name === 'FrontendKernel') kernelCount++;
       if (
@@ -117,12 +173,11 @@ function scan(file: string, source: string) {
       )
     )
       fail(node, 'Use Cordis inject, effects and disposal instead of a second scheduler');
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      node.name.text === 'dependencies' &&
-      node.expression.getText(ast).endsWith('manifest')
-    )
-      fail(node, 'Use inject instead of plugin-ID dependencies');
+    if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+      const key = ts.isPropertyAccessExpression(node) ? node.name.text : literal(node.argumentExpression);
+      if (key === 'dependencies' && node.expression.getText(ast).endsWith('manifest'))
+        fail(node, 'Use inject instead of plugin-ID dependencies');
+    }
     if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument))
       checkImport(node, literal(node.argument.literal));
     if (ts.isCallExpression(node)) {
@@ -147,7 +202,9 @@ function scan(file: string, source: string) {
         if (method === 'glob' && receiver === 'import.meta' && file === registry) discovery++;
         if (method === 'plugin') mounts++;
         if (
-          receiver.endsWith('.registry') &&
+          (receiver.endsWith('.registry') ||
+            (ts.isElementAccessExpression(expr.expression) &&
+              literal(expr.expression.argumentExpression) === 'registry')) &&
           ['delete', 'set', 'clear', 'plugin'].includes(method ?? '') &&
           file !== kernel
         )
@@ -172,9 +229,17 @@ function scan(file: string, source: string) {
         }
         if (
           (method === 'enablePlugin' || method === 'disablePlugin') &&
-          file !== 'src/core/shell/PluginManagerModal.tsx'
+          file !== manager
         )
           fail(node, 'Use service injection instead of toggling other plugins');
+        if (method === 'invoke' && arg) {
+          const key = ts.isPropertyAccessExpression(arg) ? arg.name.text
+            : ts.isElementAccessExpression(arg) ? literal(arg.argumentExpression) : undefined;
+          const command = key ? IPC_COMMANDS[key as keyof typeof IPC_COMMANDS] : literal(arg);
+          const writer = command && mutationOwners.get(command);
+          if (writer && file !== writer)
+            fail(node, 'Delegate plugin changes to ' + writer + ' instead of invoking ' + command);
+        }
         if (
           file !== kernel &&
           (method === 'plugin' ||
@@ -195,6 +260,13 @@ function scan(file: string, source: string) {
           if (receiver !== 'window' || literal(arg) !== 'keydown' || !(keys[key] > 0))
             fail(node, 'Register global shortcuts with ctx.ui.registerCommand');
           else keys[key]--;
+        }
+        if (['ctx', 'ctx.root', 'scope', 'this.ctx'].includes(receiver) &&
+            (method === 'set' || method === 'provide')) {
+          const key = literal(arg);
+          const publisher = key && sharedKeys.get(key);
+          if (publisher && publisher !== file)
+            fail(node, 'Only ' + publisher + ' may publish or clear ' + key);
         }
         if (owner && receiver === 'ctx' && ['get', 'set', 'provide'].includes(method ?? '')) {
           const key = literal(arg);
@@ -226,6 +298,8 @@ function scan(file: string, source: string) {
       fail(ast, 'Expected Vite auto-discovery in the registry');
     if (file === kernel && (contextCount !== 1 || mounts !== 1))
       fail(ast, 'Expected a single root and Cordis mount site');
+    if (file === extensionHost && childMounts !== 1)
+      fail(ast, 'Reconcile all extension capabilities at one Cordis child mount site');
     if (file === app && (registrations !== 1 || kernelCount !== 1))
       fail(ast, 'Expected one catalog registration loop');
   } finally {
@@ -279,7 +353,15 @@ it.each([
   "ctx['plugin'](custom)",
   'ctx.root.stop()',
   'ctx.registry.delete(other)',
+  "ctx['registry'].set('extension', other)",
+  "ctx.set('tasks', localTasks)",
+  "ctx.root.provide('assetMedia', media)",
+  "scope.set('extensionHost', undefined)",
   'plugin.manifest.dependencies.map(start)',
+  "plugin.manifest['dependencies']",
+  "import { mountCordisPlugin as attach } from '@core/kernel'; attach(ctx, other)",
+  "kernel['mountCordisPlugin'](ctx, other)",
+  'const { mountCordisPlugin: attach } = kernel',
   "type Shared = import('../ui-settings/types').Options",
   "import.meta.glob('../*/index.ts')",
   'other.apply(ctx)',
@@ -296,6 +378,48 @@ it('requires declared service reads and allows a plugin to read its own publishe
   const use = scan(entry, "ctx.get('custom'); ctx.ui.getSnapshot()");
   expect(checkServices([use])).toHaveLength(1);
   expect(checkServices([scan(entry, "ctx.set('custom',{})"), use])).toEqual([]);
+});
+
+it('keeps plugin dependency ordering out of built-in manifests', () => {
+  for (const { manifest } of BUILTIN_FRONTEND_PLUGINS) {
+    expect(manifest, manifest.id + ' must use inject').not.toHaveProperty('dependencies');
+  }
+});
+
+it.each([...mutationOwners])('keeps %s behind its existing writer', (command, writer) => {
+  const name = Object.keys(IPC_COMMANDS).find(key =>
+    IPC_COMMANDS[key as keyof typeof IPC_COMMANDS] === command,
+  );
+  const settings = 'src/plugins/ui-settings/components/UnifiedList.tsx';
+  for (const arg of [JSON.stringify(command), 'IPC_COMMANDS.' + name, "ipc['" + name + "']"]) {
+    const source = 'ctx.bridge.invoke(' + arg + ', request)';
+    expect(scan(settings, source).errors).toEqual([expect.stringContaining(writer)]);
+    expect(scan(writer, source).errors.filter(error => error.includes('Delegate plugin changes')))
+      .toEqual([]);
+  }
+});
+
+it('allows a derived plugin view and shared services but not local service copies', () => {
+  const file = 'src/plugins/ui-settings/components/PluginList.tsx';
+  const view = "ctx.bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_LIST, {}); ctx.tasks.getSnapshot()";
+  expect(scan(file, view).errors).toEqual([]);
+  expect(scan(file, "import { TaskService as Jobs } from '@core/services/task.service'; new Jobs(ctx)")
+    .errors).toEqual([expect.stringContaining('Inject the existing TaskService')]);
+  for (const service of sharedServices.keys()) {
+    expect(scan(file, 'new services.' + service + '(ctx)').errors)
+      .toEqual([expect.stringContaining('Inject the existing ' + service)]);
+  }
+});
+
+it('allows one host child mount for all capabilities, independently of task queues', () => {
+  const mount = "import { mountCordisPlugin } from '@core/kernel'; mountCordisPlugin(ctx, child)";
+  expect(scan(extensionHost, mount).errors).toEqual([]);
+  expect(scan(extensionHost, mount + '; mountCordisPlugin(ctx, other)').errors)
+    .toEqual([expect.stringContaining('one Cordis child mount site')]);
+  expect(scan('src/core/services/task.service.ts', mount).errors).not.toEqual([]);
+  expect(scan('src/plugins/example/logic/jobs.ts',
+    "const tasks = new Map(); tasks.set(id, job); ctx.effect(() => () => tasks.delete(id))",
+  ).errors).toEqual([]);
 });
 
 it('requires the discovery site and permits scoped Cordis extensions', () => {
