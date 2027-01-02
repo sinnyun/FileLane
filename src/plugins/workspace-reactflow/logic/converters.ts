@@ -58,13 +58,28 @@ export const EDGE_MARKER_END = {
   height: 16,
 } as const;
 
+/** A live/serialized viewport may never contain NaN or infinite values. */
+export function isFiniteFlowViewport(viewport: RfViewportInput): boolean {
+  return Number.isFinite(viewport.x) && Number.isFinite(viewport.y) &&
+    Number.isFinite(viewport.zoom) && viewport.zoom > 0;
+}
+
+export function safeFlowViewport(viewport: RfViewportInput): RfViewportInput {
+  return {
+    x: Number.isFinite(viewport.x) ? viewport.x : 0,
+    y: Number.isFinite(viewport.y) ? viewport.y : 0,
+    zoom: Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? viewport.zoom : 1,
+  };
+}
+
 export function computeViewportBounds(
   viewport: RfViewportInput,
   container: ContainerSize,
 ): ViewportBounds {
-  const safeZoom = viewport.zoom > 0 ? viewport.zoom : 1;
-  const width = container.width > 0 ? container.width : 1280;
-  const height = container.height > 0 ? container.height : 720;
+  viewport = safeFlowViewport(viewport);
+  const safeZoom = viewport.zoom;
+  const width = Number.isFinite(container.width) && container.width > 0 ? container.width : 1280;
+  const height = Number.isFinite(container.height) && container.height > 0 ? container.height : 720;
 
   return {
     minX: -viewport.x / safeZoom,
@@ -75,9 +90,10 @@ export function computeViewportBounds(
 }
 
 export function toViewport(viewport: RfViewportInput, container: ContainerSize): Viewport {
-  const safeZoom = viewport.zoom > 0 ? viewport.zoom : 1;
-  const width = container.width > 0 ? container.width : 1280;
-  const height = container.height > 0 ? container.height : 720;
+  viewport = safeFlowViewport(viewport);
+  const safeZoom = viewport.zoom;
+  const width = Number.isFinite(container.width) && container.width > 0 ? container.width : 1280;
+  const height = Number.isFinite(container.height) && container.height > 0 ? container.height : 720;
 
   return {
     x: viewport.x,

@@ -614,3 +614,12 @@ describe('workspace-reactflow group attachment', () => {
   });
 });
 
+
+it('never serializes invalid hidden-canvas camera geometry', () => {
+  const view = toViewport({ x: NaN, y: Infinity, zoom: NaN }, { width: Infinity, height: 0 });
+  expect(view).toEqual({ x:0,y:0,zoom:1,width:1280,height:720,
+    bounds:{minX:-0,minY:-0,maxX:1280,maxY:720} });
+  for (const value of [view.x,view.y,view.zoom,view.width,view.height,...Object.values(view.bounds)]) {
+    expect(Number.isFinite(value)).toBe(true);
+  }
+});

@@ -1,3 +1,4 @@
+import { useActiveWorkspaceId } from '@core/shell/WorkspaceScope';
 import { ProjectCanvasCommands } from '@core/shell/ProjectCanvasCommands';
 import { CanvasControls } from './CanvasControls';
 import { FolderPlusIcon, PlusIcon, SearchIcon, SparklesIcon, StarIcon, SaveIcon, CornerDownRightIcon, LinkIcon, ExternalLinkIcon, EyeIcon, NetworkIcon, XIcon, InfoIcon, SettingsIcon, CheckIcon, ImageIcon, FolderOpenIcon, MinimizeIcon } from '@shared/icons';
@@ -13,7 +14,7 @@ import { isDiskEntry } from '@shared/diskEntry';
 import { mapNodeClass, settleIncidentPreview, type DragPreview } from './dragPreview';
 import * as prefs from '../settings';
 import { shortcuts } from '@core/services/filePreferences';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -24,6 +25,7 @@ import {
   ViewportPortal,
   useReactFlow,
   useReactFlowStoreApi,
+  useViewportStore,
   useUpdateNodeInternals,
   type EdgeMouseHandler,
   type NodeMouseHandler,
@@ -46,6 +48,8 @@ import {
   toFlowEdges,
   toFlowNodes,
   toViewport,
+  isFiniteFlowViewport,
+  safeFlowViewport,
   withFlowSelection,
   withPreservedMeasured,
 } from '../logic/converters';
@@ -119,6 +123,29 @@ const EMPTY_LINEAGE_PANEL_SNAP = {
   compareIds: [] as string[],
 };
 
+function CameraDecorations() {
+  // Invalid transforms must not reach XYFlow's MiniMap: its rectangle selector
+  // compares NaN with ===, causing React to see a fresh snapshot on every read.
+  const valid = useViewportStore(s => Number.isFinite(s.width) && s.width > 0 && Number.isFinite(s.height) && s.height > 0 &&
+    isFiniteFlowViewport({x:s.transform[0],y:s.transform[1],zoom:s.transform[2]}));
+  if (!valid) return null;
+  return <>
+    <Background
+      variant={BackgroundVariant.Dots}
+      gap={24}
+      size={1}
+      color="var(--fl-canvas-dot, #262a34)"
+    />
+    <MiniMap
+      nodeClassName={mapNodeClass}
+      pannable
+      zoomable
+      nodeColor="var(--muted-foreground, #3b4254)"
+      maskColor="color-mix(in srgb, var(--background, #0c0d10) 72%, transparent)"
+    />
+  </>;
+}
+
 function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   useEffect(()=>{
@@ -136,12 +163,71 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     return()=>{off();stage.style.removeProperty('--fl-reference-ui');delete stage.dataset.zoomTier;};
   },[ctx]);
   const [noteOverview] = useState(() => new NoteOverviewStore());
-  const { fitView, fitBounds, screenToFlowPosition, getZoom, getViewport, setViewport } = useReactFlow<
+  const { fitView: fitViewRaw, fitBounds: fitBoundsRaw, screenToFlowPosition, getZoom, getViewport, setViewport: setViewportRaw } = useReactFlow<
     CanvasFlowNode,
     CanvasFlowEdge
   >();
   const updateNodeInternals = useUpdateNodeInternals();
-  const {optionsStore} = useReactFlowStoreApi();
+  const {optionsStore, viewportStore} = useReactFlowStoreApi();
+  const workspace = useActiveWorkspaceId();
+  const moveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingMoveVpRef = useRef<RfViewport | null>(null);
+  const lastMoveCommitMsRef = useRef<number>(0);
+  const lastFiniteCamera = useRef<RfViewport>(safeFlowViewport(ctx.canvasState.getState().viewport));
+  const canMoveCamera = useCallback(() => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    return Boolean(rect && Number.isFinite(rect.width) && Number.isFinite(rect.height) && rect.width > 0 && rect.height > 0);
+  }, []);
+  const fitView = useCallback((...args: Parameters<typeof fitViewRaw>) =>
+    canMoveCamera() ? fitViewRaw(...args) : Promise.resolve(false), [canMoveCamera, fitViewRaw]);
+  const fitBounds = useCallback((...args: Parameters<typeof fitBoundsRaw>) =>
+    canMoveCamera() && Number.isFinite(args[0].x) && Number.isFinite(args[0].y) && Number.isFinite(args[0].width) && Number.isFinite(args[0].height)
+      && args[0].width > 0 && args[0].height > 0 ? fitBoundsRaw(...args) : Promise.resolve(false), [canMoveCamera, fitBoundsRaw]);
+  const setViewport = useCallback((...args: Parameters<typeof setViewportRaw>) =>
+    canMoveCamera() && isFiniteFlowViewport(args[0]) ? setViewportRaw(...args) : Promise.resolve(false), [canMoveCamera, setViewportRaw]);
+  const suspendCamera = useCallback(() => {
+    if (moveTimerRef.current !== null) clearTimeout(moveTimerRef.current);
+    moveTimerRef.current = null;
+    pendingMoveVpRef.current = null;
+    const current = optionsStore.getState();
+    // fitView queues its actual fit until the node store updates. Clear that
+    // queue and interrupt a D3 transition before a hidden pane's extent is 0.
+    if (current.fitViewQueued || current.fitViewResolver) {
+      current.fitViewResolver?.resolve(false);
+      optionsStore.setState({fitViewQueued:false, fitViewResolver:null});
+    }
+    const safe = lastFiniteCamera.current;
+    const [x,y,zoom] = viewportStore.getState().transform;
+    // Immediate setter interrupts animation; even linear D3 interpolation
+    // divides by its zero extent when a retained workspace is hidden.
+    if (current.panZoom) void current.panZoom.setViewport(safe, {duration:0});
+    if (!isFiniteFlowViewport({x,y,zoom})) viewportStore.setState({transform:[safe.x,safe.y,safe.zoom]});
+  }, [optionsStore, viewportStore]);
+  useLayoutEffect(() => {
+    // The active scope becomes undefined when App keeps this workspace
+    // mounted but hides it. Layout effects run before the next animation tick.
+    if (!canMoveCamera()) suspendCamera();
+  }, [workspace, canMoveCamera, suspendCamera]);
+  useLayoutEffect(() => {
+    const node = containerRef.current;
+    if (!node) return;
+    let visible = canMoveCamera();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+      const next = canMoveCamera();
+      if (visible && !next) suspendCamera();
+      visible = next;
+    });
+    observer?.observe(node);
+    const stop = viewportStore.subscribe(({transform:[x,y,zoom]}) => {
+      const camera = {x,y,zoom};
+      if (!isFiniteFlowViewport(camera)) {
+        suspendCamera();
+      } else if (canMoveCamera()) {
+        lastFiniteCamera.current = camera;
+      }
+    });
+    return () => { observer?.disconnect(); stop(); };
+  }, [canMoveCamera, suspendCamera, viewportStore]);
   useEffect(() => {
     // Same forced handle measurement as XYFlow's useUpdateNodeInternals, using
     // the already-known native elements rather than N queries over N nodes.
@@ -741,7 +827,9 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       void fitView({
         ...(nodeIds && nodeIds.length > 0 ? { nodes: nodeIds.map((id) => ({ id })) } : {}),
         padding: padding ?? 0.2,
-        duration: 250,
+        // This scheduled intent may coincide with switching workspaces.
+        // Auto-fit is immediate; interactive fit controls keep animation.
+        duration: 0,
       });
     });
     const disposeRejected = ctx.on('canvas:connection-rejected', ({ reason }) => {
@@ -1023,19 +1111,16 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
     ctx.ui.closeContextMenu();
   }, [ctx]);
 
-  const moveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingMoveVpRef = useRef<RfViewport | null>(null);
-  const lastMoveCommitMsRef = useRef<number>(0);
-
   const emitViewportChanged = useCallback(
     (rfViewport: RfViewport) => {
+      if (!canMoveCamera() || !isFiniteFlowViewport(rfViewport)) return;
       const rect = containerRef.current?.getBoundingClientRect();
       const currentVp = ctx.canvasState.getState().viewport;
       const width = rect && rect.width > 0 ? rect.width : currentVp.width;
       const height = rect && rect.height > 0 ? rect.height : currentVp.height;
       ctx.canvasState.setViewport(toViewport(rfViewport, { width, height }));
     },
-    [ctx],
+    [ctx, canMoveCamera],
   );
 
   useEffect(() => {
@@ -1049,6 +1134,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
 
   const handleMove = useCallback(
     (_event: MouseEvent | TouchEvent | null, rfViewport: RfViewport) => {
+      if (!canMoveCamera() || !isFiniteFlowViewport(rfViewport)) return;
       noteOverview.camera(rfViewport.zoom);
       containerRef.current?.toggleAttribute('data-overview', rfViewport.zoom < 0.2);
       const now = Date.now();
@@ -1076,11 +1162,12 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         Math.max(0, 120 - elapsed),
       );
     },
-    [emitViewportChanged, noteOverview],
+    [emitViewportChanged, noteOverview, canMoveCamera],
   );
 
   const handleMoveEnd = useCallback(
     (_event: MouseEvent | TouchEvent | null, rfViewport: RfViewport) => {
+      if (!canMoveCamera() || !isFiniteFlowViewport(rfViewport)) return;
       noteOverview.camera(rfViewport.zoom);
       containerRef.current?.toggleAttribute('data-overview', rfViewport.zoom < 0.2);
       if (moveTimerRef.current !== null) {
@@ -1091,7 +1178,7 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
       lastMoveCommitMsRef.current = Date.now();
       emitViewportChanged(rfViewport);
     },
-    [emitViewportChanged, noteOverview],
+    [emitViewportChanged, noteOverview, canMoveCamera],
   );
 
   const { actions, gridTransfer, finishGridTransfer, handleLoadDemo, handleQuickAdd, handleWorkspaceDragOver, handleWorkspaceDrop } =
@@ -1542,27 +1629,11 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             minZoom={0.05}
             maxZoom={8}
             deleteKeyCode={activeFocusedFolder?null:['Backspace', 'Delete']}
-            defaultViewport={{
-              x: state.viewport.x,
-              y: state.viewport.y,
-              zoom: state.viewport.zoom,
-            }}
+            defaultViewport={safeFlowViewport(state.viewport)}
             proOptions={{ hideAttribution: true }}
           >
-            <Background
-              variant={BackgroundVariant.Dots}
-              gap={24}
-              size={1}
-              color="var(--fl-canvas-dot, #262a34)"
-            />
+            <CameraDecorations />
             <CanvasControls />
-            <MiniMap
-              nodeClassName={mapNodeClass}
-              pannable
-              zoomable
-              nodeColor="var(--muted-foreground, #3b4254)"
-              maskColor="color-mix(in srgb, var(--background, #0c0d10) 72%, transparent)"
-            />
             <GuideLayer ref={guideSetter} />
             <ViewportPortal>
               {ui.canvasOverlays.map(({ id, space, component: Layer }) =>
