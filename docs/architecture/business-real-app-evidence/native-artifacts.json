@@ -1,0 +1,15 @@
+{
+  "gitHead": "60588a4f83605b96375f73140ea64b98c8c8586a",
+  "workingTreeModified": true,
+  "binary": "C:\\Users\\Administrator\\AppData\\Local\\Temp\\filelane-architecture-acceptance-2i5oai2a\\target\\debug\\filelane.exe",
+  "binarySha256": "b0af12834ae5014726ce23e0f1a4ea0062da74bc926f249288080f3bee3b2cce",
+  "elapsedMs": 23227,
+  "command": [
+    "cargo",
+    "build",
+    "--locked",
+    "--offline",
+    "--message-format=json"
+  ],
+  "ordinaryDebugBinaryUntouched": true
+}

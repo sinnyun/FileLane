@@ -1,0 +1,9 @@
+{
+  "source": "Real private Tauri/WebView2 canvas click",
+  "failedCheck": {
+    "case": "files-canvas-reference-and-focus",
+    "status": "fail",
+    "reason": "Locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator(\"[data-workspace=project]:visible\").get_by_test_id(\"rf-workspace\").get_by_test_id(\"focus-folder-toolbar\")\n  -     - locator resolved to <button type=\"button\" aria-pressed=\"false\" aria-label=\"聚焦 外联测试目录\" class=\"fl-rf-toolbar-btn\" title=\"聚焦此文件夹，在悬浮窗口浏览真实目录\" data-testid=\"focus-folder-toolbar\">…</button>\n  -   - attempting click action\n  -     2 × waiting for element to be visible, enabled and stable\n  -       - element is visible, enabled and stable\n  -       - scrolling into view if needed\n  -       - done scrolling\n  -       - <div class=\"fl-tree-status\">无子文件夹</div> from <div class=\"fl-left-rail\">…</div> subtree intercepts pointer events\n  -     - retrying click action\n  -     - waiting 20ms\n  -     - waiting for element to be visible, enabled and stable\n  -     - element is visible, enabled and stable\n  -     - scr",
+    "retestCase": "files-retest-canvas-reference-and-focus"
+  }
+}

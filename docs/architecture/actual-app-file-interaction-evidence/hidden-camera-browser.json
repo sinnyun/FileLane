@@ -1,0 +1,46 @@
+{
+  "samples": [
+    {
+      "delayBeforeHideMs": 0,
+      "finiteCamera": true,
+      "transform": "matrix(1, 0, 0, 1, 0, 0)"
+    },
+    {
+      "delayBeforeHideMs": 5,
+      "finiteCamera": true,
+      "transform": "matrix(1, 0, 0, 1, 0, 0)"
+    },
+    {
+      "delayBeforeHideMs": 20,
+      "finiteCamera": true,
+      "transform": "matrix(1, 0, 0, 1, 0, 0)"
+    },
+    {
+      "delayBeforeHideMs": 45,
+      "finiteCamera": true,
+      "transform": "matrix(1, 0, 0, 1, 0, 0)"
+    },
+    {
+      "delayBeforeHideMs": 65,
+      "finiteCamera": true,
+      "transform": "matrix(4.57, 0, 0, 4.57, -457, -405.9)"
+    },
+    {
+      "delayBeforeHideMs": 100,
+      "finiteCamera": true,
+      "transform": "matrix(4.57, 0, 0, 4.57, -457, -405.9)"
+    },
+    {
+      "delayBeforeHideMs": 150,
+      "finiteCamera": true,
+      "transform": "matrix(4.57, 0, 0, 4.57, -457, -405.9)"
+    },
+    {
+      "delayBeforeHideMs": 220,
+      "finiteCamera": true,
+      "transform": "matrix(4.57, 0, 0, 4.57, -457, -405.9)"
+    }
+  ],
+  "pageErrors": [],
+  "nonfiniteGeometryWarnings": []
+}

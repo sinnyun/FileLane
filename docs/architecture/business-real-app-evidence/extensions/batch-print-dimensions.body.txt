@@ -1,0 +1,100 @@
+FileLane
+浏览
+项目
+项目库
+资产库
+工作室
+全局搜索
+单栏
+双栏
+分栏列
+新建文件夹
+新建文件
+撤销
+加入资产库
+快捷资产库
+文件工具
+项目操作
+收集篮
+format-fixtures
+C:
+Users
+Administrator
+AppData
+Local
+Temp
+filelane-architecture-acceptance-2i5oai2a
+extensions-cases
+format-fixtures
+acceptance.svg
+184 B · 2027-01-02
+JPG
+broken.jpg
+10 B · 2027-01-02
+PNG
+broken.png
+14 B · 2027-01-02
+sample-copy.jpg
+845 B · 2027-01-02
+sample-copy.png
+1.2 KB · 2027-01-02
+sample.jpg
+845 B · 2027-01-02
+sample.png
+1.2 KB · 2027-01-02
+7 项（0 文件夹，7 文件）
+4.3 KB
+已选 2 项（2.4 KB）
+拖到窗口外或按 Alt 拖出
+预览
+拖出原文件
+已选 2 项
+
+总大小：2.4 KB
+
+复制
+剪切
+加入收集篮
+批量删除
+任务
+11
+已选 2 项
+批量印刷尺寸检查
+印刷尺寸与分辨率 · 2 个文件 · 只读报告
+查看本次操作文件
+执行完成
+
+按文件声明的像素密度换算物理尺寸，保留 X/Y 分辨率差异。默认值并非真实打印尺寸；未解码完整图像。
+
+[1] sample-copy.png · 格式
+PNG
+[1] sample-copy.png · 宽度像素
+600 px
+[1] sample-copy.png · 高度像素
+300 px
+[1] sample-copy.png · 水平分辨率
+150.0124 ppi
+[1] sample-copy.png · 垂直分辨率
+150.0124 ppi
+[1] sample-copy.png · 宽度
+101.6 mm
+[1] sample-copy.png · 高度
+50.8 mm
+[1] sample-copy.png · 分辨率来源
+PNG pHYs
+[2] sample.png · 格式
+PNG
+[2] sample.png · 宽度像素
+600 px
+[2] sample.png · 高度像素
+300 px
+[2] sample.png · 水平分辨率
+150.0124 ppi
+[2] sample.png · 垂直分辨率
+150.0124 ppi
+[2] sample.png · 宽度
+101.6 mm
+[2] sample.png · 高度
+50.8 mm
+[2] sample.png · 分辨率来源
+PNG pHYs

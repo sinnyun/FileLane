@@ -1,0 +1,28 @@
+{
+  "source": "Second private Windows Tauri/WebView2 attempt; read-only CDP Runtime.enable/Log.enable; no user desktop or ordinary app",
+  "gitHead": "60588a4f83605b96375f73140ea64b98c8c8586a",
+  "state": {
+    "documentReadyState": "complete",
+    "rootInnerHTML": "",
+    "bodyText": "",
+    "title": "FileLane",
+    "tauriIpcAvailable": true
+  },
+  "exception": {
+    "text": "Uncaught Error: Maximum update depth exceeded",
+    "reactStack": [
+      "getRootForUpdatedFiber",
+      "enqueueConcurrentRenderForLane",
+      "forceStoreRerender",
+      "updateStoreInstance",
+      "commitHookEffectListMount"
+    ]
+  },
+  "precedingConsoleErrors": [
+    "<circle> cx/cy/r NaN",
+    "<pattern> x/y/transform NaN",
+    "<path> d MNaN,NaN…",
+    "<svg> viewBox NaN NaN NaN NaN"
+  ],
+  "boundary": "Root emptied by React runtime exception; native IPC continued. Cause/repair requires separate targeted regression. Earlier first attempt system picker not automated is independent."
+}

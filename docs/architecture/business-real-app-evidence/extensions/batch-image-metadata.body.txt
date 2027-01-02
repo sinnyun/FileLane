@@ -1,0 +1,100 @@
+FileLane
+浏览
+项目
+项目库
+资产库
+工作室
+全局搜索
+单栏
+双栏
+分栏列
+新建文件夹
+新建文件
+撤销
+加入资产库
+快捷资产库
+文件工具
+项目操作
+收集篮
+format-fixtures
+C:
+Users
+Administrator
+AppData
+Local
+Temp
+filelane-architecture-acceptance-2i5oai2a
+extensions-cases
+format-fixtures
+acceptance.svg
+184 B · 2027-01-02
+JPG
+broken.jpg
+10 B · 2027-01-02
+PNG
+broken.png
+14 B · 2027-01-02
+sample-copy.jpg
+845 B · 2027-01-02
+sample-copy.png
+1.2 KB · 2027-01-02
+sample.jpg
+845 B · 2027-01-02
+sample.png
+1.2 KB · 2027-01-02
+7 项（0 文件夹，7 文件）
+4.3 KB
+已选 2 项（1.7 KB）
+拖到窗口外或按 Alt 拖出
+预览
+拖出原文件
+已选 2 项
+
+总大小：1.7 KB
+
+复制
+剪切
+加入收集篮
+批量删除
+任务
+13
+已选 2 项
+批量图像元数据
+图像元数据 · 2 个文件 · 只读报告
+查看本次操作文件
+执行完成
+
+原始编码像素尺寸；方向标签不自动旋转。TIFF 页面数为顶层图像 IFD 个数，分辨率/方向来自第一张。未提供物理密度时显示未知；未解码完整图像。
+
+[1] sample-copy.jpg · 格式
+JPEG
+[1] sample-copy.jpg · 宽度像素
+120 px
+[1] sample-copy.jpg · 高度像素
+60 px
+[1] sample-copy.jpg · 方向
+6
+[1] sample-copy.jpg · 水平分辨率
+300 ppi
+[1] sample-copy.jpg · 垂直分辨率
+150 ppi
+[1] sample-copy.jpg · 分辨率来源
+JPEG EXIF
+[1] sample-copy.jpg · 页面数
+1
+[2] sample.jpg · 格式
+JPEG
+[2] sample.jpg · 宽度像素
+120 px
+[2] sample.jpg · 高度像素
+60 px
+[2] sample.jpg · 方向
+6
+[2] sample.jpg · 水平分辨率
+300 ppi
+[2] sample.jpg · 垂直分辨率
+150 ppi
+[2] sample.jpg · 分辨率来源
+JPEG EXIF
+[2] sample.jpg · 页面数
+1

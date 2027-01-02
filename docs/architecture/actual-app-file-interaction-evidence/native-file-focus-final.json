@@ -1,0 +1,40 @@
+{
+  "case": "files-retest-canvas-reference-and-focus",
+  "status": "pass",
+  "elapsedMs": 1943.75,
+  "persistentNode": "folder-ref-d830a676-24fa-43ea-91d1-88a6cffce640",
+  "sourcePathUnderPrivateOwner": true,
+  "externalReference": true,
+  "focusToolbarBounds": {
+    "button": [
+      253.6666717529297,
+      148.2738494873047,
+      51.333335876464844,
+      21.33333396911621
+    ],
+    "toolbar": [
+      249,
+      143.2738494873047,
+      818,
+      174.6071834564209
+    ],
+    "canvas": [
+      241,
+      132,
+      995,
+      814
+    ],
+    "allPointerHits": true
+  },
+  "focusActualImage": true,
+  "greenPixelFraction": 0.812,
+  "sourceSha256Before": {
+    "00-固定-合成源.txt": "5cb62525c6bf71e419f2f9b076c60c4760a087cf05f59e1d42acf9d529d34c06",
+    "聚焦图.png": "25c0337dfca4352ac6e2f2cbea602d6cc7d5329fe875fe86deb8f7c6bb983e19"
+  },
+  "sourceSha256After": {
+    "00-固定-合成源.txt": "5cb62525c6bf71e419f2f9b076c60c4760a087cf05f59e1d42acf9d529d34c06",
+    "聚焦图.png": "25c0337dfca4352ac6e2f2cbea602d6cc7d5329fe875fe86deb8f7c6bb983e19"
+  },
+  "verifiedPreviousBrowseAddAndDiskDocument": true
+}

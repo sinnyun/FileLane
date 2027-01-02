@@ -1,0 +1,51 @@
+{
+  "scope": "actual Windows FileLane Tauri/WebView2 CDP; only isolated local fixtures; no OS clipboard or physical desktop",
+  "activeExtensionsBefore": [
+    "io.filelane.extensions.print-dimensions",
+    "io.filelane.extensions.image-metadata",
+    "io.filelane.extensions.svg",
+    "io.filelane.extensions.text-lens",
+    "io.filelane.extensions.waveform",
+    "io.filelane.extensions.model-preview",
+    "io.filelane.extensions.tdraw-template-scan",
+    "io.filelane.extensions.pnm"
+  ],
+  "anchors": {
+    "浏览源\\00-固定-合成源.txt": "618e3a51abf451d10a8bd507ee1850ae59abf220bf0750de02435c1c5ddf9242",
+    "浏览源\\目标目录\\00-固定-合成源.txt": "e49487898c3bf182b9c33469390af5fa0ffee54f97a45078262261eb0dfc2530",
+    "外联测试目录\\00-固定-合成源.txt": "5cb62525c6bf71e419f2f9b076c60c4760a087cf05f59e1d42acf9d529d34c06",
+    "外联测试目录\\聚焦图.png": "25c0337dfca4352ac6e2f2cbea602d6cc7d5329fe875fe86deb8f7c6bb983e19"
+  },
+  "sourceOriginals": {
+    "01-复制 空格 Ω.txt": "4ab2b7f64fa98c2b59d0cf3519866b5e146584c02dae95e48c9b52c00ebd5bca",
+    "02-移动 Ω.txt": "e1268714cf15e59be33e73b7838357aac2914b5eae520f92fc47603751d6806c",
+    "03-不覆盖 Ω.txt": "239bc5296cc51c7a1ea4f599f6abe14d9220872986d69475a5ce337e85ed0f12",
+    "04-重命名前 Ω.txt": "90acf590b48a9abee919f8f65ccf91ba74c891aa1eb4f54abd24e62c7c8f704f",
+    "05-仅删除此合成样本.txt": "3e95ceb1e94a15415cbf2cdbd80e6ddc2dd99917d2b418d8bf6cf5d9657eeed9",
+    "06-相同路径刷新.png": "33ffbce447ddbd9f52b78472a45ca3a410a1e12d05af011bb6be76714325ca5d"
+  },
+  "checks": [
+    {
+      "case": "files-retest-canvas-reference-and-focus",
+      "status": "fail",
+      "reason": "Locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator(\"[data-workspace=project]:visible\").get_by_test_id(\"rf-workspace\").get_by_test_id(\"focus-folder-toolbar\")\n  -     - locator resolved to <button type=\"button\" aria-pressed=\"false\" aria-label=\"聚焦 外联测试目录\" class=\"fl-rf-toolbar-btn\" title=\"聚焦此文件夹，在悬浮窗口浏览真实目录\" data-testid=\"focus-folder-toolbar\">…</button>\n  -   - attempting click action\n  -     2 × waiting for element to be visible, enabled and stable\n  -       - element is visible, enabled and stable\n  -       - scrolling into view if needed\n  -       - done scrolling\n  -       - <div class=\"fl-tree-status\">无子文件夹</div> from <div class=\"fl-left-rail\">…</div> subtree intercepts pointer events\n  -     - retrying click action\n  -     - waiting 20ms\n  -     - waiting for element to be visible, enabled and stable\n  -     - element is visible, enabled and stable\n  -     - scr"
+    },
+    {
+      "case": "files-retest-file-originals-and-package-status",
+      "status": "pass",
+      "elapsedMs": 15.06,
+      "activeExtensionsUnchanged": true,
+      "activeExtensions": [
+        "io.filelane.extensions.print-dimensions",
+        "io.filelane.extensions.image-metadata",
+        "io.filelane.extensions.svg",
+        "io.filelane.extensions.text-lens",
+        "io.filelane.extensions.waveform",
+        "io.filelane.extensions.model-preview",
+        "io.filelane.extensions.tdraw-template-scan",
+        "io.filelane.extensions.pnm"
+      ],
+      "anchorsVerified": 4
+    }
+  ]
+}

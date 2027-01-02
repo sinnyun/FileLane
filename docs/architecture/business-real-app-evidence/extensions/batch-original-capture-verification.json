@@ -1,0 +1,144 @@
+{
+  "print-dimensions": {
+    "status": "pass",
+    "scope": "Retrospective exact validation of original native WebView2 DOM body capture, not a repeat UI run.",
+    "exactFieldsAndUnits": true,
+    "actual": [
+      [
+        "[1] sample-copy.png · 格式",
+        "PNG"
+      ],
+      [
+        "[1] sample-copy.png · 宽度像素",
+        "600 px"
+      ],
+      [
+        "[1] sample-copy.png · 高度像素",
+        "300 px"
+      ],
+      [
+        "[1] sample-copy.png · 水平分辨率",
+        "150.0124 ppi"
+      ],
+      [
+        "[1] sample-copy.png · 垂直分辨率",
+        "150.0124 ppi"
+      ],
+      [
+        "[1] sample-copy.png · 宽度",
+        "101.6 mm"
+      ],
+      [
+        "[1] sample-copy.png · 高度",
+        "50.8 mm"
+      ],
+      [
+        "[1] sample-copy.png · 分辨率来源",
+        "PNG pHYs"
+      ],
+      [
+        "[2] sample.png · 格式",
+        "PNG"
+      ],
+      [
+        "[2] sample.png · 宽度像素",
+        "600 px"
+      ],
+      [
+        "[2] sample.png · 高度像素",
+        "300 px"
+      ],
+      [
+        "[2] sample.png · 水平分辨率",
+        "150.0124 ppi"
+      ],
+      [
+        "[2] sample.png · 垂直分辨率",
+        "150.0124 ppi"
+      ],
+      [
+        "[2] sample.png · 宽度",
+        "101.6 mm"
+      ],
+      [
+        "[2] sample.png · 高度",
+        "50.8 mm"
+      ],
+      [
+        "[2] sample.png · 分辨率来源",
+        "PNG pHYs"
+      ]
+    ]
+  },
+  "image-metadata": {
+    "status": "pass",
+    "scope": "Retrospective exact validation of original native WebView2 DOM body capture, not a repeat UI run.",
+    "exactFieldsAndUnits": true,
+    "actual": [
+      [
+        "[1] sample-copy.jpg · 格式",
+        "JPEG"
+      ],
+      [
+        "[1] sample-copy.jpg · 宽度像素",
+        "120 px"
+      ],
+      [
+        "[1] sample-copy.jpg · 高度像素",
+        "60 px"
+      ],
+      [
+        "[1] sample-copy.jpg · 方向",
+        "6"
+      ],
+      [
+        "[1] sample-copy.jpg · 水平分辨率",
+        "300 ppi"
+      ],
+      [
+        "[1] sample-copy.jpg · 垂直分辨率",
+        "150 ppi"
+      ],
+      [
+        "[1] sample-copy.jpg · 分辨率来源",
+        "JPEG EXIF"
+      ],
+      [
+        "[1] sample-copy.jpg · 页面数",
+        "1"
+      ],
+      [
+        "[2] sample.jpg · 格式",
+        "JPEG"
+      ],
+      [
+        "[2] sample.jpg · 宽度像素",
+        "120 px"
+      ],
+      [
+        "[2] sample.jpg · 高度像素",
+        "60 px"
+      ],
+      [
+        "[2] sample.jpg · 方向",
+        "6"
+      ],
+      [
+        "[2] sample.jpg · 水平分辨率",
+        "300 ppi"
+      ],
+      [
+        "[2] sample.jpg · 垂直分辨率",
+        "150 ppi"
+      ],
+      [
+        "[2] sample.jpg · 分辨率来源",
+        "JPEG EXIF"
+      ],
+      [
+        "[2] sample.jpg · 页面数",
+        "1"
+      ]
+    ]
+  }
+}

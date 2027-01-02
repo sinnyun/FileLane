@@ -1,0 +1,203 @@
+{
+  "scope": "Real isolated Windows FileLane Tauri/WebView2, actual user UI actions and native IPC; no external TraceDraw/CDR, user files or mock IPC.",
+  "passed": 9,
+  "failed": 0,
+  "checks": [
+    {
+      "case": "studio-review-pdf",
+      "status": "pass",
+      "elapsedMs": 23980.5,
+      "entry": "工作室 → 审阅合 PDF → 从导图目录载入 → 一键合成 A3 PDF",
+      "nativeSnapshot": true,
+      "requestedPages": 6,
+      "actualPages": 5,
+      "actualBytes": 2131567,
+      "pageSizePt": [
+        1190.550048828125,
+        841.8900146484375
+      ],
+      "sourceSha256sPreserved": true,
+      "sourceMovedForMissingCase": true,
+      "originalVersionSha256Preserved": true,
+      "outputVersions": {
+        "架构审阅验收_v1.pdf": "aa22baebae1bb74d5b6993dcdf8b053bd13a3fd76c3c725c57bdaa9f9c03b712",
+        "架构审阅验收_v2.pdf": "aa22baebae1bb74d5b6993dcdf8b053bd13a3fd76c3c725c57bdaa9f9c03b712"
+      },
+      "shelfRemainsVisible": true,
+      "actionHitTest": [
+        {
+          "viewport": [
+            1280,
+            840
+          ],
+          "dpr": 1.5,
+          "export": {
+            "x": 1139.697998046875,
+            "y": 712,
+            "width": 128.30209350585938,
+            "height": 28
+          },
+          "shelf": {
+            "x": 1183.666748046875,
+            "y": 776,
+            "width": 80.33333587646484,
+            "height": 28
+          },
+          "intersects": false,
+          "hitCenter": true
+        },
+        {
+          "viewport": [
+            1280,
+            840
+          ],
+          "dpr": 1.5,
+          "export": {
+            "x": 1139.697998046875,
+            "y": 691.7083740234375,
+            "width": 128.30209350585938,
+            "height": 28
+          },
+          "shelf": {
+            "x": 1183.666748046875,
+            "y": 776,
+            "width": 80.33333587646484,
+            "height": 28
+          },
+          "intersects": false,
+          "hitCenter": true
+        }
+      ],
+      "warnings": [
+        "跳过不存在的文件",
+        "超过目标"
+      ],
+      "retestCase": "studio-review-pdf"
+    },
+    {
+      "case": "studio-external-tool-isolation",
+      "status": "pass",
+      "elapsedMs": 12.68,
+      "nativeTraceDrawAvailable": false,
+      "externalMcpNotAllowed": true,
+      "retestCase": "studio-external-tool-isolation"
+    },
+    {
+      "case": "studio-scanner-package",
+      "status": "pass",
+      "elapsedMs": 934.32,
+      "realPackage": "io.filelane.extensions.tdraw-template-scan",
+      "packageSha256": "4267959927783990e3aacf95e466eecb5afcc44f8ad2eee1f8989448ba26f7b4",
+      "version": "1.0.0",
+      "nativeProtocol": 5,
+      "active": true,
+      "installationEntry": "reused-exact-private-package",
+      "retestCase": "studio-scanner-package"
+    },
+    {
+      "case": "studio-template-fixture-import",
+      "status": "pass",
+      "elapsedMs": 1609.32,
+      "fixtureImportNativeIpc": true,
+      "actualManagedCopies": 3,
+      "vaultIsPrivate": true
+    },
+    {
+      "case": "studio-actual-template-scanners",
+      "status": "pass",
+      "elapsedMs": 2724.57,
+      "entry": "Asset library → asset details → set as template / scan slots",
+      "builtinThenRealIndependentSameSlots": true,
+      "nativeSelectedWorkerNoFallback": true,
+      "slotCounts": {
+        "验收三角桌卡": 9,
+        "验收库存标签": 9
+      },
+      "sourceSha256sPreserved": true,
+      "actualSlotKeys": {
+        "验收三角桌卡": [
+          "TPL_三角桌卡_A4",
+          "Logo",
+          "会议名称",
+          "人物姓名",
+          "人物公司",
+          "Logo",
+          "会议名称",
+          "人物姓名",
+          "人物公司"
+        ],
+        "验收库存标签": [
+          "TPL_库存标签_A4",
+          "实拍图片",
+          "仓库编号",
+          "货架位置",
+          "物料型号",
+          "实拍图片",
+          "仓库编号",
+          "货架位置",
+          "物料型号"
+        ]
+      }
+    },
+    {
+      "case": "studio-scanner-invalid-preserves",
+      "status": "pass",
+      "elapsedMs": 879.67,
+      "realMalformedScanWarning": true,
+      "lastGoodSlotsAndTimePreserved": true,
+      "originalSourceUntouched": true,
+      "temporaryManagedFixtureRestored": true
+    },
+    {
+      "case": "studio-scanner-recovery",
+      "status": "pass",
+      "elapsedMs": 601.1,
+      "restoredExactFixtureRescanned": true
+    },
+    {
+      "case": "studio-dynamic-template-and-batch",
+      "status": "pass",
+      "elapsedMs": 5765.98,
+      "entry": "工作室 → 模板建项 → 模板批量生产 → 当前项目 → 一键批量生成",
+      "switchesDynamicFields": true,
+      "invalidFilenamePreventedOutput": true,
+      "newVersionsPreservePriorOutput": true,
+      "actualOutputs": [
+        {
+          "name": "架构真实批量拼版.tdraw",
+          "sha256": "c64c8537370b1cae38fc709b38b49a638bb3236505eb87dae9157831018d6a00",
+          "actualSheets": 1,
+          "actualCards": 2,
+          "editableShapeIds": 364,
+          "sizeMm": [
+            445,
+            317
+          ],
+          "imageSlotsVerified": 4,
+          "distinctEmbeddedLogoBlobs": 1
+        },
+        {
+          "name": "架构真实批量拼版_1.tdraw",
+          "sha256": "6ce685e17c62bd9a8224a42fa750f03e9b49a06d6ae6a28b930a847bcb60f946",
+          "actualSheets": 1,
+          "actualCards": 2,
+          "editableShapeIds": 364,
+          "sizeMm": [
+            445,
+            317
+          ],
+          "imageSlotsVerified": 4,
+          "distinctEmbeddedLogoBlobs": 1
+        }
+      ],
+      "sourceSha256sPreserved": true,
+      "noMcpProofOrExternalViewer": "TraceDraw unavailable by verified private policy; native batch still succeeds"
+    },
+    {
+      "case": "studio-close-private-project",
+      "status": "pass",
+      "elapsedMs": 560.27,
+      "returnedToHome": true
+    }
+  ]
+}

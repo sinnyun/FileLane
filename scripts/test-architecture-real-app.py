@@ -555,11 +555,12 @@ async def reopen_project(page):
     return {"ms":ms}
 
 
-async def launch_once(root, exe, cfg, profile_dir, desktop, index, report):
+async def launch_once(root, exe, cfg, profile_dir, desktop, index, report, exercise_callback=None, restart_callback=None, environment_callback=None):
     cdp = unused_port()
     vite_url = cfg["build"]["devUrl"]
     env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(profile_dir),
                WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-address=127.0.0.1 --remote-debugging-port={cdp}")
+    if environment_callback: env=environment_callback(root,env)
     seen = {}
     launch = time.perf_counter()
     row = {"run":index+1,"profile":"cold" if not profile_dir.exists() else "warm"}
@@ -587,6 +588,17 @@ async def launch_once(root, exe, cfg, profile_dir, desktop, index, report):
                     await asyncio.sleep(.1)
                     page = await pick_page()
                 if page is None: raise RuntimeError("No private app page on CDP")
+                # Retain real runtime exceptions; a missing root/black screen
+                # must not be mistaken for an ordinary selector mismatch.
+                frontend_errors=[]
+                def record_page_error(error):
+                    frontend_errors.append({"type":"pageerror","message":str(error)[:1000],"stack":str(getattr(error,"stack",""))[:3500]})
+                def record_console(message):
+                    if message.type=="error" and len(frontend_errors)<200:
+                        frontend_errors.append({"type":"console-error","message":message.text[:1000],"location":message.location})
+                page.on("pageerror",record_page_error)
+                page.on("console",record_console)
+                row["frontendErrors"]=frontend_errors
                 await page.wait_for_function("Boolean(window.__TAURI_INTERNALS__)",timeout=30000)
                 info = await native_ipc(page,"host:get-info")
                 for key in ("configDir","cacheDir"):
@@ -609,21 +621,26 @@ async def launch_once(root, exe, cfg, profile_dir, desktop, index, report):
                         await asyncio.sleep(.1)
                 row["extensionReadyMs"] = round((time.perf_counter()-launch)*1000,2)
                 row["idle"] = await idle(proc,seen)
-                if index==0: await exercise(page,root,report)
+                if index==0:
+                    if exercise_callback: await exercise_callback(page,root,report,desktop,proc)
+                    else: await exercise(page,root,report)
                 else:
                     config_state = await native_ipc(page,"host:read-plugins-config")
                     row["enabledPreferenceAfterRestart"] = config_state["backend"].get("extension_host",{}).get("enabled",True)
                     row["frontendPreferenceAfterRestart"] = config_state["frontend"].get("feature-extension-host",{}).get("enabled",True)
                     row["explicitRestoredPreferences"] = ("extension_host" in config_state["backend"] and "feature-extension-host" in config_state["frontend"])
                     assert row["enabledPreferenceAfterRestart"] and row["frontendPreferenceAfterRestart"]
+                    if restart_callback: await restart_callback(page,root,report,row)
                 owned_tree(proc,seen)
                 # Normal Tauri close through the app's own private window button.
                 start_close=time.perf_counter()
                 try:
-                    await page.get_by_role("button",name="关闭",exact=True).click(timeout=5000)
-                except Exception:
-                    # Closing the page may sever CDP before the click returns.
-                    pass
+                    await page.locator(".fl-titlebar").get_by_role("button",name="关闭",exact=True).click(timeout=5000)
+                except Exception as e:
+                    # Closing the page can sever CDP before click returns;
+                    # retain the actual interaction error, then separately
+                    # judge whether Windows naturally exited (never infer it).
+                    row["closeClickError"]=str(e)[:900]
                 deadline = time.monotonic()+10
                 while pop.poll() is None and time.monotonic()<deadline:
                     owned_tree(proc,seen)
@@ -654,7 +671,8 @@ async def launch_once(root, exe, cfg, profile_dir, desktop, index, report):
             print("LAUNCH",index+1, row,flush=True)
 
 
-async def run(root):
+async def run(root, exercise_callback=None, restart_callback=None, environment_callback=None, profile_override=None, initial_report=None, sample_count=None):
+    samples=SAMPLES if sample_count is None else sample_count
     cfg=config(root)
     artifact=read(root/"native-artifacts.json")
     # Re-running a previously interrupted test may have left this *private*
@@ -676,7 +694,7 @@ async def run(root):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1",port))
     run_tag = uuid.uuid4().hex[:8]
-    profile_dir = root / ("webview-" + run_tag)
+    profile_dir = check_inside(profile_override,root) if profile_override else root / ("webview-" + run_tag)
     script=root/"vite.mjs"
     vite=(REPO/"node_modules/vite/dist/node/index.js").resolve(strict=True).as_uri()
     script.write_text("import {createServer} from "+json.dumps(vite)+";const server=await createServer("
@@ -685,7 +703,11 @@ async def run(root):
         +");await server.listen();server.printUrls();",encoding="utf8")
     report=dict(gitHead=artifact["gitHead"],workingTreeModified=artifact["workingTreeModified"],
                 binarySha256=artifact["binarySha256"],requestedNativeWebView2=True,requestedVisibleWindow=False,
-                launchSamples=SAMPLES, idleSampleSeconds=1, checks=[], launches=[])
+                launchSamples=samples, idleSampleSeconds=1, checks=[], launches=[])
+    if initial_report:
+        report.update(initial_report)
+        report["launches"]=[]
+        report["launchSamples"]=samples
     node=shutil.which("node.exe") or shutil.which("node")
     if not node:raise RuntimeError("Node required for private Vite")
     desktop=PrivateDesktop()
@@ -697,8 +719,8 @@ async def run(root):
         try:
             owned_tree(proc,seen)
             await endpoint_ready(cfg["build"]["devUrl"],vite_proc)
-            for index in range(SAMPLES):
-                await launch_once(root,exe,cfg,profile_dir,desktop,index,report)
+            for index in range(samples):
+                await launch_once(root,exe,cfg,profile_dir,desktop,index,report,exercise_callback,restart_callback,environment_callback)
                 if "error" in report["launches"][-1]:
                     break
         finally:
@@ -715,16 +737,15 @@ async def run(root):
         report["summary"][key]=descriptive([sample[key] for r in report["launches"] for sample in r.get("idle",[])])
     report["passed"]=sum(x["status"]=="pass" for x in report["checks"])
     report["failed"]=sum(x["status"]=="fail" for x in report["checks"])
+    report["naturalDescendantExitAll"]=len(report["launches"])==samples and all(
+        r.get("normalExit") and r.get("exitCode")==0 and r.get("ownedProcessesAfterNormalExit",1)==0
+        and r.get("privateWebViewProcessesAfterExit",1)==0 for r in report["launches"])
     dump(root/"real-app-report.json",report)
-    if report["failed"] or len(report["launches"])!=SAMPLES or any(
+    if report["failed"] or len(report["launches"])!=samples or any(
         "error" in r or not r.get("normalExit") or r.get("ownedProcessesAfterCleanup",1)>0
         or r.get("privateWebViewProcessesAfterCleanup",1)>0
         for r in report["launches"]):
         raise SystemExit("Acceptance incomplete or failed; see real-app-report.json")
-    report["naturalDescendantExitAll"]=all(
-        r.get("ownedProcessesAfterNormalExit",1)==0 and r.get("privateWebViewProcessesAfterExit",1)==0
-        for r in report["launches"])
-    dump(root/"real-app-report.json",report)
     if not report["naturalDescendantExitAll"]:
         print("OBSERVATION: normal Tauri exit completed; private WebView2 descendants required test cleanup")
     print("PASS",report["passed"],"checks",len(report["launches"]),"launches",flush=True)

@@ -24,6 +24,7 @@
 - [公共扩展能力与工作区任务接入](architecture/extension-capability-integration.md)：共享文件工具、媒体、检查器与任务入口；后台规则从设置移到原生规则驱动的任务面板。
 - [七阶段改造与验收计划](architecture/roadmap.md)：先处理配置、事件与清理，再扩展能力，**不迁移具体业务**。[旧业务试点](tracedraw/extension-pilot.md)仅保留备查。
 - [业务插件能力迁移规划（历史决策）](architecture/business-plugin-migration-plan.md) / [第 5 项实施与验收](architecture/business-plugin-migration-implementation.md)：29 个内置前端、11 个原生工厂逐项评估；已完成共享入口、独立专业格式报告、可选模板结构扫描与内置 PDF 安全边界，保留领域数据、原生快路径及高风险旧实施。
+- [业务插件全面实机验收](architecture/business-real-app-acceptance.md) / [独立审计矩阵](architecture/business-real-app-audit.md)：真实 Windows/Tauri 113/113，9包25项声明能力，含三项实际界面缺陷修复及正常退出验证。
 
 ## 2. 实际功能 → 代码位置
 

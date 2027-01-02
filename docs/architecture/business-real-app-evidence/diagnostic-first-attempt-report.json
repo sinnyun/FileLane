@@ -1,0 +1,472 @@
+{
+  "gitHead": "60588a4f83605b96375f73140ea64b98c8c8586a",
+  "workingTreeModified": true,
+  "binarySha256": "b0af12834ae5014726ce23e0f1a4ea0062da74bc926f249288080f3bee3b2cce",
+  "requestedNativeWebView2": true,
+  "requestedVisibleWindow": false,
+  "launchSamples": 3,
+  "idleSampleSeconds": 1,
+  "checks": [
+    {
+      "case": "real-project-canvas-open",
+      "status": "pass",
+      "elapsedMs": 586.33,
+      "privateProjectOpened": true
+    },
+    {
+      "case": "workspace-1-浏览",
+      "status": "pass",
+      "elapsedMs": 172.87,
+      "workspace": "浏览",
+      "transitionMs": 172.82
+    },
+    {
+      "case": "workspace-1-项目",
+      "status": "pass",
+      "elapsedMs": 188.42,
+      "workspace": "项目",
+      "transitionMs": 188.38
+    },
+    {
+      "case": "workspace-1-项目库",
+      "status": "pass",
+      "elapsedMs": 207.46,
+      "workspace": "项目库",
+      "transitionMs": 207.42
+    },
+    {
+      "case": "workspace-1-资产库",
+      "status": "pass",
+      "elapsedMs": 145.51,
+      "workspace": "资产库",
+      "transitionMs": 145.46
+    },
+    {
+      "case": "workspace-1-工作室",
+      "status": "pass",
+      "elapsedMs": 127.8,
+      "workspace": "工作室",
+      "transitionMs": 127.76
+    },
+    {
+      "case": "workspace-2-浏览",
+      "status": "pass",
+      "elapsedMs": 89.3,
+      "workspace": "浏览",
+      "transitionMs": 89.26
+    },
+    {
+      "case": "workspace-2-项目",
+      "status": "pass",
+      "elapsedMs": 94.64,
+      "workspace": "项目",
+      "transitionMs": 94.61
+    },
+    {
+      "case": "workspace-2-项目库",
+      "status": "pass",
+      "elapsedMs": 103.83,
+      "workspace": "项目库",
+      "transitionMs": 103.79
+    },
+    {
+      "case": "workspace-2-资产库",
+      "status": "pass",
+      "elapsedMs": 74.95,
+      "workspace": "资产库",
+      "transitionMs": 74.91
+    },
+    {
+      "case": "workspace-2-工作室",
+      "status": "pass",
+      "elapsedMs": 175.81,
+      "workspace": "工作室",
+      "transitionMs": 175.78
+    },
+    {
+      "case": "workspace-3-浏览",
+      "status": "pass",
+      "elapsedMs": 251.66,
+      "workspace": "浏览",
+      "transitionMs": 251.62
+    },
+    {
+      "case": "workspace-3-项目",
+      "status": "pass",
+      "elapsedMs": 128.16,
+      "workspace": "项目",
+      "transitionMs": 128.12
+    },
+    {
+      "case": "workspace-3-项目库",
+      "status": "pass",
+      "elapsedMs": 230.36,
+      "workspace": "项目库",
+      "transitionMs": 230.32
+    },
+    {
+      "case": "workspace-3-资产库",
+      "status": "pass",
+      "elapsedMs": 71.46,
+      "workspace": "资产库",
+      "transitionMs": 71.43
+    },
+    {
+      "case": "workspace-3-工作室",
+      "status": "pass",
+      "elapsedMs": 74.62,
+      "workspace": "工作室",
+      "transitionMs": 74.6
+    },
+    {
+      "case": "ui-file-rename",
+      "status": "pass",
+      "elapsedMs": 356.15,
+      "sha256Preserved": true,
+      "realFile": true
+    },
+    {
+      "case": "watch-external-new-file",
+      "status": "pass",
+      "elapsedMs": 942.32,
+      "watchMs": 884.74,
+      "noManualRefresh": true
+    },
+    {
+      "case": "native-plugin-toggle-3-cycles",
+      "status": "pass",
+      "elapsedMs": 4217.9,
+      "frontendToggleUiMs": [
+        [
+          225.29,
+          197.46
+        ],
+        [
+          119.98,
+          199.29
+        ],
+        [
+          188.63,
+          261.97
+        ]
+      ],
+      "nativeToggleUiMs": [
+        [
+          477.32,
+          86.99
+        ],
+        [
+          516.98,
+          165.34
+        ],
+        [
+          492.97,
+          108.56
+        ]
+      ],
+      "nativeCommandCleanup": true,
+      "activePackages": 0,
+      "entry": "Settings > Plugin management > Built-in"
+    },
+    {
+      "case": "return-idle-project-home",
+      "status": "pass",
+      "elapsedMs": 277.12,
+      "returnedToProjectHome": true
+    },
+    {
+      "case": "extensions-install-enable-three-packages",
+      "status": "fail",
+      "reason": "Locator.click: Timeout 10000ms exceeded.\nCall log:\n  - waiting for get_by_role(\"dialog\", name=\"设置\").get_by_role(\"button\", name=\"刷新列表\", exact=True)\n  -     - locator resolved to <button disabled type=\"button\" class=\"fl-setting-action\">…</button>\n  -   - attempting click action\n  -     2 × waiting for element to be visible, enabled and stable\n  -       - element is not enabled\n  -     - retrying click action\n  -     - waiting 20ms\n  -     2 × waiting for element to be visible, enabled and stable\n  -       - element is not enabled\n  -     - retrying click action\n  -       - waiting 100ms\n  -     19 × waiting for element to be visible, enabled and stable\n  -        - element is not enabled\n  -  "
+    },
+    {
+      "case": "files-migrated-reports-active-before",
+      "status": "fail",
+      "reason": "Two migrated report extensions are not both active; basic file cases will still run"
+    },
+    {
+      "case": "files-dual-pane-private-paths",
+      "status": "pass",
+      "elapsedMs": 672.74,
+      "activeExtensions": [],
+      "fixtureMode": "private dual pane"
+    },
+    {
+      "case": "files-ctrl-selection",
+      "status": "pass",
+      "elapsedMs": 321.32,
+      "selection": 2,
+      "toggleTo": 1,
+      "oppositeSelection": 0
+    },
+    {
+      "case": "files-create-file",
+      "status": "pass",
+      "elapsedMs": 348.05,
+      "kind": "empty-file",
+      "correctPane": true
+    },
+    {
+      "case": "files-create-folder",
+      "status": "pass",
+      "elapsedMs": 371.18,
+      "kind": "empty-directory",
+      "correctPane": true
+    },
+    {
+      "case": "files-unicode-f2-rename",
+      "status": "pass",
+      "elapsedMs": 527.97,
+      "sha256Before": "90acf590b48a9abee919f8f65ccf91ba74c891aa1eb4f54abd24e62c7c8f704f",
+      "sha256After": "90acf590b48a9abee919f8f65ccf91ba74c891aa1eb4f54abd24e62c7c8f704f"
+    },
+    {
+      "case": "files-actual-copy-opposite",
+      "status": "pass",
+      "elapsedMs": 700.36,
+      "sourceSha256": "4ab2b7f64fa98c2b59d0cf3519866b5e146584c02dae95e48c9b52c00ebd5bca",
+      "destSha256": "4ab2b7f64fa98c2b59d0cf3519866b5e146584c02dae95e48c9b52c00ebd5bca",
+      "sourceRemains": true
+    },
+    {
+      "case": "files-actual-move-opposite",
+      "status": "pass",
+      "elapsedMs": 882.97,
+      "sourceSha256": "e1268714cf15e59be33e73b7838357aac2914b5eae520f92fc47603751d6806c",
+      "destSha256": "e1268714cf15e59be33e73b7838357aac2914b5eae520f92fc47603751d6806c",
+      "sourceRemains": false
+    },
+    {
+      "case": "files-copy-conflict-skip",
+      "status": "pass",
+      "elapsedMs": 762.09,
+      "sourceSha256": "239bc5296cc51c7a1ea4f599f6abe14d9220872986d69475a5ce337e85ed0f12",
+      "destSha256": "48425905acdf1caf095403dc9f7313c69ec96534f5329af6e2bdd5aaba3d5706",
+      "decision": "skip"
+    },
+    {
+      "case": "files-permanent-delete-single-synthetic",
+      "status": "fail",
+      "reason": "'dialog'"
+    },
+    {
+      "case": "files-actual-thumbnail-watch",
+      "status": "pass",
+      "elapsedMs": 2428.98,
+      "initialMs": 118.88,
+      "inplaceSameSizeMs": 1153.34,
+      "newFileMs": 997.75,
+      "pixelFractions": [
+        0.938,
+        0.938,
+        0.938
+      ],
+      "sameLength": true,
+      "noRefreshButton": true,
+      "selectionPreserved": true,
+      "replacementSha256": "d91546defc43d1df90e6ac5b85a5a26a3df1de4c2c7217c63dda49ec38fc6223",
+      "newSha256": "25c0337dfca4352ac6e2f2cbea602d6cc7d5329fe875fe86deb8f7c6bb983e19"
+    },
+    {
+      "case": "files-canvas-reference-and-focus",
+      "status": "fail",
+      "reason": "Locator.wait_for: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator(\"[data-testid=\\\"browser-workspace\\\"]\").first to be visible\n"
+    },
+    {
+      "case": "files-file-originals-and-package-status",
+      "status": "pass",
+      "elapsedMs": 9.86,
+      "activeExtensionsUnchanged": true,
+      "activeExtensions": [],
+      "anchorsVerified": 4
+    },
+    {
+      "case": "module-studio",
+      "status": "fail",
+      "reason": "Refusing non-private path"
+    },
+    {
+      "case": "module-packages",
+      "status": "fail",
+      "reason": "Page.evaluate: Invalid payload for command 'host:get-info': invalid type: map, expected unit"
+    },
+    {
+      "case": "real-ui-persist-active-and-disabled-packages",
+      "status": "fail",
+      "reason": "coroutine raised StopIteration"
+    }
+  ],
+  "launches": [
+    {
+      "run": 1,
+      "profile": "cold",
+      "cdpMs": 669.64,
+      "privateProfileVerified": true,
+      "realTauriIpcVerified": true,
+      "privateDesktopVerified": true,
+      "privateDesktopWindows": 5,
+      "visibleOnlyInsidePrivateDesktop": 1,
+      "shellAndIpcMs": 5217.76,
+      "extensionReadyMs": 5347.4,
+      "idle": [
+        {
+          "oneCoreCpuPct": 56.85,
+          "systemCpuPct": 54.5,
+          "combinedRssMiB": 599.78,
+          "rootRssMiB": 62.36,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 1.52,
+          "systemCpuPct": 26.3,
+          "combinedRssMiB": 594.62,
+          "rootRssMiB": 62.36,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 0.0,
+          "systemCpuPct": 17.1,
+          "combinedRssMiB": 594.7,
+          "rootRssMiB": 62.36,
+          "childCount": 7
+        }
+      ],
+      "normalExit": false,
+      "exitCode": null,
+      "exitMs": 15021.83,
+      "ownedProcessesAfter5s": 8,
+      "descendantObservationMs": 15047.0,
+      "ownedProcessesAfterNormalExit": 8,
+      "privateWebViewProcessesAfterExit": 6,
+      "ownedProcessesAfterCleanup": 0,
+      "privateWebViewProcessesAfterCleanup": 0
+    },
+    {
+      "run": 2,
+      "profile": "warm",
+      "cdpMs": 470.21,
+      "privateProfileVerified": true,
+      "realTauriIpcVerified": true,
+      "privateDesktopVerified": true,
+      "privateDesktopWindows": 5,
+      "visibleOnlyInsidePrivateDesktop": 1,
+      "shellAndIpcMs": 2351.06,
+      "extensionReadyMs": 2357.67,
+      "idle": [
+        {
+          "oneCoreCpuPct": 28.88,
+          "systemCpuPct": 49.4,
+          "combinedRssMiB": 603.75,
+          "rootRssMiB": 56.11,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 0.0,
+          "systemCpuPct": 25.8,
+          "combinedRssMiB": 603.62,
+          "rootRssMiB": 56.11,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 1.52,
+          "systemCpuPct": 47.7,
+          "combinedRssMiB": 603.83,
+          "rootRssMiB": 56.11,
+          "childCount": 7
+        }
+      ],
+      "enabledPreferenceAfterRestart": true,
+      "frontendPreferenceAfterRestart": true,
+      "explicitRestoredPreferences": true,
+      "error": "No package persistence baseline was captured",
+      "ownedProcessesAfterCleanup": 0,
+      "privateWebViewProcessesAfterCleanup": 0
+    }
+  ],
+  "managedToolEnvironmentIsolated": true,
+  "workspaceSwitches": {
+    "浏览": [
+      172.82,
+      89.26,
+      251.62
+    ],
+    "项目": [
+      188.38,
+      94.61,
+      128.12
+    ],
+    "项目库": [
+      207.42,
+      103.79,
+      230.32
+    ],
+    "资产库": [
+      145.46,
+      74.91,
+      71.43
+    ],
+    "工作室": [
+      127.76,
+      175.78,
+      74.6
+    ]
+  },
+  "summary": {
+    "cdpMs": {
+      "n": 2,
+      "median": 569.92,
+      "min": 470.21,
+      "max": 669.64
+    },
+    "shellAndIpcMs": {
+      "n": 2,
+      "median": 3784.41,
+      "min": 2351.06,
+      "max": 5217.76
+    },
+    "extensionReadyMs": {
+      "n": 2,
+      "median": 3852.53,
+      "min": 2357.67,
+      "max": 5347.4
+    },
+    "exitMs": {
+      "n": 1,
+      "median": 15021.83,
+      "min": 15021.83,
+      "max": 15021.83
+    },
+    "oneCoreCpuPct": {
+      "n": 6,
+      "median": 1.52,
+      "min": 0.0,
+      "max": 56.85
+    },
+    "combinedRssMiB": {
+      "n": 6,
+      "median": 601.7,
+      "min": 594.62,
+      "max": 603.83
+    },
+    "rootRssMiB": {
+      "n": 6,
+      "median": 59.23,
+      "min": 56.11,
+      "max": 62.36
+    },
+    "childCount": {
+      "n": 6,
+      "median": 7.0,
+      "min": 7,
+      "max": 7
+    },
+    "systemCpuPct": {
+      "n": 6,
+      "median": 37.0,
+      "min": 17.1,
+      "max": 54.5
+    }
+  },
+  "passed": 30,
+  "failed": 7
+}

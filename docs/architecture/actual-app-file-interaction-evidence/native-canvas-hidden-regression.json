@@ -1,0 +1,9 @@
+{
+  "case": "real-ui-rapid-hidden-canvas-transition",
+  "status": "pass",
+  "elapsedMs": 3810.65,
+  "rapidSwitchCycles": 6,
+  "finiteCanvasTransform": true,
+  "reactErrors": [],
+  "screenshot": "native-canvas-hidden-regression.png"
+}

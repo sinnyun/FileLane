@@ -1,0 +1,9 @@
+{
+  "source": "Real private Tauri/WebView2 Studio click",
+  "failedCheck": {
+    "case": "studio-review-pdf",
+    "status": "fail",
+    "reason": "Locator.click: Timeout 7000ms exceeded.\nCall log:\n  - waiting for locator(\".fl-rv-root:visible\").get_by_role(\"button\", name=\"一键合成 A3 PDF\", exact=True)\n  -     - locator resolved to <button type=\"button\" class=\"primary\">…</button>\n  -   - attempting click action\n  -     2 × waiting for element to be visible, enabled and stable\n  -       - element is visible, enabled and stable\n  -       - scrolling into view if needed\n  -       - done scrolling\n  -       - <button type=\"button\" class=\"fl-bw-btn\" data-drop-shelf=\"\" title=\"打开收集篮或拖入文件引用\" aria-expanded=\"false\">…</button> from <div class=\"fl-shelf-trigger\">…</div> subtree intercepts pointer events\n  -     - retrying click action\n  -     - waiting ",
+    "retestCase": "studio-review-pdf"
+  }
+}

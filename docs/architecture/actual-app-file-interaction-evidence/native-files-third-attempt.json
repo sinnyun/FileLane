@@ -1,0 +1,158 @@
+{
+  "scope": "actual Windows FileLane Tauri/WebView2 CDP; only isolated local fixtures; no OS clipboard or physical desktop",
+  "activeExtensionsBefore": [
+    "io.filelane.extensions.print-dimensions",
+    "io.filelane.extensions.image-metadata",
+    "io.filelane.extensions.svg",
+    "io.filelane.extensions.text-lens",
+    "io.filelane.extensions.file-integrity",
+    "io.filelane.extensions.waveform",
+    "io.filelane.extensions.model-preview",
+    "io.filelane.extensions.tdraw-template-scan",
+    "io.filelane.extensions.pnm"
+  ],
+  "anchors": {
+    "浏览源\\00-固定-合成源.txt": "618e3a51abf451d10a8bd507ee1850ae59abf220bf0750de02435c1c5ddf9242",
+    "浏览源\\目标目录\\00-固定-合成源.txt": "e49487898c3bf182b9c33469390af5fa0ffee54f97a45078262261eb0dfc2530",
+    "外联测试目录\\00-固定-合成源.txt": "5cb62525c6bf71e419f2f9b076c60c4760a087cf05f59e1d42acf9d529d34c06",
+    "外联测试目录\\聚焦图.png": "25c0337dfca4352ac6e2f2cbea602d6cc7d5329fe875fe86deb8f7c6bb983e19"
+  },
+  "sourceOriginals": {
+    "01-复制 空格 Ω.txt": "4ab2b7f64fa98c2b59d0cf3519866b5e146584c02dae95e48c9b52c00ebd5bca",
+    "02-移动 Ω.txt": "e1268714cf15e59be33e73b7838357aac2914b5eae520f92fc47603751d6806c",
+    "03-不覆盖 Ω.txt": "239bc5296cc51c7a1ea4f599f6abe14d9220872986d69475a5ce337e85ed0f12",
+    "04-重命名前 Ω.txt": "90acf590b48a9abee919f8f65ccf91ba74c891aa1eb4f54abd24e62c7c8f704f",
+    "05-仅删除此合成样本.txt": "3e95ceb1e94a15415cbf2cdbd80e6ddc2dd99917d2b418d8bf6cf5d9657eeed9",
+    "06-相同路径刷新.png": "33ffbce447ddbd9f52b78472a45ca3a410a1e12d05af011bb6be76714325ca5d"
+  },
+  "checks": [
+    {
+      "case": "files-migrated-reports-active-before",
+      "status": "pass",
+      "elapsedMs": 0.01,
+      "activeMigratedReportIds": [
+        "io.filelane.extensions.image-metadata",
+        "io.filelane.extensions.print-dimensions"
+      ]
+    },
+    {
+      "case": "files-dual-pane-private-paths",
+      "status": "pass",
+      "elapsedMs": 604.63,
+      "activeExtensions": [
+        "io.filelane.extensions.print-dimensions",
+        "io.filelane.extensions.image-metadata",
+        "io.filelane.extensions.svg",
+        "io.filelane.extensions.text-lens",
+        "io.filelane.extensions.file-integrity",
+        "io.filelane.extensions.waveform",
+        "io.filelane.extensions.model-preview",
+        "io.filelane.extensions.tdraw-template-scan",
+        "io.filelane.extensions.pnm"
+      ],
+      "fixtureMode": "private dual pane"
+    },
+    {
+      "case": "files-ctrl-selection",
+      "status": "pass",
+      "elapsedMs": 288.87,
+      "selection": 2,
+      "toggleTo": 1,
+      "oppositeSelection": 0
+    },
+    {
+      "case": "files-create-file",
+      "status": "pass",
+      "elapsedMs": 610.74,
+      "kind": "empty-file",
+      "correctPane": true
+    },
+    {
+      "case": "files-create-folder",
+      "status": "pass",
+      "elapsedMs": 405.17,
+      "kind": "empty-directory",
+      "correctPane": true
+    },
+    {
+      "case": "files-unicode-f2-rename",
+      "status": "pass",
+      "elapsedMs": 510.61,
+      "sha256Before": "90acf590b48a9abee919f8f65ccf91ba74c891aa1eb4f54abd24e62c7c8f704f",
+      "sha256After": "90acf590b48a9abee919f8f65ccf91ba74c891aa1eb4f54abd24e62c7c8f704f"
+    },
+    {
+      "case": "files-actual-copy-opposite",
+      "status": "pass",
+      "elapsedMs": 677.24,
+      "sourceSha256": "4ab2b7f64fa98c2b59d0cf3519866b5e146584c02dae95e48c9b52c00ebd5bca",
+      "destSha256": "4ab2b7f64fa98c2b59d0cf3519866b5e146584c02dae95e48c9b52c00ebd5bca",
+      "sourceRemains": true
+    },
+    {
+      "case": "files-actual-move-opposite",
+      "status": "pass",
+      "elapsedMs": 943.89,
+      "sourceSha256": "e1268714cf15e59be33e73b7838357aac2914b5eae520f92fc47603751d6806c",
+      "destSha256": "e1268714cf15e59be33e73b7838357aac2914b5eae520f92fc47603751d6806c",
+      "sourceRemains": false
+    },
+    {
+      "case": "files-copy-conflict-skip",
+      "status": "pass",
+      "elapsedMs": 673.7,
+      "sourceSha256": "239bc5296cc51c7a1ea4f599f6abe14d9220872986d69475a5ce337e85ed0f12",
+      "destSha256": "48425905acdf1caf095403dc9f7313c69ec96534f5329af6e2bdd5aaba3d5706",
+      "decision": "skip"
+    },
+    {
+      "case": "files-permanent-delete-single-synthetic",
+      "status": "pass",
+      "elapsedMs": 182.34,
+      "deletedFixtureSha256": "3e95ceb1e94a15415cbf2cdbd80e6ddc2dd99917d2b418d8bf6cf5d9657eeed9",
+      "confirmedOneItem": true,
+      "survivorHashesIntact": true
+    },
+    {
+      "case": "files-actual-thumbnail-watch",
+      "status": "pass",
+      "elapsedMs": 2402.21,
+      "initialMs": 124.27,
+      "inplaceSameSizeMs": 1139.28,
+      "newFileMs": 997.63,
+      "pixelFractions": [
+        0.875,
+        0.875,
+        0.875
+      ],
+      "sameLength": true,
+      "noRefreshButton": true,
+      "selectionPreserved": true,
+      "replacementSha256": "d91546defc43d1df90e6ac5b85a5a26a3df1de4c2c7217c63dda49ec38fc6223",
+      "newSha256": "25c0337dfca4352ac6e2f2cbea602d6cc7d5329fe875fe86deb8f7c6bb983e19"
+    },
+    {
+      "case": "files-canvas-reference-and-focus",
+      "status": "fail",
+      "reason": "Locator expected to be visible\nActual value: <element(s) not found> \nCall log:\n  - LocatorAssertions.to_be_visible with timeout 18000ms\n  -   - waiting for locator(\"[data-workspace=project]:visible\").get_by_test_id(\"rf-workspace\")\n"
+    },
+    {
+      "case": "files-file-originals-and-package-status",
+      "status": "pass",
+      "elapsedMs": 11.48,
+      "activeExtensionsUnchanged": true,
+      "activeExtensions": [
+        "io.filelane.extensions.print-dimensions",
+        "io.filelane.extensions.image-metadata",
+        "io.filelane.extensions.svg",
+        "io.filelane.extensions.text-lens",
+        "io.filelane.extensions.file-integrity",
+        "io.filelane.extensions.waveform",
+        "io.filelane.extensions.model-preview",
+        "io.filelane.extensions.tdraw-template-scan",
+        "io.filelane.extensions.pnm"
+      ],
+      "anchorsVerified": 4
+    }
+  ]
+}

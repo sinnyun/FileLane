@@ -1,0 +1,1418 @@
+{
+  "version": 1,
+  "date": "2027-01-02",
+  "environment": "One real Windows FileLane/Tauri instance with isolated profile; live WebView IPC, no mocked reports; local staged independent ZIPs; no user production files",
+  "scope": "Package module only; other UI modules and application restart are reported separately",
+  "fullExtensions": {
+    "manifest": "<private-test-root>\\extension-fixtures-06a78f2c\\manifest.json",
+    "expectedCounts": {
+      "thumbnail": 4,
+      "preview": 4,
+      "tool": 6,
+      "inspector": 8,
+      "background": 2,
+      "template_scan": 1
+    },
+    "packages": [
+      {
+        "slug": "svg-renderer",
+        "id": "io.filelane.extensions.svg",
+        "version": "1.0.1",
+        "sha256": "b47caed854187e259c49e6282034dfdc6394e78fe9d9ccfe91967a090fc56764",
+        "bytes": 1420909
+      },
+      {
+        "slug": "pnm-renderer",
+        "id": "io.filelane.extensions.pnm",
+        "version": "1.1.0",
+        "sha256": "1118a79480d9ba38634b692b1d7ed72ba4a8737ecfa3c9d3c13a6da07428a28f",
+        "bytes": 440421
+      },
+      {
+        "slug": "text-lens",
+        "id": "io.filelane.extensions.text-lens",
+        "version": "1.1.0",
+        "sha256": "de89d935312a242018a59424d0c829ddcd08f4be1190a398c5943d2c55caacc3",
+        "bytes": 233650
+      },
+      {
+        "slug": "file-integrity",
+        "id": "io.filelane.extensions.file-integrity",
+        "version": "1.0.0",
+        "sha256": "5937582deac7e31695ae46f38f304a210f90a62cf5c29bf82e0b05e2e52d9354",
+        "bytes": 274319
+      },
+      {
+        "slug": "waveform",
+        "id": "io.filelane.extensions.waveform",
+        "version": "1.0.0",
+        "sha256": "0208a380ab9002c769274aa92666f227d0d8470fe9f0654663f269c2baaf0ba9",
+        "bytes": 680854
+      },
+      {
+        "slug": "model-preview",
+        "id": "io.filelane.extensions.model-preview",
+        "version": "1.1.1",
+        "sha256": "dff16e9c3c4f998e45f9b35497cf7a612efcabc7abd33e9768b5aea2bc4ebcab",
+        "bytes": 5608884
+      },
+      {
+        "slug": "print-dimensions",
+        "id": "io.filelane.extensions.print-dimensions",
+        "version": "1.0.0",
+        "sha256": "cb97be30cbdebfd603d60896fa54b2ecda06bff539e85bd10a0634d929751d8c",
+        "bytes": 235785
+      },
+      {
+        "slug": "image-metadata",
+        "id": "io.filelane.extensions.image-metadata",
+        "version": "1.0.0",
+        "sha256": "cd7c5498073973d54f341bfbd7bd7b81ad4b486203aca29c34e8d4db8aa581d6",
+        "bytes": 396798
+      },
+      {
+        "slug": "tdraw-template-scan",
+        "id": "io.filelane.extensions.tdraw-template-scan",
+        "version": "1.0.0",
+        "sha256": "4267959927783990e3aacf95e466eecb5afcc44f8ad2eee1f8989448ba26f7b4",
+        "bytes": 312795
+      }
+    ],
+    "capabilityReports": {
+      "text-lens/tool/text-statistics": {
+        "capabilityId": "text-statistics",
+        "extensionId": "io.filelane.extensions.text-lens",
+        "label": "文本统计",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "native-text.txt"
+            },
+            {
+              "label": "文件大小",
+              "unit": "B",
+              "value": 23
+            },
+            {
+              "label": "行数",
+              "value": 2
+            },
+            {
+              "label": "字符数",
+              "value": 23
+            },
+            {
+              "label": "词数",
+              "value": 4
+            },
+            {
+              "label": "汉字数",
+              "value": 0
+            },
+            {
+              "label": "最长行字符数",
+              "value": 11
+            },
+            {
+              "label": "文件数",
+              "value": 1
+            },
+            {
+              "label": "总字节数",
+              "unit": "B",
+              "value": 23
+            },
+            {
+              "label": "总字符数",
+              "value": 23
+            },
+            {
+              "label": "总词数",
+              "value": 4
+            },
+            {
+              "label": "总汉字数",
+              "value": 0
+            },
+            {
+              "label": "总行数",
+              "value": 2
+            }
+          ],
+          "summary": "文本统计（词数依据 Unicode 分词边界；汉字另计）"
+        }
+      },
+      "file-integrity/tool/sha256-report": {
+        "capabilityId": "sha256-report",
+        "extensionId": "io.filelane.extensions.file-integrity",
+        "label": "计算 SHA256 指纹",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "native-text.txt"
+            },
+            {
+              "label": "文件大小",
+              "unit": "B",
+              "value": 23
+            },
+            {
+              "label": "SHA256",
+              "value": "cadc70e8bd90dae20999a6b03d709dd1c72fa2cbb5090f5b5d2342edef58eafd"
+            },
+            {
+              "label": "文件数",
+              "value": 1
+            },
+            {
+              "label": "总字节数",
+              "unit": "B",
+              "value": 23
+            }
+          ],
+          "summary": "SHA256 内容指纹报告"
+        }
+      },
+      "file-integrity/tool/verify-sha256": {
+        "capabilityId": "verify-sha256",
+        "extensionId": "io.filelane.extensions.file-integrity",
+        "label": "比对 SHA256 校验单",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "native-text.txt"
+            },
+            {
+              "label": "期望 SHA256",
+              "value": "cadc70e8bd90dae20999a6b03d709dd1c72fa2cbb5090f5b5d2342edef58eafd"
+            },
+            {
+              "label": "实际 SHA256",
+              "value": "cadc70e8bd90dae20999a6b03d709dd1c72fa2cbb5090f5b5d2342edef58eafd"
+            },
+            {
+              "label": "一致",
+              "value": true
+            },
+            {
+              "label": "校验一致",
+              "value": true
+            },
+            {
+              "label": "匹配数",
+              "value": 1
+            },
+            {
+              "label": "不匹配数",
+              "value": 0
+            }
+          ],
+          "summary": "SHA256 校验单与所选原文件比较（不从校验单路径打开文件）"
+        }
+      },
+      "waveform/tool/audio-levels": {
+        "capabilityId": "audio-levels",
+        "extensionId": "io.filelane.extensions.waveform",
+        "label": "音频峰值与 RMS",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "legacy-wave.wav"
+            },
+            {
+              "label": "音频格式",
+              "value": "RIFF/WAVE PCM"
+            },
+            {
+              "label": "采样率",
+              "unit": "Hz",
+              "value": 8000
+            },
+            {
+              "label": "声道数",
+              "value": 1
+            },
+            {
+              "label": "总采样帧",
+              "value": 1600
+            },
+            {
+              "label": "时长",
+              "unit": "s",
+              "value": 0.2
+            },
+            {
+              "label": "位深",
+              "unit": "bit",
+              "value": 16
+            },
+            {
+              "label": "峰值",
+              "unit": "dBFS",
+              "value": -8.725
+            },
+            {
+              "label": "RMS",
+              "unit": "dBFS",
+              "value": -8.725
+            }
+          ],
+          "summary": "真实 PCM 峰值与 RMS/dBFS（不是 LUFS 响度标准）"
+        }
+      },
+      "print-dimensions/tool/print-dimensions-batch": {
+        "capabilityId": "print-dimensions-batch",
+        "extensionId": "io.filelane.extensions.print-dimensions",
+        "label": "批量印刷尺寸检查",
+        "report": {
+          "fields": [
+            {
+              "label": "[1] print-sample.png · 格式",
+              "value": "PNG"
+            },
+            {
+              "label": "[1] print-sample.png · 宽度像素",
+              "unit": "px",
+              "value": 600
+            },
+            {
+              "label": "[1] print-sample.png · 高度像素",
+              "unit": "px",
+              "value": 300
+            },
+            {
+              "label": "[1] print-sample.png · 水平分辨率",
+              "unit": "ppi",
+              "value": 150.0124
+            },
+            {
+              "label": "[1] print-sample.png · 垂直分辨率",
+              "unit": "ppi",
+              "value": 150.0124
+            },
+            {
+              "label": "[1] print-sample.png · 宽度",
+              "unit": "mm",
+              "value": 101.6
+            },
+            {
+              "label": "[1] print-sample.png · 高度",
+              "unit": "mm",
+              "value": 50.8
+            },
+            {
+              "label": "[1] print-sample.png · 分辨率来源",
+              "value": "PNG pHYs"
+            },
+            {
+              "label": "[2] print-sample-copy.png · 格式",
+              "value": "PNG"
+            },
+            {
+              "label": "[2] print-sample-copy.png · 宽度像素",
+              "unit": "px",
+              "value": 600
+            },
+            {
+              "label": "[2] print-sample-copy.png · 高度像素",
+              "unit": "px",
+              "value": 300
+            },
+            {
+              "label": "[2] print-sample-copy.png · 水平分辨率",
+              "unit": "ppi",
+              "value": 150.0124
+            },
+            {
+              "label": "[2] print-sample-copy.png · 垂直分辨率",
+              "unit": "ppi",
+              "value": 150.0124
+            },
+            {
+              "label": "[2] print-sample-copy.png · 宽度",
+              "unit": "mm",
+              "value": 101.6
+            },
+            {
+              "label": "[2] print-sample-copy.png · 高度",
+              "unit": "mm",
+              "value": 50.8
+            },
+            {
+              "label": "[2] print-sample-copy.png · 分辨率来源",
+              "value": "PNG pHYs"
+            }
+          ],
+          "summary": "按文件声明的像素密度换算物理尺寸，保留 X/Y 分辨率差异。默认值并非真实打印尺寸；未解码完整图像。"
+        }
+      },
+      "image-metadata/tool/image-metadata-batch": {
+        "capabilityId": "image-metadata-batch",
+        "extensionId": "io.filelane.extensions.image-metadata",
+        "label": "批量图像元数据",
+        "report": {
+          "fields": [
+            {
+              "label": "[1] metadata-sample.jpg · 格式",
+              "value": "JPEG"
+            },
+            {
+              "label": "[1] metadata-sample.jpg · 宽度像素",
+              "unit": "px",
+              "value": 120
+            },
+            {
+              "label": "[1] metadata-sample.jpg · 高度像素",
+              "unit": "px",
+              "value": 60
+            },
+            {
+              "label": "[1] metadata-sample.jpg · 方向",
+              "value": 6
+            },
+            {
+              "label": "[1] metadata-sample.jpg · 水平分辨率",
+              "unit": "ppi",
+              "value": 300
+            },
+            {
+              "label": "[1] metadata-sample.jpg · 垂直分辨率",
+              "unit": "ppi",
+              "value": 150
+            },
+            {
+              "label": "[1] metadata-sample.jpg · 分辨率来源",
+              "value": "JPEG EXIF"
+            },
+            {
+              "label": "[1] metadata-sample.jpg · 页面数",
+              "value": 1
+            },
+            {
+              "label": "[2] metadata-sample-copy.jpg · 格式",
+              "value": "JPEG"
+            },
+            {
+              "label": "[2] metadata-sample-copy.jpg · 宽度像素",
+              "unit": "px",
+              "value": 120
+            },
+            {
+              "label": "[2] metadata-sample-copy.jpg · 高度像素",
+              "unit": "px",
+              "value": 60
+            },
+            {
+              "label": "[2] metadata-sample-copy.jpg · 方向",
+              "value": 6
+            },
+            {
+              "label": "[2] metadata-sample-copy.jpg · 水平分辨率",
+              "unit": "ppi",
+              "value": 300
+            },
+            {
+              "label": "[2] metadata-sample-copy.jpg · 垂直分辨率",
+              "unit": "ppi",
+              "value": 150
+            },
+            {
+              "label": "[2] metadata-sample-copy.jpg · 分辨率来源",
+              "value": "JPEG EXIF"
+            },
+            {
+              "label": "[2] metadata-sample-copy.jpg · 页面数",
+              "value": 1
+            }
+          ],
+          "summary": "原始编码像素尺寸；方向标签不自动旋转。TIFF 页面数为顶层图像 IFD 个数，分辨率/方向来自第一张。未提供物理密度时显示未知；未解码完整图像。"
+        }
+      },
+      "text-lens/inspector/text-metadata": {
+        "cached": false,
+        "capabilityId": "text-metadata",
+        "extensionId": "io.filelane.extensions.text-lens",
+        "label": "文本格式属性",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "native-text.txt"
+            },
+            {
+              "label": "文件大小",
+              "unit": "B",
+              "value": 23
+            },
+            {
+              "label": "编码",
+              "value": "UTF-8"
+            },
+            {
+              "label": "含 BOM",
+              "value": false
+            },
+            {
+              "label": "换行符",
+              "value": "LF"
+            },
+            {
+              "label": "末尾换行",
+              "value": true
+            },
+            {
+              "label": "行数",
+              "value": 2
+            },
+            {
+              "label": "字符数",
+              "value": 23
+            }
+          ],
+          "summary": "文本格式属性"
+        }
+      },
+      "text-lens/inspector/json-structure": {
+        "cached": false,
+        "capabilityId": "json-structure",
+        "extensionId": "io.filelane.extensions.text-lens",
+        "label": "JSON 结构检查",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "structure.json"
+            },
+            {
+              "label": "JSON 有效",
+              "value": true
+            },
+            {
+              "label": "根类型",
+              "value": "对象"
+            },
+            {
+              "label": "根项目数",
+              "value": 2
+            },
+            {
+              "label": "结构节点数",
+              "value": 5
+            },
+            {
+              "label": "根键示例",
+              "value": "a、b"
+            }
+          ],
+          "summary": "JSON 结构检查（不修改源文件）"
+        }
+      },
+      "text-lens/inspector/text-quality": {
+        "cached": false,
+        "capabilityId": "text-quality",
+        "extensionId": "io.filelane.extensions.text-lens",
+        "label": "文本排版质量",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "quality-meta.txt"
+            },
+            {
+              "label": "行数",
+              "value": 4
+            },
+            {
+              "label": "空白行数",
+              "value": 1
+            },
+            {
+              "label": "尾部空白行数",
+              "value": 2
+            },
+            {
+              "label": "制表符数",
+              "value": 2
+            },
+            {
+              "label": "最长行字符数",
+              "value": 7
+            },
+            {
+              "label": "混合换行",
+              "value": true
+            }
+          ],
+          "summary": "文本排版质量：核对空白行、行尾空格/Tab、混合换行和最长行"
+        }
+      },
+      "file-integrity/inspector/file-fingerprint": {
+        "cached": true,
+        "capabilityId": "file-fingerprint",
+        "extensionId": "io.filelane.extensions.file-integrity",
+        "label": "文件指纹",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "native-text.txt"
+            },
+            {
+              "label": "文件大小",
+              "unit": "B",
+              "value": 23
+            },
+            {
+              "label": "SHA256",
+              "value": "cadc70e8bd90dae20999a6b03d709dd1c72fa2cbb5090f5b5d2342edef58eafd"
+            },
+            {
+              "label": "文件数",
+              "value": 1
+            },
+            {
+              "label": "总字节数",
+              "unit": "B",
+              "value": 23
+            }
+          ],
+          "summary": "文件内容指纹与大小"
+        }
+      },
+      "waveform/inspector/audio-metadata": {
+        "cached": false,
+        "capabilityId": "audio-metadata",
+        "extensionId": "io.filelane.extensions.waveform",
+        "label": "音频属性",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "legacy-wave.wav"
+            },
+            {
+              "label": "音频格式",
+              "value": "RIFF/WAVE PCM"
+            },
+            {
+              "label": "采样率",
+              "unit": "Hz",
+              "value": 8000
+            },
+            {
+              "label": "声道数",
+              "value": 1
+            },
+            {
+              "label": "总采样帧",
+              "value": 1600
+            },
+            {
+              "label": "时长",
+              "unit": "s",
+              "value": 0.2
+            },
+            {
+              "label": "位深",
+              "unit": "bit",
+              "value": 16
+            },
+            {
+              "label": "峰值",
+              "unit": "dBFS",
+              "value": -8.725
+            },
+            {
+              "label": "RMS",
+              "unit": "dBFS",
+              "value": -8.725
+            }
+          ],
+          "summary": "WAV 音频实际解码信息"
+        }
+      },
+      "model-preview/inspector/model-metadata": {
+        "cached": false,
+        "capabilityId": "model-metadata",
+        "extensionId": "io.filelane.extensions.model-preview",
+        "label": "3D 网格属性",
+        "report": {
+          "fields": [
+            {
+              "label": "格式",
+              "value": "OBJ"
+            },
+            {
+              "label": "三角形数",
+              "value": 4
+            },
+            {
+              "label": "解析顶点数",
+              "value": 12
+            },
+            {
+              "label": "X 宽度",
+              "value": 2
+            },
+            {
+              "label": "Y 高度",
+              "value": 2
+            },
+            {
+              "label": "Z 深度",
+              "value": 1
+            },
+            {
+              "label": "材质",
+              "value": "静态三角网格；基础材质、金属度/粗糙度因子、内嵌基础颜色贴图；外部资源不读取"
+            },
+            {
+              "label": "材质数",
+              "value": 1
+            },
+            {
+              "label": "已加载内嵌贴图",
+              "value": 0
+            },
+            {
+              "label": "未加载的外部贴图",
+              "value": 0
+            }
+          ],
+          "summary": "实际读取源模型并计算静态网格属性"
+        }
+      },
+      "print-dimensions/inspector/print-dimensions": {
+        "cached": false,
+        "capabilityId": "print-dimensions",
+        "extensionId": "io.filelane.extensions.print-dimensions",
+        "label": "印刷尺寸与分辨率",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "print-large.psb"
+            },
+            {
+              "label": "格式",
+              "value": "PSB"
+            },
+            {
+              "label": "宽度像素",
+              "unit": "px",
+              "value": 35000
+            },
+            {
+              "label": "高度像素",
+              "unit": "px",
+              "value": 1
+            },
+            {
+              "label": "水平分辨率",
+              "unit": "ppi",
+              "value": 300
+            },
+            {
+              "label": "垂直分辨率",
+              "unit": "ppi",
+              "value": 150
+            },
+            {
+              "label": "宽度",
+              "unit": "mm",
+              "value": 2963.3
+            },
+            {
+              "label": "高度",
+              "unit": "mm",
+              "value": 0.2
+            },
+            {
+              "label": "分辨率来源",
+              "value": "PSD/PSB 8BIM"
+            }
+          ],
+          "summary": "按文件声明的像素密度换算物理尺寸，保留 X/Y 分辨率差异。默认值并非真实打印尺寸；未解码完整图像。"
+        }
+      },
+      "image-metadata/inspector/image-metadata": {
+        "cached": false,
+        "capabilityId": "image-metadata",
+        "extensionId": "io.filelane.extensions.image-metadata",
+        "label": "图像元数据",
+        "report": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "metadata-sample.jpg"
+            },
+            {
+              "label": "格式",
+              "value": "JPEG"
+            },
+            {
+              "label": "宽度像素",
+              "unit": "px",
+              "value": 120
+            },
+            {
+              "label": "高度像素",
+              "unit": "px",
+              "value": 60
+            },
+            {
+              "label": "方向",
+              "value": 6
+            },
+            {
+              "label": "水平分辨率",
+              "unit": "ppi",
+              "value": 300
+            },
+            {
+              "label": "垂直分辨率",
+              "unit": "ppi",
+              "value": 150
+            },
+            {
+              "label": "分辨率来源",
+              "value": "JPEG EXIF"
+            },
+            {
+              "label": "页面数",
+              "value": 1
+            }
+          ],
+          "summary": "原始编码像素尺寸；方向标签不自动旋转。TIFF 页面数为顶层图像 IFD 个数，分辨率/方向来自第一张。未提供物理密度时显示未知；未解码完整图像。"
+        }
+      },
+      "text-lens/background/text-snapshot": {
+        "capabilityId": "text-snapshot",
+        "enabled": true,
+        "error": null,
+        "extensionId": "io.filelane.extensions.text-lens",
+        "intervalSeconds": 10,
+        "label": "文本统计快照",
+        "lastReport": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "native-text.txt"
+            },
+            {
+              "label": "文件大小",
+              "unit": "B",
+              "value": 23
+            },
+            {
+              "label": "行数",
+              "value": 2
+            },
+            {
+              "label": "字符数",
+              "value": 23
+            },
+            {
+              "label": "词数",
+              "value": 4
+            },
+            {
+              "label": "汉字数",
+              "value": 0
+            },
+            {
+              "label": "文件数",
+              "value": 1
+            },
+            {
+              "label": "总字节数",
+              "unit": "B",
+              "value": 23
+            },
+            {
+              "label": "总字符数",
+              "value": 23
+            },
+            {
+              "label": "总词数",
+              "value": 4
+            },
+            {
+              "label": "总汉字数",
+              "value": 0
+            },
+            {
+              "label": "总行数",
+              "value": 2
+            }
+          ],
+          "summary": "当前文件文本统计快照（仅本次采样，不写入源文件）"
+        },
+        "lastRunAt": "2027-01-02T08:26:14.983964500+00:00",
+        "paths": [
+          "<private-test-root>\\extension-fixtures-06a78f2c\\native-text.txt"
+        ],
+        "running": false,
+        "trigger": "manual"
+      },
+      "file-integrity/background/integrity-snapshot": {
+        "capabilityId": "integrity-snapshot",
+        "enabled": true,
+        "error": null,
+        "extensionId": "io.filelane.extensions.file-integrity",
+        "intervalSeconds": 10,
+        "label": "文件完整性快照",
+        "lastReport": {
+          "fields": [
+            {
+              "label": "文件名",
+              "value": "native-text.txt"
+            },
+            {
+              "label": "文件大小",
+              "unit": "B",
+              "value": 23
+            },
+            {
+              "label": "SHA256",
+              "value": "cadc70e8bd90dae20999a6b03d709dd1c72fa2cbb5090f5b5d2342edef58eafd"
+            },
+            {
+              "label": "文件数",
+              "value": 1
+            },
+            {
+              "label": "总字节数",
+              "unit": "B",
+              "value": 23
+            }
+          ],
+          "summary": "当前文件 SHA256 完整性快照（本次采样；宿主保存计划及状态）"
+        },
+        "lastRunAt": "2027-01-02T08:26:15.223790300+00:00",
+        "paths": [
+          "<private-test-root>\\extension-fixtures-06a78f2c\\native-text.txt"
+        ],
+        "running": false,
+        "trigger": "manual"
+      },
+      "tdraw-template-scan/template_scan/tdraw_scan": {
+        "exists": true,
+        "fileMeta": {
+          "ext": "tdraw",
+          "mtimeMs": 1798878356908,
+          "sizeBytes": 2327
+        },
+        "path": "<private-test-root>\\extension-fixtures-06a78f2c\\variable-template.tdraw",
+        "scanWarning": null,
+        "templateSlots": [
+          {
+            "defaultValue": "",
+            "key": "TPL_桌卡",
+            "kind": "frame",
+            "label": "TPL_桌卡",
+            "layerName": "TPL_桌卡",
+            "pageIndex": 1
+          },
+          {
+            "defaultValue": "正面",
+            "key": "姓名",
+            "kind": "text",
+            "label": "姓名",
+            "layerName": "TPL_桌卡",
+            "pageIndex": 1
+          },
+          {
+            "defaultValue": "背面",
+            "key": "姓名",
+            "kind": "text",
+            "label": "姓名",
+            "layerName": "TPL_桌卡",
+            "pageIndex": 1
+          },
+          {
+            "defaultValue": "",
+            "key": "Logo",
+            "kind": "image",
+            "label": "Logo",
+            "layerName": "TPL_桌卡",
+            "pageIndex": 1
+          },
+          {
+            "defaultValue": "",
+            "key": "TPL_邀请",
+            "kind": "frame",
+            "label": "TPL_邀请",
+            "layerName": "TPL_邀请",
+            "pageIndex": 1
+          },
+          {
+            "defaultValue": "公司",
+            "key": "公司",
+            "kind": "text",
+            "label": "公司",
+            "layerName": "TPL_邀请",
+            "pageIndex": 1
+          },
+          {
+            "defaultValue": "",
+            "key": "TPL_展签",
+            "kind": "frame",
+            "label": "TPL_展签",
+            "layerName": "TPL_展签",
+            "pageIndex": 2
+          },
+          {
+            "defaultValue": "展品",
+            "key": "主标题",
+            "kind": "text",
+            "label": "主标题",
+            "layerName": "TPL_展签",
+            "pageIndex": 2
+          }
+        ]
+      }
+    },
+    "declaredPassed": 25,
+    "declaredFailed": 0,
+    "declaredExecuted": 25
+  },
+  "checks": [
+    {
+      "case": "full-extension-pnm-real-update-and-failed-old-retention",
+      "status": "pass",
+      "elapsedMs": 2351.04,
+      "old": "1.0.0",
+      "updated": "1.1.0",
+      "sameVersionFailure": "Page.evaluate: 必须安装更高版本；同版本不同内容不得覆盖已批准扩展",
+      "oldUncachedPreview": {
+        "width": 2,
+        "height": 1,
+        "sha256": "ecd7f854a8f8fd9365525f29046896fa58a80dbffdb37f5f66b9e2a1e92b3371",
+        "cachePath": "<private-test-root>\\app\\caches\\extension-preview\\a278a00b9f4c75fd0213c12efea63468fa8c7579464f6544677fd3bd58f213b2.png"
+      },
+      "newCacheIdentity": "<private-test-root>\\app\\caches\\extension-preview\\734177d4eb2f4ec2b1874d8561ccaafb00ce349129ba6b189b9226b8a6b4d1b7.png"
+    },
+    {
+      "case": "full-extension-install-enable-svg-renderer",
+      "status": "pass",
+      "elapsedMs": 25.19,
+      "version": "1.0.1",
+      "realInstall": false,
+      "enabled": true,
+      "declaredCapabilities": 2,
+      "exactPackageContentDigest": "c596f858cb82bbd00e900d12a8d3a6b26bf38877f5c70032306f2b7e42033814"
+    },
+    {
+      "case": "full-extension-install-enable-pnm-renderer",
+      "status": "pass",
+      "elapsedMs": 13.99,
+      "version": "1.1.0",
+      "realInstall": false,
+      "enabled": true,
+      "declaredCapabilities": 2,
+      "exactPackageContentDigest": "cbaaa78383f1001cd134c99ec04abeab49997b3087d910cce703578a490307d1"
+    },
+    {
+      "case": "full-extension-install-enable-text-lens",
+      "status": "pass",
+      "elapsedMs": 228.96,
+      "version": "1.1.0",
+      "realInstall": true,
+      "enabled": true,
+      "declaredCapabilities": 5,
+      "exactPackageContentDigest": "fb77031ffe1525b3f14b8d5cb93ee3f949d9558559ea94c1588613d51e25b61f"
+    },
+    {
+      "case": "full-extension-install-enable-file-integrity",
+      "status": "pass",
+      "elapsedMs": 313.97,
+      "version": "1.0.0",
+      "realInstall": true,
+      "enabled": true,
+      "declaredCapabilities": 4,
+      "exactPackageContentDigest": "e7d2e3d510bd45be32613ed486bcb427b7fa578438010808868af974d1dc3667"
+    },
+    {
+      "case": "full-extension-install-enable-waveform",
+      "status": "pass",
+      "elapsedMs": 490.74,
+      "version": "1.0.0",
+      "realInstall": true,
+      "enabled": true,
+      "declaredCapabilities": 4,
+      "exactPackageContentDigest": "509b09ae6355d83d149c99aefb1d91ad6276b96d628297f9a7ed99bb47bf4963"
+    },
+    {
+      "case": "full-extension-install-enable-model-preview",
+      "status": "pass",
+      "elapsedMs": 2025.23,
+      "version": "1.1.1",
+      "realInstall": true,
+      "enabled": true,
+      "declaredCapabilities": 3,
+      "exactPackageContentDigest": "9e95ef2af36f681e7cc701ec2d0babd026026e7d000f781949ac05c0c60131c9"
+    },
+    {
+      "case": "full-extension-install-enable-print-dimensions",
+      "status": "pass",
+      "elapsedMs": 15.6,
+      "version": "1.0.0",
+      "realInstall": false,
+      "enabled": true,
+      "declaredCapabilities": 2,
+      "exactPackageContentDigest": "4f7ce26d2837f44e34583dcce0636922e4b0be310c337e00bb1330fe1a467688"
+    },
+    {
+      "case": "full-extension-install-enable-image-metadata",
+      "status": "pass",
+      "elapsedMs": 18.41,
+      "version": "1.0.0",
+      "realInstall": false,
+      "enabled": true,
+      "declaredCapabilities": 2,
+      "exactPackageContentDigest": "6bc68cbbd437c95c75ce1904116286b6641826ffded84f80a7e807d7b5149911"
+    },
+    {
+      "case": "full-extension-install-enable-tdraw-template-scan",
+      "status": "pass",
+      "elapsedMs": 430.95,
+      "version": "1.0.0",
+      "realInstall": true,
+      "enabled": true,
+      "declaredCapabilities": 1,
+      "exactPackageContentDigest": "e30c261ff579d88424923364f210fbfb8a394b280ccfe4cb6940fc29b96431c0"
+    },
+    {
+      "case": "ext:text-lens:tool:text-statistics",
+      "status": "pass",
+      "elapsedMs": 244.81,
+      "verifiedFields": 13,
+      "inputs": 1
+    },
+    {
+      "case": "ext:file-integrity:tool:sha256-report",
+      "status": "pass",
+      "elapsedMs": 272.8,
+      "verifiedFields": 5,
+      "inputs": 1
+    },
+    {
+      "case": "ext:file-integrity:tool:verify-sha256",
+      "status": "pass",
+      "elapsedMs": 168.92,
+      "verifiedFields": 7,
+      "inputs": 2
+    },
+    {
+      "case": "ext:waveform:tool:audio-levels",
+      "status": "pass",
+      "elapsedMs": 326.91,
+      "verifiedFields": 9,
+      "inputs": 1
+    },
+    {
+      "case": "ext:print-dimensions:tool:print-dimensions-batch",
+      "status": "pass",
+      "elapsedMs": 144.7,
+      "verifiedFields": 16,
+      "inputs": 2
+    },
+    {
+      "case": "ext:image-metadata:tool:image-metadata-batch",
+      "status": "pass",
+      "elapsedMs": 176.47,
+      "verifiedFields": 16,
+      "inputs": 2
+    },
+    {
+      "case": "ext:text-lens:inspector:text-metadata",
+      "status": "pass",
+      "elapsedMs": 343.05,
+      "verifiedFields": 8,
+      "initialCacheHit": false,
+      "firstRequestMs": 334.56,
+      "repeatCacheHitMs": 8.46
+    },
+    {
+      "case": "ext:text-lens:inspector:json-structure",
+      "status": "pass",
+      "elapsedMs": 443.74,
+      "verifiedFields": 6,
+      "initialCacheHit": false,
+      "firstRequestMs": 434.79,
+      "repeatCacheHitMs": 8.92
+    },
+    {
+      "case": "ext:text-lens:inspector:text-quality",
+      "status": "pass",
+      "elapsedMs": 363.17,
+      "verifiedFields": 7,
+      "initialCacheHit": false,
+      "firstRequestMs": 354.88,
+      "repeatCacheHitMs": 8.26
+    },
+    {
+      "case": "ext:file-integrity:inspector:file-fingerprint",
+      "status": "pass",
+      "elapsedMs": 13.84,
+      "verifiedFields": 5,
+      "initialCacheHit": true,
+      "firstRequestMs": 6.88,
+      "repeatCacheHitMs": 6.93
+    },
+    {
+      "case": "ext:waveform:inspector:audio-metadata",
+      "status": "pass",
+      "elapsedMs": 344.51,
+      "verifiedFields": 9,
+      "initialCacheHit": false,
+      "firstRequestMs": 336.96,
+      "repeatCacheHitMs": 7.51
+    },
+    {
+      "case": "ext:model-preview:inspector:model-metadata",
+      "status": "pass",
+      "elapsedMs": 1018.68,
+      "verifiedFields": 10,
+      "initialCacheHit": false,
+      "firstRequestMs": 1009.48,
+      "repeatCacheHitMs": 9.17
+    },
+    {
+      "case": "ext:print-dimensions:inspector:print-dimensions",
+      "status": "pass",
+      "elapsedMs": 318.65,
+      "verifiedFields": 9,
+      "initialCacheHit": false,
+      "firstRequestMs": 310.09,
+      "repeatCacheHitMs": 8.53
+    },
+    {
+      "case": "ext:image-metadata:inspector:image-metadata",
+      "status": "pass",
+      "elapsedMs": 329.99,
+      "verifiedFields": 9,
+      "initialCacheHit": false,
+      "firstRequestMs": 321.82,
+      "repeatCacheHitMs": 8.15
+    },
+    {
+      "case": "full-extension-professional-additional-formats",
+      "status": "pass",
+      "elapsedMs": 909.59,
+      "validFormats": [
+        "PNG",
+        "PSB",
+        "JPEG"
+      ],
+      "results": [
+        {
+          "verifiedFields": 9,
+          "initialCacheHit": false,
+          "firstRequestMs": 298.23,
+          "repeatCacheHitMs": 8.58
+        },
+        {
+          "verifiedFields": 9,
+          "initialCacheHit": false,
+          "firstRequestMs": 245.38,
+          "repeatCacheHitMs": 8.04
+        },
+        {
+          "verifiedFields": 9,
+          "initialCacheHit": false,
+          "firstRequestMs": 335.61,
+          "repeatCacheHitMs": 13.66
+        }
+      ]
+    },
+    {
+      "case": "full-extension-invalid-files-and-hash-mismatch",
+      "status": "pass",
+      "elapsedMs": 836.79,
+      "badFiles": [
+        {
+          "slug": "print-dimensions",
+          "error": "broken-print.png：元数据读取失败：failed to fill whole buffer"
+        },
+        {
+          "slug": "image-metadata",
+          "error": "broken-metadata.jpg：JPEG 头部超限或截断"
+        }
+      ],
+      "wrongChecksumRejected": true
+    },
+    {
+      "case": "ext:svg-renderer:preview:preview",
+      "status": "pass",
+      "elapsedMs": 486.37,
+      "width": 128,
+      "height": 85,
+      "sha256": "33de03c485a60fdc5dfb4c9b17de20c3dd9aace931856fbbaa0ee45425d7bffc",
+      "cachePath": "<private-test-root>\\app\\caches\\extension-preview\\a1cde0946728166dcada894971422a0573d8941f116eef025b1414fc639c312c.png"
+    },
+    {
+      "case": "ext:pnm-renderer:preview:preview",
+      "status": "pass",
+      "elapsedMs": 12.75,
+      "width": 2,
+      "height": 1,
+      "sha256": "ecd7f854a8f8fd9365525f29046896fa58a80dbffdb37f5f66b9e2a1e92b3371",
+      "cachePath": "<private-test-root>\\app\\caches\\extension-preview\\734177d4eb2f4ec2b1874d8561ccaafb00ce349129ba6b189b9226b8a6b4d1b7.png"
+    },
+    {
+      "case": "ext:waveform:preview:preview",
+      "status": "pass",
+      "elapsedMs": 345.38,
+      "width": 128,
+      "height": 46,
+      "sha256": "099d88b282637ffd041bda1472b4de2aa0bd0fb3dc23cbf3b91df3ff6fe9428e",
+      "cachePath": "<private-test-root>\\app\\caches\\extension-preview\\a6b545f7aa1669190f05c092680c605941d7b440fb15e022ac2e1d2a48472d3a.png"
+    },
+    {
+      "case": "ext:model-preview:preview:preview",
+      "status": "pass",
+      "elapsedMs": 1453.63,
+      "width": 128,
+      "height": 128,
+      "sha256": "658e4465fc8e4baca0027066797016a518083da95ec6fe1d7165afbc56086f74",
+      "cachePath": "<private-test-root>\\app\\caches\\extension-preview\\0e414ca026509d212a9cb6a9c08c404d35417f88167a191d96880c061a51b699.png"
+    },
+    {
+      "case": "full-extension-3d-interactive-native-mesh",
+      "status": "pass",
+      "elapsedMs": 987.52,
+      "protocol": "FLMESH02",
+      "triangles": 4,
+      "cacheBytes": 480,
+      "sha256": "d9384909b87e409ae3d967b34c3b122504cb25660dca2a74dcb8fbfb8cca584b"
+    },
+    {
+      "case": "ext:svg-renderer:thumbnail:thumbnail",
+      "status": "pass",
+      "elapsedMs": 546.93,
+      "realNativeEvent": true,
+      "width": 256,
+      "height": 171,
+      "sha256": "4d253d5193e524fd3729874d339a721bbcecf82c2e3b7901ff1527e53bb91de9",
+      "operationMs": 546.89
+    },
+    {
+      "case": "ext:pnm-renderer:thumbnail:thumbnail",
+      "status": "pass",
+      "elapsedMs": 351.06,
+      "realNativeEvent": true,
+      "width": 2,
+      "height": 1,
+      "sha256": "2887de30d5ee228d7775014aca59d5ead279fb4a091434c4d3665a0b8b88dcb3",
+      "operationMs": 351.02
+    },
+    {
+      "case": "ext:waveform:thumbnail:thumbnail",
+      "status": "pass",
+      "elapsedMs": 365.58,
+      "realNativeEvent": true,
+      "width": 256,
+      "height": 92,
+      "sha256": "8af400552c5963b584ab4dd9bdb2be947b6d2d3d80366fe32205ad726667e1ee",
+      "operationMs": 365.55
+    },
+    {
+      "case": "ext:model-preview:thumbnail:thumbnail",
+      "status": "pass",
+      "elapsedMs": 1134.57,
+      "realNativeEvent": true,
+      "width": 256,
+      "height": 256,
+      "sha256": "5615bbe1c28c4e1109dcb4a53bac38de3d0d647a51a8ce09cf4196809324d923",
+      "operationMs": 1134.54
+    },
+    {
+      "case": "ext:text-lens:background:text-snapshot",
+      "status": "pass",
+      "elapsedMs": 204.91,
+      "verifiedFields": 12,
+      "lastRunAt": "2027-01-02T08:26:14.983964500+00:00",
+      "mode": "manual"
+    },
+    {
+      "case": "ext:file-integrity:background:integrity-snapshot",
+      "status": "pass",
+      "elapsedMs": 239.57,
+      "verifiedFields": 5,
+      "lastRunAt": "2027-01-02T08:26:15.223790300+00:00",
+      "mode": "manual"
+    },
+    {
+      "case": "full-extension-background-interval-and-on-change",
+      "status": "pass",
+      "elapsedMs": 11199.38,
+      "observedTriggers": {
+        "text-lens": "2027-01-02T08:26:25.482816700+00:00",
+        "file-integrity": "2027-01-02T08:26:26.192941500+00:00"
+      },
+      "operationMs": 11167.29
+    },
+    {
+      "case": "ext:tdraw-template-scan:template_scan:tdraw_scan",
+      "status": "pass",
+      "elapsedMs": 611.96,
+      "slots": 8,
+      "matchesInternal": true,
+      "disabledFallback": true,
+      "malformedRejected": true
+    },
+    {
+      "case": "full-extension-real-tool-cancel",
+      "status": "pass",
+      "elapsedMs": 454.97,
+      "activeCancelAcknowledged": true,
+      "originalSha256Preserved": true,
+      "retiredRequest": true
+    },
+    {
+      "case": "full-extension-disable-hide-capabilities-and-reenable",
+      "status": "pass",
+      "elapsedMs": 387.54,
+      "disabledToolRejected": "Page.evaluate: 扩展未启用",
+      "inspectorRemoved": true,
+      "backgroundPaused": true,
+      "reenabled": true
+    },
+    {
+      "case": "full-extension-uninstall-reinstall-pnm",
+      "status": "pass",
+      "elapsedMs": 810.62,
+      "removed": true,
+      "restored": {
+        "width": 2,
+        "height": 1,
+        "sha256": "ecd7f854a8f8fd9365525f29046896fa58a80dbffdb37f5f66b9e2a1e92b3371",
+        "cachePath": "<private-test-root>\\app\\caches\\extension-preview\\734177d4eb2f4ec2b1874d8561ccaafb00ce349129ba6b189b9226b8a6b4d1b7.png"
+      }
+    },
+    {
+      "case": "full-extension-nine-active-final-originals-preserved",
+      "status": "pass",
+      "elapsedMs": 26.02,
+      "activeExtensions": [
+        "io.filelane.extensions.svg",
+        "io.filelane.extensions.pnm",
+        "io.filelane.extensions.text-lens",
+        "io.filelane.extensions.file-integrity",
+        "io.filelane.extensions.waveform",
+        "io.filelane.extensions.model-preview",
+        "io.filelane.extensions.print-dimensions",
+        "io.filelane.extensions.image-metadata",
+        "io.filelane.extensions.tdraw-template-scan"
+      ],
+      "backgroundAllPaused": true,
+      "sourceHashesPreserved": 21
+    }
+  ]
+}
