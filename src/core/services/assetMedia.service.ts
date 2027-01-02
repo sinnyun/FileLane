@@ -72,6 +72,8 @@ export interface FileMediaContribution {
   /** Host-owned interactive presentation types for explicit preview surfaces. */
   interactivePreviewExtensions?: readonly string[];
   openInteractivePreview?: (target:InteractiveFileTarget)=>void;
+  /** An explicit hosted preview of a static file, independent from QuickLook. */
+  openFilePreview?: (target:InteractiveFileTarget)=>void;
   preview: (props: FileMediaPreviewProps) => ReactNode;
 }
 

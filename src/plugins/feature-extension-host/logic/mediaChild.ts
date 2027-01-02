@@ -50,6 +50,7 @@ export function mediaChild(record: ExtensionRecord, runner: ExtensionToolRunner,
       if (thumbnailExtensions.length || previewExtensions.length) ctx.effect(() => ctx.assetMedia.registerFileMedia({
         id, version, thumbnailExtensions, previewExtensions, interactivePreviewExtensions, preview,
         openInteractivePreview: interactivePreviewExtensions.length ? target => { if(active)previewRunner.open(id,version,target); }:undefined,
+        openFilePreview: previewExtensions.length ? target => { if (active) previewRunner.open(id,version,target); } : undefined,
       }));
 
       if (!previewExtensions.length) return;

@@ -77,7 +77,7 @@ export function FileTools(props: Props) {
     </>
   );
 }
-function ToolDialog({
+export function ToolDialog({
   bridge,
   state,
   ui,
@@ -88,7 +88,8 @@ function ToolDialog({
   close,
   addNote,
   initialOp,
-}: Props & { close: () => void; initialOp?: Tool }) {
+  onlyHash = false,
+}: Props & { close: () => void; initialOp?: Tool; onlyHash?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [op, setOp] = useState<Tool>(initialOp ?? 'details');
   const [query, setQuery] = useState(initialOp === 'rename' ? '{name}_{n:03}' : '');
@@ -220,7 +221,7 @@ function ToolDialog({
       </header>
       <div className="fl-tools-body">
         <nav>
-          {tools.map(([key, title]) => (
+          {tools.filter(([key]) => !onlyHash || key === 'hash').map(([key, title]) => (
             <button
               key={key}
               aria-pressed={op === key}

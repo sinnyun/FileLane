@@ -18,6 +18,10 @@ export function ExtensionToolActions({ ui, items, onClose, variant = 'menu', dis
     () => ui.getSnapshot().fileTools ?? NO_TOOLS,
   );
   const actions = tools.flatMap(tool => {
+    // Existing native tool tabs already expose their native implementation.
+    // The same registered action serves shared menus/details, without repeating
+    // it in the extension group inside that native tool panel.
+    if (variant === 'panel' && tool.selectionPolicy === 'native-local-files') return [];
     const targets = toolSelection(items, tool);
     return targets ? [{ tool, targets }] : [];
   });
@@ -36,10 +40,11 @@ export function ExtensionToolActions({ ui, items, onClose, variant = 'menu', dis
         // the previous render. Never invoke a retired provider.
         if (disabled || !ui.getSnapshot().fileTools.includes(tool)) return;
         onClose?.();
-        tool.run(targets);
+        if (tool.selectionPolicy === 'native-local-files') tool.run(targets, items);
+        else tool.run(targets);
       }}>
       <span className={variant === 'menu' ? 'fl-cm-item-main' : 'fl-extension-tool-main'}>
-        <span className={variant === 'menu' ? 'fl-cm-icon-slot' : undefined}><PuzzleIcon size={14} aria-hidden="true" /></span>
+        <span className={variant === 'menu' ? 'fl-cm-icon-slot' : undefined}>{tool.icon ? <tool.icon size={14} /> : <PuzzleIcon size={14} aria-hidden="true" />}</span>
         <span className={variant === 'menu' ? 'fl-cm-label' : undefined}>{tool.label}</span>
       </span>
       <small className={variant === 'menu' ? 'fl-cm-hint' : 'fl-extension-tool-source'}>{source}</small>

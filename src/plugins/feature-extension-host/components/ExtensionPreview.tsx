@@ -12,7 +12,7 @@ export function isLocalPreviewPng(path: string) {
     path.toLowerCase().endsWith('.png');
 }
 
-export function ExtensionPreview({ path, title, revision, maxSize, providerKey, bridge, fallback, className, onStatus }: Props) {
+export function ExtensionPreview({ path, title, revision, maxSize, providerKey, bridge, fallback, className, onStatus, presentation }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -22,11 +22,16 @@ export function ExtensionPreview({ path, title, revision, maxSize, providerKey, 
       .then(result => {
         if (live && result.path && isLocalPreviewPng(result.path)) {
           setUrl(bridge.toAssetUrl(result.path, providerKey + ':' + revision));
-        } else if (live) onStatus?.('error');
-      }).catch(() => { if (live) onStatus?.('error'); });
+        } else if (live) { setFailed(true); onStatus?.('error'); }
+      }).catch(() => { if (live) { setFailed(true); onStatus?.('error'); } });
     return () => { live = false; };
   }, [path, revision, maxSize, providerKey, bridge.directoryWatchSession]);
-  if (!url || failed) return fallback;
-  return <img src={url} alt={title} className={className} data-extension-preview={providerKey}
+  if (!url || failed) return presentation==='dialog' ? <div className="fl-extension-static-preview">
+    {fallback}
+    {failed ? <span role="alert">该扩展无法生成此文件的预览。原文件未改变，可使用原有打开或预览方式。</span>
+      : <span role="status">正在生成预览…</span>}
+  </div> : fallback;
+  const img=<img src={url} alt={title} className={className} data-extension-preview={providerKey}
     draggable={false} onLoad={() => onStatus?.('ready')} onError={() => { setFailed(true); onStatus?.('error'); }} />;
+  return presentation==='dialog' ? <div className="fl-extension-static-preview">{img}</div> : img;
 }

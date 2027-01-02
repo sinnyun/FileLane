@@ -73,7 +73,10 @@ export const BrowserPreviewPanel = memo(function BrowserPreviewPanel({
   const single = selectedItems.length === 1 ? selectedItems[0]! : null;
   const assetMedia = ctx.assetMedia;
   useSyncExternalStore(assetMedia?.subscribe ?? noMediaSubscription, assetMedia?.getFileMediaVersion ?? noMediaVersion);
-  const extensionPreview = single && !single.isDir && !single.offline && !single.blob && single.path
+  // A waveform/format provider may still be opened explicitly. Never replace the
+  // existing audio/video player's playback controls with a static PNG preview.
+  const extensionPreview = single && single.category !== 'audio' && single.category !== 'video' &&
+    !single.isDir && !single.offline && !single.blob && single.path
     ? assetMedia?.resolveFilePreview(single.ext || fileExtensionOf(single.path)) : null;
   const defaultPreview = single && (single.category === 'video' ? (
     <video controls preload="metadata" src={bridge.toAssetUrl(single.path)} className="fl-bw-preview-thumb" />

@@ -101,7 +101,12 @@ export interface FileToolSlot {
   label: string;
   extensionName: string;
   extensions: readonly string[];
-  run: (targets: readonly ExtensionFileTarget[]) => void;
+  /** The host-owned native file tool can operate on its real paths without
+   * imposing the independent worker's copy limits. Package contributions
+   * never supply this policy and keep the bounded read-only-copy default. */
+  selectionPolicy?: 'native-local-files';
+  icon?: UiIcon;
+  run: (targets: readonly ExtensionFileTarget[], items?: readonly FileBrowserItem[]) => void;
 }
 
 export interface ContextMenuItemSlot {

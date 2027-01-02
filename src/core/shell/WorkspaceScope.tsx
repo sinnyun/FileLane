@@ -5,6 +5,7 @@ import type { WorkspaceId } from '../services/workspaceIds';
 import type { FileBrowserItem } from '../file-browser/types';
 import { ToastHost } from './ToastHost';
 import { CommandMenu } from './WorkspaceControls';
+import { NativeHashToolHost } from '../file-tools/NativeHashToolHost';
 
 const Scope = createContext<{ kernel: FrontendKernel; workspace: WorkspaceId } | null>(null);
 
@@ -124,6 +125,7 @@ export function GlobalLayers({ kernel }: { kernel: FrontendKernel }) {
       {modals.map(({ id, component: Modal }) => (
         <Modal key={id} ctx={kernel.ctx} />
       ))}
+      <NativeHashToolHost kernel={kernel} />
       <ToastHost kernel={kernel} />
     </>
   );
