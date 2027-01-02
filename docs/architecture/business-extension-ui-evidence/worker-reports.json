@@ -1,0 +1,508 @@
+{
+  "version": 1,
+  "source": "Independent Windows ZIP worker, real V2 protocol, no FileLane main program",
+  "packages": [
+    {
+      "manifest": {
+        "schemaVersion": 1,
+        "id": "io.filelane.extensions.print-dimensions",
+        "name": "印刷尺寸与分辨率",
+        "version": "1.0.0",
+        "description": "按 PNG pHYs、Photoshop PSD/PSB ResolutionInfo 读取像素与物理尺寸，明确默认密度；仅只读检查，不修改文件。",
+        "worker": {
+          "entry": "bin/worker.exe",
+          "protocolVersion": 2
+        },
+        "capabilities": [
+          {
+            "kind": "inspector",
+            "id": "print-dimensions",
+            "label": "印刷尺寸与分辨率",
+            "extensions": [
+              "png",
+              "psd",
+              "psb"
+            ]
+          },
+          {
+            "kind": "tool",
+            "id": "print-dimensions-batch",
+            "label": "批量印刷尺寸检查",
+            "extensions": [
+              "png",
+              "psd",
+              "psb"
+            ]
+          }
+        ]
+      },
+      "zip": {
+        "path": "dist/print-dimensions/io.filelane.extensions.print-dimensions-1.0.0-windows-x86_64.zip",
+        "sha256": "cb97be30cbdebfd603d60896fa54b2ecda06bff539e85bd10a0634d929751d8c",
+        "sizeBytes": 235785
+      },
+      "sample": {
+        "name": "sample.png",
+        "size": 1235,
+        "sha256": "518551af1c735000a20495252a99f8cabf602d9b05cf953d1a0bcddd10937f7e",
+        "inspector": {
+          "ok": true,
+          "report": {
+            "fields": [
+              {
+                "label": "文件名",
+                "value": "sample.png"
+              },
+              {
+                "label": "格式",
+                "value": "PNG"
+              },
+              {
+                "label": "宽度像素",
+                "unit": "px",
+                "value": 600
+              },
+              {
+                "label": "高度像素",
+                "unit": "px",
+                "value": 300
+              },
+              {
+                "label": "水平分辨率",
+                "unit": "ppi",
+                "value": 150.0124
+              },
+              {
+                "label": "垂直分辨率",
+                "unit": "ppi",
+                "value": 150.0124
+              },
+              {
+                "label": "宽度",
+                "unit": "mm",
+                "value": 101.6
+              },
+              {
+                "label": "高度",
+                "unit": "mm",
+                "value": 50.8
+              },
+              {
+                "label": "分辨率来源",
+                "value": "PNG pHYs"
+              }
+            ],
+            "summary": "按文件声明的像素密度换算物理尺寸，保留 X/Y 分辨率差异。默认值并非真实打印尺寸；未解码完整图像。"
+          }
+        },
+        "tool": {
+          "ok": true,
+          "report": {
+            "fields": [
+              {
+                "label": "文件名",
+                "value": "sample.png"
+              },
+              {
+                "label": "格式",
+                "value": "PNG"
+              },
+              {
+                "label": "宽度像素",
+                "unit": "px",
+                "value": 600
+              },
+              {
+                "label": "高度像素",
+                "unit": "px",
+                "value": 300
+              },
+              {
+                "label": "水平分辨率",
+                "unit": "ppi",
+                "value": 150.0124
+              },
+              {
+                "label": "垂直分辨率",
+                "unit": "ppi",
+                "value": 150.0124
+              },
+              {
+                "label": "宽度",
+                "unit": "mm",
+                "value": 101.6
+              },
+              {
+                "label": "高度",
+                "unit": "mm",
+                "value": 50.8
+              },
+              {
+                "label": "分辨率来源",
+                "value": "PNG pHYs"
+              }
+            ],
+            "summary": "按文件声明的像素密度换算物理尺寸，保留 X/Y 分辨率差异。默认值并非真实打印尺寸；未解码完整图像。"
+          }
+        }
+      },
+      "batch": {
+        "names": [
+          "sample.png",
+          "sample-copy.png"
+        ],
+        "report": {
+          "ok": true,
+          "report": {
+            "fields": [
+              {
+                "label": "[1] sample.png · 格式",
+                "value": "PNG"
+              },
+              {
+                "label": "[1] sample.png · 宽度像素",
+                "unit": "px",
+                "value": 600
+              },
+              {
+                "label": "[1] sample.png · 高度像素",
+                "unit": "px",
+                "value": 300
+              },
+              {
+                "label": "[1] sample.png · 水平分辨率",
+                "unit": "ppi",
+                "value": 150.0124
+              },
+              {
+                "label": "[1] sample.png · 垂直分辨率",
+                "unit": "ppi",
+                "value": 150.0124
+              },
+              {
+                "label": "[1] sample.png · 宽度",
+                "unit": "mm",
+                "value": 101.6
+              },
+              {
+                "label": "[1] sample.png · 高度",
+                "unit": "mm",
+                "value": 50.8
+              },
+              {
+                "label": "[1] sample.png · 分辨率来源",
+                "value": "PNG pHYs"
+              },
+              {
+                "label": "[2] sample-copy.png · 格式",
+                "value": "PNG"
+              },
+              {
+                "label": "[2] sample-copy.png · 宽度像素",
+                "unit": "px",
+                "value": 600
+              },
+              {
+                "label": "[2] sample-copy.png · 高度像素",
+                "unit": "px",
+                "value": 300
+              },
+              {
+                "label": "[2] sample-copy.png · 水平分辨率",
+                "unit": "ppi",
+                "value": 150.0124
+              },
+              {
+                "label": "[2] sample-copy.png · 垂直分辨率",
+                "unit": "ppi",
+                "value": 150.0124
+              },
+              {
+                "label": "[2] sample-copy.png · 宽度",
+                "unit": "mm",
+                "value": 101.6
+              },
+              {
+                "label": "[2] sample-copy.png · 高度",
+                "unit": "mm",
+                "value": 50.8
+              },
+              {
+                "label": "[2] sample-copy.png · 分辨率来源",
+                "value": "PNG pHYs"
+              }
+            ],
+            "summary": "按文件声明的像素密度换算物理尺寸，保留 X/Y 分辨率差异。默认值并非真实打印尺寸；未解码完整图像。"
+          }
+        }
+      },
+      "error": {
+        "name": "sample-broken.png",
+        "response": {
+          "error": "sample-broken.png：元数据读取失败：failed to fill whole buffer",
+          "ok": false
+        }
+      },
+      "timing": {
+        "firstWorkerMs": 78.45359994098544,
+        "repeatIndependentWorkerMs": [
+          28.152700047940016,
+          29.566400218755007,
+          28.79179990850389,
+          29.646100010722876
+        ],
+        "batchTwoWorkerMs": 28.850300004705787,
+        "includesSubprocessStartup": true,
+        "hostCacheTest": false
+      }
+    },
+    {
+      "manifest": {
+        "schemaVersion": 1,
+        "id": "io.filelane.extensions.image-metadata",
+        "name": "图像元数据",
+        "version": "1.0.0",
+        "description": "读取 JPEG 与 TIFF 编码尺寸、EXIF 方向、内嵌物理分辨率和 TIFF 顶层图像数量；无密度时显式显示未知。",
+        "worker": {
+          "entry": "bin/worker.exe",
+          "protocolVersion": 2
+        },
+        "capabilities": [
+          {
+            "kind": "inspector",
+            "id": "image-metadata",
+            "label": "图像元数据",
+            "extensions": [
+              "jpg",
+              "jpeg",
+              "tif",
+              "tiff"
+            ]
+          },
+          {
+            "kind": "tool",
+            "id": "image-metadata-batch",
+            "label": "批量图像元数据",
+            "extensions": [
+              "jpg",
+              "jpeg",
+              "tif",
+              "tiff"
+            ]
+          }
+        ]
+      },
+      "zip": {
+        "path": "dist/image-metadata/io.filelane.extensions.image-metadata-1.0.0-windows-x86_64.zip",
+        "sha256": "cd7c5498073973d54f341bfbd7bd7b81ad4b486203aca29c34e8d4db8aa581d6",
+        "sizeBytes": 396798
+      },
+      "sample": {
+        "name": "sample.jpg",
+        "size": 845,
+        "sha256": "7dfc19cf7ced3e6ffb26e57b2f60d808a8c24d712b273b3ec1dc48be197ff92f",
+        "inspector": {
+          "ok": true,
+          "report": {
+            "fields": [
+              {
+                "label": "文件名",
+                "value": "sample.jpg"
+              },
+              {
+                "label": "格式",
+                "value": "JPEG"
+              },
+              {
+                "label": "宽度像素",
+                "unit": "px",
+                "value": 120
+              },
+              {
+                "label": "高度像素",
+                "unit": "px",
+                "value": 60
+              },
+              {
+                "label": "方向",
+                "value": 6
+              },
+              {
+                "label": "水平分辨率",
+                "unit": "ppi",
+                "value": 300.0
+              },
+              {
+                "label": "垂直分辨率",
+                "unit": "ppi",
+                "value": 150.0
+              },
+              {
+                "label": "分辨率来源",
+                "value": "JPEG EXIF"
+              },
+              {
+                "label": "页面数",
+                "value": 1
+              }
+            ],
+            "summary": "原始编码像素尺寸；方向标签不自动旋转。TIFF 页面数为顶层图像 IFD 个数，分辨率/方向来自第一张。未提供物理密度时显示未知；未解码完整图像。"
+          }
+        },
+        "tool": {
+          "ok": true,
+          "report": {
+            "fields": [
+              {
+                "label": "文件名",
+                "value": "sample.jpg"
+              },
+              {
+                "label": "格式",
+                "value": "JPEG"
+              },
+              {
+                "label": "宽度像素",
+                "unit": "px",
+                "value": 120
+              },
+              {
+                "label": "高度像素",
+                "unit": "px",
+                "value": 60
+              },
+              {
+                "label": "方向",
+                "value": 6
+              },
+              {
+                "label": "水平分辨率",
+                "unit": "ppi",
+                "value": 300.0
+              },
+              {
+                "label": "垂直分辨率",
+                "unit": "ppi",
+                "value": 150.0
+              },
+              {
+                "label": "分辨率来源",
+                "value": "JPEG EXIF"
+              },
+              {
+                "label": "页面数",
+                "value": 1
+              }
+            ],
+            "summary": "原始编码像素尺寸；方向标签不自动旋转。TIFF 页面数为顶层图像 IFD 个数，分辨率/方向来自第一张。未提供物理密度时显示未知；未解码完整图像。"
+          }
+        }
+      },
+      "batch": {
+        "names": [
+          "sample.jpg",
+          "sample-copy.jpg"
+        ],
+        "report": {
+          "ok": true,
+          "report": {
+            "fields": [
+              {
+                "label": "[1] sample.jpg · 格式",
+                "value": "JPEG"
+              },
+              {
+                "label": "[1] sample.jpg · 宽度像素",
+                "unit": "px",
+                "value": 120
+              },
+              {
+                "label": "[1] sample.jpg · 高度像素",
+                "unit": "px",
+                "value": 60
+              },
+              {
+                "label": "[1] sample.jpg · 方向",
+                "value": 6
+              },
+              {
+                "label": "[1] sample.jpg · 水平分辨率",
+                "unit": "ppi",
+                "value": 300.0
+              },
+              {
+                "label": "[1] sample.jpg · 垂直分辨率",
+                "unit": "ppi",
+                "value": 150.0
+              },
+              {
+                "label": "[1] sample.jpg · 分辨率来源",
+                "value": "JPEG EXIF"
+              },
+              {
+                "label": "[1] sample.jpg · 页面数",
+                "value": 1
+              },
+              {
+                "label": "[2] sample-copy.jpg · 格式",
+                "value": "JPEG"
+              },
+              {
+                "label": "[2] sample-copy.jpg · 宽度像素",
+                "unit": "px",
+                "value": 120
+              },
+              {
+                "label": "[2] sample-copy.jpg · 高度像素",
+                "unit": "px",
+                "value": 60
+              },
+              {
+                "label": "[2] sample-copy.jpg · 方向",
+                "value": 6
+              },
+              {
+                "label": "[2] sample-copy.jpg · 水平分辨率",
+                "unit": "ppi",
+                "value": 300.0
+              },
+              {
+                "label": "[2] sample-copy.jpg · 垂直分辨率",
+                "unit": "ppi",
+                "value": 150.0
+              },
+              {
+                "label": "[2] sample-copy.jpg · 分辨率来源",
+                "value": "JPEG EXIF"
+              },
+              {
+                "label": "[2] sample-copy.jpg · 页面数",
+                "value": 1
+              }
+            ],
+            "summary": "原始编码像素尺寸；方向标签不自动旋转。TIFF 页面数为顶层图像 IFD 个数，分辨率/方向来自第一张。未提供物理密度时显示未知；未解码完整图像。"
+          }
+        }
+      },
+      "error": {
+        "name": "sample-broken.jpg",
+        "response": {
+          "error": "sample-broken.jpg：JPEG 头部超限或截断",
+          "ok": false
+        }
+      },
+      "timing": {
+        "firstWorkerMs": 83.43359990976751,
+        "repeatIndependentWorkerMs": [
+          36.46120009943843,
+          35.75649997219443,
+          35.32040002755821,
+          34.72099988721311
+        ],
+        "batchTwoWorkerMs": 37.215499905869365,
+        "includesSubprocessStartup": true,
+        "hostCacheTest": false
+      }
+    }
+  ]
+}

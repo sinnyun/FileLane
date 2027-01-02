@@ -1,0 +1,12 @@
+{
+  "scope": "Actual headless Chromium; simulated IPC; no real file modification",
+  "checks": [
+    "M1 PNG/M2 JPEG 报告出现在既有浏览详情，非媒体-provider，常用图片不会请求外置预览",
+    "SVG 显式扩展预览复用通用浮窗，QuickLook 和系统打开仍走原命令",
+    "资产详情消费同一检查声明；在线SVG显式可用、离线禁止调用",
+    "画布本地图片节点复用同一扩展静态浮窗",
+    "聚焦文件夹内的共享文件卡也能从同一右键动作打开扩展静态浮窗",
+    "显式预览失败给出安全说明，不修改原件，可关闭回原视图",
+    "真实管理入口禁用历史 SVG 后显式扩展动作撤销，原系统预览仍在，JPG/PNG未被劫持"
+  ]
+}

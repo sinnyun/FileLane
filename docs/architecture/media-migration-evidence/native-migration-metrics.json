@@ -1,0 +1,121 @@
+{
+  "scope": "Actual Windows production BridgeRegistry and independent SDK worker packages, isolated synthetic fixtures and ordinary token; not desktop GUI performance",
+  "test": "independently_delivered_business_reports_preserve_legacy_media_and_source_files",
+  "result": {
+    "passed": 1,
+    "failed": 0,
+    "elapsedSeconds": 12.43
+  },
+  "units": {
+    "time": "ms"
+  },
+  "builtin": {
+    "jpg": {
+      "n": 1,
+      "coldMs": [
+        59.6848
+      ],
+      "warmMs": [
+        47.4913
+      ]
+    },
+    "png": {
+      "n": 1,
+      "coldMs": [
+        75.8592
+      ],
+      "warmMs": [
+        51.7117
+      ]
+    }
+  },
+  "inspector": {
+    "print-dimensions": {
+      "n": 4,
+      "coldMs": [
+        216.4838,
+        110.6405,
+        122.8415,
+        130.0654
+      ],
+      "warmMs": [
+        1.0357,
+        1.1474,
+        2.3085,
+        0.9534
+      ]
+    },
+    "image-metadata": {
+      "n": 4,
+      "coldMs": [
+        271.6166,
+        164.7534,
+        162.2472,
+        176.8378
+      ],
+      "warmMs": [
+        1.0359,
+        1.1717,
+        0.9201,
+        1.4886
+      ]
+    }
+  },
+  "legacyPreview": {
+    "svg": {
+      "n": 1,
+      "coldMs": [
+        457.9784
+      ],
+      "warmMs": [
+        2.7108
+      ]
+    },
+    "pnm": {
+      "n": 1,
+      "coldMs": [
+        298.5622
+      ],
+      "warmMs": [
+        2.7226
+      ]
+    },
+    "model-preview": {
+      "n": 1,
+      "coldMs": [
+        1166.4339
+      ],
+      "warmMs": [
+        2.7728
+      ]
+    }
+  },
+  "builtinProviderSignatures": {
+    "jpg": "builtin-raster-design@1",
+    "jpeg": "builtin-raster-design@1",
+    "png": "builtin-raster-design@1",
+    "psd": "builtin-raster-design@1",
+    "psb": "builtin-raster-design@1",
+    "pdf": "builtin-raster-design@1",
+    "raw": "builtin-raster-design@1",
+    "dng": "builtin-raster-design@1",
+    "tif": "builtin-raster-design@1",
+    "tiff": "builtin-raster-design@1"
+  },
+  "legacyProviderIds": {
+    "svg": "io.filelane.extensions.svg",
+    "ppm": "io.filelane.extensions.pnm",
+    "obj": "io.filelane.extensions.model-preview"
+  },
+  "batchReports": "Chinese-name two-file print and image-metadata field assertions passed",
+  "assertedBoundaries": [
+    "old thumbnail provider signatures survive report installation and enabled state",
+    "existing PNG/JPEG keep real generated cache paths and bytes",
+    "all source SHA256 and mtimes unchanged",
+    "legacy media cache paths, SHA256 and mtimes unchanged",
+    "malformed reports rejected and not cached",
+    "disable/re-enable invalidates report cache",
+    "host restart restores active extensions",
+    "all disabled restores original registry and explicit previews unavailable"
+  ]
+}

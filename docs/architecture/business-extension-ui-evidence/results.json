@@ -1,0 +1,67 @@
+{
+  "scope": "actual headless Chromium UI, simulated bridge replays captured Worker reports",
+  "fixtureProvenance": {
+    "source": "Independent Windows ZIP worker, real V2 protocol, no FileLane main program",
+    "sha256": "e53ea0db29c14e2dfe7b47a6269323202d55928d0d555f3c89c92b17123bfa91"
+  },
+  "checks": [
+    {
+      "check": "浏览：两包各使用现有属性检查器和工具报告，字段/单位与实际报告数据一致",
+      "tools": 2
+    },
+    {
+      "check": "项目：两包各使用现有属性检查器和工具报告，字段/单位与实际报告数据一致",
+      "tools": 2
+    },
+    {
+      "check": "资产库：两包各使用现有属性检查器和工具报告，字段/单位与实际报告数据一致",
+      "tools": 2
+    },
+    {
+      "check": "项目库：两包各使用现有属性检查器和工具报告，字段/单位与实际报告数据一致",
+      "tools": 2
+    },
+    {
+      "check": "项目库离线归档不呈现扩展工具或检查器"
+    },
+    {
+      "check": "浏览 印刷尺寸与分辨率 完整同类多选回放实测批量报告",
+      "names": [
+        "sample.png",
+        "sample-copy.png"
+      ]
+    },
+    {
+      "check": "损坏 印刷尺寸与分辨率 输入保留真实错误，检查器与工具均不绘制虚假报告",
+      "name": "sample-broken.png"
+    },
+    {
+      "check": "浏览 图像元数据 完整同类多选回放实测批量报告",
+      "names": [
+        "sample.jpg",
+        "sample-copy.jpg"
+      ]
+    },
+    {
+      "check": "损坏 图像元数据 输入保留真实错误，检查器与工具均不绘制虚假报告",
+      "name": "sample-broken.jpg"
+    },
+    {
+      "check": "浏览混选 PNG 与 JPEG，两个只允本格式的批量工具都不会执行子集"
+    },
+    {
+      "check": "资产库混选在线与离线资源，不调用独立包"
+    },
+    {
+      "check": "双包停用后四工作区无报告/检查器残留或调用；单包停用不影响另一个"
+    },
+    {
+      "check": "启用恢复现有入口；所有显式工具请求只产生一条对应任务记录",
+      "completed": 11,
+      "failed": 2
+    },
+    {
+      "check": "只读 UI 无磁盘写入/自动后台任务/归档检出"
+    }
+  ]
+}
