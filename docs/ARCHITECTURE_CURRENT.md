@@ -21,7 +21,9 @@
 本轮插件审计基线为 v0.1.17 的 59c8ee1 及当前工作区变更；这是**插件架构审计**，不表示本索引所列每项业务都重新做过发布验收。
 - [统一插件架构规格](plugin-architecture.md)：一个能力入口，多种交付与运行方式；区分目标约束与今天的实现。
 - [前端与工作区审计](architecture/frontend-audit.md) / [原生与扩展宿主审计](architecture/native-audit.md)：代码所有者、复用点、实际缺口与检查证据。
+- [公共扩展能力与工作区任务接入](architecture/extension-capability-integration.md)：共享文件工具、媒体、检查器与任务入口；后台规则从设置移到原生规则驱动的任务面板。
 - [七阶段改造与验收计划](architecture/roadmap.md)：先处理配置、事件与清理，再扩展能力，**不迁移具体业务**。[旧业务试点](tracedraw/extension-pilot.md)仅保留备查。
+- [业务插件能力迁移规划（待用户审阅）](architecture/business-plugin-migration-plan.md)：29 个内置前端、11 个原生工厂及独立扩展能力逐项决策，按风险验证和回退；不实施业务迁移。
 
 ## 2. 实际功能 → 代码位置
 
@@ -84,3 +86,5 @@
 磁盘真实身份和稳定引用 ID 分开。项目切换、旧异步回执、画布历史及外部路径不可用必须有边界检查；不要依据标题、邻接或视觉颜色推断磁盘移动。已确认磁盘映射才重基引用。NTFS 锁是 Windows ACL，不是仅靠清单里的布尔字段；未知权限不得当成解锁。
 
 历史轨道在 [archive/canvas-tracks](../archive/canvas-tracks/README.md) 和 [archive/material-tracks](../archive/material-tracks/README.md)，不参加 Vite 自动发现、现行插件启停和构建。变更需要以本版代码及 [现行功能](CURRENT_FEATURES.md) 为依据；归档与历史专题见 [归档索引](archive/README.md)。
+
+本轮 [架构整合与交付验收总表](architecture/integration-acceptance.md)。
