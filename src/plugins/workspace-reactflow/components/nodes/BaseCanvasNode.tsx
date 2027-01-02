@@ -13,6 +13,7 @@ import type { LineageNodeRole } from '../../logic/lineage';
 import { useWorkspaceActions } from '../../types/workspaceActions';
 import { getFormatBadge, isItemLocked, stopNodeEvent } from './helpers';
 import { NodeFileProgress } from './FileProgress';
+import { ClampedToolbarAnchor } from './ClampedToolbarAnchor';
 
 export interface BaseCanvasNodePortOverride {
   color?: string;
@@ -175,6 +176,7 @@ export function BaseCanvasNode({
           offset={floatingLabel ? 26 : 8}
           className="fl-rf-node-toolbar nodrag nopan"
         >
+          <ClampedToolbarAnchor />
           {toolbarActions}
           <button
             type="button"

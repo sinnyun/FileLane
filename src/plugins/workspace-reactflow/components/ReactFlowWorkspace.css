@@ -75,6 +75,12 @@
 .fl-rf-node-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  width: max-content;
+  box-sizing: border-box;
+  max-width: var(--fl-node-toolbar-max-width, none);
+  max-height: var(--fl-node-toolbar-max-height, none);
+  translate: var(--fl-node-toolbar-shift-x, 0px) var(--fl-node-toolbar-shift-y, 0px);
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius, 7px);
@@ -82,6 +88,9 @@
   background: color-mix(in srgb, var(--popover, #14161b) 96%, transparent);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   pointer-events: all;
+}
+.fl-rf-node-toolbar[data-toolbar-scroll] {
+  overflow: auto;
 }
 
 .fl-rf-toolbar-btn {
