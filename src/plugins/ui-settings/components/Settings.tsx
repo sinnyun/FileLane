@@ -70,17 +70,17 @@ const PAGE_DEFS: readonly SettingsPageDef[] = [
   },
   {
     id: 'extensions',
-    label: '功能扩展',
+    label: '插件管理',
     icon: PuzzleIcon,
-    description: '独立发布的自定义能力与文件媒体支持。',
-    sectionIds: ['feature-extension-host'],
+    description: '统一管理内置插件、独立扩展与扩展仓库。',
+    sectionIds: ['plugins', 'feature-extension-host'],
   },
   {
     id: 'system',
     label: '系统与维护',
     icon: HardDriveIcon,
-    description: '性能缓存、诊断、设置备份、插件管理与扩展选项。',
-    sectionIds: ['file-performance', 'diagnostics', 'backup', 'plugins'],
+    description: '性能缓存、诊断与设置备份。',
+    sectionIds: ['file-performance', 'diagnostics', 'backup'],
   },
 ];
 
@@ -219,10 +219,14 @@ function SectionCard({
 }
 
 function Settings({ ctx, close }: SettingsProps) {
-  const sections = useSyncExternalStore(
+  const registeredSections = useSyncExternalStore(
     (cb) => ctx.ui.subscribe(cb),
     () => ctx.ui.getSnapshot().settings,
   );
+  // The extension host's existing component is embedded by the permanent
+  // plugin-management section; it is not a separate user-facing settings card.
+  const hasUnifiedManager = registeredSections.some(section => section.id === 'plugins');
+  const sections = registeredSections.filter(section => !hasUnifiedManager || section.id !== 'feature-extension-host');
   const [pageId, setPageId] = useState<PageId>('interface');
   const [query, setQuery] = useState('');
   const [resetId, confirmReset] = useState('');

@@ -60,8 +60,9 @@ async def verify(page,out):
     async def settings():
         await page.get_by_role('button',name='设置',exact=True).click()
         dialog=page.get_by_role('dialog',name='设置')
-        await dialog.get_by_role('tab',name='功能扩展',exact=True).click()
-        await expect(dialog.locator('#fl-settings-heading-feature-extension-host')).to_be_visible()
+        await dialog.get_by_role('tab',name='插件管理',exact=True).click()
+        await dialog.get_by_role('button',name='已安装扩展',exact=True).click()
+        await expect(dialog.locator('#fl-settings-heading-plugins')).to_be_visible()
         return dialog
     async def close(dialog):
         await dialog.get_by_role('button',name='关闭设置').click()

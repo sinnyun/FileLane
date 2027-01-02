@@ -12,7 +12,7 @@ export function isLocalExtensionPath(path: string): boolean {
 type ToolItem = Pick<FileBrowserItem, 'path' | 'name' | 'offline' | 'blob' | 'isDir' | 'size'>;
 
 /** No silent subset execution. Every selected item must be a real, supported local file. */
-export function toolSelection(items: readonly ToolItem[], tool: FileToolSlot): ExtensionFileTarget[] | null {
+export function toolSelection(items: readonly ToolItem[], tool: Pick<FileToolSlot, 'extensions'>): ExtensionFileTarget[] | null {
   if (!items.length || items.length > MAX_EXTENSION_INPUTS ||
       items.reduce((size, item) => size + Math.max(0, item.size || 0), 0) > MAX_EXTENSION_INPUT_BYTES) return null;
   const seen = new Set<string>();

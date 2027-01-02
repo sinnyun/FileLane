@@ -2,6 +2,7 @@ import { createContext, useContext, useSyncExternalStore, type ReactNode } from 
 import type { FrontendKernel } from '../kernel/kernel';
 import type { WorkspaceContribution } from '../services/ui.service';
 import type { WorkspaceId } from '../services/workspaceIds';
+import type { FileBrowserItem } from '../file-browser/types';
 import { ToastHost } from './ToastHost';
 import { CommandMenu } from './WorkspaceControls';
 
@@ -40,9 +41,25 @@ export function EmbeddedWorkspace({ children }: { children: ReactNode }) {
   return <Scope.Provider value={null}>{children}</Scope.Provider>;
 }
 
-export function WorkspaceOutlet({ region, getSelectedPaths }: { region: Exclude<WorkspaceContribution['region'], 'studio-tab'>; getSelectedPaths?: () => string[] }) {
+/** Task panel availability uses the same scoped contributions as every other
+ * workspace region (no second registry); inactive/embedded workspaces have none. */
+export function useWorkspaceContributionPresence(region: WorkspaceContribution['region']) {
   const scope = useContext(Scope);
-  return scope && <Contributions {...scope} region={region} getSelectedPaths={getSelectedPaths} />;
+  return useSyncExternalStore(
+    listener => scope?.kernel.ui.subscribe(listener) ?? (() => {}),
+    () => Boolean(scope?.kernel.ui.getSnapshot().workspaceContributions.some(slot =>
+      slot.region === region && (!slot.workspaces || slot.workspaces.includes(scope.workspace)))),
+    () => false,
+  );
+}
+
+export function WorkspaceOutlet({ region, getSelectedPaths, getSelectedItems }: {
+  region: Exclude<WorkspaceContribution['region'], 'studio-tab'>;
+  getSelectedPaths?: () => string[];
+  getSelectedItems?: () => readonly FileBrowserItem[] | null;
+}) {
+  const scope = useContext(Scope);
+  return scope && <Contributions {...scope} region={region} getSelectedPaths={getSelectedPaths} getSelectedItems={getSelectedItems} />;
 }
 
 function Contributions({
@@ -50,11 +67,13 @@ function Contributions({
   workspace,
   region,
   getSelectedPaths,
+  getSelectedItems,
 }: {
   kernel: FrontendKernel;
   workspace: WorkspaceId;
   region: WorkspaceContribution['region'];
   getSelectedPaths?: () => string[];
+  getSelectedItems?: () => readonly FileBrowserItem[] | null;
 }) {
   const slots = useSyncExternalStore(
     (listener) => kernel.ui.subscribe(listener),
@@ -65,7 +84,7 @@ function Contributions({
   );
   if (region !== 'toolbar') {
     return matching.map(({ id, component: Component }) => (
-      <Component key={id} ctx={kernel.ctx} workspace={workspace} />
+      <Component key={id} ctx={kernel.ctx} workspace={workspace} getSelectedItems={region === 'task-panel' ? getSelectedItems : undefined} />
     ));
   }
   const groups = new Map<string, WorkspaceContribution[]>();

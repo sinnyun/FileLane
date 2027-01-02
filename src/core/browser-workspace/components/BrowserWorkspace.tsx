@@ -748,6 +748,7 @@ function BrowserWorkspaceView({
       <WorkspaceFrame
         layout="browser"
         getSelectedPaths={() => activeSelection.items.map(item => item.path)}
+        getSelectedItems={() => activeSelection.items}
 
         toolbar={
           <>

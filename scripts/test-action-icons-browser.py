@@ -81,7 +81,7 @@ async def exercise(page,out,record):
     settings=page.get_by_role("dialog",name="设置",exact=True)
     await expect(settings).to_be_visible()
     tabs=settings.get_by_role("tablist",name="设置分页")
-    for n in ("界面与启动","文件与浏览","项目与画布","应用与更新","功能扩展","系统与维护"):
+    for n in ("界面与启动","文件与浏览","项目与画布","应用与更新","插件管理","系统与维护"):
         await glyph(tabs.get_by_role("tab",name=n,exact=True),n)
     await tabs.get_by_role("tab",name="界面与启动").click()
     await expect(settings.locator('[data-section-id="ui-theme"]')).to_be_visible()

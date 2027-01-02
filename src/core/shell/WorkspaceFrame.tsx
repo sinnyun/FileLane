@@ -1,4 +1,6 @@
-import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
+import { useActiveWorkspaceId, useActiveWorkspaceKernel, WorkspaceOutlet } from '@core/shell/WorkspaceScope';
+import { TaskPanel } from './TaskPanel';
+import type { FileBrowserItem } from '../file-browser/types';
 import { type ReactNode } from 'react';
 import { FrameInterval, Splitter } from './WorkspaceControls';
 
@@ -18,6 +20,8 @@ export interface WorkspaceSlots {
   tabs?: ReactNode;
   toolbar: ReactNode;
   getSelectedPaths?: () => string[];
+  /** Complete current selection, not a guessed subset of filesystem paths. */
+  getSelectedItems?: () => readonly FileBrowserItem[] | null;
   /** Controls pinned to the far right edge of the command bar (after plugin toolbar contributions). */
   toolbarEnd?: ReactNode;
   left?: Rail | false;
@@ -34,6 +38,7 @@ export function WorkspaceFrame({
   tabs,
   toolbar,
   getSelectedPaths,
+  getSelectedItems,
   toolbarEnd,
   left,
   center,
@@ -41,6 +46,11 @@ export function WorkspaceFrame({
   status,
   dialogs,
 }: WorkspaceSlots) {
+  const workspace = useActiveWorkspaceId();
+  const kernel = useActiveWorkspaceKernel();
+  // Project already has the resizable left task rail; library uses its existing
+  // task history dialog. Add the same collapsed panel only to the two missing workspaces.
+  const taskDock = kernel && (workspace === 'browse' || workspace === 'archive');
   const catalog = layout === 'catalog';
   const Body = layout === 'canvas' ? 'main' : 'div';
   const headerClass =
@@ -69,6 +79,7 @@ export function WorkspaceFrame({
         </div>
       </header>
       <Body className={bodyClass}>{columns}</Body>
+      {taskDock && <TaskPanel tasks={kernel.tasks} initiallyCollapsed getSelectedItems={getSelectedItems} />}
       {catalog ? (
         status
       ) : (

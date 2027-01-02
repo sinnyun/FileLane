@@ -1,6 +1,7 @@
 import { FileIcon, LayoutGridIcon, FolderKanbanIcon, FolderOpenIcon, FolderPlusIcon, PlusIcon, PuzzleIcon, RedoIcon, SaveIcon, UndoIcon, XIcon } from '@shared/icons';
 import { WorkspaceOutlet } from '@core/shell/WorkspaceScope';
 import { WorkspaceFrame } from '@core/shell/WorkspaceFrame';
+import { canvasFileSelection } from './canvasFileRequest';
 import type { ToolbarActionSlot } from '../services/ui.service';
 import { FocusedFolderBrowserProvider } from '../browser-workspace';
 import { CommandMenu, RailToggle } from './WorkspaceControls';
@@ -1081,7 +1082,8 @@ export function AppShell({
                   onCollapseSubFolder={handleCollapseSubFolder}
                 />
                 <WorkspaceOutlet region="left" />
-                <TaskPanel tasks={kernel.tasks} resizable initiallyCollapsed />
+                <TaskPanel tasks={kernel.tasks} resizable initiallyCollapsed getSelectedItems={() =>
+                  canvasFileSelection([...canvasState.selection].map(id => canvasState.items.get(id)))} />
               </div>
             ),
           }

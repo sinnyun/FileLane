@@ -18,3 +18,8 @@
 .fl-plugin-filters input { flex: 1 1 170px; min-width: 0; }
 .fl-plugin-filters :is(button, select) { cursor: pointer; }
 .fl-plugin-filters button:hover { color: var(--fl-accent); }
+
+.fl-plugin-search { position:relative; display:flex; flex:1 1 200px; min-width:0; align-items:center; }
+.fl-plugin-search > svg { position:absolute; left:9px; pointer-events:none; color:var(--fl-text-muted); }
+.fl-plugin-search input { width:100%; padding-left:29px; min-width:0; }
+.fl-plugin-filters button { display:inline-flex; align-items:center; gap:4px; }

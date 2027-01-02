@@ -50,7 +50,7 @@ import { useAssetVault } from '../logic/vaultClient';
 import { isRemoteAiEndpoint, useAssetAi } from '../logic/aiClient';
 import { buildQuickSwitcherItems } from '../logic/assetHelpers';
 import { buildTagColorMap, filterAndSortTags } from '../logic/tagHelpers';
-import { AssetContextMenu, type AssetMenuAnchor } from './AssetContextMenu';
+import { AssetContextMenu, assetFileSelection, type AssetMenuAnchor } from './AssetContextMenu';
 import { AssetCard } from './AssetCard';
 import { AssetLightbox } from './AssetLightbox';
 import { VaultFilterBar } from './VaultFilterBar';
@@ -2569,6 +2569,7 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
     >
       <WorkspaceFrame
         layout="browser"
+        getSelectedItems={() => assetFileSelection(selectedIds, desktop, effectiveLayout, selectedEntries)?.items ?? null}
         dialogs={
           desktop &&
           active && (

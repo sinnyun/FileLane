@@ -164,7 +164,7 @@ async def verify(page,out):
     await cp.screenshot(path=out/'canvas.png')
     ok('画布真实文件节点通过现有 Inspector 条件贡献交互预览')
     await page.get_by_role('button',name='设置',exact=True).click()
-    d=page.get_by_role('dialog',name='设置');await d.get_by_role('tab',name='功能扩展',exact=True).click()
+    d=page.get_by_role('dialog',name='设置');await d.get_by_role('tab',name='插件管理',exact=True).click();await d.get_by_role('button',name='已安装扩展',exact=True).click()
     row=d.locator('[data-extension-id="demo.model"]')
     await expect(row.get_by_text('交互 3D 预览',exact=False)).to_be_visible()
     await row.get_by_role('button',name='禁用 通用模型').click()

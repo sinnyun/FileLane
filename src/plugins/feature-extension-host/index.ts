@@ -10,6 +10,7 @@ import { PuzzleIcon } from '@shared/icons';
 import { extensionHostManifest } from './manifest';
 import { ExtensionHostService } from './logic/service';
 import { ExtensionSettings } from './components/ExtensionSettings';
+import { ExtensionBackgroundRules } from './components/ExtensionBackgroundRules';
 
 export const featureExtensionHost: FrontendPluginDefinition = {
   manifest: extensionHostManifest,
@@ -43,6 +44,10 @@ export const featureExtensionHost: FrontendPluginDefinition = {
           ? createElement(FileInspectorOutlet, { ctx, path: item.sourcePath, revision: String(item.metadata.mtimeMs ?? 0) }) : null,
       }));
     });
+    ctx.effect(() => ctx.ui.registerWorkspaceContribution({
+      id: 'extension-host-background-rules', region: 'task-panel', workspaces: ['browse', 'project', 'library', 'archive'],
+      order: 80, component: ExtensionBackgroundRules,
+    }));
     ctx.effect(() => ctx.ui.registerSettings({
       id: 'feature-extension-host',
       title: '功能扩展',

@@ -4,6 +4,7 @@ import { Service, type Context } from 'cordis';
 import type { CanvasItem, CanvasRelation, Point2D, Size2D } from '@shared/domain';
 import type { RouteCanvasEdge } from '@shared/edgeAppearance';
 import type { ExtensionFileTarget } from '@shared/extensionHost';
+import type { FileBrowserItem } from '../file-browser/types';
 
 /** Shared icon component for registered UI actions; names remain text for accessibility. */
 export type UiIcon = ComponentType<{ size?: number }>;
@@ -35,14 +36,14 @@ export interface WorkspaceContribution {
   icon?: UiIcon;
   groupIcon?: UiIcon;
   id: string;
-  region: 'toolbar' | 'left' | 'right' | 'status' | 'dialog' | 'studio-tab';
+  region: 'toolbar' | 'left' | 'right' | 'status' | 'dialog' | 'studio-tab' | 'task-panel';
   /** Display name for a studio tab. */
   label?: string;
   workspaces?: readonly WorkspaceId[];
   /** Toolbar contributions sharing a group collapse into one CommandMenu when >= 2 are active. */
   group?: string;
   order?: number;
-  component: ComponentType<{ ctx: Context; workspace: WorkspaceId; getSelectedPaths?: () => string[] }>;
+  component: ComponentType<{ ctx: Context; workspace: WorkspaceId; getSelectedPaths?: () => string[]; getSelectedItems?: () => readonly FileBrowserItem[] | null }>;
 }
 
 export interface ToolbarActionSlot {

@@ -15,7 +15,7 @@ export interface BackgroundSnapshot {
 }
 
 /** Native host owns scheduling and persistence. This store only mirrors its state; polls
- * are scoped to the open settings page and never launch a worker themselves. */
+ * are scoped to the active expanded workspace task panel and never launch a worker themselves. */
 export class BackgroundJobStore {
   private readonly ctx: Context;
   private snapshot: BackgroundSnapshot = { jobs: [], loaded: false, error: null, pending: {}, errors: {} };

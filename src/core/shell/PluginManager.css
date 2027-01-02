@@ -1,0 +1,35 @@
+.fl-plugin-manager { display:flex; flex-direction:column; gap:15px; min-width:0; }
+.fl-plugin-navigation { display:flex; flex-wrap:wrap; gap:5px; }
+.fl-plugin-navigation button { display:inline-flex; align-items:center; gap:5px; padding:7px 9px; }
+.fl-plugin-navigation button[aria-pressed=true] { color:var(--fl-accent); background:var(--fl-accent-soft); border-color:var(--fl-accent); }
+.fl-plugin-manager .fl-plugin-source { min-width:0; display:flex; flex-direction:column; gap:9px; }
+.fl-plugin-manager .fl-plugin-source[hidden] { display:none; }
+.fl-plugin-source-head { display:flex; align-items:baseline; gap:7px; flex-wrap:wrap; }
+.fl-plugin-source-head .fl-section-heading { margin:0; }
+.fl-plugin-source-head small { color:var(--fl-text-muted); font-size:11px; margin-left:auto; }
+.fl-plugin-source-head button { margin-left:auto; }
+.fl-plugin-manager .fl-plugin-list { gap:5px; min-width:0; }
+.fl-plugin-manager .fl-plugin-row { padding:8px 10px; gap:10px; min-width:0; align-items:center; border-radius:8px; }
+.fl-plugin-manager .fl-plugin-name-row { column-gap:6px; row-gap:3px; }
+.fl-plugin-manager .fl-plugin-name { font-size:13px; }
+.fl-plugin-manager .fl-plugin-info { min-width:0; }
+.fl-plugin-manager .fl-plugin-desc { font-size:11px; display:flex; align-items:center; flex-wrap:wrap; gap:6px; overflow-wrap:anywhere; }
+.fl-plugin-manager .fl-plugin-desc code { font:inherit; color:var(--fl-text-muted); overflow-wrap:anywhere; }
+.fl-plugin-manager .fl-plugin-row-actions { display:flex; align-items:center; gap:5px; flex-shrink:0; }
+.fl-plugin-manager .fl-plugin-row-actions label { white-space:nowrap; }
+.fl-plugin-manager .fl-plugin-error { overflow-wrap:anywhere; }
+.fl-plugin-recovery { padding:9px 12px; border:1px solid var(--fl-border); border-radius:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; color:var(--fl-text-muted); }
+@media (max-width:650px) {
+  .fl-plugin-manager .fl-plugin-row { flex-wrap:wrap; }
+  .fl-plugin-manager .fl-plugin-row-actions { margin-left:auto; }
+}
+
+/* Preserve the one shared filter bar while reviewing a long installed list. */
+.fl-settings .fl-settings-card[data-section-id="plugins"] { overflow:visible; }
+.fl-settings .fl-plugin-manager { overflow:visible; }
+.fl-plugin-toolbar {
+  position:sticky; top:0; z-index:2; display:flex; flex-direction:column; gap:11px;
+  background:var(--fl-surface); padding:7px 0 9px;
+  border-bottom:1px solid var(--fl-border);
+}
+.fl-plugin-manager .fl-plugin-toolbar .fl-plugin-filters { margin:0; }

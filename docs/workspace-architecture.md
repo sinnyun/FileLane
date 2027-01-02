@@ -45,7 +45,8 @@ ctx.effect(() => ctx.ui.registerWorkspaceContribution({
 }));
 ```
 
-- region 可选 toolbar、left、right、status、dialog、studio-tab。省略 workspaces 表示所有工作空间都可用。组件接收 ctx 和 workspace，工具栏可通过 getSelectedPaths 读取当前选中的本地路径。扩展按 order 排序，ID 在整个注册表唯一，同 ID 后注册覆盖先注册，旧注销函数不会移除新版本。
+- region 可选 toolbar、left、right、status、dialog、studio-tab、task-panel。省略 workspaces 表示所有工作空间都可用。组件接收 ctx 和 workspace，工具栏可通过 getSelectedPaths 读取当前选中的本地路径；task-panel 中的 getSelectedItems 返回完整、真实当前工作区选区，调用方再按能力检查，禁止仅靠路径猜测。扩展按 order 排序，ID 在整个注册表唯一，同 ID 后注册覆盖先注册，旧注销函数不会移除新版本。
+- [扩展任务贡献](architecture/extension-capability-integration.md)复用 TaskPanel（项目原左轨、项目库原任务记录，浏览/资产共享框架底部默认折叠），只有该区域实际显示时挂载与轮询；规则归已有原生 Background 机制。
 - WorkspaceScope 仅为当前页面提供扩展。切走会卸载扩展，切回重新挂载。长期状态放服务中。左右扩展随所在栏显示，不能单独创建已经关闭或不存在的栏。项目右栏需要至少一个可用的项目面板。
 - GlobalLayers 在应用级挂载一次 ToastHost 和 registerOmniModal 注册的全局浮层。独立运行 AppShell 时自带该层。需要跟随工作空间关闭的弹窗使用 dialog。已有项目专用 registerToolbarAction、registerSidebarPanel、registerLeftTreeTab、画布视图、叠加层和菜单接口继续生效。检查器、Schema、分析、自动排列、照片墙、跨区关联等保持其业务范围。
 - 新增顶层工作空间仍需在 workspaceIds 和 App 的 views 中声明。中央引擎继续走 workspace 服务。当前没有把业务面板、文件权限和弹窗确认逻辑全部改成可动态替换的插件。

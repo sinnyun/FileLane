@@ -8,6 +8,7 @@ import { AppShell, BrowserWorkspace, FrontendKernel } from '@core/index';
 import type { BrowserFolderReferenceTarget } from '@core/shell/folderReference';
 import { projectTree, projectSidebar, showDevMetrics } from '@core/shell/projectSettings';
 import { PluginManagerModal } from '@core/shell/PluginManagerModal';
+import { PuzzleIcon } from '@shared/icons';
 import { TitleBar } from '@core/shell/TitleBar';
 import { StudioWorkspace } from '@core/shell/StudioWorkspace';
 import { BUILTIN_FRONTEND_PLUGINS } from '@plugins/registry';
@@ -69,8 +70,10 @@ export function App() {
     () =>
       kernel.ui.registerSettings({
         id: 'plugins',
-        title: '插件管理',
+        title: '内置与独立扩展',
+        icon: PuzzleIcon,
         order: 90,
+        keywords: ['插件管理', '功能扩展', '仓库', 'GitHub', 'ZIP', '安装', '启用', '更新', '卸载', '检查器', '后台任务', '文件工具', '缩略图'],
         component: pluginSettings(kernel),
       }),
     [kernel],

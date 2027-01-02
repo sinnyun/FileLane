@@ -1,5 +1,7 @@
-import { ClockIcon, CopyIcon, FolderIcon, FolderInputIcon, ImageIcon, ListChecksIcon, XIcon, ChevronDownIcon, ChevronRightIcon, TrashIcon } from '@shared/icons';
+import { ClockIcon, CopyIcon, FolderIcon, FolderInputIcon, ImageIcon, ListChecksIcon, PuzzleIcon, XIcon, ChevronDownIcon, ChevronRightIcon, TrashIcon } from '@shared/icons';
 import { Splitter } from './WorkspaceControls';
+import { useWorkspaceContributionPresence, WorkspaceOutlet } from './WorkspaceScope';
+import type { FileBrowserItem } from '../file-browser/types';
 import { useEffect, memo, useMemo, useState, useSyncExternalStore } from 'react';
 import type { TaskCategory, TaskRecord, TaskService, TaskStatus } from '../services/task.service';
 
@@ -7,6 +9,7 @@ export interface TaskPanelProps {
   tasks: TaskService;
   resizable?: boolean;
   initiallyCollapsed?: boolean;
+  getSelectedItems?: () => readonly FileBrowserItem[] | null;
 }
 
 type TaskFilter = 'all' | 'running' | 'folder' | 'thumbnail' | 'copy' | 'move';
@@ -66,9 +69,13 @@ function getProgressPercent(record: TaskRecord): number | null {
  * Left-rail task panel displaying live and historical progress for folder
  * scans/loads, thumbnail generation batches, copies, and file moves.
  */
-export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCollapsed }: TaskPanelProps) {
+export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCollapsed, getSelectedItems }: TaskPanelProps) {
   const [expanded, setExpanded] = useState(!initiallyCollapsed);
   const [filter, setFilter] = useState<TaskFilter>('all');
+  const [showExtensions, setShowExtensions] = useState(false);
+  const extensionsAvailable = useWorkspaceContributionPresence('task-panel');
+  const extensionView = showExtensions && extensionsAvailable;
+  useEffect(() => { if (!extensionsAvailable) setShowExtensions(false); }, [extensionsAvailable]);
 
   const records = useSyncExternalStore(
     (listener) => tasks.subscribe(listener),
@@ -144,7 +151,7 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCo
             )}
           </button>
 
-          {expanded && (
+          {expanded && !extensionView && (
             <button
               type="button"
               className="fl-task-clear-btn"
@@ -155,7 +162,7 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCo
               <CopyIcon size={14} />复制列表
             </button>
           )}
-          {expanded && hasHistory ? (
+          {expanded && !extensionView && hasHistory ? (
             <button
               type="button"
               className="fl-task-clear-btn"
@@ -172,6 +179,13 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCo
         {feedback && <small role="status">{feedback}</small>}
         {expanded ? (
           <>
+            {extensionsAvailable && <div className="fl-task-filters" role="group" aria-label="任务类别">
+              <button type="button" className={'fl-task-filter-pill' + (!extensionView ? ' is-active' : '')}
+                aria-pressed={!extensionView} onClick={() => setShowExtensions(false)}><ListChecksIcon size={14} />运行记录</button>
+              <button type="button" className={'fl-task-filter-pill' + (extensionView ? ' is-active' : '')}
+                aria-pressed={extensionView} onClick={() => setShowExtensions(true)}><PuzzleIcon size={14} />扩展任务</button>
+            </div>}
+            {extensionView ? <div className="fl-task-list fl-task-extension-list"><WorkspaceOutlet region="task-panel" getSelectedItems={getSelectedItems} /></div> : <>
             <div className="fl-task-filters" role="group" aria-label="任务筛选">
               {FILTER_OPTIONS.map((opt) => (
                 <button
@@ -282,6 +296,7 @@ export const TaskPanel = memo(function TaskPanel({ tasks, resizable, initiallyCo
                 })
               )}
             </div>
+            </>}
           </>
         ) : null}
       </section>

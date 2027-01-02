@@ -138,7 +138,7 @@ async def verify(page,out):
     ok('画布实体节点使用同一共享右键菜单和大预览')
 
     await page.get_by_role('button',name='设置',exact=True).click()
-    d=page.get_by_role('dialog',name='设置');await d.get_by_role('tab',name='功能扩展',exact=True).click()
+    d=page.get_by_role('dialog',name='设置');await d.get_by_role('tab',name='插件管理',exact=True).click();await d.get_by_role('button',name='已安装扩展',exact=True).click()
     row=d.locator('[data-extension-id="demo.model"]')
     await row.get_by_role('button',name='禁用 通用模型').click()
     await expect(row.get_by_text('已禁用',exact=True)).to_be_visible()
@@ -146,7 +146,7 @@ async def verify(page,out):
     await node.click(button='right');await expect(action).to_have_count(0);await page.keyboard.press('Escape')
     await expect(dialog).to_have_count(0)
     await page.get_by_role('button',name='设置',exact=True).click()
-    await d.get_by_role('tab',name='功能扩展',exact=True).click()
+    await d.get_by_role('tab',name='插件管理',exact=True).click();await d.get_by_role('button',name='已安装扩展',exact=True).click()
     await row.get_by_role('button',name='卸载 通用模型').click()
     await d.get_by_role('button',name='确认卸载').click()
     await expect(row).to_have_count(0)

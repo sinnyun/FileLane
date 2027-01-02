@@ -147,6 +147,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
   }
   const browser = useRef<HTMLInputElement>(null);
   const fileSelection = useRef<(() => string[]) | null>(null);
+  const taskSelection = useRef<(() => readonly FileBrowserItem[] | null) | null>(null);
   const projects = useMemo(() => libs.flatMap((l) => l.projects), [libs]);
   const p = projects.find((item) => item.path === selected);
   const f = p?.files.find((item) => item.relPath === file?.relPath);
@@ -911,6 +912,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                 <Files
                   key={p.path}
                   fileSelection={fileSelection}
+                  taskSelection={taskSelection}
                   p={p}
                   searchHost={searchHost}
                   selected={f}
@@ -1335,7 +1337,7 @@ export function LibraryWorkspace({ ctx: kernel, searchHost }: { ctx: Context; se
                         </button>
                       </>
                     )}
-                    {modal === '任务记录' && <TaskPanel tasks={kernel.tasks} />}
+                    {modal === '任务记录' && <TaskPanel tasks={kernel.tasks} getSelectedItems={() => detail ? taskSelection.current?.() ?? null : null} />}
                     {modal === '进行中项目归档' && (
                       <>
                         {!activeProjects.length && <p>尚无进行中的画布项目</p>}

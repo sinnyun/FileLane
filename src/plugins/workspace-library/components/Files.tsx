@@ -51,6 +51,7 @@ function isDirItemRaw(raw: unknown): raw is DirItemRaw {
 export function Files({
   p,
   fileSelection,
+  taskSelection,
   searchHost,
   select,
   selected,
@@ -63,6 +64,7 @@ export function Files({
 }: {
   p: Project;
   fileSelection?: { current: (() => string[]) | null };
+  taskSelection?: { current: (() => readonly FileBrowserItem[] | null) | null };
   searchHost?: HTMLElement | null;
   selected?: Entry;
   select: (f?: Entry) => void;
@@ -234,6 +236,17 @@ export function Files({
     };
     return () => { fileSelection.current = null; };
   }, [fileSelection, browserItems, selectedIds, selected, p.path, p.files]);
+
+  useLayoutEffect(() => {
+    if (!taskSelection) return;
+    taskSelection.current = () => {
+      const picked = browserItems.filter(item => selectedIds.has(item.id));
+      // Only actual visible complete file selection. Cross-library search
+      // before opening the containing folder has not acquired full file view.
+      return picked.length === selectedIds.size ? picked : null;
+    };
+    return () => { taskSelection.current = null; };
+  }, [taskSelection, browserItems, selectedIds]);
 
   const breadcrumbs = useMemo<BreadcrumbSegment[]>(() => {
     const segs: BreadcrumbSegment[] = [

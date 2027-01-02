@@ -1,5 +1,5 @@
 import { ClockIcon, FilterIcon, HistoryIcon, LayoutGridIcon, ListChecksIcon, SettingsIcon, TagIcon } from '@shared/icons';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { FrontendKernel } from '../kernel';
 import { WorkspaceScope, WorkspaceOutlet, EmbeddedWorkspace } from '../shell/WorkspaceScope';
@@ -43,10 +43,13 @@ it('orders active workspace contributions, isolates nested frames and safely rep
       );
     }
     const ui = render(view(true));
-    expect(screen.getAllByRole('button').map((el) => el.textContent)).toEqual([
+    // Inspect the contribution region, not the independent core task dock.
+    const commandbar = ui.container.querySelector('.fl-bw-commandbar') as HTMLElement;
+    expect(within(commandbar).getAllByRole('button').map((el) => el.textContent)).toEqual([
       'browse-first',
       'browse-new',
     ]);
+    expect(screen.getAllByTestId('task-panel')).toHaveLength(1);
     act(() => remove());
     expect(screen.queryByText('browse-new')).toBeNull();
     ui.rerender(view(false));

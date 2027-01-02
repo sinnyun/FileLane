@@ -28,7 +28,7 @@ const entries=fixtureRows.map(([id,name,status])=>({id,kind:'asset',title:name,s
 const report=(summary,value)=>({summary,fields:[{label:'报告结果',value}]});
 const active=id=>records.some(r=>r.manifest.id===id&&r.active&&r.enabled);
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-window.__modes={calls:[],nextInput:null,holdInspector:false,toolDelay:0,toolFail:false,backgroundFail:false,jobRuns:{},jobs};
+window.__modes={calls:[],cancelled:[],nextInput:null,holdInspector:false,toolDelay:0,toolFail:false,backgroundFail:false,jobRuns:{},jobs};
 BridgeService.prototype.isTauri=()=>true;
 BridgeService.prototype.startEventBridge=async()=>()=>{};
 BridgeService.prototype.invoke=async function(cmd,p){
@@ -44,6 +44,7 @@ BridgeService.prototype.invoke=async function(cmd,p){
    records=records.filter(r=>r.manifest.id!==p.id);delete jobs[p.id];return {removed:true};
  case 'extension-host:run-tool':
    await wait(m.toolDelay);
+   if(m.cancelled.includes(p.requestId))throw Error('任务已取消');
    if(m.toolFail)throw Error('示例读取失败');
    if(!active(p.id))throw Error('扩展已停用');
    return {extensionId:p.id,capabilityId:p.capabilityId,label:'只读报告',report:report(p.id===textId?'统计完成':'校验完成',p.paths.join(' | '))};
@@ -55,7 +56,7 @@ BridgeService.prototype.invoke=async function(cmd,p){
    if(active(infoId))groups.push({extensionId:infoId,capabilityId:'info',label:'文件信息',report:report('通用信息',path.endsWith('logo.png')?'<img src=x onerror=alert(1)>':path)});
    return {groups};
  }
- case 'extension-host:cancel-task':return {cancelled:true};
+ case 'extension-host:cancel-task':m.cancelled.push(p.requestId);return {cancelled:true};
  case 'extension-host:list-background':return {jobs:Object.values(jobs)};
  case 'extension-host:configure-background':{
    const j=jobs[p.id];
@@ -101,11 +102,26 @@ async def verify(page,out):
     async def show_settings():
         await page.get_by_role('button',name='设置',exact=True).click()
         d=page.get_by_role('dialog',name='设置')
-        await d.get_by_role('tab',name='功能扩展',exact=True).click()
-        await expect(d.locator('#fl-settings-heading-feature-extension-host')).to_be_visible()
+        await d.get_by_role('tab',name='插件管理',exact=True).click()
+        await d.get_by_role('button',name='已安装扩展',exact=True).click()
+        await expect(d.get_by_role('region',name='独立功能扩展')).to_be_visible()
+        await expect(d.locator('[data-background-id]')).to_have_count(0)
         return d
     async def close_settings(d):
         await d.get_by_role('button',name='关闭设置').click()
+    async def show_tasks():
+        dock=page.locator('[data-testid="task-panel"]:visible')
+        await expect(dock).to_have_count(1)
+        toggle=dock.locator('.fl-task-panel-toggle')
+        if await toggle.get_attribute('aria-expanded')!='true':
+            await toggle.click()
+        await dock.get_by_role('button',name='扩展任务',exact=True).click()
+        await expect(dock.get_by_role('region',name='扩展后台规则')).to_be_visible()
+        return dock
+    async def expand_rule(dock,label):
+        summary=dock.locator('summary').filter(has_text=label)
+        if not await summary.evaluate('el=>el.parentElement.open'):
+            await summary.click()
     async def close_report():
         await page.get_by_role('button',name='关闭扩展工具报告').click()
         await expect(page.locator('[data-extension-tool-report]')).to_have_count(0)
@@ -150,10 +166,12 @@ async def verify(page,out):
     await a.click(button='right');await menu.get_by_role('menuitem',name='统计文本（文字统计工具）').click()
     before=(await calls(tool))[-1]['requestId']
     await report_ui.get_by_role('button',name='取消任务').click()
-    await expect(report_ui).to_have_count(0)
+    await expect(report_ui.get_by_text('已请求取消，等待结束',exact=False).first).to_be_visible()
     assert any(x['requestId']==before for x in await calls('extension-host:cancel-task'))
+    await expect(report_ui.get_by_text('任务已取消',exact=True)).to_be_visible()
+    await close_report()
     await page.evaluate('window.__modes.toolDelay=0')
-    ok('工具失败有明确错误，关闭运行任务向宿主取消')
+    ok('工具失败有明确错误，区分请求取消与实际终态')
     details=page.get_by_role('complementary',name='资产详情')
     # Select a fresh file before deferred A to guarantee a new request.
     await img.click()
@@ -178,9 +196,13 @@ async def verify(page,out):
     assert any(x['requestId']==old for x in await calls('extension-host:cancel-task'))
     await section.screenshot(path=out/'inspector.png')
     ok('多组检查器一处渲染，快速切换丢弃旧请求，报告文本非HTML')
-    d=await show_settings()
-    job=d.locator('[data-background-id="demo.watch-text:watch"]')
-    other=d.locator('[data-background-id="demo.watch-image:watch"]')
+    await a.click()
+    dock=await show_tasks()
+    await expect(dock.locator('summary').filter(has_text='文字监控')).to_be_visible()
+    await expand_rule(dock,'文字监控')
+    await expand_rule(dock,'图像监控')
+    job=dock.locator('[data-background-id="demo.watch-text:watch"]')
+    other=dock.locator('[data-background-id="demo.watch-image:watch"]')
     await expect(job).to_be_visible()
     await expect(other).to_be_visible()
     await expect(job.get_by_role('button',name='执行一次')).to_be_disabled()
@@ -188,8 +210,10 @@ async def verify(page,out):
     await page.evaluate("window.__modes.nextInput='D:/fixtures/logo.png'")
     await job.get_by_role('button',name='添加文件').click()
     await expect(job.get_by_role('alert')).to_contain_text('不支持')
+    await job.get_by_role('button',name='追加当前选区').click()
+    await expect(job.get_by_text('D:/fixtures/alpha.txt',exact=True)).to_be_visible()
+    assert not await calls('extension-host:configure-background')
     await page.evaluate("window.__modes.nextInput='D:/fixtures/alpha.txt'")
-    await job.get_by_role('button',name='添加文件').click()
     await expect(job.get_by_text('输入文件（1/16）')).to_be_visible()
     await job.get_by_role('button',name='添加文件').click()
     await expect(job.get_by_role('alert')).to_contain_text('已经')
@@ -199,7 +223,7 @@ async def verify(page,out):
     await job.get_by_role('button',name='执行一次').click()
     await expect(job.get_by_text('手动执行完成')).to_be_visible()
     await expect(other.get_by_text('尚未执行',exact=False)).to_be_visible()
-    ok('不同后台任务默认暂停，显式文件选择拒绝错格式和重复，独立手动执行')
+    ok('资产库实际选区加入工作区后台规则草稿，错格式和重复拒绝；两种规则独立手动执行')
     await job.get_by_label('执行规则').select_option('interval')
     await job.get_by_label('检查间隔（秒）').fill('9')
     await expect(job.get_by_role('button',name='启动自动任务')).to_be_disabled()
@@ -223,7 +247,13 @@ async def verify(page,out):
     await job.get_by_role('button',name='执行一次').click()
     await expect(job.get_by_role('alert')).to_contain_text('后台扩展忙')
     await page.evaluate('window.__modes.backgroundFail=false')
-    ok('周期、文件变化状态从宿主轮询同步，暂停保留路径，冲突失败独立显示')
+    ok('周期、文件变化状态由宿主轮询同步，暂停保留路径，冲突失败独立显示')
+    await dock.locator('.fl-task-panel-toggle').click()
+    reads=len(await calls('extension-host:list-background'))
+    await page.wait_for_timeout(1650)
+    assert len(await calls('extension-host:list-background'))==reads
+    d=await show_settings()
+    await expect(d.get_by_text('在工作区任务面板管理后台规则、执行和报告。',exact=True).first).to_be_visible()
     await close_settings(d)
 
     await nav.get_by_role('button',name='浏览',exact=True).click()
@@ -271,7 +301,11 @@ async def verify(page,out):
     await row.get_by_role('button',name='卸载 图像后台').click()
     await d.get_by_role('button',name='确认卸载').click()
     await expect(row).to_have_count(0)
-    await expect(d.locator('[data-background-id="demo.watch-text:watch"]')).to_be_visible()
+    await close_settings(d)
+    dock=await show_tasks()
+    await expect(dock.locator('[data-background-id="demo.watch-image:watch"]')).to_have_count(0)
+    await expand_rule(dock,'文字监控')
+    await expect(dock.locator('[data-background-id="demo.watch-text:watch"]')).to_be_visible()
     ok('禁用仅撤销该扩展工具/检查器，卸载仅移除对应后台任务，其余继续工作')
     (out/'results.json').write_text(json.dumps({'scope':'Real headless Chrome; simulated native IPC and scheduler responses','checks':checks},ensure_ascii=False,indent=2),encoding='utf8')
 if __name__=='__main__':asyncio.run(run_browser(BRIDGE,verify,'filelane-extension-modes-'))

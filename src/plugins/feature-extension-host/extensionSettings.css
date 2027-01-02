@@ -81,3 +81,26 @@
 .fl-extension-background-actions { justify-content:flex-end; }
 .fl-extension-background-result > small { color:var(--fl-text-muted); }
 .fl-extension-background-result { border-top:1px solid var(--fl-border); padding-top:7px; }
+
+.fl-extension-update-count { color:var(--fl-accent); font-size:12px; margin-right:auto; }
+.fl-extension-background-entry { display:flex; align-items:center; gap:5px; margin:0; color:var(--fl-text-muted); font-size:12px; }
+.fl-extension-info p { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+/* Same task panel in all workspaces; a narrow project rail can scroll its
+   contents without widening the canvas or introducing a floating window. */
+.fl-task-background-rules { min-width:0; display:grid; gap:6px; user-select:text; }
+.fl-task-background-rules .fl-settings-note { margin:0; font-size:11px; overflow-wrap:anywhere; }
+.fl-task-background-rule { min-width:0; border:1px solid var(--fl-border); border-radius:7px; }
+.fl-task-background-rule > summary { display:flex; flex-wrap:wrap; gap:5px; align-items:center; padding:7px; cursor:pointer; }
+.fl-task-background-rule > summary > strong { min-width:0; font-size:12px; overflow-wrap:anywhere; }
+.fl-task-background-rule > summary > small { font-size:10px; color:var(--fl-text-muted); flex-basis:100%; overflow-wrap:anywhere; }
+.fl-task-background-rule .fl-extension-background { border:0; border-top:1px solid var(--fl-border); border-radius:0; padding:7px; }
+.fl-task-background-rules .fl-btn { height:auto; min-height:24px; max-width:100%; white-space:normal; font-size:11px; padding:3px 5px; }
+.fl-task-background-rules .fl-btn > svg { flex-shrink:0; }
+.fl-task-background-rules .fl-btn.is-primary { border-color:var(--fl-accent); color:var(--primary-foreground,#fff); background:var(--fl-accent); }
+.fl-task-background-rules .fl-extension-background-options select,
+.fl-task-background-rules .fl-extension-background-options input { max-width:100%; min-width:0; }
+
+.fl-extension-card-bottom { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.fl-extension-card-bottom .fl-extension-capabilities { flex:1 1 150px; min-width:0; }
+.fl-extension-card-bottom .fl-extension-card-actions { margin-left:auto; }
+.fl-extension-catalog-categories { font-size:inherit; color:var(--fl-text-muted); }

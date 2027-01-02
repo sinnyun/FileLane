@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { CheckIcon, FileIcon, HistoryIcon, PauseIcon, PlayIcon, PlusIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
+import { CheckIcon, FileIcon, HistoryIcon, CopyIcon, PauseIcon, PlayIcon, PlusIcon, RotateCwIcon, TriangleAlertIcon, XIcon } from '@shared/icons';
 import type { BackgroundTrigger, ExtensionBackgroundJob } from '@shared/extensionHost';
 import { ExtensionReportView } from '@core/file-tools/ExtensionReportView';
-import { MAX_EXTENSION_INPUTS, isLocalExtensionPath } from '@core/file-tools/fileExtensionActions';
+import { MAX_EXTENSION_INPUTS, isLocalExtensionPath, toolSelection } from '@core/file-tools/fileExtensionActions';
+import type { FileBrowserItem } from '@core/file-browser';
 import { fileExtensionOf } from '@core/services/assetMedia.service';
 import { backgroundKey, type BackgroundJobStore, type BackgroundSnapshot } from '../logic/backgroundJobs';
 
@@ -13,13 +14,14 @@ function readableDate(value?: string | null) {
   return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString() : value;
 }
 
-export function BackgroundSettings({ store, job, state, active, locked, extensions }: {
+export function BackgroundSettings({ store, job, state, active, locked, extensions, getSelectedItems }: {
   store: BackgroundJobStore;
   job: ExtensionBackgroundJob;
   state: BackgroundSnapshot;
   active: boolean;
   locked: boolean;
   extensions: readonly string[];
+  getSelectedItems?: () => readonly FileBrowserItem[] | null;
 }) {
   const [paths, setPaths] = useState(job.paths);
   const [trigger, setTrigger] = useState<BackgroundTrigger>(job.trigger);
@@ -50,6 +52,28 @@ export function BackgroundSettings({ store, job, state, active, locked, extensio
     } catch (error) { setPickError(String(error)); }
     finally { setPicking(false); }
   };
+  const useSelection = (mode: 'append' | 'replace') => {
+    if (busy || !getSelectedItems) return;
+    setPickError(null);
+    try {
+      const items = getSelectedItems();
+      const targets = items && toolSelection(items, { extensions });
+      if (!targets) { setPickError('当前完整选区不可用：请选择支持的本地文件（不超过 16 个 / 512 MiB，不含文件夹、离线或重复文件）。'); return; }
+      const selected = targets.map(target => target.path);
+      if (mode === 'append') {
+        const existing = new Set(paths.map(normalizedPath));
+        if (selected.some(path => existing.has(normalizedPath(path)))) {
+          setPickError('选区含已经添加的文件，请取消重复选择后重试，或替换草稿。'); return;
+        }
+        if (paths.length + selected.length > MAX_EXTENSION_INPUTS) {
+          setPickError('追加后超过 16 个文件，未修改草稿。'); return;
+        }
+        setPaths([...paths, ...selected]);
+      } else {
+        setPaths(selected);
+      }
+    } catch (error) { setPickError(String(error)); }
+  };
   const save = (enabled: boolean) => void store.configure(job, { paths, trigger, intervalSeconds, enabled: enabled && active && trigger !== 'manual' });
   const pause = () => void store.configure(job, { paths: job.paths, trigger: job.trigger, intervalSeconds: job.intervalSeconds, enabled: false });
   const reset = () => { setPaths(job.paths); setTrigger(job.trigger); setSeconds(String(job.intervalSeconds)); setPickError(null); };
@@ -60,16 +84,20 @@ export function BackgroundSettings({ store, job, state, active, locked, extensio
     <section className="fl-extension-background" data-background-id={key} aria-label={job.label}>
       <header className="fl-extension-background-head"><strong><HistoryIcon size={15} /> {job.label}</strong>
         <span role="status" className={"fl-extension-status" + (job.enabled && active ? ' is-active' : '')}>{status}</span></header>
-      <p className="fl-settings-note">仅处理下方明确添加的文件。程序关闭后停止执行；不会自动扫描目录或改写源文件。</p>
+      <p className="fl-settings-note">仅处理明确添加的文件。程序关闭后停止执行；不会自动扫描目录或改写源文件。关闭面板前请保存草稿。</p>
       <div className="fl-extension-background-inputs">
         <div className="fl-extension-background-head"><span>输入文件（{paths.length}/{MAX_EXTENSION_INPUTS}）</span>
-          <button type="button" className="fl-setting-action" onClick={() => void pickFile()} disabled={busy || paths.length >= MAX_EXTENSION_INPUTS}><PlusIcon size={14} /> 添加文件</button>
+          <button type="button" className="fl-btn" onClick={() => void pickFile()} disabled={busy || paths.length >= MAX_EXTENSION_INPUTS}><PlusIcon size={14} /> 添加文件</button>
         </div>
+        {getSelectedItems && <div className="fl-extension-background-actions">
+          <button type="button" className="fl-btn" disabled={busy} onClick={() => useSelection('append')}><PlusIcon size={14} /> 追加当前选区</button>
+          <button type="button" className="fl-btn" disabled={busy} onClick={() => useSelection('replace')}><CopyIcon size={14} /> 用当前选区替换</button>
+        </div>}
         {!paths.length && <span className="fl-settings-note">请选择要检查或处理的文件</span>}
         {paths.map(path => (
           <div className="fl-extension-background-path" key={path}>
             <FileIcon size={14} /><code title={path}>{path}</code>
-            <button type="button" className="fl-setting-action" aria-label={'移除输入 ' + path} disabled={busy}
+            <button type="button" className="fl-btn" aria-label={'移除输入 ' + path} disabled={busy}
               onClick={() => setPaths(prev => prev.filter(value => value !== path))}><XIcon size={14} /></button>
           </div>
         ))}
@@ -85,14 +113,14 @@ export function BackgroundSettings({ store, job, state, active, locked, extensio
       {(pickError || state.errors[key]) && <p role="alert" className="fl-extension-error"><TriangleAlertIcon size={14} /> {pickError || state.errors[key]}</p>}
       {!valid && <p role="alert" className="fl-extension-error"><TriangleAlertIcon size={14} /> 间隔必须为 10 至 86400 秒整数。</p>}
       <div className="fl-extension-background-actions">
-        {dirty && <button type="button" className="fl-setting-action" disabled={busy} onClick={reset}><RotateCwIcon size={14} /> 撤销未保存修改</button>}
-        <button type="button" className="fl-setting-action" disabled={busy || !dirty || !valid || (job.enabled && !paths.length)}
+        {dirty && <button type="button" className="fl-btn" disabled={busy} onClick={reset}><RotateCwIcon size={14} /> 撤销未保存修改</button>}
+        <button type="button" className="fl-btn" disabled={busy || !dirty || !valid || (job.enabled && !paths.length)}
           onClick={() => save(job.enabled)}><CheckIcon size={14} /> 保存设置</button>
-        {job.enabled ? <button type="button" className="fl-setting-action" disabled={busy} onClick={pause}><PauseIcon size={14} /> 暂停自动任务</button>
-          : <button type="button" className="fl-setting-action is-primary" disabled={busy || !active || !paths.length || !valid || trigger === 'manual'}
+        {job.enabled ? <button type="button" className="fl-btn" disabled={busy} onClick={pause}><PauseIcon size={14} /> 暂停自动任务</button>
+          : <button type="button" className="fl-btn is-primary" disabled={busy || !active || !paths.length || !valid || trigger === 'manual'}
             onClick={() => save(true)}><PlayIcon size={14} /> 启动自动任务</button>}
-        <button type="button" className="fl-setting-action" disabled={!canRun} onClick={() => void store.run(job)}><PlayIcon size={14} /> 执行一次</button>
-        {pending?.kind === 'run' && <button type="button" className="fl-setting-action" disabled={pending.cancelling}
+        <button type="button" className="fl-btn" disabled={!canRun} onClick={() => void store.run(job)}><PlayIcon size={14} /> 执行一次</button>
+        {pending?.kind === 'run' && <button type="button" className="fl-btn" disabled={pending.cancelling}
           onClick={() => void store.cancel(job)}><XIcon size={14} /> {pending.cancelling ? '正在取消…' : '取消执行'}</button>}
       </div>
       <div className="fl-extension-background-result">

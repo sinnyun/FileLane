@@ -36,9 +36,9 @@ type Props = {
   onCompare?(): void;
 };
 
-export function assetFileRequest(anchor: AssetMenuAnchor, desktop: boolean,
-  layout: readonly AssetLayoutItem[], entries: readonly PublicArchiveEntry[]): FileContextMenuRequest | null {
-  const { ids, x, y, screenX, screenY } = anchor;
+/** One authoritative physical selection for the asset menu and extension tasks. */
+export function assetFileSelection(ids: ReadonlySet<string>, desktop: boolean,
+  layout: readonly AssetLayoutItem[], entries: readonly PublicArchiveEntry[]) {
   const selected = layout.filter(item => ids.has(item.id));
   // Removed/filtered rows must never leave an action targeted at a stale selection.
   if (!ids.size || selected.length !== ids.size) return null;
@@ -55,8 +55,16 @@ export function assetFileRequest(anchor: AssetMenuAnchor, desktop: boolean,
     : items.some(item => !/^(?:[a-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+|\/(?!\/))/i.test(item.path))
       ? '选区含无本地文件的资产，仅可操作资产记录。'
     : undefined;
+  return { items: reason ? [] : items, reason };
+}
+export function assetFileRequest(anchor: AssetMenuAnchor, desktop: boolean,
+  layout: readonly AssetLayoutItem[], entries: readonly PublicArchiveEntry[]): FileContextMenuRequest | null {
+  const { ids, x, y, screenX, screenY } = anchor;
+  const selection = assetFileSelection(ids, desktop, layout, entries);
+  if (!selection) return null;
+  const { items, reason } = selection;
   return { x, y, screenX, screenY, currentPath: '', targetKind: 'items',
-    items: reason ? [] : items, fileActionsUnavailable: reason };
+    items, fileActionsUnavailable: reason };
 }
 
 export function AssetContextMenu({ anchor, desktop, layout, entries, onClose, onInspect, onPreview, onRemove, onFindSimilar, onAiIndex, onFindSemanticSimilar, onFindImageSimilar, onFindColor, onBatchRename, onCompare }: Props) {
