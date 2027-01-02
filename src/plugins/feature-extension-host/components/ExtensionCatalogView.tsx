@@ -1,3 +1,4 @@
+import { usePluginFilters } from '@shared/PluginFilters';
 import type { ExtensionCatalogEntry, ExtensionRecord } from '@shared/extensionHost';
 import { ArrowUpIcon, CheckIcon, DownloadIcon, InfoIcon, LinkIcon, PuzzleIcon, RotateCwIcon, TriangleAlertIcon } from '@shared/icons';
 import { releaseState, type RepositorySnapshot } from '../logic/repository';
@@ -23,6 +24,9 @@ export function ExtensionCatalogView({ state, records, locked, pending, onRefres
   const priority = { update: 0, available: 1, current: 2, ahead: 3, incompatible: 4 };
   const ordered = [...(catalog?.extensions ?? [])].sort((a,b) =>
     priority[releaseState(a, installed.get(a.id))] - priority[releaseState(b, installed.get(b.id))] || a.name.localeCompare(b.name, 'zh-CN'));
+  const results = usePluginFilters(ordered, entry => ({
+    terms: [entry.name, entry.id], groups: [], states: [releaseState(entry, installed.get(entry.id))],
+  }), '搜索仓库名称或 ID', null, STATUS);
   return <section className="fl-extension-repo" aria-label="GitHub 扩展目录" aria-busy={loading}>
     <header className="fl-extension-repo-head">
       <div><strong><LinkIcon size={16} /> 扩展来源</strong><code>{catalog?.repositoryUrl.replace(/^https:\/\/github\.com\//, '') || 'FileLane 官方 GitHub 仓库'}</code></div>
@@ -37,8 +41,9 @@ export function ExtensionCatalogView({ state, records, locked, pending, onRefres
     {catalog && <p className="fl-extension-repo-meta">{ordered.length} 个扩展 · Windows x64 · 上次成功检查：{new Date(catalog.checkedAt).toLocaleString('zh-CN', { hour12: false })}</p>}
     {!catalog && !stale && <p role="status" className="fl-settings-note">正在获取仓库目录…</p>}
     {catalog && !ordered.length && <p className="fl-settings-note">仓库尚未发布可用扩展。</p>}
+    {results.controls}
     <ul className="fl-extension-list">
-      {ordered.map(entry => {
+      {results.visible.map(entry => {
         const local = installed.get(entry.id);
         const status = releaseState(entry, local);
         const actionable = status === 'available' || status === 'update';

@@ -1,3 +1,4 @@
+import { usePluginFilters } from '@shared/PluginFilters';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import {
@@ -55,6 +56,18 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
   const [view, setView] = useState<'installed' | 'repository' | null>(null);
   const showRepository = native && (view === 'repository' || (view === null && state.loaded && !state.records.length));
   const updates = repository.catalog?.extensions.filter(entry => releaseState(entry, state.records.find(r => r.manifest.id === entry.id)) === 'update').length ?? 0;
+  const installed = usePluginFilters(state.records, record => {
+    const { manifest, error, active, enabled } = record;
+    const remote = repository.catalog?.extensions.find(entry => entry.id === manifest.id);
+    return {
+      terms: [manifest.name, manifest.id, manifest.description, ...manifest.capabilities.flatMap(c =>
+        [CAPABILITIES[c.kind]?.label, c.label, c.id, ...(c.extensions ?? []).map(ext => '.' + ext)])],
+      groups: manifest.capabilities.map(c => c.kind),
+      states: [error ? 'error' : !enabled ? 'disabled' : active ? 'active' : 'inactive',
+        remote && releaseState(remote, record) === 'update' ? 'update' : ''],
+    };
+  }, '搜索名称、ID、能力或后缀', Object.fromEntries(Object.entries(CAPABILITIES).map(([key, def]) => [key, def.label])),
+  { active: '已启用', disabled: '已禁用', inactive: '未运行', error: '加载失败', update: '可更新' });
   const background = useSyncExternalStore(host.background.subscribe, host.background.getSnapshot);
   const hasBackground = state.records.some(record => capabilityDescriptors(record, 'background').length > 0);
   useEffect(() => {
@@ -164,8 +177,9 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
         <strong>还没有安装功能扩展</strong>
         <span>{native ? '选择仓库中的扩展，或从本地 ZIP 安装。' : '请在桌面端安装扩展。'}</span>
       </div>}
+      {!showRepository && installed.controls}
       {!showRepository && <ul className="fl-extension-list">
-        {state.records.map(record => {
+        {installed.visible.map(record => {
           const manifest = record.manifest;
           const newest = repository.catalog?.extensions.find(entry => entry.id === manifest.id && releaseState(entry, record) === 'update');
           return (

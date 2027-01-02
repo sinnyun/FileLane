@@ -1,0 +1,20 @@
+.fl-plugin-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--fl-text-muted);
+  font-size: 12px;
+}
+.fl-plugin-filters :is(input, select, button) {
+  padding: 6px 8px;
+  border: 1px solid var(--fl-border);
+  border-radius: 6px;
+  background: var(--fl-surface);
+  color: var(--fl-text);
+  font: inherit;
+  max-width: 100%;
+}
+.fl-plugin-filters input { flex: 1 1 170px; min-width: 0; }
+.fl-plugin-filters :is(button, select) { cursor: pointer; }
+.fl-plugin-filters button:hover { color: var(--fl-accent); }

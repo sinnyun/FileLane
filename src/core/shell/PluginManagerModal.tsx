@@ -1,7 +1,11 @@
+import { usePluginFilters } from '@shared/PluginFilters';
 import { XIcon } from '@shared/icons';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { IPC_COMMANDS } from '@shared/protocol';
 import type { FrontendKernel } from '../kernel/kernel';
+
+const categories = { workspace: '工作空间', feature: '功能插件', ui: '界面与系统' };
+const switches = { enabled: '已开启', disabled: '已关闭', error: '异常' };
 
 interface PluginManagerModalProps {
   kernel: FrontendKernel;
@@ -75,6 +79,15 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose, embedded]);
 
+  const frontend = usePluginFilters(plugins, plugin => ({
+    terms: [plugin.manifest.name, plugin.manifest.id, plugin.manifest.description, ...plugin.missing],
+    groups: [plugin.manifest.category],
+    states: [plugin.enabled ? 'enabled' : 'disabled', plugin.status, plugin.error || plugin.status === 'failed' ? 'error' : ''],
+  }), '搜索前端插件、ID 或依赖', categories, { ...switches, waiting: '等待服务', active: '已激活' });
+  const backend = usePluginFilters(backendPlugins ?? [], plugin => ({
+    terms: [plugin.id], groups: [], states: [plugin.enabled ? 'enabled' : 'disabled', plugin.error ? 'error' : ''],
+  }), '搜索后端插件 ID', null, switches);
+
   if (!open) {
     return null;
   }
@@ -114,12 +127,13 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
           <div className="fl-plugin-desc">当前宿主未注册任何前端插件。</div>
         ) : (
           <div className="fl-plugin-list">
-            {plugins.map((plugin) => (
+            {frontend.controls}
+            {frontend.visible.map((plugin) => (
               <div key={plugin.manifest.id} className="fl-plugin-row">
                 <div className="fl-plugin-info">
                   <div className="fl-plugin-name-row">
                     <span className="fl-plugin-name">{plugin.manifest.name}</span>
-                    <span className="fl-plugin-badge">{plugin.manifest.category}</span>
+                    <span className="fl-plugin-badge">{categories[plugin.manifest.category]}</span>
                     <span className="fl-plugin-badge">v{plugin.manifest.version}</span>
                     {plugin.status === 'waiting' && (
                       <span className="fl-plugin-badge">等待服务 {plugin.missing.join('、')}</span>
@@ -131,7 +145,7 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
                       <span className="fl-plugin-badge fl-plugin-badge-active">已激活</span>
                     )}
                   </div>
-                  <div className="fl-plugin-desc">{plugin.manifest.description}</div>
+                  <div className="fl-plugin-desc">{plugin.manifest.id} · {plugin.manifest.description}</div>
                   {plugin.error && <div className="fl-plugin-error">{plugin.error}</div>}
                 </div>
                 <label className="fl-toggle-label">
@@ -158,7 +172,8 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
           <div className="fl-plugin-desc">宿主未报告任何后端插件。</div>
         ) : (
           <div className="fl-plugin-list">
-            {backendPlugins.map((plugin) => (
+            {backend.controls}
+            {backend.visible.map((plugin) => (
               <div key={plugin.id} className="fl-plugin-row">
                 <div className="fl-plugin-info">
                   <div className="fl-plugin-name-row">
