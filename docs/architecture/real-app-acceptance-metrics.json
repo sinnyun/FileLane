@@ -1,0 +1,401 @@
+{
+  "gitHead": "b63e620f0e9d52e386e70cbb1ee377a22b03982c",
+  "workingTreeModified": true,
+  "binarySha256": "7cc69876dce58cc15df0ee9b5e81e264aa728aefb6fe67c0add26b351f9be446",
+  "requestedNativeWebView2": true,
+  "requestedVisibleWindow": false,
+  "launchSamples": 3,
+  "idleSampleSeconds": 1,
+  "checks": [
+    {
+      "case": "real-project-canvas-open",
+      "status": "pass",
+      "elapsedMs": 682.46,
+      "privateProjectOpened": true
+    },
+    {
+      "case": "workspace-1-浏览",
+      "status": "pass",
+      "elapsedMs": 159.04,
+      "workspace": "浏览",
+      "transitionMs": 158.99
+    },
+    {
+      "case": "workspace-1-项目",
+      "status": "pass",
+      "elapsedMs": 85.29,
+      "workspace": "项目",
+      "transitionMs": 85.26
+    },
+    {
+      "case": "workspace-1-项目库",
+      "status": "pass",
+      "elapsedMs": 185.22,
+      "workspace": "项目库",
+      "transitionMs": 185.19
+    },
+    {
+      "case": "workspace-1-资产库",
+      "status": "pass",
+      "elapsedMs": 198.68,
+      "workspace": "资产库",
+      "transitionMs": 198.65
+    },
+    {
+      "case": "workspace-1-工作室",
+      "status": "pass",
+      "elapsedMs": 109.2,
+      "workspace": "工作室",
+      "transitionMs": 109.16
+    },
+    {
+      "case": "workspace-2-浏览",
+      "status": "pass",
+      "elapsedMs": 89.85,
+      "workspace": "浏览",
+      "transitionMs": 89.81
+    },
+    {
+      "case": "workspace-2-项目",
+      "status": "pass",
+      "elapsedMs": 110.48,
+      "workspace": "项目",
+      "transitionMs": 110.45
+    },
+    {
+      "case": "workspace-2-项目库",
+      "status": "pass",
+      "elapsedMs": 115.03,
+      "workspace": "项目库",
+      "transitionMs": 115.0
+    },
+    {
+      "case": "workspace-2-资产库",
+      "status": "pass",
+      "elapsedMs": 73.7,
+      "workspace": "资产库",
+      "transitionMs": 73.66
+    },
+    {
+      "case": "workspace-2-工作室",
+      "status": "pass",
+      "elapsedMs": 102.18,
+      "workspace": "工作室",
+      "transitionMs": 102.13
+    },
+    {
+      "case": "workspace-3-浏览",
+      "status": "pass",
+      "elapsedMs": 122.53,
+      "workspace": "浏览",
+      "transitionMs": 122.41
+    },
+    {
+      "case": "workspace-3-项目",
+      "status": "pass",
+      "elapsedMs": 359.11,
+      "workspace": "项目",
+      "transitionMs": 359.07
+    },
+    {
+      "case": "workspace-3-项目库",
+      "status": "pass",
+      "elapsedMs": 189.93,
+      "workspace": "项目库",
+      "transitionMs": 189.88
+    },
+    {
+      "case": "workspace-3-资产库",
+      "status": "pass",
+      "elapsedMs": 77.98,
+      "workspace": "资产库",
+      "transitionMs": 77.95
+    },
+    {
+      "case": "workspace-3-工作室",
+      "status": "pass",
+      "elapsedMs": 67.28,
+      "workspace": "工作室",
+      "transitionMs": 67.24
+    },
+    {
+      "case": "ui-file-rename",
+      "status": "pass",
+      "elapsedMs": 323.17,
+      "sha256Preserved": true,
+      "realFile": true
+    },
+    {
+      "case": "watch-external-new-file",
+      "status": "pass",
+      "elapsedMs": 935.65,
+      "watchMs": 893.33,
+      "noManualRefresh": true
+    },
+    {
+      "case": "native-plugin-toggle-3-cycles",
+      "status": "pass",
+      "elapsedMs": 4953.85,
+      "frontendToggleUiMs": [
+        [
+          215.78,
+          204.9
+        ],
+        [
+          168.88,
+          174.74
+        ],
+        [
+          192.45,
+          211.08
+        ]
+      ],
+      "nativeToggleUiMs": [
+        [
+          962.82,
+          97.65
+        ],
+        [
+          965.65,
+          107.63
+        ],
+        [
+          476.78,
+          130.81
+        ]
+      ],
+      "nativeCommandCleanup": true,
+      "activePackages": 0,
+      "entry": "Settings > Plugin management > Built-in"
+    },
+    {
+      "case": "return-idle-project-home",
+      "status": "pass",
+      "elapsedMs": 180.1,
+      "returnedToProjectHome": true
+    }
+  ],
+  "launches": [
+    {
+      "run": 1,
+      "profile": "cold",
+      "cdpMs": 488.87,
+      "privateProfileVerified": true,
+      "realTauriIpcVerified": true,
+      "privateDesktopVerified": true,
+      "privateDesktopWindows": 5,
+      "visibleOnlyInsidePrivateDesktop": 1,
+      "shellAndIpcMs": 5258.82,
+      "extensionReadyMs": 5290.56,
+      "idle": [
+        {
+          "oneCoreCpuPct": 31.9,
+          "systemCpuPct": 26.0,
+          "combinedRssMiB": 580.22,
+          "rootRssMiB": 48.53,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 0.0,
+          "systemCpuPct": 8.2,
+          "combinedRssMiB": 579.02,
+          "rootRssMiB": 48.53,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 6.07,
+          "systemCpuPct": 10.7,
+          "combinedRssMiB": 579.49,
+          "rootRssMiB": 48.53,
+          "childCount": 7
+        }
+      ],
+      "normalExit": true,
+      "exitCode": 0,
+      "exitMs": 281.85,
+      "descendantObservationMs": 2359.0,
+      "ownedProcessesAfterNormalExit": 0,
+      "privateWebViewProcessesAfterExit": 0,
+      "ownedProcessesAfterCleanup": 0,
+      "privateWebViewProcessesAfterCleanup": 0
+    },
+    {
+      "run": 2,
+      "profile": "warm",
+      "cdpMs": 457.77,
+      "privateProfileVerified": true,
+      "realTauriIpcVerified": true,
+      "privateDesktopVerified": true,
+      "privateDesktopWindows": 5,
+      "visibleOnlyInsidePrivateDesktop": 1,
+      "shellAndIpcMs": 1906.38,
+      "extensionReadyMs": 1910.79,
+      "idle": [
+        {
+          "oneCoreCpuPct": 36.42,
+          "systemCpuPct": 22.1,
+          "combinedRssMiB": 599.25,
+          "rootRssMiB": 53.76,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 0.0,
+          "systemCpuPct": 12.2,
+          "combinedRssMiB": 598.51,
+          "rootRssMiB": 53.76,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 0.0,
+          "systemCpuPct": 10.8,
+          "combinedRssMiB": 598.53,
+          "rootRssMiB": 53.76,
+          "childCount": 7
+        }
+      ],
+      "enabledPreferenceAfterRestart": true,
+      "frontendPreferenceAfterRestart": true,
+      "explicitRestoredPreferences": true,
+      "normalExit": true,
+      "exitCode": 0,
+      "exitMs": 429.08,
+      "descendantObservationMs": 2047.0,
+      "ownedProcessesAfterNormalExit": 0,
+      "privateWebViewProcessesAfterExit": 0,
+      "ownedProcessesAfterCleanup": 0,
+      "privateWebViewProcessesAfterCleanup": 0
+    },
+    {
+      "run": 3,
+      "profile": "warm",
+      "cdpMs": 465.55,
+      "privateProfileVerified": true,
+      "realTauriIpcVerified": true,
+      "privateDesktopVerified": true,
+      "privateDesktopWindows": 5,
+      "visibleOnlyInsidePrivateDesktop": 1,
+      "shellAndIpcMs": 1904.84,
+      "extensionReadyMs": 1908.63,
+      "idle": [
+        {
+          "oneCoreCpuPct": 21.48,
+          "systemCpuPct": 10.0,
+          "combinedRssMiB": 606.93,
+          "rootRssMiB": 53.7,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 0.0,
+          "systemCpuPct": 6.8,
+          "combinedRssMiB": 606.3,
+          "rootRssMiB": 53.7,
+          "childCount": 7
+        },
+        {
+          "oneCoreCpuPct": 0.0,
+          "systemCpuPct": 10.8,
+          "combinedRssMiB": 606.2,
+          "rootRssMiB": 53.7,
+          "childCount": 7
+        }
+      ],
+      "enabledPreferenceAfterRestart": true,
+      "frontendPreferenceAfterRestart": true,
+      "explicitRestoredPreferences": true,
+      "normalExit": true,
+      "exitCode": 0,
+      "exitMs": 416.18,
+      "descendantObservationMs": 1890.0,
+      "ownedProcessesAfterNormalExit": 0,
+      "privateWebViewProcessesAfterExit": 0,
+      "ownedProcessesAfterCleanup": 0,
+      "privateWebViewProcessesAfterCleanup": 0
+    }
+  ],
+  "workspaceSwitches": {
+    "浏览": [
+      158.99,
+      89.81,
+      122.41
+    ],
+    "项目": [
+      85.26,
+      110.45,
+      359.07
+    ],
+    "项目库": [
+      185.19,
+      115.0,
+      189.88
+    ],
+    "资产库": [
+      198.65,
+      73.66,
+      77.95
+    ],
+    "工作室": [
+      109.16,
+      102.13,
+      67.24
+    ]
+  },
+  "summary": {
+    "cdpMs": {
+      "n": 3,
+      "median": 465.55,
+      "min": 457.77,
+      "max": 488.87
+    },
+    "shellAndIpcMs": {
+      "n": 3,
+      "median": 1906.38,
+      "min": 1904.84,
+      "max": 5258.82
+    },
+    "extensionReadyMs": {
+      "n": 3,
+      "median": 1910.79,
+      "min": 1908.63,
+      "max": 5290.56
+    },
+    "exitMs": {
+      "n": 3,
+      "median": 416.18,
+      "min": 281.85,
+      "max": 429.08
+    },
+    "oneCoreCpuPct": {
+      "n": 9,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 36.42
+    },
+    "combinedRssMiB": {
+      "n": 9,
+      "median": 598.53,
+      "min": 579.02,
+      "max": 606.93
+    },
+    "rootRssMiB": {
+      "n": 9,
+      "median": 53.7,
+      "min": 48.53,
+      "max": 53.76
+    },
+    "childCount": {
+      "n": 9,
+      "median": 7,
+      "min": 7,
+      "max": 7
+    },
+    "systemCpuPct": {
+      "n": 9,
+      "median": 10.8,
+      "min": 6.8,
+      "max": 26.0
+    }
+  },
+  "passed": 20,
+  "failed": 0,
+  "naturalDescendantExitAll": true
+}
