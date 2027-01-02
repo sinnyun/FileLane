@@ -17,6 +17,8 @@ interface PluginManagerModalProps {
 interface BackendPluginRow {
   id: string;
   enabled: boolean;
+  active: boolean;
+  registered: boolean | undefined;
   error: string | null;
 }
 
@@ -25,6 +27,7 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
     (listener) => kernel.subscribe(listener),
     () => kernel.getPlugins(),
   );
+  const [backendLoadError, setBackendLoadError] = useState<string | null>(null);
   const [backendPlugins, setBackendPlugins] = useState<BackendPluginRow[] | null>(null);
 
   useEffect(() => {
@@ -32,6 +35,7 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
       return;
     }
     let cancelled = false;
+    setBackendLoadError(null);
     void (async () => {
       try {
         const [config, hostInfo] = await Promise.all([
@@ -44,10 +48,13 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
         const ids = new Set<string>([
           ...Object.keys(config.backend),
           ...hostInfo.enabledBackendPlugins,
+          ...(hostInfo.registeredBackendPlugins ?? []),
         ]);
         const rows: BackendPluginRow[] = Array.from(ids).map((id) => ({
           id,
-          enabled: config.backend[id]?.enabled ?? hostInfo.enabledBackendPlugins.includes(id),
+          enabled: config.backend[id]?.enabled ?? true,
+          active: hostInfo.enabledBackendPlugins.includes(id),
+          registered: hostInfo.registeredBackendPlugins?.includes(id),
           error: null,
         }));
         setBackendPlugins(rows);
@@ -55,6 +62,7 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
         if (!cancelled) {
           console.warn('[PluginManagerModal] Failed to load backend plugin state:', err);
           setBackendPlugins([]);
+          setBackendLoadError(String(err));
         }
       }
     })();
@@ -108,7 +116,7 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
       });
       setBackendPlugins((prev) =>
         (prev ?? []).map((row) =>
-          row.id === id ? { ...row, enabled: result.enabled, error: null } : row,
+          row.id === id ? { ...row, enabled: result.enabled, active: result.active, error: null } : row,
         ),
       );
     } catch (err) {
@@ -166,7 +174,9 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
 
       <section>
         <h3 className="fl-section-heading">后端插件</h3>
-        {loadingBackend ? (
+        {backendLoadError ? (
+          <div className="fl-plugin-error" role="alert">无法读取插件配置：{backendLoadError}。原文件未被覆盖。</div>
+        ) : loadingBackend ? (
           <div className="fl-plugin-desc">正在加载后端插件状态…</div>
         ) : !backendPlugins || backendPlugins.length === 0 ? (
           <div className="fl-plugin-desc">宿主未报告任何后端插件。</div>
@@ -178,8 +188,12 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
                 <div className="fl-plugin-info">
                   <div className="fl-plugin-name-row">
                     <span className="fl-plugin-name">{plugin.id}</span>
-                    {plugin.enabled && (
-                      <span className="fl-plugin-badge fl-plugin-badge-active">已启用</span>
+                    {plugin.registered === false ? (
+                      <span className="fl-plugin-badge">此版本未编入 · 保留偏好</span>
+                    ) : (
+                      <span className={plugin.active ? 'fl-plugin-badge fl-plugin-badge-active' : 'fl-plugin-badge'}>
+                        {plugin.active ? '已装载' : '未装载'}
+                      </span>
                     )}
                   </div>
                   {plugin.error && <div className="fl-plugin-error">{plugin.error}</div>}
@@ -188,6 +202,8 @@ export function PluginManagerModal({ kernel, open, onClose, embedded }: PluginMa
                   <input
                     type="checkbox"
                     checked={plugin.enabled}
+                    aria-label={plugin.id + ' 启用偏好'}
+                    disabled={plugin.registered === false}
                     onChange={(event) => {
                       void handleToggleBackend(plugin.id, event.target.checked);
                     }}

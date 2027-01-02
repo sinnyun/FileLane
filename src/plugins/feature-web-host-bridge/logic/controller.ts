@@ -680,30 +680,24 @@ export function createWebHostBridgeController(ctx: Context): WebHostBridgeContro
   };
 
   // Register mock IPC handlers only when not running inside the Tauri desktop host.
-  const backendEnabled: Record<string, boolean> = {
-    fs_indexer: true,
-    thumb_generator: true,
-    archive_vfs: true,
-    fs_watcher: true,
-  };
-
+  const defaultBackendIds = ['fs_indexer', 'thumb_generator', 'archive_vfs', 'fs_watcher'];
   const mockDisposers: Array<() => void> = [];
   if (!ctx.bridge.isTauri()) {
     mockDisposers.push(
-      ctx.bridge.setMockHandler(IPC_COMMANDS.HOST_GET_INFO, () => ({
-        version: '0.1.0-web-bridge',
-        appName: 'FileLane',
-        platform: 'web',
-        cacheDir: 'memory://cache',
-        configDir: 'localStorage://config',
-        enabledBackendPlugins: Object.entries(backendEnabled)
-          .filter(([, enabled]) => enabled)
-          .map(([id]) => id),
-      })),
-      ctx.bridge.setMockHandler(IPC_COMMANDS.HOST_SET_BACKEND_PLUGIN, (req) => {
-        const enabled = Boolean(req.enabled);
-        backendEnabled[req.pluginId] = enabled;
-        return { pluginId: req.pluginId, enabled, active: enabled };
+      // The bridge owns the simulated config. This plugin contributes runtime metadata
+      // only; maintaining a second toggle map made reads disagree with the settings.
+      ctx.bridge.setMockHandler(IPC_COMMANDS.HOST_GET_INFO, async () => {
+        const { backend } = await ctx.bridge.invoke(IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG, undefined);
+        return {
+          version: '0.1.0-web-bridge',
+          appName: 'FileLane',
+          platform: 'web',
+          cacheDir: 'memory://cache',
+          configDir: 'memory://config',
+          registeredBackendPlugins: [...defaultBackendIds],
+          enabledBackendPlugins: [...defaultBackendIds]
+            .filter(id => backend[id]?.enabled ?? true),
+        };
       }),
       ctx.bridge.setMockHandler(IPC_COMMANDS.FS_SCAN_DIRECTORY, (req) =>
         controller.mountSimulatedDirectory(req.rootPath),

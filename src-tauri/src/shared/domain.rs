@@ -229,6 +229,9 @@ pub struct HostInfo {
     pub cache_dir: String,
     pub config_dir: String,
     pub enabled_backend_plugins: Vec<String>,
+    /// Factories registered in this build (including disabled ones).
+    #[serde(default)]
+    pub registered_backend_plugins: Vec<String>,
 }
 
 // ── Project Intelligence (3+1 model: File / EvolutionEdge / Material / DeliveryRecord) ──

@@ -217,6 +217,14 @@ pub struct WritePluginsConfigRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[serde(untagged)]
+pub enum PluginConfigMutation {
+    Frontend { #[serde(rename = "frontendToggle")] frontend_toggle: SetBackendPluginRequest },
+    Replace(WritePluginsConfigRequest),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WritePluginsConfigResponse {
     pub saved: bool,
 }

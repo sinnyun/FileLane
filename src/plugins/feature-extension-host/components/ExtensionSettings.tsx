@@ -54,7 +54,7 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
     if (native) void host.repository.refresh(false);
   }, [host, native]);
   const [view, setView] = useState<'installed' | 'repository' | null>(null);
-  const showRepository = native && (view === 'repository' || (view === null && state.loaded && !state.records.length));
+  const showRepository = native && (view === 'repository' || (view === null && state.loaded && !state.indexNotice && !state.records.length));
   const updates = repository.catalog?.extensions.filter(entry => releaseState(entry, state.records.find(r => r.manifest.id === entry.id)) === 'update').length ?? 0;
   const installed = usePluginFilters(state.records, record => {
     const { manifest, error, active, enabled } = record;
@@ -84,7 +84,7 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
   const [picking, setPicking] = useState(false);
   const [pickError, setPickError] = useState<string | null>(null);
   const busy = Boolean(state.pending || picking);
-  const ready = native && state.loaded && !busy;
+  const ready = native && state.loaded && !busy && !state.indexReadOnly;
   const locked = !ready || Boolean(confirm);
 
   const pick = async () => {
@@ -123,9 +123,9 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
       }
     }}>
       <div className="fl-extension-actions">
-        <strong>已安装 {state.records.length} 个 · 已启用 {state.records.filter(record => record.active && record.enabled && !record.error).length} 个</strong>
+        <strong>{state.indexReadOnly ? '安装清单不可用（只读）' : <>{state.indexNotice ? '可用安装记录' : '已安装'} {state.records.length} 个 · 已启用 {state.records.filter(record => record.active && record.enabled && !record.error).length} 个</>}</strong>
         <div>
-          {!showRepository && <button type="button" className="fl-setting-action" disabled={locked} onClick={() => void host.refresh()}>
+          {!showRepository && <button type="button" className="fl-setting-action" disabled={!native || busy || Boolean(confirm)} onClick={() => void host.refresh()}>
             <RotateCwIcon size={14} /> 刷新列表
           </button>}
           <button type="button" className="fl-setting-action" disabled={locked} onClick={() => void pick()}>
@@ -143,6 +143,7 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
       {message && <p className="fl-settings-note" role="status">{message}</p>}
       {!native && <p className="fl-settings-note">当前为网页模式，请在桌面端安装和管理扩展。</p>}
       {hasBackground && background.error && <div role="alert" className="fl-extension-error"><TriangleAlertIcon size={15} /> 后台任务状态：{background.error}</div>}
+      {state.indexNotice && <div role="alert" className="fl-extension-error"><TriangleAlertIcon size={15} /> {state.indexNotice}</div>}
       {(state.error || pickError) && <div role="alert" className="fl-extension-error">
         <TriangleAlertIcon size={15} /> {state.error || pickError}
       </div>}
@@ -172,7 +173,7 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
       {showRepository && <ExtensionCatalogView state={repository} records={state.records} locked={locked}
         pending={state.pending} onRefresh={() => { setMessage(null); void host.repository.refresh(true); }}
         onPick={entry => setConfirm({ kind: 'remote', entry, replacing: state.records.some(r => r.manifest.id === entry.id) })} />}
-      {!showRepository && !state.records.length && state.loaded && !state.error && <div className="fl-extension-empty">
+      {!showRepository && !state.records.length && state.loaded && !state.indexNotice && !state.error && <div className="fl-extension-empty">
         <PuzzleIcon size={28} />
         <strong>还没有安装功能扩展</strong>
         <span>{native ? '选择仓库中的扩展，或从本地 ZIP 安装。' : '请在桌面端安装扩展。'}</span>

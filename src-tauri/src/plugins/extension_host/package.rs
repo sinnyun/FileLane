@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs,
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 pub type R<T> = Result<T, String>;
@@ -235,33 +235,6 @@ fn read_json<T: serde::de::DeserializeOwned>(p: &Path, max: u64) -> R<T> {
     }
     serde_json::from_slice(&buf).map_err(err)
 }
-pub fn index(root: &Path) -> R<Vec<Installed>> {
-    let p = root.join("installed.json");
-    if !p.exists() {
-        return Ok(vec![]);
-    }
-    let rows: Vec<Installed> = read_json(&p, 4 << 20)?;
-    let mut ids = HashSet::new();
-    for row in &rows {
-        row.manifest.validate()?;
-        if !ids.insert(&row.manifest.id)
-            || row.digest.len() != 64
-            || !row.digest.bytes().all(|b| b.is_ascii_hexdigit())
-        {
-            return Err("扩展安装清单损坏".into());
-        }
-    }
-    Ok(rows)
-}
-pub fn save(root: &Path, rows: &[Installed]) -> R<()> {
-    check_library_ancestors(root).map_err(err)?;
-    let mut t = tempfile::NamedTempFile::new_in(root).map_err(err)?;
-    serde_json::to_writer(&mut t, rows).map_err(err)?;
-    t.flush().map_err(err)?;
-    t.as_file().sync_all().map_err(err)?;
-    t.persist(root.join("installed.json")).map_err(err)?;
-    Ok(())
-}
 pub fn version_dir(root: &Path, row: &Installed) -> PathBuf {
     root.join("packages")
         .join(&row.manifest.id)
@@ -362,7 +335,11 @@ fn check_executable(path: &Path) -> R<()> {
     }
     Ok(())
 }
-pub fn import(root: &Path, path: &Path) -> R<Installed> {
+pub fn import(
+    root: &Path,
+    path: &Path,
+    allow: impl FnOnce(&Installed) -> R<()>,
+) -> R<(Installed, bool)> {
     if !path.is_absolute()
         || !path
             .extension()
@@ -373,14 +350,23 @@ pub fn import(root: &Path, path: &Path) -> R<Installed> {
     }
     check_library_ancestors(path).map_err(err)?;
     let source = fs::File::open(path).map_err(err)?;
-    import_file(root, source, None)
+    import_checked(root, source, None, allow)
 }
 /// Use the same open, private download handle whose exact ZIP bytes were verified.
+#[cfg(test)]
 pub(super) fn import_file(
     root: &Path,
     source: fs::File,
     identity: Option<(&str, &str)>,
 ) -> R<Installed> {
+    import_checked(root, source, identity, |_| Ok(())).map(|(row, _)| row)
+}
+pub(super) fn import_checked(
+    root: &Path,
+    source: fs::File,
+    identity: Option<(&str, &str)>,
+    allow: impl FnOnce(&Installed) -> R<()>,
+) -> R<(Installed, bool)> {
     if source.metadata().map_err(err)?.len() > MAX_PACKAGE {
         return Err("扩展包大于256MiB".into());
     }
@@ -440,6 +426,7 @@ pub(super) fn import_file(
         digest: digest_dir(stage.path())?,
         enabled: false,
     };
+    allow(&row)?; // Before publishing a staged version, even if its destination already exists.
     let dest = version_dir(root, &row);
     let parent = dest.parent().ok_or("扩展位置非法")?;
     crate::core::fs_walk::existing_library_path(parent).map_err(err)?;
@@ -447,17 +434,19 @@ pub(super) fn import_file(
     check_library_ancestors(parent).map_err(err)?;
     if dest.exists() {
         verify(root, &row)?;
-        return Ok(row);
+        return Ok((row, false));
     }
     fs::rename(stage.path(), &dest).map_err(err)?;
-    Ok(row)
+    Ok((row, true))
 }
 pub fn remove_version(root: &Path, row: &Installed) -> R<()> {
     let dir = version_dir(root, row);
     // All components derive from a validated manifest and known digest; never remove an external link.
     if dir.exists() {
         check_library_ancestors(&dir).map_err(err)?;
-        digest_dir(&dir)?;
+        if digest_dir(&dir)? != row.digest {
+            return Err("安装目录已变更，已保留其内容".into());
+        }
         fs::remove_dir_all(dir).map_err(err)?
     }
     Ok(())

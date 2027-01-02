@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use cordis::Service;
 
@@ -144,12 +144,48 @@ pub trait AssetMetaExtractor: Send + Sync + 'static {
     fn extract(&self, path: &Path) -> Result<ExtractedMetaPatch, String>;
 }
 
+struct MediaRegistration<T: ?Sized> {
+    id: String,
+    owner: Arc<()>,
+    provider: Arc<T>,
+}
+
+type MediaEntries<T> = Arc<RwLock<Vec<MediaRegistration<T>>>>;
+type MediaDisposer = Box<dyn FnOnce() + Send + 'static>;
+
+/// Create a registration-specific disposer. Reusing a provider ID (or even the
+/// same Arc) must not let an earlier generation unregister a newer one.
+fn register_media<T: Send + Sync + 'static + ?Sized>(
+    entries: &MediaEntries<T>,
+    id: String,
+    provider: Arc<T>,
+    sort: impl FnOnce(&mut Vec<MediaRegistration<T>>),
+) -> MediaDisposer {
+    let owner = Arc::new(());
+    if let Ok(mut list) = entries.write() {
+        list.retain(|entry| entry.id != id);
+        list.push(MediaRegistration { id, owner: owner.clone(), provider });
+        sort(&mut list);
+    }
+    let entries = entries.clone();
+    Box::new(move || {
+        if let Ok(mut list) = entries.write() {
+            list.retain(|entry| !Arc::ptr_eq(&entry.owner, &owner));
+        }
+    })
+}
+
+fn sort_media(list: &mut Vec<MediaRegistration<dyn AssetThumbProvider>>) {
+    list.sort_by(|a, b| b.provider.priority().cmp(&a.provider.priority())
+        .then_with(|| a.id.cmp(&b.id)));
+}
+
 /// Core-owned registry allowing backend plugins to contribute thumbnail providers
 /// and metadata extractors for any file format without modifying `asset_vault`.
 pub struct AssetMediaRegistry {
-    thumb_providers: std::sync::RwLock<Vec<Arc<dyn AssetThumbProvider>>>,
-    preview_providers: std::sync::RwLock<Vec<Arc<dyn AssetThumbProvider>>>,
-    meta_extractors: std::sync::RwLock<Vec<Arc<dyn AssetMetaExtractor>>>,
+    thumb_providers: MediaEntries<dyn AssetThumbProvider>,
+    preview_providers: MediaEntries<dyn AssetThumbProvider>,
+    meta_extractors: MediaEntries<dyn AssetMetaExtractor>,
 }
 
 impl Service for AssetMediaRegistry {
@@ -165,52 +201,35 @@ impl Default for AssetMediaRegistry {
 impl AssetMediaRegistry {
     pub fn new() -> Self {
         let registry = Self {
-            thumb_providers: std::sync::RwLock::new(Vec::new()),
-            preview_providers: std::sync::RwLock::new(Vec::new()),
-            meta_extractors: std::sync::RwLock::new(Vec::new()),
+            thumb_providers: Arc::new(RwLock::new(Vec::new())),
+            preview_providers: Arc::new(RwLock::new(Vec::new())),
+            meta_extractors: Arc::new(RwLock::new(Vec::new())),
         };
-        registry.register_thumb_provider(Arc::new(BuiltinRasterDesignThumbProvider));
+        // The built-in provider is root-owned for the registry's lifetime.
+        let _ = registry.register_thumb_provider(Arc::new(BuiltinRasterDesignThumbProvider));
         registry
     }
 
-    pub fn register_thumb_provider(&self, provider: Arc<dyn AssetThumbProvider>) {
-        if let Ok(mut list) = self.thumb_providers.write() {
-            list.retain(|p| p.id() != provider.id());
-            list.push(provider);
-            list.sort_by(|a, b| b.priority().cmp(&a.priority()).then_with(|| a.id().cmp(b.id())));
-        }
+    /// Register one owner of an ID. The returned disposer removes only this
+    /// registration. Dropping it without calling it leaves the provider in the
+    /// registry for its lifetime (useful for root-owned providers).
+    pub fn register_thumb_provider(&self, provider: Arc<dyn AssetThumbProvider>) -> MediaDisposer {
+        register_media(&self.thumb_providers, provider.id().to_string(), provider, sort_media)
     }
 
-    pub fn unregister_thumb_provider(&self, id: &str) {
-        if let Ok(mut list) = self.thumb_providers.write() {
-            list.retain(|p| p.id() != id);
-        }
+    pub fn register_preview_provider(&self, provider: Arc<dyn AssetThumbProvider>) -> MediaDisposer {
+        register_media(&self.preview_providers, provider.id().to_string(), provider, sort_media)
     }
 
-    pub fn register_preview_provider(&self, provider: Arc<dyn AssetThumbProvider>) {
-        if let Ok(mut list) = self.preview_providers.write() {
-            list.retain(|p| p.id()!=provider.id()); list.push(provider);
-            list.sort_by(|a,b| b.priority().cmp(&a.priority()).then_with(||a.id().cmp(b.id())));
-        }
-    }
-    pub fn unregister_preview_provider(&self,id:&str) {
-        if let Ok(mut list)=self.preview_providers.write(){list.retain(|p|p.id()!=id);}
-    }
-    pub fn resolve_preview_provider(&self,ext:&str)->Option<Arc<dyn AssetThumbProvider>> {
-        let lower=ext.trim().trim_start_matches('.').to_ascii_lowercase();
-        self.preview_providers.read().ok()?.iter().find(|p|p.supports_ext(&lower)).cloned()
-    }
-    pub fn register_meta_extractor(&self, extractor: Arc<dyn AssetMetaExtractor>) {
-        if let Ok(mut list) = self.meta_extractors.write() {
-            list.retain(|e| e.plugin_id() != extractor.plugin_id());
-            list.push(extractor);
-        }
+    pub fn resolve_preview_provider(&self, ext: &str) -> Option<Arc<dyn AssetThumbProvider>> {
+        let lower = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+        self.preview_providers.read().ok()?.iter()
+            .find(|entry| entry.provider.supports_ext(&lower))
+            .map(|entry| entry.provider.clone())
     }
 
-    pub fn unregister_meta_extractor(&self, plugin_id: &str) {
-        if let Ok(mut list) = self.meta_extractors.write() {
-            list.retain(|e| e.plugin_id() != plugin_id);
-        }
+    pub fn register_meta_extractor(&self, extractor: Arc<dyn AssetMetaExtractor>) -> MediaDisposer {
+        register_media(&self.meta_extractors, extractor.plugin_id().to_string(), extractor, |_| {})
     }
 
     pub fn resolve_thumb_provider(&self, ext: &str) -> Option<Arc<dyn AssetThumbProvider>> {
@@ -222,8 +241,8 @@ impl AssetMediaRegistry {
             .read()
             .ok()?
             .iter()
-            .find(|p| p.supports_ext(&lower))
-            .cloned()
+            .find(|entry| entry.provider.supports_ext(&lower))
+            .map(|entry| entry.provider.clone())
     }
 
     pub fn supports_thumb(&self, ext: &str) -> bool {
@@ -246,8 +265,8 @@ impl AssetMediaRegistry {
             .read()
             .map(|list| {
                 list.iter()
-                    .filter(|e| e.supports_ext(&lower))
-                    .cloned()
+                    .filter(|entry| entry.provider.supports_ext(&lower))
+                    .map(|entry| entry.provider.clone())
                     .collect()
             })
             .unwrap_or_default()
@@ -256,7 +275,7 @@ impl AssetMediaRegistry {
     pub fn registered_thumb_provider_signatures(&self) -> Vec<String> {
         self.thumb_providers
             .read()
-            .map(|list| list.iter().map(|p| format!("{}@{}", p.id(), p.version())).collect())
+            .map(|list| list.iter().map(|entry| format!("{}@{}", entry.id, entry.provider.version())).collect())
             .unwrap_or_default()
     }
 }
@@ -363,4 +382,70 @@ pub struct PublicArchiveVaultBridgeService(pub Arc<dyn PublicArchiveVaultBridge>
 
 impl Service for PublicArchiveVaultBridgeService {
     const NAME: &'static str = "public_archive_vault_bridge";
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TestProvider(&'static str, &'static str, i32);
+    impl AssetThumbProvider for TestProvider {
+        fn id(&self) -> &str { self.0 }
+        fn version(&self) -> &str { self.1 }
+        fn priority(&self) -> i32 { self.2 }
+        fn cost_tier(&self) -> ThumbCostTier { ThumbCostTier::Fast }
+        fn supports_ext(&self, ext: &str) -> bool { ext == "fake" }
+        fn generate(&self, _: &Path, _: u32) -> Result<RawThumbOutput, String> {
+            Err("not needed by test".into())
+        }
+    }
+
+    struct TestExtractor(u32);
+    impl AssetMetaExtractor for TestExtractor {
+        fn plugin_id(&self) -> &'static str { "test:metadata" }
+        fn schema_version(&self) -> u32 { self.0 }
+        fn supports_ext(&self, ext: &str) -> bool { ext == "fake" }
+        fn extract(&self, _: &Path) -> Result<ExtractedMetaPatch, String> { Ok(ExtractedMetaPatch::default()) }
+    }
+
+    #[test]
+    fn late_media_disposer_preserves_replacement_and_provider_order() {
+        let registry = AssetMediaRegistry::new();
+        let other = registry.register_thumb_provider(Arc::new(TestProvider("other", "0", 10)));
+        let initial = Arc::new(TestProvider("test", "1", 20));
+        let old_thumb = registry.register_thumb_provider(initial.clone());
+        let old_preview = registry.register_preview_provider(initial);
+        let old_meta = registry.register_meta_extractor(Arc::new(TestExtractor(1)));
+        let new_thumb = registry.register_thumb_provider(Arc::new(TestProvider("test", "2", 20)));
+        let new_preview = registry.register_preview_provider(Arc::new(TestProvider("test", "2", 20)));
+        let new_meta = registry.register_meta_extractor(Arc::new(TestExtractor(2)));
+        old_thumb();
+        old_preview();
+        old_meta();
+        assert_eq!(registry.provider_signature_for_ext("FAKE").as_deref(), Some("test@2"));
+        assert_eq!(registry.resolve_preview_provider(".fake").unwrap().version(), "2");
+        assert_eq!(registry.matching_extractors("fake")[0].schema_version(), 2);
+        new_thumb();
+        new_preview();
+        new_meta();
+        assert_eq!(registry.provider_signature_for_ext("fake").as_deref(), Some("other@0"));
+        assert!(registry.resolve_preview_provider("fake").is_none());
+        assert!(registry.matching_extractors("fake").is_empty());
+        other();
+        assert!(!registry.supports_thumb("fake"));
+        assert!(registry.supports_thumb("png")); // built-in unaffected
+    }
+
+    #[test]
+    fn media_registration_identity_is_not_the_provider_arc() {
+        let registry = AssetMediaRegistry::new();
+        let provider = Arc::new(TestProvider("test", "1", 20));
+        let first = registry.register_thumb_provider(provider.clone());
+        let second = registry.register_thumb_provider(provider);
+        first();
+        assert_eq!(registry.resolve_thumb_provider("fake").unwrap().id(), "test");
+        second();
+        assert!(!registry.supports_thumb("fake"));
+    }
 }

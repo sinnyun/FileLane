@@ -2,6 +2,7 @@
 mod actions;
 mod background;
 mod catalog;
+mod installed_index;
 mod model;
 mod model_format;
 mod package;
@@ -66,6 +67,7 @@ struct Active {
     runtime: Arc<Runtime>,
 }
 struct Inner {
+    index: installed_index::Index,
     rows: Vec<Installed>,
     live: BTreeMap<String, Active>,
     errors: BTreeMap<String, String>,
@@ -138,7 +140,7 @@ impl Host {
         let i = self.inner.lock().await;
         Self::check(&i)?;
         Ok(
-            serde_json::json!({"extensions":i.rows.iter().map(|r|Self::record(&i,r)).collect::<Vec<_>>() }),
+            serde_json::json!({"extensions":i.rows.iter().map(|r|Self::record(&i,r)).collect::<Vec<_>>(), "indexReadOnly": i.index.read_only(), "indexNotice": i.index.notice() }),
         )
     }
     async fn install_remote(&self, req: catalog::Selection) -> R<Record> {
@@ -151,6 +153,7 @@ impl Host {
         {
             let i = self.inner.lock().await;
             Self::check(&i)?;
+            i.index.allow(Some(&entry.id))?;
             if i.rows.iter().any(|r| {
                 r.manifest.id == entry.id
                     && package::version(&r.manifest.version) > package::version(&entry.version)
@@ -164,11 +167,36 @@ impl Host {
     async fn install(&self, source: InstallSource) -> R<Record> {
         let mut i = self.inner.lock().await;
         Self::check(&i)?;
+        let lease = i.index.write_lease(&self.root)?;
+        let reserved = i.index.reserved_ids();
+        let approved = i
+            .rows
+            .iter()
+            .map(|r| {
+                (
+                    r.manifest.id.clone(),
+                    (r.manifest.version.clone(), r.digest.clone()),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let allow = move |row: &Installed| -> R<()> {
+            if reserved.contains(&row.manifest.id) {
+                return Err("此 ID 的安装记录已隔离，不能覆盖，请修复原始清单后重启".into());
+            }
+            if let Some((v, d)) = approved.get(&row.manifest.id) {
+                if !(v == &row.manifest.version && d == &row.digest)
+                    && package::version(&row.manifest.version) <= package::version(v)
+                {
+                    return Err("必须安装更高版本；同版本不同内容不得覆盖已批准扩展".into());
+                }
+            }
+            Ok(())
+        };
         let root = self.root.clone();
-        let row = tokio::task::spawn_blocking(move || match source {
-            InstallSource::Local(req) => package::import(&root, Path::new(&req.path)),
+        let (row, created) = tokio::task::spawn_blocking(move || match source {
+            InstallSource::Local(req) => package::import(&root, Path::new(&req.path), allow),
             InstallSource::Remote { archive, entry } => {
-                package::import_file(&root, archive, Some((&entry.id, &entry.version)))
+                package::import_checked(&root, archive, Some((&entry.id, &entry.version)), allow)
             }
         })
         .await
@@ -177,27 +205,38 @@ impl Host {
         let old_idx = i.rows.iter().position(|r| r.manifest.id == id);
         let mut next = i.rows.clone();
         if let Some(n) = old_idx {
-            let old = i.rows[n].clone();
-            if old.manifest.version == row.manifest.version && old.digest == row.digest {
-                return Ok(Self::record(&i, &old));
-            }
-            if package::version(&row.manifest.version) <= package::version(&old.manifest.version) {
-                let _ = package::remove_version(&self.root, &row);
-                return Err("必须安装更高版本；同版本不同内容不得覆盖已批准扩展".into());
+            if i.rows[n].digest == row.digest {
+                return Ok(Self::record(&i, &i.rows[n]));
             }
             next[n] = row.clone();
         } else {
-            next.push(row.clone())
+            next.push(row.clone());
         }
-        // Persist first. A restart after a crash will see the new, disabled version.
-        if old_idx.is_some() {
-            self.actions.background.pause_extension(&id, false)?;
+        // Only newly created payloads are ours to unwind. Never delete an existing version.
+        if let Err(e) = i.index.save(&self.root, &next, &lease) {
+            if created && i.index.check_source(&self.root).is_ok() {
+                if let Err(cleanup) = package::remove_version(&self.root, &row) {
+                    tracing::warn!(extension=%id,error=%cleanup,"unpublished package retained");
+                }
+            }
+            return Err(e);
         }
-        self.actions.invalidate(&id);
-        package::save(&self.root, &next)?;
         let old = old_idx.map(|n| i.rows[n].clone());
         i.rows = next;
+        let pause = if old.is_some() {
+            self.actions.background.pause_extension(&id, false)
+        } else {
+            Ok(())
+        };
+        self.actions.invalidate(&id);
         Self::stop(&mut i, &id).await?;
+        if let Err(e) = pause {
+            i.errors.insert(
+                id.clone(),
+                format!("新版本已保存为禁用；未能保存后台任务暂停状态：{e}"),
+            );
+            return Ok(Self::record(&i, &row));
+        }
         i.errors.remove(&id);
         if let Some(old) = old {
             // Obsolete payload is no longer in the active manifest. Cleanup failure is non-destructive.
@@ -210,6 +249,8 @@ impl Host {
     async fn toggle(&self, req: Toggle) -> R<Record> {
         let mut i = self.inner.lock().await;
         Self::check(&i)?;
+        i.index.allow(Some(&req.id))?;
+        let lease = i.index.write_lease(&self.root)?;
         let n = i
             .rows
             .iter()
@@ -217,11 +258,7 @@ impl Host {
             .ok_or("扩展不存在")?;
         let mut next = i.rows.clone();
         next[n].enabled = req.enabled;
-        if !req.enabled {
-            self.actions.background.pause_extension(&req.id, false)?;
-            self.actions.invalidate(&req.id);
-        }
-        package::save(&self.root, &next)?;
+        i.index.save(&self.root, &next, &lease)?;
         i.rows = next;
         let row = i.rows[n].clone();
         if req.enabled && !i.live.contains_key(&req.id) {
@@ -229,24 +266,35 @@ impl Host {
                 i.errors.insert(req.id, e);
             }
         } else if !req.enabled {
+            let pause = self.actions.background.pause_extension(&req.id, false);
+            self.actions.invalidate(&req.id);
             Self::stop(&mut i, &req.id).await?;
             i.errors.remove(&req.id);
+            if let Err(e) = pause {
+                i.errors.insert(
+                    req.id.clone(),
+                    format!("已禁用扩展；未能保存后台任务暂停状态：{e}"),
+                );
+            }
         }
         Ok(Self::record(&i, &row))
     }
     async fn remove(&self, req: Remove) -> R<serde_json::Value> {
         let mut i = self.inner.lock().await;
         Self::check(&i)?;
+        i.index.allow(Some(&req.id))?;
+        let lease = i.index.write_lease(&self.root)?;
         let Some(n) = i.rows.iter().position(|r| r.manifest.id == req.id) else {
             return Ok(serde_json::json!({"removed":false}));
         };
         let mut next = i.rows.clone();
         let row = next.remove(n);
-        self.actions.background.pause_extension(&req.id, true)?;
+        i.index.save(&self.root, &next, &lease)?;
+        i.rows = next;
+        let pause = self.actions.background.pause_extension(&req.id, true);
         self.actions.invalidate(&req.id);
         Self::stop(&mut i, &req.id).await?;
-        package::save(&self.root, &next)?;
-        i.rows = next;
+        pause.map_err(|e| format!("已卸载扩展；未能清理后台任务配置：{e}"))?;
         i.errors.remove(&req.id);
         package::remove_version(&self.root, &row)?;
         Ok(serde_json::json!({"removed":true}))
@@ -292,6 +340,17 @@ impl Plugin for Child {
             .map_err(io::Error::other)?;
         let id = format!("extension:{}", rt.row.manifest.id);
         let version = format!("{}-{}", rt.row.manifest.version, rt.row.digest);
+        // Each disposer names the exact registration, not its reusable ID.
+        // This also releases any partial contributions if effect registration fails.
+        struct Registrations(Vec<Box<dyn FnOnce() + Send>>);
+        impl Drop for Registrations {
+            fn drop(&mut self) {
+                for dispose in self.0.drain(..) {
+                    dispose();
+                }
+            }
+        }
+        let mut registrations = Registrations(Vec::new());
         for k in [Kind::Thumbnail, Kind::Preview] {
             if rt.row.manifest.capabilities.iter().any(|c| c.kind == k) {
                 let provider = Arc::new(Provider {
@@ -300,19 +359,19 @@ impl Plugin for Child {
                     version: version.clone(),
                     id: id.clone(),
                 });
-                if k == Kind::Thumbnail {
+                let dispose = if k == Kind::Thumbnail {
                     media.register_thumb_provider(provider)
                 } else {
                     media.register_preview_provider(provider)
-                }
+                };
+                registrations.0.push(dispose);
             }
         }
         let _ = ctx
             .effect(move || async move {
                 rt.stop();
+                drop(registrations);
                 let _ = tokio::task::spawn_blocking(move || rt.wait()).await;
-                media.unregister_thumb_provider(&id);
-                media.unregister_preview_provider(&id);
             })
             .map_err(io::Error::other)?;
         Ok(())
@@ -349,7 +408,7 @@ impl Plugin for ExtensionHostPlugin {
         crate::core::fs_walk::existing_library_path(&root).map_err(io::Error::other)?;
         std::fs::create_dir_all(&root)?;
         crate::core::fs_walk::check_library_ancestors(&root).map_err(io::Error::other)?;
-        let rows = package::index(&root).map_err(io::Error::other)?;
+        let (index, rows) = installed_index::Index::open(&root);
         let actions = actions::Actions::new(&root).map_err(io::Error::other)?;
         let host = Arc::new(Host {
             root,
@@ -357,6 +416,7 @@ impl Plugin for ExtensionHostPlugin {
             catalog: catalog::Store::new(),
             ctx: ctx.clone(),
             inner: tokio::sync::Mutex::new(Inner {
+                index,
                 rows: rows.clone(),
                 live: BTreeMap::new(),
                 errors: BTreeMap::new(),

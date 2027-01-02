@@ -6,6 +6,8 @@ export interface ExtensionSnapshot {
   pending: string | null;
   error: string | null;
   loaded: boolean;
+  indexNotice?: string | null;
+  indexReadOnly?: boolean;
 }
 
 declare module 'cordis' {

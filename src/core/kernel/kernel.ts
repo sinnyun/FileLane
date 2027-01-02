@@ -29,6 +29,7 @@ interface RegisteredPluginRecord {
   definition: FrontendPluginDefinition;
   enabled: boolean;
   fiber: PluginFiber | null;
+  preferenceError?: string;
 }
 
 function createHost() {
@@ -147,9 +148,12 @@ export class FrontendKernel {
 
     if (loadConfig) {
       try {
-        await this.saving;
-        if (epoch !== this.bootEpoch) return;
-        const config = await this.bridge.invoke(IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG, undefined);
+        // Snapshot acquisition shares the settings queue: a toggle made while a
+        // native boot read is pending is newer and may never be undone by that read.
+        const bridge = this.bridge;
+        const read = this.saving.then(() => bridge.invoke(IPC_COMMANDS.HOST_READ_PLUGINS_CONFIG, undefined));
+        this.saving = read.then(() => {}, () => {});
+        const config = await read;
         if (epoch !== this.bootEpoch) {
           return;
         }
@@ -184,10 +188,11 @@ export class FrontendKernel {
       return false;
     }
 
+    if (!(await this.persistFrontendToggle(id, true, record))) return false;
     record.enabled = true;
     if (record.fiber?.runtime.status === FAILED) this.unmount(record);
     this.mount(record);
-    await Promise.all([this.ctx.events.flush(), this.persistFrontendToggle(id, true)]);
+    await this.ctx.events.flush();
     this.invalidateSnapshot();
     return this.getPlugin(id)?.status !== 'failed';
   }
@@ -198,9 +203,9 @@ export class FrontendKernel {
       return false;
     }
 
+    if (!(await this.persistFrontendToggle(id, false, record))) return false;
     record.enabled = false;
     this.unmount(record);
-    await this.persistFrontendToggle(id, false);
     this.invalidateSnapshot();
     return true;
   }
@@ -265,30 +270,32 @@ export class FrontendKernel {
     record.fiber = null;
   }
 
-  private async persistFrontendToggle(id: string, enabled: boolean): Promise<void> {
-    this.cachedConfig = {
-      ...this.cachedConfig,
-      frontend: {
-        ...this.cachedConfig.frontend,
-        [id]: { enabled },
-      },
-    };
-    if (!this.configPersistenceEnabled) {
-      return;
-    }
-    const config = this.cachedConfig;
+  private async persistFrontendToggle(id: string, enabled: boolean, record: RegisteredPluginRecord): Promise<boolean> {
+    const epoch = this.bootEpoch;
     const bridge = this.bridge;
-    this.saving = this.saving
-      .then(async () => {
-        await bridge.invoke(IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG, { config });
-      })
-      .catch((err: unknown) => {
-        console.warn(`[FrontendKernel] Failed to persist plugin toggle for ${id}:`, err);
-      });
-    await this.saving;
+    if (this.configPersistenceEnabled) {
+      const write = this.saving.then(() =>
+        bridge.invoke(IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG, { frontendToggle: { pluginId: id, enabled } }));
+      // Keep the queue usable after a denied or failed write, but do not claim success.
+      this.saving = write.then(() => {}, () => {});
+      try {
+        await write;
+      } catch (err) {
+        if (epoch === this.bootEpoch && record === this.registry.get(id)) {
+          record.preferenceError = `无法保存插件开关，原状态未变：${String(err)}`;
+          this.invalidateSnapshot();
+        }
+        return false;
+      }
+    }
+    if (epoch !== this.bootEpoch || record !== this.registry.get(id)) return false;
+    this.cachedConfig = { ...this.cachedConfig, frontend: { ...this.cachedConfig.frontend, [id]: { enabled } } };
+    record.preferenceError = undefined;
+    return true;
   }
 
-  private describe({ definition, enabled, fiber }: RegisteredPluginRecord): PluginRuntimeInfo {
+  private describe(record: RegisteredPluginRecord): PluginRuntimeInfo {
+    const { definition, enabled, fiber } = record;
     const runtime = fiber?.runtime;
     const missing = Object.entries(runtime?.inject ?? {})
       .filter(([key, meta]) => meta.required && this.ctx.get(key) == null)
@@ -317,7 +324,7 @@ export class FrontendKernel {
       active,
       status,
       missing,
-      error: failed ? String(failed.error ?? '插件启动失败') : null,
+      error: record.preferenceError ?? (failed ? String(failed.error ?? '插件启动失败') : null),
     };
   }
 

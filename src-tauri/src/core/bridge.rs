@@ -15,6 +15,11 @@ pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 pub type CommandHandler =
     Arc<dyn Fn(serde_json::Value) -> BoxFuture<Result<serde_json::Value, String>> + Send + Sync>;
 
+struct Registration {
+    handler: CommandHandler,
+    owner: Arc<()>,
+}
+
 /// Dynamic IPC command registry published as a core `cordis-rs` service.
 ///
 /// Plugins register handlers during `apply` and attach the returned disposer
@@ -22,7 +27,7 @@ pub type CommandHandler =
 /// cleanly unregistered on hot-disable or disposal.
 #[derive(Clone, Default)]
 pub struct BridgeRegistry {
-    handlers: Arc<RwLock<HashMap<String, CommandHandler>>>,
+    handlers: Arc<RwLock<HashMap<String, Registration>>>,
 }
 
 impl BridgeRegistry {
@@ -44,14 +49,19 @@ impl BridgeRegistry {
     ) -> impl FnOnce() + Send + 'static {
         let name = command.into();
         let handlers = Arc::clone(&self.handlers);
+        // Identity belongs to this registration, not the command name or the
+        // handler Arc (the same callable can be registered twice).
+        let owner = Arc::new(());
         if let Ok(mut map) = handlers.write() {
-            map.insert(name.clone(), handler);
+            map.insert(name.clone(), Registration { handler, owner: owner.clone() });
         } else {
             tracing::error!(command = %name, "bridge registry write lock poisoned during register");
         }
         move || {
             if let Ok(mut map) = handlers.write() {
-                map.remove(&name);
+                if map.get(&name).is_some_and(|entry| Arc::ptr_eq(&entry.owner, &owner)) {
+                    map.remove(&name);
+                }
             }
         }
     }
@@ -99,7 +109,7 @@ impl BridgeRegistry {
                 .handlers
                 .read()
                 .map_err(|_| "Bridge registry read lock poisoned".to_string())?;
-            map.get(command).cloned()
+            map.get(command).map(|entry| entry.handler.clone())
         };
 
         match handler {
@@ -193,4 +203,30 @@ impl EventBus {
 
 impl Service for EventBus {
     const NAME: &'static str = "event_bus";
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    #[tokio::test]
+    async fn late_disposer_cannot_remove_replacement_or_reused_handler() {
+        let bridge = BridgeRegistry::new();
+        let old = bridge.register_typed("test:owned", |_: ()| async { Ok("old") });
+        let new = bridge.register_typed("test:owned", |_: ()| async { Ok("new") });
+        old();
+        assert_eq!(bridge.invoke("test:owned", Value::Null).await.unwrap(), json!("new"));
+        new();
+        assert!(bridge.invoke("test:owned", Value::Null).await.is_err());
+
+        let same: CommandHandler = Arc::new(|value| Box::pin(async move { Ok(value) }));
+        let first = bridge.register("test:reused", same.clone());
+        let second = bridge.register("test:reused", same);
+        first();
+        assert_eq!(bridge.invoke("test:reused", json!(42)).await.unwrap(), json!(42));
+        second();
+        assert!(bridge.registered_commands().is_empty());
+    }
 }

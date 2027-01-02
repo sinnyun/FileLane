@@ -7,6 +7,7 @@ pub mod file_drop;
 pub mod fs_walk;
 pub mod host;
 pub mod kernel;
+mod plugin_config;
 pub mod managed_apps;
 pub mod managed_tools;
 pub mod preview;

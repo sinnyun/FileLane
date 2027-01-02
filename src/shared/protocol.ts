@@ -225,7 +225,7 @@ export interface IpcCommandMap {
   };
   [IPC_COMMANDS.EXTENSION_HOST_LIST]: {
     request: EmptyRequest;
-    response: { extensions: ExtensionRecord[] };
+    response: { extensions: ExtensionRecord[]; indexNotice?: string | null; indexReadOnly?: boolean };
   };
   [IPC_COMMANDS.EXTENSION_HOST_CATALOG]: {
     request: { force?: boolean };
@@ -279,7 +279,7 @@ export interface IpcCommandMap {
     response: PluginsConfigFile;
   };
   [IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG]: {
-    request: { config: PluginsConfigFile };
+    request: { frontendToggle: { pluginId: string; enabled: boolean } } | { config: PluginsConfigFile };
     response: { saved: boolean };
   };
   [IPC_COMMANDS.HOST_SET_BACKEND_PLUGIN]: {

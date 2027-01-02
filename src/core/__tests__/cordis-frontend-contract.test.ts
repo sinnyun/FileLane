@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/re
 import { PluginManagerModal } from '../shell/PluginManagerModal';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FrontendKernel } from '../kernel';
-import { IPC_COMMANDS, IPC_EVENTS, type IpcEventMap, type IpcEventName } from '@shared/protocol';
+import { IPC_COMMANDS, IPC_EVENTS, type IpcEventMap } from '@shared/protocol';
 
 // Only the window transport is simulated; use the same bridge setup, kernel and
 // Cordis subscriptions as App.tsx. Do not call private dispatchPushEvent directly.
@@ -12,7 +12,6 @@ const native = vi.hoisted(() => ({ listen: vi.fn<(name: string, cb: Callback) =>
 vi.mock('@tauri-apps/api/event', () => ({ listen: native.listen }));
 const callbacks = new Set<Callback>();
 let kernel: FrontendKernel | undefined;
-const strict = process.env.FILELANE_STRICT_ARCH_AUDIT === '1';
 
 const examples = {
   'fs:chunk-ready': { taskId: 'scan', rootPath: 'X:/', entries: [], totalIndexed: 0, windowTruncated: false },
@@ -54,57 +53,89 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-// Open P0 gaps from the audit, NOT passing contracts. New IPC_EVENTS run by
-// default. Remove each exemption when fixed; strict mode runs all without skips.
-const missing = new Set<IpcEventName>(['tracedraw:progress', 'review:progress', 'order:progress', 'apps:progress']);
 for (const event of Object.values(IPC_EVENTS)) {
-  it.skipIf(!strict && missing.has(event))('relays native ' + event + ' once with its original payload', async () => {
+  it('relays native ' + event + ' once with its original payload and stops on unsubscribe', async () => {
     const host = setUp();
     await host.boot({ loadConfig: false });
     const hit = vi.fn();
-    host.ctx.on(event, hit);
+    const unsubscribe = host.ctx.on(event, hit);
     const payload = examples[event];
     send({ event, payload });
     expect(hit).toHaveBeenCalledTimes(1);
-    expect(hit).toHaveBeenCalledWith(payload);
+    expect(hit.mock.calls[0]?.[0]).toBe(payload);
+    unsubscribe();
+    send({ event, payload });
+    expect(hit).toHaveBeenCalledTimes(1);
   });
 }
 
-it('does not treat a malformed push or frontend-only event as a native command', async () => {
+it('does not route malformed pushes, unknown names or frontend-only events', async () => {
   const host = setUp();
   await host.boot({ loadConfig: false });
-  const hit = vi.fn();
-  host.ctx.on('workspace:switched', hit);
-  send(null); send({ event: 42 }); send({ event: 'workspace:switched', payload: { workspaceId: 'wrong-origin' } });
-  expect(hit).not.toHaveBeenCalled();
+  const internal = vi.fn();
+  const progress = vi.fn();
+  host.ctx.on('workspace:switched', internal);
+  host.ctx.on('library:progress', progress);
+  send(null);
+  send({ event: 42, payload: {} });
+  send({ event: 'unknown:native-event', payload: {} });
+  send({ event: 'workspace:switched', payload: { workspaceId: 'wrong-origin' } });
+  send({ event: 'library:progress' });
+  send({ event: 'library:progress', payload: null });
+  send({ event: 'library:progress', payload: 'malformed' });
+  send({ event: 'library:progress', payload: [] });
+  expect(internal).not.toHaveBeenCalled();
+  expect(progress).not.toHaveBeenCalled();
 });
 
 it('disposes a late startup subscription without disconnecting the replacement root', async () => {
   const host = setUp();
   let release!: () => void;
+  let staleCallback!: Callback;
   const gate = new Promise<void>(resolve => { release = resolve; });
   native.listen.mockImplementationOnce(async (_name, cb) => {
+    staleCallback = cb;
     callbacks.add(cb);
     await gate;
     return () => { callbacks.delete(cb); };
   });
   const stale = host.boot({ loadConfig: false });
+  const early = vi.fn();
+  const disposeEarly = host.ctx.on('library:progress', early);
+  staleCallback({ payload: { event: 'library:progress', payload: examples['library:progress'] } });
+  expect(early).not.toHaveBeenCalled();
+  disposeEarly();
   host.dispose();
   await host.boot({ loadConfig: false });
+  const hit = vi.fn();
+  host.ctx.on('library:progress', hit);
+  const envelope = { event: 'library:progress', payload: examples['library:progress'] };
+
+  // The transport may still have both callbacks until the old registration
+  // returns. Only one is the current owner; this must not double-dispatch.
+  expect(callbacks.size).toBe(2);
+  send(envelope);
+  expect(hit).toHaveBeenCalledTimes(1);
+
   release();
   await stale;
   expect(callbacks.size).toBe(1);
-  const hit = vi.fn();
-  host.ctx.on('library:progress', hit);
-  send({ event: 'library:progress', payload: examples['library:progress'] });
+  staleCallback({ payload: envelope });
   expect(hit).toHaveBeenCalledTimes(1);
+  send(envelope);
+  expect(hit).toHaveBeenCalledTimes(2);
+
+  const currentCallback = [...callbacks][0];
   host.dispose();
   expect(callbacks.size).toBe(0);
+  // A previously queued transport callback cannot re-emit after disposal.
+  currentCallback({ payload: envelope });
+  expect(hit).toHaveBeenCalledTimes(2);
 });
 
 // Uses the app's existing web bridge persistence model, not a user's real file.
 // Native ownership is cross-checked in host.rs / kernel.rs in the audit.
-it.skipIf(!strict)('retains an intervening backend preference across a subsequent frontend toggle', async () => {
+it('retains an intervening backend preference across a subsequent frontend toggle', async () => {
   const host = kernel = new FrontendKernel();
   host.registerPlugin({ manifest: { id: 'feature-probe', name: 'probe', category: 'feature', version: '1', description: '' },
     inject: {}, apply() {} });

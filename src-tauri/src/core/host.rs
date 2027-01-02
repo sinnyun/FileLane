@@ -5,7 +5,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::core::kernel::BackendKernel;
 use crate::shared::domain::{
-    CanvasItem, HostInfo, PluginToggleState, PluginsConfigFile, WorkspaceDocument,
+    CanvasItem, HostInfo, WorkspaceDocument,
 };
 use crate::shared::protocol::{
     ClipboardSetFilesRequest, CloseQuickLookResponse, CreateDirRequest, CreateDirResponse,
@@ -18,7 +18,7 @@ use crate::shared::protocol::{
     SetBackendPluginRequest, SetBackendPluginResponse, ShellFillDeferredRequest,
     ShellInvokeMenuRequest, ShellInvokeOpenWithRequest, ShellInvokeVerbRequest,
     ShellListOpenWithRequest, ShellMenuTargetRequest, ShellReleaseMenuRequest,
-    ShellShowNativeMenuRequest, WritePluginsConfigRequest, WritePluginsConfigResponse, commands,
+    ShellShowNativeMenuRequest, PluginConfigMutation, WritePluginsConfigResponse, commands,
     events,
 };
 
@@ -191,6 +191,7 @@ pub fn register_host_commands(
                     cache_dir: k.paths().cache_dir.to_string_lossy().into_owned(),
                     config_dir: k.paths().config_dir.to_string_lossy().into_owned(),
                     enabled_backend_plugins: k.enabled_plugin_ids(),
+                    registered_backend_plugins: k.registered_plugin_ids(),
                 })
             }
         });
@@ -374,7 +375,7 @@ pub fn register_host_commands(
             async move {
                 tokio::task::spawn_blocking(move || k.read_plugins_config())
                     .await
-                    .map_err(|err| format!("Failed to read plugins config task: {err}"))
+                    .map_err(|err| format!("Failed to read plugins config task: {err}"))?
             }
         });
     }
@@ -384,11 +385,14 @@ pub fn register_host_commands(
         let k = Arc::clone(&kernel);
         let _ = bridge.register_typed(
             commands::HOST_WRITE_PLUGINS_CONFIG,
-            move |req: WritePluginsConfigRequest| {
+            move |req: PluginConfigMutation| {
                 let k = Arc::clone(&k);
                 async move {
-                    let cfg: PluginsConfigFile = req.config;
-                    tokio::task::spawn_blocking(move || k.write_plugins_config(&cfg))
+                    tokio::task::spawn_blocking(move || match req {
+                        PluginConfigMutation::Frontend { frontend_toggle: req } =>
+                            k.patch_plugin_toggle(true, &req.plugin_id, req.enabled),
+                        PluginConfigMutation::Replace(req) => k.write_plugins_config(&req.config),
+                    })
                         .await
                         .map_err(|err| format!("Failed to write plugins config task: {err}"))??;
                     Ok(WritePluginsConfigResponse { saved: true })
@@ -405,23 +409,28 @@ pub fn register_host_commands(
             move |req: SetBackendPluginRequest| {
                 let k = Arc::clone(&k);
                 async move {
-                    if req.enabled {
-                        k.enable_plugin(&req.plugin_id).await?;
-                    } else {
-                        k.disable_plugin(&req.plugin_id).await?;
-                    }
-
-                    let active = k.enabled_plugin_ids().contains(&req.plugin_id);
+                    // The same per-ID lifecycle gate covers both runtime and preference:
+                    // later commands for this ID cannot persist/revert out of order.
+                    let mut transition = k.lock_plugin(&req.plugin_id).await?;
+                    let prior = transition.is_enabled();
+                    let changed = transition.set_enabled(req.enabled).await?;
                     let plugin_id = req.plugin_id.clone();
                     let enabled = req.enabled;
                     let k_cfg = Arc::clone(&k);
-                    tokio::task::spawn_blocking(move || {
-                        let mut cfg = k_cfg.read_plugins_config();
-                        cfg.backend.insert(plugin_id, PluginToggleState { enabled });
-                        k_cfg.write_plugins_config(&cfg)
+                    let saved = tokio::task::spawn_blocking(move || {
+                        k_cfg.patch_plugin_toggle(false, &plugin_id, enabled)
                     })
                     .await
-                    .map_err(|err| format!("Failed to persist plugin toggle: {err}"))??;
+                    .map_err(|err| format!("Failed to persist plugin toggle: {err}"))
+                    .and_then(|result| result);
+                    if let Err(err) = saved {
+                        if changed {
+                            transition.set_enabled(prior).await.map_err(|restore|
+                                format!("{err}; runtime rollback also failed: {restore}"))?;
+                        }
+                        return Err(err);
+                    }
+                    let active = transition.is_enabled();
 
                     Ok(SetBackendPluginResponse {
                         plugin_id: req.plugin_id,

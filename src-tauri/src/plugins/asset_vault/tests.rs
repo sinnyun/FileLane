@@ -265,7 +265,7 @@ fn virtual_folders_smart_folders_and_provider_upgrade_requeue() {
     // Hot-register a new video thumb provider and confirm incremental re-queue works
     let media = AssetMediaRegistry::new();
     assert!(!media.supports_thumb("mp4"));
-    media.register_thumb_provider(Arc::new(DummyVideoThumbProvider));
+    let _ = media.register_thumb_provider(Arc::new(DummyVideoThumbProvider));
     assert!(media.supports_thumb("mp4"));
 
     let requeued = db
@@ -469,7 +469,7 @@ fn watch_nested_add_and_replace_preserves_sibling_thumbnail_and_labels() {
     let root = tempfile::tempdir().unwrap();
     let db = Arc::new(VaultDb::open_or_create(vault.path(), None).unwrap().0);
     let media = Arc::new(AssetMediaRegistry::new());
-    media.register_thumb_provider(Arc::new(DummyVideoThumbProvider));
+    let _ = media.register_thumb_provider(Arc::new(DummyVideoThumbProvider));
     let source = AssetSourceRoot {
         id: "watch-test".into(),
         mode: AssetStorageMode::Indexed,

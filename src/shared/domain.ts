@@ -166,6 +166,8 @@ export interface HostInfo {
   cacheDir: string;
   configDir: string;
   enabledBackendPlugins: string[];
+  /** Absent on legacy hosts; never infer that a stopped plugin is not compiled. */
+  registeredBackendPlugins?: string[];
 }
 
 // ── Project Intelligence (3+1 model: File / EvolutionEdge / Material / DeliveryRecord) ──

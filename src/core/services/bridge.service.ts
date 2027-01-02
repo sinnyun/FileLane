@@ -1,12 +1,13 @@
 import { convertFileSrc, invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { Service, type Context } from 'cordis';
+import { Service, type Context, type Events } from 'cordis';
 import type { HostInfo, PluginsConfigFile, WorkspaceDocument } from '@shared/domain';
 import {
   IPC_COMMANDS,
+  IPC_EVENTS,
   type IpcCommandMap,
   type IpcCommandName,
-  type IpcEventMap,
+  type IpcEventName,
   type IpcPushEnvelope,
 } from '@shared/protocol';
 
@@ -57,7 +58,14 @@ function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+const nativePushEvents = new Set<string>(Object.values(IPC_EVENTS));
+
+function isNativePushEvent(value: unknown): value is IpcEventName {
+  return typeof value === 'string' && nativePushEvents.has(value);
+}
+
 export class BridgeService extends Service {
+  private pushListenerGeneration = 0;
   // Cordis returns a different contextual Proxy on successive service reads.
   // A primitive token identifies the actual bridge/native transport across them.
   readonly directoryWatchSession = Symbol('filelane.directory-watch');
@@ -145,60 +153,29 @@ export class BridgeService extends Service {
     if (!this.isTauri()) {
       return () => {};
     }
+    // Supersede an interrupted startup on the same root; its delayed
+    // unlisten still belongs to that subscription, not the replacement.
+    const generation = ++this.pushListenerGeneration;
+    let active = false;
     const unlisten = await listen<IpcPushEnvelope>('ipc:push', (event) => {
+      if (!active || generation !== this.pushListenerGeneration) return;
       const envelope = event.payload;
-      if (!envelope || typeof envelope.event !== 'string') {
-        return;
-      }
-      this.dispatchPushEvent(envelope.event, envelope.payload);
+      if (envelope) this.dispatchPushEvent(envelope.event, envelope.payload);
     });
+    active = true;
     return () => {
+      if (!active) return;
+      active = false;
       unlisten();
     };
   }
 
-  private dispatchPushEvent<K extends keyof IpcEventMap>(event: K, payload: unknown): void {
-    switch (event) {
-      case 'fs:chunk-ready':
-        this.ctx.emit('fs:chunk-ready', payload as IpcEventMap['fs:chunk-ready']);
-        break;
-      case 'fs:scan-complete':
-        this.ctx.emit('fs:scan-complete', payload as IpcEventMap['fs:scan-complete']);
-        break;
-      case 'fs:items-changed':
-        this.ctx.emit('fs:items-changed', payload as IpcEventMap['fs:items-changed']);
-        break;
-      case 'thumb:batch-ready':
-        this.ctx.emit('thumb:batch-ready', payload as IpcEventMap['thumb:batch-ready']);
-        break;
-      case 'quicklook:target-changed':
-        this.ctx.emit(
-          'quicklook:target-changed',
-          payload as IpcEventMap['quicklook:target-changed'],
-        );
-        break;
-      case 'intel:snapshot-ready':
-        this.ctx.emit(
-          'intel:snapshot-ready',
-          payload as IpcEventMap['intel:snapshot-ready'],
-        );
-        break;
-      case 'asset-vault:entries-changed':
-        this.ctx.emit('asset-vault:entries-changed', payload as IpcEventMap['asset-vault:entries-changed']);
-        break;
-      case 'asset-vault:ai-progress':
-        this.ctx.emit('asset-vault:ai-progress', payload as IpcEventMap['asset-vault:ai-progress']);
-        break;
-      case 'asset-vault:scan-progress':
-        this.ctx.emit('asset-vault:scan-progress', payload as IpcEventMap['asset-vault:scan-progress']);
-        break;
-      case 'asset-vault:vault-switched':
-        this.ctx.emit('asset-vault:vault-switched', payload as IpcEventMap['asset-vault:vault-switched']);
-        break;
-      case 'library:progress':
-        this.ctx.emit('library:progress', payload as IpcEventMap['library:progress']);
-        break;
-    }
+  private dispatchPushEvent(event: unknown, payload: unknown): void {
+    if (!isNativePushEvent(event)) return;
+    // All current native event payloads are objects. This is the trusted
+    // serialization boundary, not a second event bus or per-event router.
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
+    this.ctx.emit(event, ...([payload] as Parameters<Events[IpcEventName]>));
   }
 
   private async invokeMock<K extends IpcCommandName>(
@@ -240,12 +217,32 @@ export class BridgeService extends Service {
         return clonePluginsConfig(this.mockPluginsConfig) as IpcCommandMap[K]['response'];
       case IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.HOST_WRITE_PLUGINS_CONFIG]['request'];
-        this.mockPluginsConfig = clonePluginsConfig(payload.config);
+        if ('frontendToggle' in payload) {
+          const { pluginId, enabled } = payload.frontendToggle;
+          if (!pluginId.trim()) throw new Error('插件 ID 不能为空');
+          this.mockPluginsConfig.frontend = { ...this.mockPluginsConfig.frontend, [pluginId]: { enabled } };
+        } else {
+          const cfg = payload.config;
+          if (cfg.version !== 1) throw new Error('不支持的插件配置版本');
+          for (const side of [cfg.frontend, cfg.backend]) {
+            if (!side || typeof side !== 'object' || Array.isArray(side) ||
+                Object.values(side).some(state => !state || typeof state.enabled !== 'boolean')) {
+              throw new Error('插件配置结构无效');
+            }
+          }
+          this.mockPluginsConfig = clonePluginsConfig(cfg);
+        }
         return { saved: true } as IpcCommandMap[K]['response'];
       }
       case IPC_COMMANDS.HOST_SET_BACKEND_PLUGIN: {
         const payload = request as IpcCommandMap[typeof IPC_COMMANDS.HOST_SET_BACKEND_PLUGIN]['request'];
-        this.mockPluginsConfig.backend[payload.pluginId] = { enabled: payload.enabled };
+        const known = (await this.invoke(IPC_COMMANDS.HOST_GET_INFO, undefined)).registeredBackendPlugins;
+        if (!payload.pluginId.trim() || (known && !known.includes(payload.pluginId))) {
+          throw new Error('当前宿主未注册此后端插件：' + payload.pluginId);
+        }
+        this.mockPluginsConfig.backend = {
+          ...this.mockPluginsConfig.backend, [payload.pluginId]: { enabled: payload.enabled },
+        };
         return {
           pluginId: payload.pluginId,
           enabled: payload.enabled,

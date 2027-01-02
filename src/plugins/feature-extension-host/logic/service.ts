@@ -63,9 +63,13 @@ export class ExtensionHostService {
     }
   }
 
-  private publish(records: readonly ExtensionRecord[]) {
+  private publish(records: readonly ExtensionRecord[], diagnostics: Pick<Partial<ExtensionSnapshot>, 'indexNotice' | 'indexReadOnly'> = {}) {
     this.reconcile(records);
-    this.update({ records: [...records].sort((a, b) => a.manifest.name.localeCompare(b.manifest.name)), loaded: true });
+    this.update({ records: [...records].sort((a, b) => a.manifest.name.localeCompare(b.manifest.name)), loaded: true, ...diagnostics });
+  }
+
+  private publishList(result: { extensions: ExtensionRecord[]; indexNotice?: string | null; indexReadOnly?: boolean }) {
+    this.publish(result.extensions, { indexNotice: result.indexNotice ?? null, indexReadOnly: result.indexReadOnly === true });
   }
 
   private replace(record: ExtensionRecord) {
@@ -83,8 +87,7 @@ export class ExtensionHostService {
       if (label !== 'refresh' && !this.disposed) {
         // Backend may have committed a state change before cleanup/I/O failed.
         try {
-          const { extensions } = await this.ctx.bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_LIST, {});
-          this.publish(extensions);
+          this.publishList(await this.ctx.bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_LIST, {}));
         } catch {
           this.publish(this.state.records.map(record => ({ ...record, active: false })));
         }
@@ -98,8 +101,7 @@ export class ExtensionHostService {
 
   refresh = () => this.perform('refresh', async () => {
     try {
-      const { extensions } = await this.ctx.bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_LIST, {});
-      this.publish(extensions);
+      this.publishList(await this.ctx.bridge.invoke(IPC_COMMANDS.EXTENSION_HOST_LIST, {}));
     } catch (error) {
       // An unavailable backend is not an active provider. Keep records visible for diagnosis.
       this.publish(this.state.records.map(record => ({ ...record, active: false })));

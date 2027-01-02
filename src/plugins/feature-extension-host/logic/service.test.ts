@@ -250,3 +250,19 @@ it('closes the global model viewer and removes its native menu capability on Cor
   await host.uninstall('test.model');
   expect(host.previewRunner.getSnapshot()).toBeNull();expect(media.resolveInteractiveFilePreview('abc')).toBeNull();
 });
+
+it('publishes native install-index diagnostics without hiding healthy children; older hosts remain compatible', async () => {
+  await boot([record()]);
+  const host = kernel.ctx.extensionHost!;
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_LIST, () => ({ extensions: [record()], indexNotice: '已隔离 1 条', indexReadOnly: false }));
+  expect(await host.refresh()).toBe(true);
+  expect(host.getSnapshot()).toMatchObject({ indexNotice: '已隔离 1 条', indexReadOnly: false, error: null });
+  expect(kernel.ctx.assetMedia.thumbnailProviderKey('abc')).toBe('test.media@1.0.0');
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_LIST, () => ({ extensions: [], indexNotice: '清单只读', indexReadOnly: true }));
+  await host.refresh();
+  expect(host.getSnapshot()).toMatchObject({ records: [], indexNotice: '清单只读', indexReadOnly: true });
+  expect(kernel.ctx.assetMedia.thumbnailProviderKey('abc')).toBe('');
+  kernel.bridge.setMockHandler(IPC_COMMANDS.EXTENSION_HOST_LIST, () => ({ extensions: [record()] }));
+  await host.refresh();
+  expect(host.getSnapshot()).toMatchObject({ indexNotice: null, indexReadOnly: false });
+});
