@@ -1,0 +1,65 @@
+[
+  {
+    "case": "left",
+    "realPointerClick": true,
+    "toolbar": [
+      249,
+      484.2799987792969,
+      824,
+      518.280029296875
+    ],
+    "canvas": [
+      241,
+      132,
+      1155,
+      874
+    ],
+    "shift": [
+      124,
+      0
+    ],
+    "hit": true
+  },
+  {
+    "case": "right",
+    "realPointerClick": true,
+    "toolbar": [
+      571.9999389648438,
+      243,
+      1147,
+      277
+    ],
+    "canvas": [
+      241,
+      132,
+      1155,
+      874
+    ],
+    "shift": [
+      -109.800048828125,
+      0
+    ],
+    "hit": true
+  },
+  {
+    "case": "narrow-resize",
+    "realPointerHit": true,
+    "toolbar": [
+      249,
+      458.2799987792969,
+      672,
+      518.280029296875
+    ],
+    "canvas": [
+      241,
+      132,
+      680,
+      614
+    ],
+    "shift": [
+      48,
+      0
+    ],
+    "hit": true
+  }
+]

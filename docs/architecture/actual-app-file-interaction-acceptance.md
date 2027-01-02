@@ -66,3 +66,6 @@ python -B scripts/test-business-real-app.py run --root <PRIVATE_ROOT>
 证据：[第五轮添加成功提示](actual-app-file-interaction-evidence/files-reference-browser-result.png) / [已落盘节点实际画布](actual-app-file-interaction-evidence/files-canvas-reference.png) / [第五轮检测到遮挡](actual-app-file-interaction-evidence/files-focus-toolbar-obstructed.png) / [最后一轮完整可点工具栏](actual-app-file-interaction-evidence/files-focus-toolbar-clamped.png) / [实际聚焦浏览](actual-app-file-interaction-evidence/files-focus-browser.png) / [真实绿色像素](actual-app-file-interaction-evidence/files-focus-thumbnail.png) / [最终原生哈希与命中矩形](actual-app-file-interaction-evidence/native-file-focus-final.json)。
 
 工具栏修复定向 geometry 4项+已有 ReactFlow integration 共22/22、原聚焦工作区 headless 回归10/10。真实外联参考及聚焦没有改写源图、没有使用系统剪贴板、没有打开用户真实项目。耗时为单次重复功能证明。
+
+
+补充的 `python -B scripts/test-node-toolbar-clamp-browser.py` 真实 headless Chromium **3/3**：画布左缘工具栏实际补偿 +124px、右缘 −109.8px，二者真实 pointer click 均打开对应聚焦；选中同样仍可见的节点后从 1440×900 缩小至 960×640，工具栏仍在实际画布内且按钮中心真实命中。顶部及底部边界由定向几何单元覆盖，不冒称独立真实顶部裁切样本。见 [3项几何数据](actual-app-file-interaction-evidence/toolbar-clamp-results.json) 与 [左](actual-app-file-interaction-evidence/toolbar-left.png) / [右](actual-app-file-interaction-evidence/toolbar-right.png) / [窄窗](actual-app-file-interaction-evidence/toolbar-narrow.png) 实际截图。此 headless 套件为模拟只读 IPC；上面的真实 Windows 顶部入口才是实际原生业务验证。

@@ -53,7 +53,7 @@ async def exercise(page,out,rec):
             await page.wait_for_timeout(80)
     toolbar=canvas.locator('.fl-rf-node-toolbar')
     overlay=page.get_by_test_id('focused-folder-overlay')
-    for node_id,side,marker in [('internal-focus','left-top','内部甲.txt'),('right-edge','right','右侧样本.txt')]:
+    for node_id,side,marker in [('internal-focus','left','内部甲.txt'),('right-edge','right','右侧样本.txt')]:
         node=canvas.locator(f'.react-flow__node[data-id="{node_id}"]')
         header=node.locator('.fl-rf-folder-header .fl-rf-folder-title').first
         await expect(header).to_be_visible(timeout=15000)
@@ -61,7 +61,7 @@ async def exercise(page,out,rec):
         button=toolbar.get_by_test_id('focus-folder-toolbar')
         measured=await assert_toolbar(button)
         assert abs(measured['shift'][0])>2 or abs(measured['shift'][1])>2, 'edge case never actually needed clamping'
-        if side=='left-top':assert measured['shift'][0]>0 and measured['shift'][1]>0,measured
+        if side=='left':assert measured['shift'][0]>0,measured
         else:assert measured['shift'][0]<0,measured
         await page.screenshot(path=out/f'toolbar-{side}.png')
         await button.click() # Actual Playwright pointer, never forced.
@@ -71,8 +71,11 @@ async def exercise(page,out,rec):
         checks.append({'case':side,'realPointerClick':True,**measured})
         print('PASS toolbar edge',side,measured,flush=True)
 
-    # Selected node remains mounted while the viewport changes. Even a very
-    # narrow window must not leave actions outside the actual canvas.
+    # Select the left node before narrowing: onlyRenderVisibleElements
+    # correctly unmounts the far-right node when it leaves the viewport.
+    left=canvas.locator('.react-flow__node[data-id="internal-focus"]')
+    await left.locator('.fl-rf-folder-header .fl-rf-folder-title').first.click()
+    # Now the selected node is visible in both viewport sizes.
     await page.set_viewport_size({'width':960,'height':640})
     button=toolbar.get_by_test_id('focus-folder-toolbar')
     measured=await assert_toolbar(button)
