@@ -6,6 +6,7 @@ import type {
   PublicArchiveStoreFile,
 } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
+import type { TemplateScanSelection } from '@shared/extensionHost';
 import {
   buildCanvasItemFromPublicArchive,
   buildPublicArchiveDraftFromCanvasItem,
@@ -254,7 +255,12 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
       await persist({ ...store, entries });
     });
 
-  const scanTemplateSlots = async (id: string): Promise<PublicArchiveEntry | null> => {
+  // Each entry keeps only its latest in-flight scan; late responses cannot
+  // replace fields already consumed by Studio's batch template table.
+  const pendingScans = new Map<string, symbol>();
+  const scanTemplateSlots = async (
+    id: string, templateScanner?: TemplateScanSelection,
+  ): Promise<PublicArchiveEntry | null> => {
     const scanDirectory = store.storageDir;
     const target = store.entries.find((e) => e.id === id);
     if (!target || !target.sourcePath) return null;
@@ -262,38 +268,47 @@ export function createPublicArchiveService(ctx: Context): PublicArchiveService {
       ctx.ui.pushToast('扫描模板图层需要桌面端支持', 'warning');
       return target;
     }
-    const inspected = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_INSPECT_FILE, {
-      path: target.sourcePath,
-      scanTemplate: true,
-    });
-    if (!inspected.exists) {
-      ctx.ui.pushToast(`模板文件不存在：${target.sourcePath}`, 'error');
-      return target;
-    }
-    const updated = await enqueue(async () => {
-      const current = store.entries.find((entry) => entry.id === id);
-      if (
-        store.storageDir !== scanDirectory ||
-        !current ||
-        current.sourcePath !== target.sourcePath
-      )
-        return null;
-      return saveEntry({
-        ...current,
-        fileMeta: inspected.fileMeta ?? current.fileMeta,
-        templateSlots: inspected.templateSlots ?? current.templateSlots,
-        templateScannedAt: inspected.templateSlots
-          ? new Date().toISOString()
-          : current.templateScannedAt,
+    const token = Symbol(id);
+    pendingScans.set(id, token);
+    try {
+      const inspected = await ctx.bridge.invoke(IPC_COMMANDS.PUBLIC_ARCHIVE_INSPECT_FILE, {
+        path: target.sourcePath,
+        scanTemplate: true,
+        ...(templateScanner ? { templateScanner } : {}),
       });
-    });
-    if (!updated) return null;
-    if (inspected.scanWarning) {
-      ctx.ui.pushToast(inspected.scanWarning, 'warning');
-    } else if (inspected.templateSlots) {
-      ctx.ui.pushToast(`已识别 ${inspected.templateSlots.length} 个脚本化槽位`, 'success');
+      if (pendingScans.get(id) !== token) return null;
+      if (!inspected.exists) {
+        ctx.ui.pushToast(`模板文件不存在：${target.sourcePath}`, 'error');
+        return target;
+      }
+      const updated = await enqueue(async () => {
+        const current = store.entries.find((entry) => entry.id === id);
+        if (
+          pendingScans.get(id) !== token ||
+          store.storageDir !== scanDirectory ||
+          !current ||
+          current.sourcePath !== target.sourcePath
+        )
+          return null;
+        return saveEntry({
+          ...current,
+          fileMeta: inspected.fileMeta ?? current.fileMeta,
+          templateSlots: inspected.templateSlots ?? current.templateSlots,
+          templateScannedAt: inspected.templateSlots
+            ? new Date().toISOString()
+            : current.templateScannedAt,
+        });
+      });
+      if (!updated || pendingScans.get(id) !== token) return null;
+      if (inspected.scanWarning) {
+        ctx.ui.pushToast(inspected.scanWarning, 'warning');
+      } else if (inspected.templateSlots) {
+        ctx.ui.pushToast(`已识别 ${inspected.templateSlots.length} 个脚本化槽位`, 'success');
+      }
+      return updated;
+    } finally {
+      if (pendingScans.get(id) === token) pendingScans.delete(id);
     }
-    return updated;
   };
 
   const addFromCanvasItem = async (

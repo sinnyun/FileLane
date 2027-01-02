@@ -40,6 +40,7 @@ pub enum Kind {
     Tool,
     Inspector,
     Background,
+    TemplateScan,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -73,6 +74,7 @@ impl Kind {
             Self::Tool => "tool",
             Self::Inspector => "inspector",
             Self::Background => "background",
+            Self::TemplateScan => "template_scan",
         }
     }
 }
@@ -145,7 +147,7 @@ impl Manifest {
             || self.name.trim().is_empty()
             || self.name.len() > 256
             || self.description.as_ref().is_some_and(|s| s.len() > 8192)
-            || !matches!(self.worker.protocol_version, None | Some(1 | 2 | 3 | 4))
+            || !matches!(self.worker.protocol_version, None | Some(1 | 2 | 3 | 4 | 5))
             || self.capabilities.is_empty()
             || self.capabilities.len() > 32
         {
@@ -156,8 +158,23 @@ impl Manifest {
         {
             return Err("worker 必须是包内相对路径的 Windows EXE".into());
         }
+        // Protocol 5 is deliberately a dedicated structured template scanner.
+        // It must not be admitted through earlier media or report operations,
+        // and an old protocol must never claim structured scan capability.
+        if self.worker.protocol_version == Some(5) {
+            if self.capabilities.len() != 1 || self.capabilities[0].kind != Kind::TemplateScan {
+                return Err("协议5仅支持一个专用模板扫描能力".into());
+            }
+        } else if self.capabilities.iter().any(|c| c.kind == Kind::TemplateScan) {
+            return Err("模板扫描能力需要协议5".into());
+        }
         let mut keys = HashSet::new();
         for c in &self.capabilities {
+            if c.kind == Kind::TemplateScan
+                && (c.id.is_none() || c.extensions.as_slice() != ["tdraw"])
+            {
+                return Err("模板扫描必须声明能力ID及唯一.tdraw格式".into());
+            }
             if c.key().is_empty()
                 || c.key().len() > 80
                 || !c
@@ -196,7 +213,11 @@ impl Manifest {
         matches!(self.worker.protocol_version, Some(2 | 3 | 4))
     }
     pub fn enabled_kind(&self, k: Kind) -> bool {
-        matches!(k, Kind::Thumbnail | Kind::Preview) || self.supports_reports()
+        match k {
+            Kind::TemplateScan => self.worker.protocol_version == Some(5),
+            Kind::Thumbnail | Kind::Preview => self.worker.protocol_version != Some(5),
+            Kind::Tool | Kind::Inspector | Kind::Background => self.supports_reports(),
+        }
     }
     pub fn supports_mesh(&self, ext: &str) -> bool {
         matches!(self.worker.protocol_version, Some(3 | 4))

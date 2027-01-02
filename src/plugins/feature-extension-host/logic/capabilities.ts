@@ -1,6 +1,13 @@
 import type { ExtensionRecord, ExtensionCapabilityKind } from '@shared/extensionHost';
 
+function supportedKind(record: ExtensionRecord, kind: ExtensionCapabilityKind) {
+  const version = record.manifest.worker.protocolVersion ?? 1;
+  if (version === 5 || kind === 'template_scan') return version === 5 && kind === 'template_scan';
+  return kind === 'thumbnail' || kind === 'preview' || version >= 2;
+}
+
 export function capabilityExtensions(record: ExtensionRecord, kind: ExtensionCapabilityKind): string[] {
+  if (!supportedKind(record, kind)) return [];
   return [...new Set(record.manifest.capabilities
     .filter(capability => capability.kind === kind)
     .flatMap(capability => capability.extensions ?? [])
@@ -9,7 +16,7 @@ export function capabilityExtensions(record: ExtensionRecord, kind: ExtensionCap
 }
 
 export function capabilityDescriptors(record: ExtensionRecord, kind: ExtensionCapabilityKind) {
-  if (!['thumbnail', 'preview'].includes(kind) && (record.manifest.worker.protocolVersion ?? 1) < 2) return [];
+  if (!supportedKind(record, kind)) return [];
   return record.manifest.capabilities.filter(capability => capability.kind === kind).map(capability => ({
     capabilityId: capability.id || kind,
     label: capability.label || record.manifest.name,

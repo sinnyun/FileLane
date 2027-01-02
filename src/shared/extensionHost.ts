@@ -1,5 +1,5 @@
 /** Declarative package contract shared by the native host and safe WebView contributions. */
-export type ExtensionCapabilityKind = 'thumbnail' | 'preview' | 'tool' | 'inspector' | 'background';
+export type ExtensionCapabilityKind = 'thumbnail' | 'preview' | 'tool' | 'inspector' | 'background' | 'template_scan';
 
 export interface ExtensionCapability {
   kind: ExtensionCapabilityKind;
@@ -17,9 +17,12 @@ export interface ExtensionManifest {
   name: string;
   version: string;
   description?: string | null;
-  worker: { entry: string; protocolVersion?: 1 | 2 | 3 | 4 | null };
+  worker: { entry: string; protocolVersion?: 1 | 2 | 3 | 4 | 5 | null };
   capabilities: ExtensionCapability[];
 }
+
+/** Explicit user choice; protocol 5 is a dedicated read-only template scanner. */
+export interface TemplateScanSelection { id: string; capabilityId: string }
 
 export interface ExtensionRecord {
   manifest: ExtensionManifest;

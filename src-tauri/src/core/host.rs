@@ -938,9 +938,15 @@ pub fn register_host_commands(
                         return Err("缺少文件路径".to_string());
                     }
                     let tracedraw = ctx.try_service::<super::services::TraceDrawService>().ok();
+                    let scanner = if req.scan_template && req.template_scanner.is_some() {
+                        ctx.try_service::<super::services::TemplateScanService>().ok()
+                    } else {
+                        None
+                    };
                     Ok::<serde_json::Value, String>(
-                        super::public_archive::inspect_file(&req.path, req.scan_template, tracedraw)
-                            .await,
+                        super::public_archive::inspect_file_with_scanner(
+                            &req.path, req.scan_template, tracedraw, scanner, req.template_scanner,
+                        ).await,
                     )
                 }
             },

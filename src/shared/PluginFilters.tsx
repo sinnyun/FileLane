@@ -26,7 +26,7 @@ export const PLUGIN_FUNCTIONS: Options = {
   workspace: '工作空间', canvas: '项目画布与关系', files: '文件浏览与索引',
   library: '项目库与资产', studio: '工作室与生产',
   thumbnail: '缩略图', preview: '文件预览', tool: '文件工具',
-  inspector: '属性检查器', background: '后台与任务', system: '界面与系统',
+  inspector: '属性检查器', background: '后台与任务', template_scan: '模板槽位扫描', system: '界面与系统',
   other: '其他功能', unknown: '未声明',
 };
 export const PLUGIN_STATES: Options = {

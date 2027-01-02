@@ -20,7 +20,7 @@ use storage::save_store;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::core::services::TraceDrawService;
+use crate::core::services::{TraceDrawService, TemplateScanService, TemplateScanSelection};
 use crate::shared::domain::{
     PublicArchiveFileMeta, PublicArchiveStoreFile, TemplateSlotDescriptor, TemplateSlotKind,
 };
@@ -102,6 +102,7 @@ pub struct SavePublicArchiveRequest {
 pub struct InspectPublicArchiveFileRequest {
     pub path: String,
     pub scan_template: bool,
+    pub template_scanner: Option<TemplateScanSelection>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -311,6 +312,19 @@ pub async fn inspect_file(
     scan_template: bool,
     tracedraw: Option<Arc<TraceDrawService>>,
 ) -> Value {
+    inspect_file_with_scanner(raw_path, scan_template, tracedraw, None, None).await
+}
+
+/// The same read-only archive/Studio slot result regardless of implementation.
+/// A selected active scanner is used once; a failed worker is never re-run via
+/// the built-in parser, and a warning never replaces existing saved slots.
+pub async fn inspect_file_with_scanner(
+    raw_path: &str,
+    scan_template: bool,
+    tracedraw: Option<Arc<TraceDrawService>>,
+    scanner: Option<Arc<TemplateScanService>>,
+    selection: Option<TemplateScanSelection>,
+) -> Value {
     let path = PathBuf::from(raw_path.trim());
     let ext = path
         .extension()
@@ -349,10 +363,24 @@ pub async fn inspect_file(
     let mut scan_warning: Option<String> = None;
 
     if scan_template && ext == "tdraw" {
-        match tokio::task::spawn_blocking(move || super::tdraw::scan(&path)).await {
-            Ok(Ok(slots)) => template_slots = Some(slots),
-            Ok(Err(err)) => scan_warning = Some(err),
-            Err(err) => scan_warning = Some(err.to_string()),
+        let selected = selection.is_some();
+        let result = match (scanner, selection) {
+            (Some(scanner), Some(selection)) => scanner.0.scan(selection, path.clone()).await,
+            _ => Ok(None),
+        };
+        match result {
+            Ok(Some(slots)) => template_slots = Some(slots),
+            Err(err) => scan_warning = Some(format!("外置模板扫描失败：{err}。可选择内置扫描器后重试。")),
+            Ok(None) => {
+                if selected {
+                    scan_warning = Some("所选外置扫描器未启用或不可用，已使用内置扫描器。".into());
+                }
+                match tokio::task::spawn_blocking(move || super::tdraw::scan(&path)).await {
+                    Ok(Ok(slots)) => template_slots = Some(slots),
+                    Ok(Err(err)) => scan_warning = Some(err),
+                    Err(err) => scan_warning = Some(err.to_string()),
+                }
+            }
         }
     }
     if scan_template && ext == "cdr" {

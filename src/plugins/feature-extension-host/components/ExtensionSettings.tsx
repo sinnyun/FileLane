@@ -18,6 +18,7 @@ const CAPABILITIES = {
   tool: { label: '文件工具', icon: PuzzleIcon, integrated: false },
   inspector: { label: '检查器', icon: InfoIcon, integrated: false },
   background: { label: '后台任务', icon: RotateCwIcon, integrated: false },
+  template_scan: { label: '模板槽位扫描', icon: PuzzleIcon, integrated: true },
 } satisfies Record<ExtensionCapabilityKind, { label: string; icon: typeof PuzzleIcon; integrated: boolean }>;
 
 type Confirmation =
@@ -197,7 +198,7 @@ function ExtensionSettingsBody({ host, native }: { host: ExtensionHostService; n
                   const def = CAPABILITIES[capability.kind];
                   if (!def) return null;
                   const Icon = def.icon;
-                  const integrated = def.integrated || (manifest.worker.protocolVersion ?? 1) >= 2;
+                  const integrated = capabilityDescriptors(record, capability.kind).length > 0;
                   return <span key={capability.id || capability.kind + index}
                     title={integrated ? '已接入宿主' : '旧版协议仅声明；升级到 V2 后启用此能力'}>
                     <Icon size={14} /> {capability.label || (capability.previewMode === 'mesh' ? '交互 3D 预览' : def.label)}{capability.extensions?.length ? ' · ' + capability.extensions.join(', ') : ''}

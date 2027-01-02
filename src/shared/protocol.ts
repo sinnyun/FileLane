@@ -30,7 +30,7 @@ import type {
   WorkspaceDocument,
 } from './domain';
 
-import type { ExtensionCatalog, ExtensionRecord, ExtensionToolResult, ExtensionInspectorGroup, ExtensionBackgroundJob, ExtensionBackgroundConfig } from './extensionHost';
+import type { ExtensionCatalog, ExtensionRecord, ExtensionToolResult, ExtensionInspectorGroup, ExtensionBackgroundJob, ExtensionBackgroundConfig, TemplateScanSelection } from './extensionHost';
 
 export const IPC_COMMANDS = {
   HOST_GET_INFO: 'host:get-info',
@@ -582,7 +582,7 @@ export interface IpcCommandMap {
     response: { store: PublicArchiveStoreFile; count: number };
   };
   [IPC_COMMANDS.PUBLIC_ARCHIVE_INSPECT_FILE]: {
-    request: { path: string; scanTemplate?: boolean };
+    request: { path: string; scanTemplate?: boolean; templateScanner?: TemplateScanSelection };
     response: {
       path: string;
       exists: boolean;

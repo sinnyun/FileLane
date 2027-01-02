@@ -49,6 +49,16 @@ struct ModelRequest<'a> {
     path: &'a Path,
     output_path: &'a Path,
 }
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+struct TemplateScanRequest<'a> {
+    protocol_version: u32,
+    operation: &'static str,
+    capability_id: &'a str,
+    path: &'a Path,
+    size_bytes: u64,
+    output_path: &'a Path,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reply {
@@ -286,6 +296,84 @@ impl Runtime {
         }
         Ok(data)
     }
+
+    /// Protocol 5: one immutable .tdraw input copy and one fixed slots.json
+    /// result. Reuse the existing process job, timeout, verification, and
+    /// cancellation path rather than introducing an executable RPC interpreter.
+    pub(super) fn scan_template(
+        &self, p: &Path, capability: &str, cancel: &AtomicBool,
+    ) -> R<Vec<crate::shared::domain::TemplateSlotDescriptor>> {
+        let started = Instant::now();
+        let _one = loop {
+            self.check()?;
+            if cancel.load(Ordering::Acquire) { return Err("任务已取消".into()); }
+            match self.concurrency.try_lock() {
+                Ok(guard) => break guard,
+                Err(std::sync::TryLockError::WouldBlock) if started.elapsed() < WAIT => {
+                    std::thread::sleep(Duration::from_millis(25))
+                }
+                _ => return Err(BUSY.into()),
+            }
+        };
+        if !p.is_absolute() || p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("tdraw")) {
+            return Err("必须提供本地绝对.tdraw文件路径".into());
+        }
+        check_library_ancestors(p).map_err(err)?;
+        if self.row.manifest.worker.protocol_version != Some(5)
+            || !self.row.manifest.capabilities.iter().any(|cap| {
+                cap.kind == Kind::TemplateScan && cap.key() == capability && cap.accepts("tdraw")
+            })
+        {
+            return Err("此扩展未声明对应的模板扫描能力".into());
+        }
+        let exe = package::verify(&self.root, &self.row)?;
+        let meta = fs::metadata(p).map_err(err)?;
+        if !meta.is_file() || meta.len() > INPUT_LIMIT {
+            return Err("模板输入必须为普通文件且不大于512MiB".into());
+        }
+        let rev = crate::core::thumb_revision::SourceRevision::read(p).ok_or("模板源文件不可读")?;
+        let work = tempfile::Builder::new().prefix("worker-template-").tempdir_in(&self.root).map_err(err)?;
+        let input = work.path().join("input.tdraw");
+        let output = work.path().join("slots.json");
+        let mut src = fs::File::open(p).map_err(err)?;
+        let mut out = fs::File::create_new(&input).map_err(err)?;
+        let mut buf = [0u8; 128 * 1024];
+        let mut copied = 0u64;
+        loop {
+            self.check()?;
+            if cancel.load(Ordering::Acquire) { return Err("任务已取消".into()); }
+            let count = src.read(&mut buf).map_err(err)?;
+            if count == 0 { break; }
+            copied += count as u64;
+            if copied > meta.len() { return Err("模板在复制时变化".into()); }
+            out.write_all(&buf[..count]).map_err(err)?;
+        }
+        drop(out);
+        if copied != meta.len() || crate::core::thumb_revision::SourceRevision::read(p) != Some(rev) {
+            return Err("模板源文件在复制时变化".into());
+        }
+        let mut permissions = fs::metadata(&input).map_err(err)?.permissions();
+        permissions.set_readonly(true);
+        let _cleanup = ReadOnlyCleanup(vec![input.clone()]);
+        fs::set_permissions(&input, permissions).map_err(err)?;
+        let request = TemplateScanRequest {
+            protocol_version: 5, operation:"template_scan", capability_id:capability,
+            path:&input, size_bytes:meta.len(), output_path:&output,
+        };
+        let (raw,status) = self.execute(&exe,work.path(),&request,
+            Some((&output,super::template_scan::MAX_BYTES)),false,cancel)?;
+        let reply: Reply = serde_json::from_slice(&raw).map_err(err)?;
+        if !status || !reply.ok {
+            return Err(reply.error.unwrap_or_else(|| "模板扫描 worker 返回失败".into()));
+        }
+        let slots = super::template_scan::read_slots(&output)?;
+        self.check()?;
+        if cancel.load(Ordering::Acquire) { return Err("任务已取消".into()); }
+        if crate::core::thumb_revision::SourceRevision::read(p) != Some(rev) {
+            return Err("模板源文件在扫描期间发生变化，旧结果已丢弃".into());
+        }
+        Ok(slots)
+    }
     fn execute<T: Serialize>(
         &self,
         exe: &Path,
@@ -316,7 +404,7 @@ impl Runtime {
             // Protocol 4 may invoke complex native decoders, so cap each process's
             // committed memory before it starts; older protocol limits are unchanged.
             let memory_limit =
-                (self.row.manifest.worker.protocol_version == Some(4)).then_some(768usize << 20);
+                matches!(self.row.manifest.worker.protocol_version, Some(4 | 5)).then_some(768usize << 20);
             let child = super::worker_windows::Child::launch(
                 exe,
                 work,

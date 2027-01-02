@@ -21,6 +21,7 @@ import {
 import type { PublicArchiveKind, PublicArchiveEntry } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { EntryForm, type ArchiveDraft } from './ArchiveForms';
+import { useTemplateScanner } from './TemplateScannerPicker';
 import type { PublicArchiveTab, PublicArchiveService } from '../types';
 import './PublicArchivePanel.css';
 
@@ -149,6 +150,7 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
   const picked = items.filter((item) => selection.has(item.id));
   const single =
     picked.length === 1 ? (picked[0]?.raw as PublicArchiveEntry | undefined) : undefined;
+  const templateScanner = useTemplateScanner(ctx, single?.sourcePath);
   const navigate = (path: string) => {
     reset();
     service.setActiveTab('all');
@@ -483,13 +485,16 @@ function ArchiveContent({ ctx, service }: { ctx: Context; service: PublicArchive
                       编辑
                     </button>
                     {desktop && single.kind === 'template' && (
+                      <>
+                      {templateScanner.picker}
                       <button
                         type="button"
-                        onClick={() => void run(() => service.scanTemplateSlots(single.id))}
+                        onClick={() => void run(() => service.scanTemplateSlots(single.id, templateScanner.selection))}
                       >
                         <RotateCwIcon size={13} />
                         扫描槽位
                       </button>
+                      </>
                     )}
                     {single.templateSlots?.map((slot, index) => (
                       <span className="fl-pa-slot-chip" key={slot.layerName + slot.kind + slot.key + index}>

@@ -5,6 +5,8 @@ import type {
   PublicArchiveStoreFile,
 } from '@shared/domain';
 
+import type { TemplateScanSelection } from '@shared/extensionHost';
+
 export type PublicArchiveTab = PublicArchiveKind | 'all';
 
 export interface PublicArchiveService {
@@ -29,7 +31,7 @@ export interface PublicArchiveService {
     editor?: { storageDir: string | null; original?: PublicArchiveEntry },
   ): Promise<PublicArchiveEntry>;
   removeEntry(id: string): Promise<void>;
-  scanTemplateSlots(id: string): Promise<PublicArchiveEntry | null>;
+  scanTemplateSlots(id: string, templateScanner?: TemplateScanSelection): Promise<PublicArchiveEntry | null>;
   addFromCanvasItem(item: CanvasItem, kind?: PublicArchiveKind): Promise<PublicArchiveEntry>;
   addToCurrentProject(
     entry: PublicArchiveEntry,

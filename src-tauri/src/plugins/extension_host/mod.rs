@@ -8,6 +8,7 @@ mod model_format;
 mod package;
 mod report;
 mod worker;
+mod template_scan;
 #[cfg(windows)]
 mod worker_windows;
 use crate::core::{BoxFuture, BridgeRegistry, HostPaths, services::AssetMediaRegistry};
@@ -423,6 +424,9 @@ impl Plugin for ExtensionHostPlugin {
                 closing: false,
             }),
         });
+        let _ = ctx.provide(Arc::new(crate::core::services::TemplateScanService(Arc::new(
+            template_scan::Provider { host: Arc::downgrade(&host) },
+        )))).map_err(io::Error::other)?;
         {
             let mut i = host.inner.lock().await;
             for row in &rows {

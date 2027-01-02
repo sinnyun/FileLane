@@ -98,6 +98,30 @@ impl Service for TraceDrawService {
     const NAME: &'static str = "tracedraw";
 }
 
+/// An explicit user-selected read-only template scanner capability. The native
+/// host validates this against its actual installed, enabled Cordis child.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TemplateScanSelection {
+    pub id: String,
+    pub capability_id: String,
+}
+
+pub trait TemplateScanProvider: Send + Sync + 'static {
+    /// None = selected implementation is unavailable before admission; callers
+    /// may use the built-in fallback. Once admitted, failure must be an Err.
+    fn scan(
+        &self, selection: TemplateScanSelection, path: PathBuf,
+    ) -> BoxFuture<Result<Option<Vec<crate::shared::domain::TemplateSlotDescriptor>>, String>>;
+}
+
+#[derive(Clone)]
+pub struct TemplateScanService(pub Arc<dyn TemplateScanProvider>);
+
+impl Service for TemplateScanService {
+    const NAME: &'static str = "template_scan";
+}
+
 // ── Unified Asset Library media plugin registry & host bridges ───────
 
 /// Cost tier separating fast image decoders from heavy video/3D/large-document decoders.

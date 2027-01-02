@@ -31,6 +31,7 @@ import {
   recordRecentTags,
 } from '../logic/tagHelpers';
 import { ArchiveProjectActions } from './ArchiveProjectActions';
+import { useTemplateScanner } from './TemplateScannerPicker';
 import { AssetThumbImage } from './AssetThumbImage';
 import { assetType, LIBRARY } from '../logic/archiveBrowser';
 
@@ -82,6 +83,7 @@ export function ArchiveInspector({
   );
   const item = selected.length === 1 ? selected[0] : undefined;
   const entry = item?.raw as PublicArchiveEntry | undefined;
+  const templateScanner = useTemplateScanner(ctx, entry?.sourcePath);
   const pluginViewer =
     entry && mediaVersion >= 0 ? ctx.assetMedia.resolveViewer('inspector', entry) : null;
   const pluginSections =
@@ -461,6 +463,8 @@ export function ArchiveInspector({
               </button>
             )}
             {(item?.ext === 'cdr' || item?.ext === 'tdraw') && (
+              <>
+              {templateScanner.picker}
               <button
                 onClick={() =>
                   run(async () => {
@@ -472,13 +476,14 @@ export function ArchiveInspector({
                           original: entry,
                         },
                       );
-                    await service.scanTemplateSlots(entry.id);
+                    await service.scanTemplateSlots(entry.id, templateScanner.selection);
                   })
                 }
               >
                 <LayersIcon size={14} />
                 {entry.kind === 'template' ? '扫描槽位' : item.ext === 'tdraw' ? '设为 TraceDraw 模板' : '设为 CDR 模板'}
               </button>
+              </>
             )}
           </>
         )}
