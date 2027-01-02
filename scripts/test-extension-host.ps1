@@ -35,19 +35,27 @@ if ($Report1Zip) {
 }
 Push-Location -LiteralPath (Join-Path $projectRoot 'src-tauri')
 try {
-    cargo test --offline --test extension_host_runtime -- --nocapture
+    cargo test --locked --offline --test extension_host_runtime -- --nocapture
     if ($LASTEXITCODE -ne 0) { throw '格式扩展包安全测试失败' }
-    cargo test --offline --test extension_host_runtime independent_sdk_packages_use_real_runtime_and_existing_media_services -- --ignored --nocapture
+    cargo test --locked --offline --test extension_host_runtime independent_sdk_packages_use_real_runtime_and_existing_media_services -- --ignored --nocapture
     if ($LASTEXITCODE -ne 0) { throw '真实 SDK 包、IPC 和媒体流水线验收失败' }
+    if ($PnmUpdateZip) {
+        cargo test --locked --offline --test extension_host_runtime real_active_worker_survives_delivery_failures_and_index_recovery -- --ignored --exact --nocapture
+        if ($LASTEXITCODE -ne 0) { throw '运行中扩展的独立升级、失败回滚、索引隔离与人工恢复验收失败' }
+        cargo test --locked --offline --lib plugins::extension_host::catalog::tests::real_zip_bad_sha_and_identity_preserve_active_extension -- --ignored --exact --nocapture
+        if ($LASTEXITCODE -ne 0) { throw '真实 ZIP 的 SHA-256/身份校验失败保留旧运行时验收失败' }
+    }
+    cargo test --locked --offline --lib plugins::extension_host::catalog::tests -- --nocapture
+    if ($LASTEXITCODE -ne 0) { throw '扩展目录、下载体校验与包身份验收失败' }
     if (-not $SkipTimeoutProbe) {
-        cargo test --offline --test extension_host_runtime timed_out_and_disabled_workers_release_processes -- --ignored --nocapture
+        cargo test --locked --offline --test extension_host_runtime timed_out_and_disabled_workers_release_processes -- --ignored --nocapture
         if ($LASTEXITCODE -ne 0) { throw '扩展 worker 超时和宿主停止验收失败' }
     }
     if ($Report1Zip) {
-        cargo test --offline --test extension_host_modes real_tool_inspector_and_background_modes_with_cache_and_performance -- --ignored --nocapture
+        cargo test --locked --offline --test extension_host_modes real_tool_inspector_and_background_modes_with_cache_and_performance -- --ignored --nocapture
         if ($LASTEXITCODE -ne 0) { throw '工具、检查器、后台任务与性能验收失败' }
         if (-not $SkipTimeoutProbe) {
-            cargo test --offline --test extension_host_modes v2_probe_observes_bounded_queue_duplicate_ids_cache_timeout_and_cleanup -- --ignored --nocapture
+            cargo test --locked --offline --test extension_host_modes v2_probe_observes_bounded_queue_duplicate_ids_cache_timeout_and_cleanup -- --ignored --nocapture
             if ($LASTEXITCODE -ne 0) { throw '报告模式队列、缓存、超时和清理验收失败' }
         }
     }

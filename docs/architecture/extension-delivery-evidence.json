@@ -1,0 +1,140 @@
+{
+  "timestamp": "2027-01-02",
+  "environment": "Windows local non-admin; same unified Cargo gate; ephemeral config/cache; no production/real user assets and no remote network",
+  "sdk": {
+    "command": "cd ../FileLane-Extensions; python scripts/check_packages.py --update",
+    "checks": 184,
+    "passed": 184,
+    "failed": 0
+  },
+  "native": {
+    "cases": [
+      {
+        "name": "real_active_worker_survives_delivery_failures_and_index_recovery",
+        "wallSec": 6.21,
+        "passed": true
+      },
+      {
+        "name": "plugins::extension_host::catalog::tests::real_zip_bad_sha_and_identity_preserve_active_extension",
+        "wallSec": 1.15,
+        "passed": true
+      },
+      {
+        "name": "independent_sdk_packages_use_real_runtime_and_existing_media_services",
+        "wallSec": 9,
+        "passed": true
+      },
+      {
+        "name": "real_tool_inspector_and_background_modes_with_cache_and_performance",
+        "wallSec": 26.96,
+        "passed": true
+      },
+      {
+        "name": "v2_probe_observes_bounded_queue_duplicate_ids_cache_timeout_and_cleanup",
+        "wallSec": 28.86,
+        "passed": true
+      }
+    ],
+    "modeMetrics": {
+      "bootMs": 8.0634,
+      "inspectCacheHit": {
+        "count": 8,
+        "maxMs": 1.5626,
+        "medianMs": 1.4192,
+        "minMs": 1.1247,
+        "p95Ms": 1.5626
+      },
+      "inspectCold": {
+        "count": 8,
+        "maxMs": 389.791,
+        "medianMs": 365.1946,
+        "minMs": 243.1303,
+        "p95Ms": 389.791
+      },
+      "installAndEnableMs": [
+        179.44080000000002,
+        252.96590000000003
+      ],
+      "manualBackgroundMs": [
+        140.4841,
+        155.6442
+      ],
+      "media": {
+        "waveformCacheHit": {
+          "count": 8,
+          "maxMs": 3.4386,
+          "medianMs": 2.6243,
+          "minMs": 2.2799,
+          "p95Ms": 3.4386
+        },
+        "waveformColdPreview": {
+          "count": 8,
+          "maxMs": 457.5421,
+          "medianMs": 239.0379,
+          "minMs": 213.2313,
+          "p95Ms": 457.5421
+        }
+      },
+      "pausedHostIdle": {
+        "processCpuMs": 0,
+        "wallMs": 2010.4962999999998
+      },
+      "toolColdMs": [
+        180.00900000000001,
+        237.27880000000002
+      ],
+      "uninstalledHostIdle": {
+        "processCpuMs": 0,
+        "wallMs": 2008.1227
+      }
+    },
+    "probeMetrics": {
+      "backgroundMaxRunningObserved": 1,
+      "hostDisableMs": 501.4822,
+      "overloadEarlyRejections": 3,
+      "parallelRequestsTested": 7,
+      "v2TimeoutMs": 15055.1528,
+      "workerProcessesRemaining": 0
+    },
+    "metricsCaveat": "single-run observations on shared local machine; idle CPU sampled only within two-second windows; no A/B claim, no full app launch speed claim",
+    "output": [
+      "DELIVERY rollback older version=\"1.0.0\" actual Worker verified after manifest/digest collision/index commit failures",
+      "DELIVERY v\"1.0.0\" -> v\"1.1.0\", active rollback; isolated future row; structural read-only; restart recovery; host stop/start and uninstall with unchanged original",
+      "ok",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 6.21s",
+      "=== EXIT real_active_worker_survives_delivery_failures_and_index_recovery 0 ===",
+      "=== CASE plugins::extension_host::catalog::tests::real_zip_bad_sha_and_identity_preserve_active_extension ===",
+      "running 1 test",
+      "test plugins::extension_host::catalog::tests::real_zip_bad_sha_and_identity_preserve_active_extension ... DELIVERY real ZIP 440421 bytes SHA-256 incorrect rejection; correct bytes incorrect manifest binding rejection; old Worker still rendered uncached source",
+      "ok",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 333 filtered out; finished in 1.15s",
+      "=== EXIT plugins::extension_host::catalog::tests::real_zip_bad_sha_and_identity_preserve_active_extension 0 ===",
+      "=== CASE independent_sdk_packages_use_real_runtime_and_existing_media_services ===",
+      "running 1 test",
+      "test independent_sdk_packages_use_real_runtime_and_existing_media_services ... ",
+      "ok",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 9.00s",
+      "=== EXIT independent_sdk_packages_use_real_runtime_and_existing_media_services 0 ===",
+      "=== CASE real_tool_inspector_and_background_modes_with_cache_and_performance ===",
+      "running 1 test",
+      "test real_tool_inspector_and_background_modes_with_cache_and_performance ... REAL_TOOL_REPORT io.filelane.extensions.text-lens [{\"label\":\"文件名\",\"value\":\"中文 source.txt\"},{\"label\":\"文件大小\",\"unit\":\"B\",\"value\":23},{\"label\":\"行数\",\"value\":2},{\"label\":\"字符数\",\"value\":23},{\"label\":\"词数\",\"value\":4},{\"label\":\"汉字数\",\"value\":0},{\"label\":\"最长行字符数\",\"value\":11},{\"label\":\"文件数\",\"value\":1},{\"label\":\"总字节数\",\"unit\":\"B\",\"value\":23},{\"label\":\"总字符数\",\"value\":23},{\"label\":\"总词数\",\"value\":4},{\"label\":\"总汉字数\",\"value\":0},{\"label\":\"总行数\",\"value\":2}]",
+      "REAL_TOOL_REPORT io.filelane.extensions.file-integrity [{\"label\":\"文件名\",\"value\":\"中文 source.txt\"},{\"label\":\"文件大小\",\"unit\":\"B\",\"value\":23},{\"label\":\"SHA256\",\"value\":\"cadc70e8bd90dae20999a6b03d709dd1c72fa2cbb5090f5b5d2342edef58eafd\"},{\"label\":\"文件数\",\"value\":1},{\"label\":\"总字节数\",\"unit\":\"B\",\"value\":23}]",
+      "REAL_INSPECTOR_REPORT io.filelane.extensions.text-lens [{\"label\":\"文件名\",\"value\":\"中文 source.txt\"},{\"label\":\"文件大小\",\"unit\":\"B\",\"value\":23},{\"label\":\"编码\",\"value\":\"UTF-8\"},{\"label\":\"含 BOM\",\"value\":false},{\"label\":\"换行符\",\"value\":\"LF\"},{\"label\":\"末尾换行\",\"value\":true},{\"label\":\"行数\",\"value\":2},{\"label\":\"字符数\",\"value\":23}]",
+      "REAL_INSPECTOR_REPORT io.filelane.extensions.file-integrity [{\"label\":\"文件名\",\"value\":\"中文 source.txt\"},{\"label\":\"文件大小\",\"unit\":\"B\",\"value\":23},{\"label\":\"SHA256\",\"value\":\"cadc70e8bd90dae20999a6b03d709dd1c72fa2cbb5090f5b5d2342edef58eafd\"},{\"label\":\"文件数\",\"value\":1},{\"label\":\"总字节数\",\"unit\":\"B\",\"value\":23}]",
+      "REAL_WAVEFORM_REPORT [{\"label\":\"文件名\",\"value\":\"waveform-0.wav\"},{\"label\":\"音频格式\",\"value\":\"RIFF/WAVE PCM\"},{\"label\":\"采样率\",\"unit\":\"Hz\",\"value\":8000},{\"label\":\"声道数\",\"value\":1},{\"label\":\"总采样帧\",\"value\":1600},{\"label\":\"时长\",\"unit\":\"s\",\"value\":0.2},{\"label\":\"位深\",\"unit\":\"bit\",\"value\":16},{\"label\":\"峰值\",\"unit\":\"dBFS\",\"value\":-8.725},{\"label\":\"RMS\",\"unit\":\"dBFS\",\"value\":-8.725}]",
+      "REAL_BACKGROUND_REPORT io.filelane.extensions.text-lens {\"fields\":[{\"label\":\"文件名\",\"value\":\"中文 source.txt\"},{\"label\":\"文件大小\",\"unit\":\"B\",\"value\":32},{\"label\":\"行数\",\"value\":3},{\"label\":\"字符数\",\"value\":32},{\"label\":\"词数\",\"value\":6},{\"label\":\"汉字数\",\"value\":0},{\"label\":\"文件数\",\"value\":1},{\"label\":\"总字节数\",\"unit\":\"B\",\"value\":32},{\"label\":\"总字符数\",\"value\":32},{\"label\":\"总词数\",\"value\":6},{\"label\":\"总汉字数\",\"value\":0},{\"label\":\"总行数\",\"value\":3}],\"summary\":\"当前文件文本统计快照（仅本次采样，不写入源文件）\"}",
+      "REAL_BACKGROUND_REPORT io.filelane.extensions.file-integrity {\"fields\":[{\"label\":\"文件名\",\"value\":\"中文 source.txt\"},{\"label\":\"文件大小\",\"unit\":\"B\",\"value\":32},{\"label\":\"SHA256\",\"value\":\"0190077e9a1769637bd2e73115c0faf19b6d3337e1a4302ed06c7beaea130caf\"},{\"label\":\"文件数\",\"value\":1},{\"label\":\"总字节数\",\"unit\":\"B\",\"value\":32}],\"summary\":\"当前文件 SHA256 完整性快照（本次采样；宿主保存计划及状态）\"}",
+      "EXTENSION_MODE_METRICS_JSON {\"bootMs\":8.0634,\"inspectCacheHit\":{\"count\":8,\"maxMs\":1.5626,\"medianMs\":1.4192,\"minMs\":1.1247,\"p95Ms\":1.5626},\"inspectCold\":{\"count\":8,\"maxMs\":389.791,\"medianMs\":365.1946,\"minMs\":243.1303,\"p95Ms\":389.791},\"installAndEnableMs\":[179.44080000000002,252.96590000000003],\"manualBackgroundMs\":[140.4841,155.6442],\"media\":{\"waveformCacheHit\":{\"count\":8,\"maxMs\":3.4386,\"medianMs\":2.6243,\"minMs\":2.2799,\"p95Ms\":3.4386},\"waveformColdPreview\":{\"count\":8,\"maxMs\":457.5421,\"medianMs\":239.0379,\"minMs\":213.2313,\"p95Ms\":457.5421}},\"pausedHostIdle\":{\"processCpuMs\":0.0,\"wallMs\":2010.4962999999998},\"toolColdMs\":[180.00900000000001,237.27880000000002],\"uninstalledHostIdle\":{\"processCpuMs\":0.0,\"wallMs\":2008.1227}}",
+      "ok",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 26.96s",
+      "=== EXIT real_tool_inspector_and_background_modes_with_cache_and_performance 0 ===",
+      "=== CASE v2_probe_observes_bounded_queue_duplicate_ids_cache_timeout_and_cleanup ===",
+      "running 1 test",
+      "test v2_probe_observes_bounded_queue_duplicate_ids_cache_timeout_and_cleanup ... ",
+      "EXTENSION_MODE_PROBE_JSON {\"backgroundMaxRunningObserved\":1,\"hostDisableMs\":501.4822,\"overloadEarlyRejections\":3,\"parallelRequestsTested\":7,\"v2TimeoutMs\":15055.1528,\"workerProcessesRemaining\":0}",
+      "ok",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 28.86s",
+      "=== EXIT v2_probe_observes_bounded_queue_duplicate_ids_cache_timeout_and_cleanup 0 ==="
+    ]
+  }
+}

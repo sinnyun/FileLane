@@ -194,3 +194,46 @@ fn manifest_binding_rejects_wrong_id_or_version_before_install() {
     }
     assert_eq!(fs::read_dir(t.path()).unwrap().count(), 0);
 }
+
+/// Real released ZIPs through the same response verifier used by the production HTTPS transport.
+/// Local loopback is test-only; no attempt to contact, alter or publish any GitHub resources.
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "requires old and next PNM SDK artifacts, ordinary Windows token"]
+async fn real_zip_bad_sha_and_identity_preserve_active_extension() {
+    let old = std::path::PathBuf::from(std::env::var_os("FILELANE_EXTENSION_TEST_PNM_ZIP").unwrap());
+    let new = std::path::PathBuf::from(std::env::var_os("FILELANE_EXTENSION_TEST_PNM_UPDATE_ZIP").unwrap());
+    let bytes = fs::read(&new).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    let manifest: package::Manifest = serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+    let id = manifest.id.as_str();
+    let ext_root = tempfile::tempdir().unwrap();
+    let k = crate::build_headless_kernel(ext_root.path().join("cache"),ext_root.path().join("config")).await.unwrap();
+    let bridge = k.bridge();
+    bridge.invoke("extension-host:install",json!({"path":old})).await.unwrap();
+    let active=bridge.invoke("extension-host:set-enabled",json!({"id":id,"enabled":true})).await.unwrap();assert_eq!(active["active"],true);
+    let root = ext_root.path().join("config/extensions-v1");
+    let before = fs::read(root.join("installed.json")).unwrap();
+    let mut expected=row(&manifest.version);
+    expected.size_bytes=bytes.len() as u64;
+    expected.sha256 = format!("{:x}",Sha256::digest(&bytes));
+    // Exact HTTP status/body length, corrupted byte: digest check alone must reject it.
+    let mut tampered=bytes.clone();tampered[0]^=1;
+    let error=verified_file(&root,&expected,reply(&tampered,tampered.len(),"200 OK").await).await.unwrap_err();
+    assert!(error.contains("SHA-256"),"{error}");
+    // A genuinely verified download that binds to the wrong manifest cannot reach publication.
+    let approved=verified_file(&root,&expected,reply(&bytes,bytes.len(),"200 OK").await).await.unwrap();
+    let error=package::import_file(&root,approved,Some((id,"99.0.0"))).unwrap_err();
+    assert!(error.contains("身份或版本"),"{error}");
+    assert_eq!(fs::read(root.join("installed.json")).unwrap(),before);
+    assert_eq!(fs::read_dir(root.join("packages").join(id)).unwrap().count(),1);
+    let list=bridge.invoke("extension-host:list",json!({})).await.unwrap();
+    assert_eq!(list["extensions"][0]["active"],true);
+    let source=ext_root.path().join("uncached.ppm");
+    fs::write(&source,[b"P6\n1 1\n255\n".as_slice(),&[240,30,15]].concat()).unwrap();
+    let result=bridge.invoke("extension-host:render-preview",json!({"path":source,"maxSize":32})).await.unwrap();
+    let rendered=image::open(result["path"].as_str().unwrap()).unwrap().to_rgb8();
+    assert_eq!(rendered.get_pixel(0,0).0,[240,30,15]);
+    k.shutdown().await;
+    println!("DELIVERY real ZIP {} bytes SHA-256 incorrect rejection; correct bytes incorrect manifest binding rejection; old Worker still rendered uncached source",bytes.len());
+}

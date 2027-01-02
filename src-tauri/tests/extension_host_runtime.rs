@@ -330,3 +330,120 @@ async fn independent_sdk_packages_use_real_runtime_and_existing_media_services()
     assert!(invoke(&k,LIST,json!({})).await["extensions"].as_array().unwrap().is_empty());
     k.shutdown().await;
 }
+
+/// Independent release artifacts on disk, actual Worker, actual BridgeRegistry. No network or user data.
+#[tokio::test]
+#[ignore = "requires existing PNM 1.0 and next independently released ZIPs, ordinary Windows token"]
+async fn real_active_worker_survives_delivery_failures_and_index_recovery() {
+    let old = package_from_env("FILELANE_EXTENSION_TEST_PNM_ZIP");
+    let new = package_from_env("FILELANE_EXTENSION_TEST_PNM_UPDATE_ZIP");
+    let old_manifest = manifest(&old);
+    let new_manifest = manifest(&new);
+    let id = old_manifest["id"].as_str().unwrap();
+    assert_eq!(new_manifest["id"], id);
+    assert_ne!(new_manifest["version"], old_manifest["version"]);
+    let root = tempfile::tempdir().unwrap();
+    let index_dir = root.path().join("config/extensions-v1");
+    let index_file = index_dir.join("installed.json");
+    let source = root.path().join("原生缩略图.ppm");
+    ppm(&source);
+    let original = fs::read(&source).unwrap();
+    let k = kernel(&root).await;
+    let record = install(&k,&old).await;
+    assert_eq!(record["enabled"],false);
+    assert_eq!(record["active"],false);
+    let record = toggle(&k,id,true).await;
+    assert_eq!(record["active"],true);
+    let preserved = fs::read(&index_file).unwrap();
+    let providers = signature(&k,"ppm").expect("old live provider");
+    let payload = fs::read_dir(index_dir.join("packages").join(id)).unwrap().next().unwrap().unwrap().path();
+    let worker_path = payload.join(old_manifest["worker"]["entry"].as_str().unwrap());
+    let worker_bytes = fs::read(&worker_path).unwrap();
+    assert_preview(&k,&source).await;
+
+    // Deliberately invalid manifest and same-version different bytes: each fail before publication.
+    let bad = root.path().join("unsupported-manifest.zip");
+    rewrite_zip(&new,&bad,|m| m["schemaVersion"] = json!(999));
+    let collision = root.path().join("same-version.zip");
+    rewrite_zip(&old,&collision, |m| m["name"]=json!("Different package, same version"));
+    for p in [&bad,&collision] {
+        assert!(k.bridge().invoke(INSTALL,json!({"path":p})).await.is_err());
+        assert_eq!(fs::read(&index_file).unwrap(),preserved);
+        assert_eq!(fs::read(&worker_path).unwrap(),worker_bytes);
+        assert_eq!(signature(&k,"ppm").as_deref(),Some(providers.as_str()));
+    }
+    // The real valid update passes preflight/ZIP verification but cannot commit its manifest.
+    let backup = index_dir.join("installed.previous.json");
+    fs::remove_file(&backup).unwrap();fs::create_dir(&backup).unwrap();
+    assert!(k.bridge().invoke(INSTALL,json!({"path":new})).await.is_err());
+    assert_eq!(fs::read(&index_file).unwrap(),preserved);
+    assert_eq!(fs::read_dir(index_dir.join("packages").join(id)).unwrap().count(),1);
+    assert_eq!(signature(&k,"ppm").as_deref(),Some(providers.as_str()));
+    let keep=invoke(&k,LIST,json!({})).await;
+    assert_eq!(keep["extensions"][0]["active"],true);
+    assert_eq!(keep["extensions"][0]["manifest"]["version"],old_manifest["version"]);
+    // New source revision forces actual old native Worker, not a preview cache response.
+    let second=root.path().join("failure-old-uncached.ppm");ppm(&second);assert_preview(&k,&second).await;
+    fs::remove_dir(&backup).unwrap();
+    println!("DELIVERY rollback older version={} actual Worker verified after manifest/digest collision/index commit failures",old_manifest["version"]);
+
+    let installed=install(&k,&new).await;
+    assert_eq!(installed["enabled"],false);assert_eq!(installed["active"],false);
+    assert!(!signature(&k,"ppm").is_some_and(|s|s.contains(id)));
+    let enabled=toggle(&k,id,true).await;assert_eq!(enabled["active"],true);
+    let current=signature(&k,"ppm").unwrap();assert_ne!(current,providers);
+    assert_preview(&k,&source).await;
+    let committed=fs::read(&index_file).unwrap();
+    k.shutdown().await;
+
+    // Mixed unknown future record: healthy active package still starts; exact unknown bytes survive edits.
+    let poison=r#"{ "manifest": {"id":"io.filelane.test.future","schemaVersion":9}, "unrecognized":1.23400 }"#;
+    let healthy=std::str::from_utf8(&committed).unwrap();assert!(healthy.starts_with('[')&&healthy.ends_with(']'));
+    fs::write(&index_file,format!("[{},{}]",&healthy[1..healthy.len()-1],poison)).unwrap();
+    let k=kernel(&root).await;
+    let list=invoke(&k,LIST,json!({})).await;
+    assert_eq!(list["indexReadOnly"],false);
+    assert_eq!(list["extensions"].as_array().unwrap().len(),1);
+    assert_eq!(list["extensions"][0]["active"],true);
+    assert!(list["indexNotice"].as_str().unwrap().contains("io.filelane.test.future"));
+    let third=root.path().join("recovered-sibling-uncached.ppm");ppm(&third);assert_preview(&k,&third).await;
+    assert!(k.bridge().invoke(UNINSTALL,json!({"id":"io.filelane.test.future"})).await.is_err());
+    toggle(&k,id,false).await;
+    assert!(!signature(&k,"ppm").is_some_and(|s|s.contains(id)));
+    assert!(fs::read_to_string(&index_file).unwrap().contains(poison));
+    assert_eq!(toggle(&k,id,true).await["active"],true);
+    assert!(fs::read_to_string(&index_file).unwrap().contains(poison));
+    k.shutdown().await;
+
+    // Structural damage cannot silently become an empty install list or start unknown runtime code.
+    let damaged=b"[{ broken";
+    fs::write(&index_file,damaged).unwrap();
+    let k=kernel(&root).await;
+    let readonly=invoke(&k,LIST,json!({})).await;
+    assert_eq!(readonly["indexReadOnly"],true);
+    assert!(readonly["extensions"].as_array().unwrap().is_empty());
+    assert!(!signature(&k,"ppm").is_some_and(|s|s.contains(id)));
+    assert!(k.bridge().invoke(INSTALL,json!({"path":new})).await.is_err());
+    assert!(k.bridge().invoke(UNINSTALL,json!({"id":id})).await.is_err());
+    assert_eq!(fs::read(&index_file).unwrap(),damaged);
+    k.shutdown().await;
+
+    // Explicit recovery example: restore known-good v2 record; payload was never discarded.
+    fs::write(&index_file,&committed).unwrap();
+    let k=kernel(&root).await;
+    let restored=invoke(&k,LIST,json!({})).await;
+    assert_eq!(restored["indexReadOnly"],false);
+    assert_eq!(restored["extensions"][0]["manifest"]["version"],new_manifest["version"]);
+    assert_eq!(restored["extensions"][0]["active"],true);
+    let fourth=root.path().join("manual-recovery-uncached.ppm");ppm(&fourth);assert_preview(&k,&fourth).await;
+    assert!(k.disable_plugin("extension_host").await.unwrap());
+    assert!(!signature(&k,"ppm").is_some_and(|s|s.contains(id)));
+    assert!(k.enable_plugin("extension_host").await.unwrap());
+    assert_preview(&k,&source).await;
+    assert_eq!(invoke(&k,UNINSTALL,json!({"id":id})).await["removed"],true);
+    assert!(invoke(&k,LIST,json!({})).await["extensions"].as_array().unwrap().is_empty());
+    assert!(!signature(&k,"ppm").is_some_and(|s|s.contains(id)));
+    assert_eq!(fs::read(&source).unwrap(),original);
+    k.shutdown().await;
+    println!("DELIVERY v{} -> v{}, active rollback; isolated future row; structural read-only; restart recovery; host stop/start and uninstall with unchanged original",old_manifest["version"],new_manifest["version"]);
+}
