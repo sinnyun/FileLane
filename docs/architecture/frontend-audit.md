@@ -6,7 +6,7 @@
 
 - **继续使用一个 Cordis 根。** 已经存在「同一能力、不同交付」的可工作路径；内置工具和独立包各自注册到同一个工具槽，工作区不需要再问安装来源。统一用户入口，并不代表把原生 Worker 放入 WebView 或让所有插件共用一个真假开关。
 - **第一批工作应当修契约而非建服务。** 目前有两个可复验的缺口：四种实际生产的进度消息被桥丢弃；前、后端插件开关交错保存会使已关闭的后端恢复为开启状态。这是两类问题、五个验收用例，不是五套架构。
-- **本轮不是“全部通过”。** [新增检查](../../src/core/__tests__/cordis-frontend-contract.test.ts) 的常规模式 **13 通过、5 跳过**；严格模式 **13 通过、5 失败**。已知红灯和放行条件见下。工作区、设置和媒体的正式实现继续使用既有服务。
+- **原始审计阶段不是“全部通过”。** [新增检查](../../src/core/__tests__/cordis-frontend-contract.test.ts) 的常规模式 **13 通过、5 跳过**；严格模式 **13 通过、5 失败**。当时已知红灯和放行条件见下；后续实际修复和回归见第 6 节。工作区、设置和媒体继续使用既有服务。
 
 ## 1. 真实装配与状态归属
 
@@ -27,7 +27,7 @@
 3. [mediaChild](../../src/plugins/feature-extension-host/logic/mediaChild.ts) 注册文件工具、检查字段或媒体提供方。子作用域销毁时撤销注册并取消该宿主拥有的查看/工具请求，其他包不受影响。此处是**前端适配与展示**；原生进程、包验证和磁盘安装不由此前端类负责。
 4. [运行时契约测试](../../src/core/__tests__/cordis-runtime.test.ts) 和 [扩展宿主测试](../../src/plugins/feature-extension-host/logic/service.test.ts) 已有依赖丢失、卸载、迟到响应、重复注册及同名能力用例；不再重复建立测试框架。可从这里扩展到真实 Worker 的定向门槛，模拟 IPC 并不证明 OS 完整隔离。
 
-## 3. 两个阻断问题及放行条件
+## 3. 两个原始阻断问题及放行条件（修复前证据）
 
 ### FE-1：实际的后台进度并未全部送达（P0）
 
@@ -42,13 +42,13 @@
 
 **影响**：操作可能实际继续、最后的命令回执也可能成功，但这些订阅者在中途收不到该路径的进度。新检查从公开窗口监听入口注入 15 种类型正确的信封，经真实 BridgeService 和 Cordis，四个用例实际收到 0 次，应为 1。只模拟 Tauri 传输，不运行任何真实生产任务。
 
-**最小下一步**：在既有桥接路径补足明确允许的已声明事件，同时让新增事件走相同契约测试；不要直接放行接收到的任意字符串，也不要引入第二个事件总线。释放条件：15 个有效事件各送达一次，前端内部事件/畸形信封不会被当原生指令，根重启只剩一个活动监听；之后抽验一个低风险真实原生进度操作，对照开始、中途与结束。
+**审计时建议的最小修复**：在既有桥接路径补足明确允许的已声明事件，同时让新增事件走相同契约测试；不要直接放行接收到的任意字符串，也不要引入第二个事件总线。释放条件：15 个有效事件各送达一次，前端内部事件/畸形信封不会被当原生指令，根重启只剩一个活动监听；之后抽验一个低风险真实原生进度操作，对照开始、中途与结束。
 
 ### FE-2：相继切换两个开关，较早的后端设置会被覆盖（P0）
 
 通过[真实设置组件](../../src/core/shell/PluginManagerModal.tsx)操作：后端测试插件初始开启 → 点击关闭 → 公开接口读回 false → 再关闭一个前端测试插件 → 后端读回 **true**。不需要并发即可重现；这不是“后端插件当场自动运行”的证明，风险是重启按错误的持久化值装配。[FrontendKernel.persistFrontendToggle](../../src/core/kernel/kernel.ts) 写启动时缓存的整份配置；[原生命令](../../src-tauri/src/core/host.rs) 和 [kernel 写文件](../../src-tauri/src/core/kernel.rs) 接收并替换整份。临时文件替换可防半份 JSON，却不能防丢失更新。此前“启动时已有其它开关保留”用例没有覆盖两次跨归属写入。
 
-**最小下一步**：在**同一宿主配置写入边界**内串行地读取最新值、按前端/后端所有者合并单项、原子发布。避免另开持久化服务；失败不可被设置页报告为“已保存”。测试先走当前真实设置组件和隔离 Web bridge，原生阶段再在临时配置目录内交错两种写入并重启，不能动用户实际配置。以下严格检查全部转绿后移除对应跳过项。
+**审计时建议的最小修复**：在**同一宿主配置写入边界**内串行地读取最新值、按前端/后端所有者合并单项、原子发布。避免另开持久化服务；失败不可被设置页报告为“已保存”。测试先走当前真实设置组件和隔离 Web bridge，原生阶段再在临时配置目录内交错两种写入并重启，不能动用户实际配置。以下严格检查全部转绿后移除对应跳过项。
 
 ## 4. 有证据的下一层风险，不当作已复现事故
 
@@ -65,10 +65,22 @@
 
 ```powershell
 bun x vitest run src/core/__tests__/cordis-frontend-contract.test.ts
-# 临时打开严格模式；五个未修复契约会以退出码 1 明确列出
-$env:FILELANE_STRICT_ARCH_AUDIT = '1'
-try { bun x vitest run src/core/__tests__/cordis-frontend-contract.test.ts }
-finally { Remove-Item Env:FILELANE_STRICT_ARCH_AUDIT -ErrorAction SilentlyContinue }
+bun x vitest run src/core/__tests__/file-tools.test.tsx src/core/__tests__/extension-file-actions.test.tsx src/core/__tests__/shared-file-menu.test.tsx
 ```
 
-常规门禁运行所有不在**明确缺口清单**中的事件，包括将来新增事件；每个事件需提供满足 IpcEventMap 的类型化测试数据。严格模式用于本轮基线复现，以及将来确认修复。专项覆盖真实设置组件和真实 Cordis 前端，但**不是 Windows 安装版人工验收，不是原生重启/并发写入实测，也不是所有业务的端到端测试**。结构关系经本机 codebase-memory 定位，动态 JSX、Cordis 注入和跨语言调用不能仅凭索引推断，上述关键路径已对照源码及定向测试。
+初次审计基线使用 FILELANE_STRICT_ARCH_AUDIT=1 显式运行五个已知缺口。当前修复后的常规门禁已取消所有跳过，包括将来新增事件；每个新增事件需提供满足 IpcEventMap 的类型化测试数据。专项覆盖真实设置组件和真实 Cordis 前端，但**不是 Windows 安装版人工验收，不是原生重启/并发写入实测，也不是所有业务的端到端测试**。结构关系经本机 codebase-memory 定位，动态 JSX、Cordis 注入和跨语言调用不能仅凭索引推断，上述关键路径已对照源码及定向测试。
+
+## 6. 后续实际修复：A2 事件桥与 A5 工作区能力入口
+
+- [BridgeService](../../src/core/services/bridge.service.ts) 不再维护第二份事件字符串 switch，以既有 IPC_EVENTS 做允许名单。只接受声明的原生事件及对象形态的 payload，在唯一类型边界交给 Cordis；这不是逐字段业务 JSON schema 验证。四个漏转的进度事件现与其余十一种按同一路径送达。监听未就绪、代际被替换、注销后已排队回调均不能继续转发。释放旧监听只释放自己的订阅。没有新增总线。
+- [FileTools](../../src/core/file-tools/FileTools.tsx) 已消费现有 UIService.fileTools 注册快照。从浏览工具栏记录完整选区；画布通过 [canvasFileSelection](../../src/core/shell/canvasFileRequest.ts) 与画布右键共用物理文件映射（同一物理路径别名只执行一次，混有非物理项则拒绝整组）。原生文件菜单、现有项目库更多操作和文件工具面板继续复用 [ExtensionToolActions](../../src/core/file-tools/ExtensionToolActions.tsx)、toolSelection、各已激活能力既有 run 回调；内置十四项不迁移。
+- 面板显示适用于**整组选区**的活动工具；同标签显示提供方，连提供方名称相同时显示登记 ID。禁用/替换实时撤销，旧按钮的延迟点击也不能调用已退休登记。已有本地文件工具运行期间不允许额外开启扩展工具；发生真实磁盘变更后，需重新打开面板，以免旧路径/大小等元数据被错误使用。沿用原有扩展结果浮层。
+- 提供方检查器本轮没有另造。浏览、画布、项目库、资产库的检查器复用 [FileInspectorOutlet](../../src/core/file-tools/FileInspectorOutlet.tsx) 与现有注册；回归确认切换文件时撤销旧请求、忽略迟到/未登记结果，撤销提供方后不再显示。没有真实 Windows Worker 运行与跨进程检查器证明。
+
+**实测（当前改动后的工作树）**：以下七个定向文件 **72/72，零跳过、零失败**。普通事件契约 18/18，其中 15 个原生事件、非法信封、启动/撤销生命周期、设置开关已恢复契约；文件工具 6/6，包括真实浏览组件中点击顶部工具和右键、Ctrl 混选时两处隐藏、切换新标签无旧选区、已激活内置及独立包同源、磁盘变更后旧选区拒绝直至重新打开。测试使用真实 React、Cordis 与扩展宿主的前端子作用域，IPC/原生窗体传输和磁盘结果均是受控模拟。
+
+```powershell
+bun x vitest run src/core/__tests__/cordis-frontend-contract.test.ts src/core/__tests__/cordis-runtime.test.ts src/core/__tests__/file-tools.test.tsx src/core/__tests__/extension-file-actions.test.tsx src/core/__tests__/shared-file-menu.test.tsx src/plugins/__tests__/archive-workspace.test.tsx src/core/__tests__/workspace-frame.test.tsx
+```
+
+尚未操作用户实际桌面，也未运行 TraceDraw 生产、软件安装、订单打包或改写真实文件。实际原生宿主进度的外部操作验收另行按用户工作范围触发，不能将模拟 IPC 的结果表述为完整跨进程 UI 实测。
