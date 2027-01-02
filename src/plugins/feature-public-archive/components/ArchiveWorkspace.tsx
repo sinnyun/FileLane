@@ -884,14 +884,23 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
       {desktop && (
         <button
           type="button"
-          className="fl-bw-btn"
+          className={`fl-bw-btn${ai.status?.running ? ' fl-bw-btn-accent' : ''}`}
           disabled={!ready}
           onClick={() => { setAiReviewEntry(undefined); setShowAiModal(true); }}
           aria-label="AI 助手"
-          title="打开 AI 助手，查看索引进度、整理建议和模型设置"
+          title="打开 AI 助手，配置模型、建立索引或审核整理建议"
         >
           <SparklesIcon size={14} />
           AI 助手
+          {ai.status?.running ? (
+            <span className="fl-vault-ai-badge" aria-hidden="true">
+              {ai.status.paused ? '已暂停' : '索引中'}
+            </span>
+          ) : (ai.status?.counts?.pendingSuggestions ?? 0) > 0 ? (
+            <span className="fl-vault-ai-badge" aria-hidden="true">
+              {ai.status?.counts?.pendingSuggestions}
+            </span>
+          ) : null}
         </button>
       )}
 
@@ -1815,6 +1824,11 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
             <ReferenceImageSearch
               key={vault.activeVaultId}
               toAssetUrl={(path) => ctx.bridge.toAssetUrl(path)}
+              hasImageModel={Boolean(ai.config.imageModel?.trim())}
+              onOpenAiSettings={() => {
+                setAiReviewEntry(undefined);
+                setShowAiModal(true);
+              }}
               onSearch={(referenceImageBase64) => {
                 setRemoteDraft(null);
                 setColorHex('');
@@ -1959,8 +1973,8 @@ export function ArchiveWorkspace({ ctx }: WorkspaceComponentProps) {
                 <option value="ocr_ready">有详细 OCR</option>
                 <option value="review">有待审核建议</option>
                 <option value="stale">素材变更待更新</option>
-                <option value="l2_ready">L2 精标</option>
-                <option value="l1_only">仅 L1</option>
+                <option value="l2_ready">深度分析 (L2)</option>
+                <option value="l1_only">快速识别 (L1)</option>
                 <option value="unindexed">未识别</option>
                 <option value="failed">有失败阶段</option>
               </select>

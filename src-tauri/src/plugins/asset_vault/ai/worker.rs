@@ -153,7 +153,8 @@ impl Context {
         if tier == "image" {
             check_revision(&*self.db.connection()?, &i.id, &i.rev)?;
             let (ep, key) = image_service(cfg);
-            let v = lmstudio::embed_image(ep, key, model, first, cfg.image_embedding_protocol).await?;
+            let v =
+                lmstudio::embed_image(ep, key, model, first, cfg.image_embedding_protocol).await?;
             if !self.active() {
                 return Err("任务已停止".into());
             }
@@ -367,7 +368,11 @@ impl Context {
                 sleep(Duration::from_millis(300)).await;
                 continue;
             }
-            let items = self.db.next_items(&self.job.id, n)?;
+            // Fetch one bounded page of a single stage. Keep GPU slots occupied
+            // independently, but never cross the analysis -> embedding barrier.
+            let items = self
+                .db
+                .next_items(&self.job.id, if n == 1 { 1 } else { n * 4 })?;
             if items.is_empty() {
                 return Ok("done");
             }
@@ -376,11 +381,12 @@ impl Context {
                     Some(format!("{} · {}", items[0].stage, items[0].title));
             }
             let mut tasks = JoinSet::new();
-            if items[0].stage == "text" {
-                tasks.spawn(self.clone().batch(items));
+            let mut pending = items.into_iter().peekable();
+            if pending.peek().is_some_and(|item| item.stage == "text") {
+                tasks.spawn(self.clone().batch(pending.by_ref().collect()));
             } else {
-                for i in items {
-                    tasks.spawn(self.clone().batch(vec![i]));
+                for item in pending.by_ref().take(n) {
+                    tasks.spawn(self.clone().batch(vec![item]));
                 }
             }
             while !tasks.is_empty() {
@@ -410,6 +416,24 @@ impl Context {
                         }
                         _ => st.skipped += 1,
                     }
+                }
+                let can_refill = !st.paused && consecutive < 8;
+                drop(st);
+                if can_refill
+                    && pending.peek().is_some()
+                    && self
+                        .manager
+                        .last_search
+                        .lock()
+                        .is_ok_and(|t| t.elapsed() >= Duration::from_millis(400))
+                    && (cfg.resource_mode != "idle" || self.manager.idle())
+                    && let Some(item) = pending.next()
+                {
+                    tasks.spawn(self.clone().batch(vec![item]));
+                }
+                if last_refresh.elapsed() >= Duration::from_millis(750) {
+                    self.emit("running", std::mem::take(&mut ids));
+                    last_refresh = std::time::Instant::now();
                 }
             }
             let paused = self

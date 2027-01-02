@@ -1,17 +1,20 @@
-import { LayersIcon, RotateCcwIcon } from '@shared/icons';
+import { FolderIcon, LayersIcon, RotateCcwIcon } from '@shared/icons';
 import type { AssetAiIndexMode } from '@shared/protocol';
 import type { AssetAiController } from '../logic/aiClient';
 import { canRunStage } from '../logic/aiAssistant';
+
 export function AssetAiAdvanced({
   ai,
   blocked,
   handleStart,
   handleRollback,
+  openFolderMaintenance,
 }: {
   ai: AssetAiController;
   blocked: boolean;
   handleStart: (m: AssetAiIndexMode, force?: boolean) => Promise<void>;
   handleRollback: (r: Parameters<AssetAiController['rollback']>[0]) => Promise<void>;
+  openFolderMaintenance?: () => void;
 }) {
   const st = ai.status;
   const counts = st?.counts;
@@ -20,28 +23,30 @@ export function AssetAiAdvanced({
       <details>
         <summary>
           <LayersIcon size={14} />
-          高级索引任务
+          高级索引任务（按阶段单独执行）
         </summary>
         <div className="ai-assist-details-body">
-          {' '}
+          <p className="ai-assist-footnote">
+            日常使用直接点上方「补齐未处理素材」即可。仅在只想补某一类索引或排查统计时使用以下入口。
+          </p>
           <div className="archive-ai-launch-grid">
             {(
               [
-                ['image', '图片向量', '补齐视觉相似搜索所需的向量'],
-                ['reembed', '文本向量', '根据标题、标签、描述和 OCR 补齐向量'],
-                ['light', '快速识别（L1）', '补齐一句话描述、可见文字和基础标签'],
-                ['full', '深度分析（L2）', '补齐详细描述、设计属性和可见文字'],
-                ['ocr', '详细 OCR', '使用高清预览单独提取文字'],
-                ['favorites', '高评分精标', '深度分析 4 星及以上的资产'],
-                ['both', '分阶段补齐全库', '依次完成已配置的图片、轻量、精标和文本阶段'],
-                ['retry', '重试失败项', '重新处理失败的索引阶段'],
+                ['image', '图片向量', '补齐以图搜图所需的画面特征'],
+                ['reembed', '文本向量', '根据标题、标签、描述和 OCR 补齐语义搜索'],
+                ['light', '快速识别（L1）', '快速生成一句话描述、可见文字和基础标签'],
+                ['full', '深度分析（L2）', '生成更细致的画面描述、构图材质和文字'],
+                ['ocr', '详细 OCR', '用高清预览单独提取图片中的清晰文字'],
+                ['favorites', '高评分精标', '仅为 4 星及以上的重点素材做深度分析'],
+                ['both', '分阶段补齐全库', '依次补齐所有已配置的图片、识别与文本阶段'],
+                ['retry', '重试失败项', '重新处理之前出错的索引阶段'],
               ] as const
             ).map(([mode, title, description]) => (
               <button
                 type="button"
                 key={mode}
                 disabled={blocked || !canRunStage(ai.config, mode)}
-                title={!canRunStage(ai.config, mode) ? '请先在高级设置配置所需模型' : description}
+                title={!canRunStage(ai.config, mode) ? '请先在模型设置中配置所需模型' : description}
                 onClick={() => void handleStart(mode)}
               >
                 <strong>{title}</strong>
@@ -56,11 +61,11 @@ export function AssetAiAdvanced({
             </div>
             <div className="archive-ai-stat">
               <strong>{counts?.l1Ready ?? 0}</strong>
-              <span>L1 轻量索引</span>
+              <span>快速识别 (L1)</span>
             </div>
             <div className="archive-ai-stat">
               <strong>{counts?.l2Ready ?? 0}</strong>
-              <span>L2 深度精标</span>
+              <span>深度分析 (L2)</span>
             </div>
             <div className="archive-ai-stat">
               <strong>{counts?.embeddingReady ?? 0}</strong>
@@ -101,9 +106,11 @@ export function AssetAiAdvanced({
           维护与历史记录
         </summary>
         <div className="ai-assist-details-body">
-          {' '}
           <div>
-            <p className="archive-ai-muted">旧模型保留的向量：{counts?.previousReady ?? 0} 条</p>
+            <p className="archive-ai-muted">
+              更换模型或需要重算整库索引时使用；原文件与人工标签始终保留。旧模型保留的向量：
+              {counts?.previousReady ?? 0} 条
+            </p>
             <div className="archive-ai-progress-btns">
               {(
                 [
@@ -123,11 +130,21 @@ export function AssetAiAdvanced({
                   {title}
                 </button>
               ))}
+              {openFolderMaintenance && (
+                <button
+                  className="archive-ai-mini-btn"
+                  type="button"
+                  onClick={openFolderMaintenance}
+                >
+                  <FolderIcon size={12} />
+                  按目录定向清除 / 重建
+                </button>
+              )}
             </div>
           </div>
           <div className="archive-ai-rollback-box">
             <div className="archive-ai-label-row">
-              <span className="archive-ai-label">撤销 AI 整理（保留人工标签）</span>
+              <span className="archive-ai-label">撤销 AI 自动整理（保留人工标签）</span>
               <div className="archive-ai-progress-btns">
                 <button
                   type="button"

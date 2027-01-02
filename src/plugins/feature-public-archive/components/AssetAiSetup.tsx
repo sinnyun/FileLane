@@ -71,21 +71,52 @@ export function AssetAiSetup({ ai, manual, skip, tools, save }: Props) {
   };
   return (
     <section className="ai-assist-setup" aria-label="首次配置">
-      <div className="ai-assist-kicker">
-        <SparklesIcon size={15} /> 首次使用
+      <div className="ai-assist-setup-head">
+        <div className="ai-assist-kicker">
+          <SparklesIcon size={14} /> 首次使用 · 3 步开启
+        </div>
+        <h2>开启 AI 智能资产库</h2>
+        <p className="ai-assist-intro">
+          不用先手动打标签，就能按画面内容、相似参考图和图片里的文字快速找到素材。
+        </p>
       </div>
-      <h2>开启 AI 智能资产库</h2>
-      <p className="ai-assist-intro">让素材按画面内容被找到，不必先手动打标签。</p>
+
+      <ol className="ai-assist-steps" aria-label="上手步骤">
+        <li data-state={suggested ? 'done' : 'active'}>
+          <span className="ai-assist-step-num">1</span>
+          <div>
+            <strong>连接本地 AI 服务</strong>
+            <span>检测本机 LM Studio 或手动填写模型地址</span>
+          </div>
+        </li>
+        <li data-state={suggested ? 'active' : 'pending'}>
+          <span className="ai-assist-step-num">2</span>
+          <div>
+            <strong>为素材建立索引</strong>
+            <span>在后台识别素材内容，不改动原始文件</span>
+          </div>
+        </li>
+        <li data-state="pending">
+          <span className="ai-assist-step-num">3</span>
+          <div>
+            <strong>开始智能搜图与整理</strong>
+            <span>直接搜画面、以图搜图，按需审核标签建议</span>
+          </div>
+        </li>
+      </ol>
+
       <div className="ai-assist-benefits">
         {(
           [
-            [SearchIcon, '智能搜索', '用描述找素材，例如「蓝色科技感海报」。'],
-            [ImageIcon, '以图搜图', '用参考图找相似画面，需要图像向量模型。'],
-            [ListChecksIcon, '智能整理', '提取内容和文字，由你决定是否采纳建议。'],
+            [SearchIcon, '用描述搜画面', '直接搜「蓝色极简海报」或图中文字，不必记住文件名。'],
+            [ImageIcon, '以图搜图找相似', '拖入参考图或选中已有素材，快速找相似画面与构图。'],
+            [ListChecksIcon, '辅助整理不乱改', '默认仅用于搜索；想自动打标签时再切到审核模式，逐条确认。'],
           ] as const
         ).map(([Icon, title, detail]) => (
           <div key={title}>
-            <Icon size={18} />
+            <span className="ai-assist-icon-badge" aria-hidden="true">
+              <Icon size={16} />
+            </span>
             <div>
               <strong>{title}</strong>
               <p>{detail}</p>
@@ -93,13 +124,18 @@ export function AssetAiSetup({ ai, manual, skip, tools, save }: Props) {
           </div>
         ))}
       </div>
+
       {probe || failure ? (
-        <div className="ai-assist-detection" role="status">
+        <div
+          className="ai-assist-detection"
+          data-tone={failure || !probe?.serverReachable ? 'warn' : suggested ? 'ready' : 'info'}
+          role="status"
+        >
           <strong>
             {failure || !probe?.serverReachable
               ? '本地服务尚未连接'
               : suggested
-                ? '可使用的本地模型'
+                ? '已检测到可用的本地模型'
                 : probe.models.length
                   ? '发现模型，但未确认所需能力'
                   : '服务已连接，尚无可用模型'}
@@ -109,81 +145,100 @@ export function AssetAiSetup({ ai, manual, skip, tools, save }: Props) {
               <ul>
                 {(
                   [
-                    [r.vision, '内容识别'],
-                    [r.text, '语义搜索'],
-                    [r.image, '以图搜图'],
+                    [r.vision, '内容识别与读字', '看懂画面内容与图中文字'],
+                    [r.text, '语义搜索', '支持用大白话描述搜素材'],
+                    [r.image, '以图搜图', '支持参考图找相似画面'],
                   ] as const
                 )
                   .filter(([model]) => !!model)
-                  .map(([model, label]) => (
+                  .map(([model, label, desc]) => (
                     <li key={label}>
-                      <span>{label}</span>
+                      <span className="ai-assist-model-role">
+                        <strong>{label}</strong>
+                        <small>{desc}</small>
+                      </span>
                       <code>{model}</code>
                     </li>
                   ))}
               </ul>
-              <p>根据服务报告的能力推荐。采用配置不会开始索引，也不会开启自动整理。</p>
+              <p>
+                根据服务报告的能力推荐。点击「采用推荐配置」只会保存设置，不会立即开始索引或自动改标签。
+              </p>
             </>
+          ) : failure || !probe?.serverReachable ? (
+            <div className="ai-assist-help-list">
+              <p>
+                {failure
+                  ? failure
+                  : '本地 AI 由你电脑上的 LM Studio 等工具提供，素材不会上传到外部服务器。按以下步骤连接：'}
+              </p>
+              <ol>
+                <li>打开 LM Studio，启动本地服务（Local Server，默认端口 1234）。</li>
+                <li>加载至少一个视觉模型（如 Qwen2.5-VL）或向量模型（如 bge-m3）。</li>
+                <li>点击下方「重新检测」；如果使用其他地址或远程服务，点「手动配置模型」。</li>
+              </ol>
+            </div>
           ) : (
             <p>
-              {failure || !probe?.serverReachable
-                ? '打开 LM Studio 的本地服务并加载模型，然后重新检测。也可以手动配置已有服务。'
-                : '在 LM Studio 加载支持视觉或向量的模型后重新检测；未报告能力的模型可手动选择。'}
+              请在 LM Studio 中加载支持视觉识别或向量生成的模型后再检测；若模型未上报能力，也可点击下方「手动配置模型」直接指定。
             </p>
           )}
         </div>
       ) : null}
-      <div className="ai-assist-action-row">
-        {suggested ? (
-          <button
-            type="button"
-            className="ai-assist-cta"
-            disabled={disabled}
-            onClick={() => void apply()}
-          >
-            <CheckIcon size={15} />
-            采用推荐配置
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className={suggested ? 'archive-ai-mini-btn' : 'ai-assist-cta'}
-          disabled={disabled}
-          onClick={() => void detect()}
-        >
-          <RotateCwIcon size={15} />
-          {working ? '正在检测…' : probe || failure ? '重新检测' : '自动检测本地 AI'}
-        </button>
-        {probe &&
-          !probe.serverReachable &&
-          (probe.lmstudioInstalled ? (
+
+      <div className="ai-assist-setup-footer">
+        <div className="ai-assist-action-row">
+          {suggested ? (
             <button
               type="button"
-              className="archive-ai-mini-btn"
+              className="ai-assist-cta"
               disabled={disabled}
-              onClick={() => void detect(true)}
+              onClick={() => void apply()}
             >
-              启动 LM Studio 并检测
+              <CheckIcon size={15} />
+              采用推荐配置
             </button>
-          ) : (
-            <button type="button" className="archive-ai-mini-btn" onClick={tools}>
-              应用与工具管理
-            </button>
-          ))}
-      </div>
-      <p className="ai-assist-footnote">
-        {ai.isDesktop
-          ? '只探测本机服务，不上传素材。未配置 AI 也可以按文件名和标签搜索。'
-          : '本地模型连接需要在 FileLane 桌面端使用。'}
-      </p>
-      <div className="ai-assist-action-row">
-        <button type="button" className="ai-assist-link" onClick={manual}>
-          <SettingsIcon size={14} />
-          手动配置模型
-        </button>
-        <button type="button" className="ai-assist-link" onClick={skip}>
-          暂时跳过
-        </button>
+          ) : null}
+          <button
+            type="button"
+            className={suggested ? 'archive-ai-mini-btn' : 'ai-assist-cta'}
+            disabled={disabled}
+            onClick={() => void detect()}
+          >
+            <RotateCwIcon size={15} />
+            {working ? '正在检测…' : probe || failure ? '重新检测' : '自动检测本地 AI'}
+          </button>
+          {probe &&
+            !probe.serverReachable &&
+            (probe.lmstudioInstalled ? (
+              <button
+                type="button"
+                className="archive-ai-mini-btn"
+                disabled={disabled}
+                onClick={() => void detect(true)}
+              >
+                启动 LM Studio 并检测
+              </button>
+            ) : (
+              <button type="button" className="archive-ai-mini-btn" onClick={tools}>
+                应用与工具管理
+              </button>
+            ))}
+        </div>
+        <p className="ai-assist-footnote">
+          {ai.isDesktop
+            ? '只探测本机服务，不上传素材。未配置 AI 也可以正常按文件名、标签和颜色搜索。'
+            : '本地模型连接需要在 FileLane 桌面端使用。'}
+        </p>
+        <div className="ai-assist-action-row">
+          <button type="button" className="ai-assist-link" onClick={manual}>
+            <SettingsIcon size={14} />
+            手动配置模型
+          </button>
+          <button type="button" className="ai-assist-link" onClick={skip}>
+            暂时跳过
+          </button>
+        </div>
       </div>
     </section>
   );

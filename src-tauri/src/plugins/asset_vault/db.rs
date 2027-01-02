@@ -332,6 +332,9 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
         );
         CREATE INDEX IF NOT EXISTS idx_ai_index_l1_status ON entry_ai_index(l1_status);
         CREATE INDEX IF NOT EXISTS idx_ai_index_l2_status ON entry_ai_index(l2_status);
+        CREATE INDEX IF NOT EXISTS idx_ai_subject ON entry_ai_index(lower(json_extract(structured_json,'$.subject'))) WHERE json_valid(structured_json);
+        CREATE INDEX IF NOT EXISTS idx_ai_subject_en ON entry_ai_index(lower(json_extract(structured_json,'$.subjectEn'))) WHERE json_valid(structured_json);
+        CREATE INDEX IF NOT EXISTS idx_ai_content_class ON entry_ai_index(lower(json_extract(structured_json,'$.contentClass'))) WHERE json_valid(structured_json);
 
         CREATE TABLE IF NOT EXISTS entry_ai_provenance (
             entry_id TEXT NOT NULL,
@@ -1013,7 +1016,7 @@ impl VaultDb {
             let (key,val)=filter.split_once([':', '：']).unwrap_or(("",filter));
             let field=match key.trim() {
                 "风格"=>"style","构图"=>"composition","材质"=>"materials","用途"=>"useCase","氛围"=>"mood",
-                "主体"=>"subject","光线"=>"lighting","排版"=>"typography", k=>k
+                "内容分类"=>"contentClass","英文主体"=>"subjectEn","主体"=>"subject","光线"=>"lighting","排版"=>"typography", k=>k
             };
             clauses.push("EXISTS (SELECT 1 FROM entry_ai_index ai, json_each(CASE WHEN json_valid(ai.structured_json) THEN ai.structured_json ELSE '{}' END) j
                 WHERE ai.entry_id=e.id AND (?='' OR j.key=?) AND instr(lower(CAST(j.value AS TEXT)),lower(?))>0)".into());

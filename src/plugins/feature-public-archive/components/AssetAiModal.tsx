@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Context } from 'cordis';
 import type { AssetAiConfig, AssetAiIndexMode, AssetVaultFacets } from '@shared/protocol';
-import { FolderIcon, ListChecksIcon, SettingsIcon, SparklesIcon } from '@shared/icons';
+import {
+  FolderIcon,
+  ListChecksIcon,
+  SettingsIcon,
+  SlidersIcon,
+  SparklesIcon,
+  TagIcon,
+} from '@shared/icons';
 import { FloatingPanel } from '@core/floating-panel';
 import { type AssetAiController } from '../logic/aiClient';
 import {
@@ -18,7 +25,8 @@ import { AssetAiLab } from './AssetAiLab';
 import { AssetAiFolderMaintenance } from './AssetAiFolderMaintenance';
 import './AssetAiModal.css';
 
-type Tab = 'index' | 'review' | 'config' | 'rules' | 'folders';
+type Tab = 'index' | 'review' | 'config' | 'tools';
+type ToolSection = 'rules' | 'folders' | 'eval';
 type Props = {
   ctx: Context;
   ai: AssetAiController;
@@ -35,18 +43,24 @@ export function AssetAiModal({ open, ...props }: Props) {
 }
 function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<Props, 'open'>) {
   const [tab, setTab] = useState<Tab>(reviewEntry ? 'review' : 'index');
+  const [toolSection, setToolSection] = useState<ToolSection>('rules');
   const [draft, setDraft] = useState(ai.config);
   const [notice, setNotice] = useState('');
   const [working, setWorking] = useState(false);
   const [probedEndpoint, setProbedEndpoint] = useState<string | null>(null);
   const actionLock = useRef(false);
   const active = useRef(true);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const configured = hasAiModel(ai.config);
   useEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [tab, toolSection, configured]);
   useEffect(() => {
     setDraft(ai.config);
   }, [ai.config]);
@@ -56,6 +70,11 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
   const go = (v: Tab) => {
     setNotice('');
     setTab(v);
+  };
+  const openTools = (section: ToolSection) => {
+    setNotice('');
+    setToolSection(section);
+    setTab('tools');
   };
   const run = async (fn: () => Promise<void>) => {
     if (actionLock.current) return false;
@@ -73,7 +92,7 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
       if (active.current) setWorking(false);
     }
   };
-  const save = async (next: AssetAiConfig) => {
+  const save = async (next: AssetAiConfig, customNotice?: string) => {
     if (!ai.isDesktop || !ai.vaultId) return false;
     const destinationChanged =
       ai.config.endpoint !== next.endpoint || ai.config.imageEndpoint !== next.imageEndpoint;
@@ -90,9 +109,10 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
       if (!active.current) return;
       setDraft(saved);
       setNotice(
-        destinationChanged && ai.config.autoIndex && !saved.autoIndex
-          ? '配置已保存。服务地址已改变，请重新授权自动索引。'
-          : '配置已保存',
+        customNotice ??
+          (destinationChanged && ai.config.autoIndex && !saved.autoIndex
+            ? '配置已保存。服务地址已改变，请重新授权自动索引。'
+            : '配置已保存'),
       );
       await ai.refresh();
     });
@@ -158,7 +178,7 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
             },
       );
       setNotice(
-        '检测到 ' + reply.models.length + ' 个模型。请检查推荐并保存；未报告能力的模型可手动指定。',
+        '检测到 ' + reply.models.length + ' 个模型。已自动填入识别到的推荐项，请核对后点击「保存配置」。',
       );
     });
   };
@@ -170,13 +190,25 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
     } else ctx.ui.pushToast('请在「设置 → 应用与工具管理」中查看或关联 LM Studio', 'info');
   };
   const bound = { ...ai, busy: ai.busy || working };
+  const statusPill = ai.status?.running
+    ? ai.status.paused
+      ? '已暂停'
+      : '运行中'
+    : !configured
+      ? '未配置模型'
+      : '已配置模型';
   const tabs = [
     ['index', '概览', SparklesIcon],
     ['review', '整理建议', ListChecksIcon],
-    ['rules', '词表与评测', ListChecksIcon],
-    ['folders', '索引维护', FolderIcon],
-    ['config', '高级设置', SettingsIcon],
+    ['config', '模型设置', SettingsIcon],
+    ['tools', '规则与维护', SlidersIcon],
   ] as const;
+  const subTools = [
+    ['rules', '整理词表', '设定 AI 可用的分组与标签规则', TagIcon],
+    ['folders', '按目录维护', '按文件夹清除或重建 AI 数据', FolderIcon],
+    ['eval', '测试与评测', '验证模型效果、对比搜索排序', ListChecksIcon],
+  ] as const;
+
   return (
     <FloatingPanel
       ctx={ctx}
@@ -185,11 +217,19 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
       ariaLabel="AI 资产助手"
       closeAriaLabel="关闭 AI 资产助手"
       header={
-        <strong className="archive-ai-modal-title">
-          <SparklesIcon size={18} /> AI 资产助手
-        </strong>
+        <div className="ai-assist-header-bar">
+          <strong className="archive-ai-modal-title">
+            <SparklesIcon size={18} /> AI 资产助手
+          </strong>
+          <span
+            className="ai-assist-header-pill"
+            data-tone={ai.status?.running ? 'running' : configured ? 'ready' : 'idle'}
+          >
+            {statusPill}
+          </span>
+        </div>
       }
-      initialSize={{ width: 680, height: 650 }}
+      initialSize={{ width: 720, height: 660 }}
       minSize={{ width: 320, height: 300 }}
       onClose={onClose}
       className="ai-assist-panel"
@@ -227,13 +267,14 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
           >
             <Icon size={14} />
             {label}
-            {v === 'review' && !!ai.status?.counts.pendingSuggestions && (
+            {v === 'review' && !!ai.status?.counts?.pendingSuggestions && (
               <span className="ai-assist-count">{ai.status.counts.pendingSuggestions}</span>
             )}
           </button>
         ))}
       </nav>
       <div
+        ref={bodyRef}
         id="ai-assist-content"
         className="archive-ai-modal-body ai-assist-body"
         role="tabpanel"
@@ -244,23 +285,60 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
             {notice || ai.error}
           </p>
         )}
-        <div hidden={tab !== 'rules'}>
+        {tab === 'tools' && (
+          <div className="ai-assist-tools-shell">
+            <div className="ai-assist-subnav" role="group" aria-label="规则与维护功能">
+              {subTools.map(([id, label, desc, Icon]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={toolSection === id}
+                  className={toolSection === id ? 'active' : ''}
+                  title={desc}
+                  onClick={() => setToolSection(id)}
+                >
+                  <Icon size={14} />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+            <p className="ai-assist-footnote">
+              {subTools.find(([id]) => id === toolSection)?.[2]}
+            </p>
+          </div>
+        )}
+        <div hidden={tab !== 'tools' || toolSection === 'folders'}>
           {ai.vaultId && ai.isDesktop ? (
             <AssetAiLab
               ctx={ctx}
               ai={bound}
               selectedIds={selectedIds ?? []}
-              visible={tab === 'rules'}
+              visible={tab === 'tools' && toolSection !== 'folders'}
+              section={toolSection === 'eval' ? 'eval' : 'rules'}
             />
           ) : (
             '请先在桌面端打开资产库。'
           )}
         </div>
-        {tab === 'folders' && (
+        {tab === 'tools' && toolSection === 'folders' && (
           <AssetAiFolderMaintenance ai={bound} facets={facets} />
         )}
         {tab === 'review' && (
-          <AssetAiReviewPanel ai={ai} entryId={reviewEntry?.id} entryTitle={reviewEntry?.title} />
+          <AssetAiReviewPanel
+            ai={ai}
+            entryId={reviewEntry?.id}
+            entryTitle={reviewEntry?.title}
+            organizeMode={ai.config.organizeMode}
+            hasModel={configured}
+            onEnableReview={() =>
+              void save(
+                { ...ai.config, organizeMode: 'review' },
+                '已切换为「人工审核后整理」，后续识别素材时会在这里生成待审核建议。',
+              )
+            }
+            onGoOverview={() => go('index')}
+            onGoConfig={() => go('config')}
+          />
         )}
         {tab === 'config' && (
           <AssetAiSettings
@@ -284,7 +362,7 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
             <button className="archive-ai-mini-btn" type="button" onClick={() => void ai.refresh()}>
               重新读取索引状态
             </button>
-          ) : !hasAiModel(ai.config) && !ai.status?.running && !ai.status?.resumable ? (
+          ) : !configured && !ai.status?.running && !ai.status?.resumable ? (
             <AssetAiSetup
               ai={bound}
               manual={() => go('config')}
@@ -296,6 +374,8 @@ function Assistant({ ctx, ai, onClose, reviewEntry, selectedIds, facets }: Omit<
             <AssetAiOverview
               ai={bound}
               review={() => go('review')}
+              openConfig={() => go('config')}
+              openFolderMaintenance={() => openTools('folders')}
               handleStart={handleStart}
               handleControl={handleControl}
               handleRollback={handleRollback}

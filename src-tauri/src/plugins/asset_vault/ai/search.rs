@@ -55,6 +55,70 @@ fn semantic_ids(hits: Vec<(String, f32)>, margin: f32) -> Vec<String> {
         .collect()
 }
 
+// Cosine scales are model-specific. Never apply these floors to custom
+// models, image-to-image searches, or explicit similarity requests.
+fn calibrated_ids(hits: Vec<(String, f32)>, signature: &str, image: bool) -> Vec<String> {
+    let Some((_, best)) = hits.first() else {
+        return Vec::new();
+    };
+    let margin = if image { 0.03 } else { 0.08 };
+    let floor: f32 = if image && signature.ends_with(":embeddinggemma-2-q8-local") {
+        let separated = hits.get(1).is_some_and(|h| best - h.1 >= 0.015);
+        if separated { 0.64 } else { 0.675 }
+    } else if !image && signature.ends_with(":text-embedding-qwen3-embedding-0.6b") {
+        0.46
+    } else {
+        return semantic_ids(hits, margin);
+    };
+    let cutoff = floor.max(best - margin);
+    hits.into_iter()
+        .take_while(|h| h.1 >= cutoff)
+        .map(|h| h.0)
+        .collect()
+}
+
+// A narrow visual match should not lose a tie to an arbitrary ID from
+// a diffuse text list (especially when captions are in another language).
+fn fuse_modalities(text: &[String], visual: &[String]) -> Vec<String> {
+    if !visual.is_empty() && text.len() >= 4 * visual.len() {
+        let mut ranked = visual.to_vec();
+        ranked.extend(
+            text.iter()
+                .filter(|id| !visual.contains(id))
+                .take(8)
+                .cloned(),
+        );
+        return ranked;
+    }
+    rrf_merge(text, visual, 3.)
+}
+
+// Preserve a small, scoped reserve before either channel discards its tail.
+// Short object names often have multiple plausible visual interpretations.
+fn recover_objects(
+    ranked: &mut Vec<String>,
+    text: &[String],
+    visual: &[(String, f32)],
+) -> Vec<String> {
+    let mut rescued = Vec::new();
+    let Some((_, peak)) = visual.first() else {
+        return rescued;
+    };
+    for (rank, (id, score)) in visual.iter().take(24).enumerate() {
+        let agreement = text.contains(id);
+        if (rank < 5 || agreement) && *score >= 0.62 && peak - score <= 0.05 && !ranked.contains(id)
+        {
+            // Retain the original scoped rank rather than forcing a recovered
+            // image below every text-only candidate. Do not displace the
+            // leading high-confidence result for a single-channel match.
+            let position = if agreement { rank } else { rank.max(1) };
+            ranked.insert(position.min(ranked.len()), id.clone());
+            rescued.push(id.clone());
+        }
+    }
+    rescued
+}
+
 fn reasons(map: &mut Reasons, ids: &[String], why: &str) {
     for id in ids {
         map.entry(id.clone()).or_default().push(why.into())
@@ -177,6 +241,33 @@ fn query_filters(q: &mut AssetVaultQuery) -> Vec<ParsedFilter> {
     labels
 }
 impl VaultDb {
+    // This independent candidate source survives vector cutoffs. The three
+    // expression indexes also track edits, deletion and reanalysis atomically.
+    fn subject_hits(&self, text: &str, scope: &HashSet<String>) -> Result<Vec<String>, String> {
+        let c = self.connection()?;
+        let mut stmt = c
+            .prepare(
+                "SELECT entry_id FROM entry_ai_index WHERE json_valid(structured_json)
+             AND lower(json_extract(structured_json,'$.subject'))=lower(?1)
+             UNION SELECT entry_id FROM entry_ai_index WHERE json_valid(structured_json)
+             AND lower(json_extract(structured_json,'$.subjectEn'))=lower(?1)
+             UNION SELECT entry_id FROM entry_ai_index WHERE json_valid(structured_json)
+             AND lower(json_extract(structured_json,'$.contentClass'))=lower(?1)",
+            )
+            .map_err(err)?;
+        let mut ids = Vec::new();
+        for row in stmt
+            .query_map([text], |r| r.get::<_, String>(0))
+            .map_err(err)?
+        {
+            let id = row.map_err(err)?;
+            if scope.contains(&id) {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    }
+
     pub(super) fn ranked_keywords(
         &self,
         text: &str,
@@ -476,6 +567,15 @@ impl AiIndexManager {
             let scope = db.search_scope(&q)?;
             let mut why = HashMap::new();
             let mut weak=0;
+            let descriptive = text.chars().filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c)).count() >= 6;
+            let calibrated_pair = aligned.is_some()
+                && images.model_sig.ends_with(":embeddinggemma-2-q8-local")
+                && idx.model_sig.ends_with(":text-embedding-qwen3-embedding-0.6b");
+            let object_query = calibrated_pair && text.chars().count() <= 24
+                && text.split_whitespace().count() <= 2
+                && (text.is_ascii() || text.chars().count() <= 4);
+            let mut text_reserve = Vec::new();
+            let mut text_peak = 0.0;
             let vec_ids = vector
                 .map(|v| {
                     let hits = idx.search_filtered(
@@ -489,7 +589,15 @@ impl AiIndexManager {
                         hits.into_iter().map(|(id, _)| id).collect()
                     } else {
                         let n=hits.len();
-                        let ids=semantic_ids(hits, 0.08);
+                        if object_query {
+                            text_reserve.extend(hits.iter().take(32).map(|h| h.0.clone()));
+                        }
+                        text_peak = hits.first().map_or(0.0, |hit| hit.1);
+                        let ids = if explicit {
+                            semantic_ids(hits, 0.08)
+                        } else {
+                            calibrated_ids(hits, &idx.model_sig, false)
+                        };
                         weak+=n-ids.len();
                         ids
                     }
@@ -504,19 +612,52 @@ impl AiIndexManager {
                     "内容语义"
                 },
             );
-            let vector_count=vec_ids.len();
+            let mut vector_count=vec_ids.len();
             let mut aligned_count=0;
             let vec_ids = if let Some(aligned) = aligned {
                 let hits=images.search_filtered(&aligned, 1000, 0.15, Some(&scope), None);
                 let n=hits.len();
-                let ids=semantic_ids(hits,0.03);
+                let mut reserve = Vec::new();
+                if object_query && text_peak >= 0.48 {
+                    reserve.extend(hits.iter().take(24).cloned());
+                }
+                let image_peak = hits.first().map_or(0.0, |hit| hit.1);
+                let ids=calibrated_ids(hits, &images.model_sig, true);
                 weak+=n-ids.len();
                 aligned_count=ids.len();
                 reasons(&mut why, &ids, "图文相似");
-                rrf_merge(&vec_ids, &ids, 60.)
+                if calibrated_pair && descriptive && text_peak > 0.0 && text_peak < 0.54 && image_peak < 0.68 {
+                    // Weak matches to only part of a sentence are not evidence
+                    // for the scene. Hybrid search can still use exact fields.
+                    weak += ids.len() + vec_ids.len();
+                    vector_count = 0;
+                    aligned_count = 0;
+                    why.clear();
+                    Vec::new()
+                } else if calibrated_pair {
+                    let mut ranked = fuse_modalities(&vec_ids, &ids);
+                    let rescued = recover_objects(&mut ranked, &text_reserve, &reserve);
+                    reasons(&mut why, &rescued, "主体候选");
+                    weak = weak.saturating_sub(rescued.len());
+                    ranked
+                } else {
+                    rrf_merge(&vec_ids, &ids, 60.)
+                }
             } else {
                 vec_ids
             };
+            let mut vec_ids = vec_ids;
+            if !explicit && !text.is_empty() {
+                let exact = db.subject_hits(&text, &scope)?;
+                if !exact.is_empty() {
+                    reasons(&mut why, &exact, "主体或内容分类");
+                    let set: HashSet<_> = exact.iter().collect();
+                    let existing: HashSet<_> = vec_ids.iter().cloned().collect();
+                    vec_ids.sort_by_key(|id| !set.contains(id));
+                    let offset = vec_ids.iter().take_while(|id| set.contains(id)).count();
+                    vec_ids.splice(offset..offset, exact.into_iter().filter(|id| !existing.contains(id)));
+                }
+            }
             let ranked = if let Some(id) = style {
                 let style_ids = db.facet_hits(&id, &scope,&facet)?;
                 let label=match facet.as_str(){"subject"=>"相似主体","composition"=>"相似构图","materials"=>"相似材质","palette"=>"相似配色",_=>"风格属性"};
@@ -578,6 +719,25 @@ impl AiIndexManager {
 mod tests {
     use super::*;
     #[test]
+    fn subject_lookup_is_scoped_bilingual_and_handles_legacy_json() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (db, _) = VaultDb::open_or_create(tmp.path(), None).unwrap();
+        db.connection().unwrap().execute_batch(r#"
+            INSERT INTO entries(id,source_id,storage_mode,kind,title,ext,created_at,updated_at)
+            VALUES ('a','','indexed','asset','1','png','',''),('b','','indexed','asset','2','png','','');
+            INSERT INTO entry_ai_index(entry_id,structured_json,updated_at) VALUES
+            ('a','{"subject":"帆船","subjectEn":"Sailboat","contentClass":"交通"}',''),
+            ('b','invalid','');
+        "#).unwrap();
+        let scope = HashSet::from(["a".to_string(), "b".to_string()]);
+        for term in ["帆船", "SAILBOAT", "交通"] {
+            assert_eq!(db.subject_hits(term, &scope).unwrap(), ["a"]);
+            assert!(db.subject_hits(term, &HashSet::new()).unwrap().is_empty());
+        }
+        assert!(db.subject_hits("船", &scope).unwrap().is_empty());
+    }
+
+    #[test]
     fn segmented_design_terms_isolate_ocr_colors_and_facets() {
         let tmp = tempfile::tempdir().unwrap();
         let (db, _) = VaultDb::open_or_create(tmp.path(), None).unwrap();
@@ -613,6 +773,38 @@ mod tests {
             db.facet_hits("a", &scope, "composition")
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn recovery_requires_a_close_visual_or_cross_channel_hit() {
+        let mut ids = vec!["0".into()];
+        let hits: Vec<_> = (0..8)
+            .map(|n| (n.to_string(), if n == 7 { 0.3 } else { 0.66 }))
+            .collect();
+        recover_objects(&mut ids, &["6".into(), "7".into()], &hits);
+        assert_eq!(ids, ["0", "1", "2", "3", "4", "6"]);
+    }
+
+    #[test]
+    fn focused_visual_hits_outrank_diffuse_text_without_duplicates() {
+        let text = ["a", "b", "c", "d"].map(String::from);
+        assert_eq!(fuse_modalities(&text, &["d".into()]), ["d", "a", "b", "c"]);
+        assert_eq!(fuse_modalities(&text, &[]), text);
+    }
+
+    #[test]
+    fn calibrated_search_rejects_weak_clusters_but_preserves_custom_scales() {
+        let hits = vec![("a".into(), 0.65), ("b".into(), 0.649)];
+        assert!(calibrated_ids(hits.clone(), "x:embeddinggemma-2-q8-local", true).is_empty());
+        assert_eq!(calibrated_ids(hits, "custom", true).len(), 2);
+        assert!(
+            calibrated_ids(
+                vec![("a".into(), 0.41)],
+                "x:text-embedding-qwen3-embedding-0.6b",
+                false
+            )
+            .is_empty()
         );
     }
 

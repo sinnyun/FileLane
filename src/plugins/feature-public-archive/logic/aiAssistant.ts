@@ -12,6 +12,33 @@ export const resourceChoices = [
   ['fast', '高速'],
   ['idle', '空闲时处理'],
 ] as const;
+export const organizeModeChoices = [
+  [
+    'search',
+    '仅用于搜索',
+    '最安全：只建立搜索索引，不修改现有标签、分组和文件夹（新手推荐）',
+  ],
+  [
+    'review',
+    '人工审核后整理',
+    'AI 识别后提出标签、分组或资料夹建议，经你确认后才写入素材',
+  ],
+  [
+    'auto',
+    '自动整理',
+    '按规则自动写入库内已有标签、分组或资料夹，随时可以撤销',
+  ],
+] as const;
+export function organizeModeInfo(mode: AssetAiConfig['organizeMode']) {
+  return organizeModeChoices.find(([id]) => id === mode) ?? organizeModeChoices[0];
+}
+export function enabledCapabilities(c: AssetAiConfig) {
+  const list: string[] = [];
+  if (c.embeddingModel.trim()) list.push('语义搜索');
+  if (c.imageModel.trim()) list.push('以图搜图');
+  if (c.lightVisionModel.trim() || c.fullVisionModel.trim()) list.push('内容识别与读字');
+  return list;
+}
 export function isLoopbackService(value: string) {
   try {
     const u = new URL(value);

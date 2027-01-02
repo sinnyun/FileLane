@@ -117,4 +117,19 @@ describe('selected asset AI detail', () => {
     fireEvent.click(screen.getByText('重试'));
     await waitFor(() => expect(screen.getByText('未建立索引')).toBeVisible());
   });
+  it('offers one-click quick recognition directly in the empty state', async () => {
+    const invoke = vi.fn().mockResolvedValue({ detail: null, stages: [] });
+    const start = vi.fn();
+    render(
+      <AssetAiInspectorContent
+        ctx={ctx(invoke)}
+        entry={entry('a')}
+        vaultId="v"
+        onStartForEntry={start}
+      />,
+    );
+    const btn = await screen.findByRole('button', { name: '快速识别此素材' });
+    fireEvent.click(btn);
+    expect(start).toHaveBeenCalledWith('light', 'a');
+  });
 });

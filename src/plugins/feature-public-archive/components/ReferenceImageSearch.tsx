@@ -7,9 +7,13 @@ import { encodeReferenceImage, encodeReferencePath } from '../logic/assetSearch'
 export function ReferenceImageSearch({
   onSearch,
   toAssetUrl,
+  hasImageModel,
+  onOpenAiSettings,
 }: {
   onSearch: (base64: string) => void;
   toAssetUrl: (path: string) => string;
+  hasImageModel?: boolean;
+  onOpenAiSettings?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -117,7 +121,27 @@ export function ReferenceImageSearch({
               />
             </label>
             {name && <span> {name}</span>}
-            <p>图片会在搜索时交给已配置的模型处理，不会导入资产库。</p>
+            <p>
+              拖入或选择一张参考图，按画面相似度查找库内素材；图片仅在点击搜索时交给已配置的模型处理，不会导入资产库。
+            </p>
+            {hasImageModel === false && (
+              <p className="fl-asset-reference-hint">
+                尚未配置「以图搜图」模型。
+                {onOpenAiSettings && (
+                  <button
+                    type="button"
+                    className="fl-bw-btn"
+                    onClick={() => {
+                      reset();
+                      setOpen(false);
+                      onOpenAiSettings();
+                    }}
+                  >
+                    前往 AI 助手配置
+                  </button>
+                )}
+              </p>
+            )}
             {error && <span role="alert">{error}</span>}
           </div>
           <div className="fl-vault-banner-actions">

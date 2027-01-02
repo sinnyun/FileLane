@@ -3,9 +3,22 @@ param(
     [switch]$Install,
     [ValidateRange(1024,65535)][int]$Port = 1235,
     [ValidateRange(1,32)][int]$Threads = 6,
-    [ValidateRange(0,99)][int]$GpuLayers = 0
+    [ValidateRange(-1,99)][int]$GpuLayers = -1,
+    [ValidateRange(1,4)][int]$Parallel = 1
 )
 $ErrorActionPreference = 'Stop'
+$AutoGpu = $GpuLayers -eq -1
+if ($AutoGpu) {
+    $GpuLayers = 0
+    if (Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue) {
+        try {
+            $Free = @(nvidia-smi.exe --query-gpu=memory.free --format=csv,noheader,nounits)
+            if ($LASTEXITCODE -eq 0 -and $Free.Count -eq 1 -and [int]$Free[0] -ge 1400) {
+                $GpuLayers = 99
+            }
+        } catch { Write-Warning 'GPU memory probe failed; using CPU.' }
+    }
+}
 $Root = Join-Path $env:LOCALAPPDATA 'FileLane\ai-image-embedding\embeddinggemma-2-q8'
 $Alias = 'embeddinggemma-2-q8-local'
 $Revision = '6ea3e3a309d12a4779cfda98b8c19800d2d5da71'
@@ -101,13 +114,20 @@ if (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties(
 }
 $Model = Join-Path $Root $Assets[1].Name
 $Proj = Join-Path $Root $Assets[2].Name
-$Arg = @('--model', ('"' + $Model + '"'), '--mmproj', ('"' + $Proj + '"'), '--embedding', '--host','127.0.0.1','--port',"$Port",'--alias',$Alias,'--ctx-size','4096','--parallel','1','--threads',"$Threads",'--n-gpu-layers',"$GpuLayers",'--api-key-file',('"' + $KeyFile + '"'),'--no-webui','--cors-origins',"http://127.0.0.1:$Port",'--no-cors-credentials')
+$Arg = @('--model', ('"' + $Model + '"'), '--mmproj', ('"' + $Proj + '"'), '--embedding', '--host','127.0.0.1','--port',"$Port",'--alias',$Alias,'--ctx-size',"$(4096 * $Parallel)",'--parallel',"$Parallel",'--threads',"$Threads",'--n-gpu-layers',"$GpuLayers",'--api-key-file',('"' + $KeyFile + '"'),'--no-webui','--cors-origins',"http://127.0.0.1:$Port",'--no-cors-credentials')
 if ($GpuLayers -eq 0) { $Arg += '--no-mmproj-offload' }
 $Out = Join-Path $Root 'server.stdout.log'
 $Err = Join-Path $Root 'server.stderr.log'
 $Server = Start-Process -FilePath $Exe -WorkingDirectory $Servers[0].DirectoryName -ArgumentList $Arg -WindowStyle Hidden -RedirectStandardOutput $Out -RedirectStandardError $Err -PassThru
 for ($i=0; $i -lt 90; $i++) {
-    if ($Server.HasExited) { throw "Pinned model service exited ($($Server.ExitCode)). See $Err." }
+    if ($Server.HasExited) {
+        if ($AutoGpu -and $GpuLayers -gt 0) {
+            Write-Warning 'GPU service exited during startup. Retrying once on CPU.'
+            & $PSCommandPath -Port $Port -Threads $Threads -Parallel $Parallel -GpuLayers 0
+            return
+        }
+        throw "Pinned model service exited ($($Server.ExitCode)). See $Err."
+    }
     if ($Alias -in @(Get-ModelIds)) {
         if ($Alias -in @(Get-ModelIds -Anonymous)) { throw 'Server did not enforce authentication; refusing to treat as ready.' }
         $Server.Id | Set-Content -LiteralPath (Join-Path $Root 'server.pid') -Encoding ascii

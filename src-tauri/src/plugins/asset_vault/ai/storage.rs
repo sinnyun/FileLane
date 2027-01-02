@@ -30,7 +30,7 @@ pub(super) fn signature(cfg: &AssetAiConfig, stage: &str) -> String {
             &cfg.image_model,
             image_service(cfg).0,
             match cfg.image_embedding_protocol {
-                // Retain original signature for existing data-url indexes.
+                // Retain the embedding space and existing vectors across preview changes.
                 AssetImageEmbeddingProtocol::DataUrl => "image-v1-512",
                 AssetImageEmbeddingProtocol::OpenaiContent => "image-v2-openai-content-512",
             }.to_string(),
@@ -47,7 +47,7 @@ pub(super) fn signature(cfg: &AssetAiConfig, stage: &str) -> String {
         "l1" => (
             &cfg.light_vision_model,
             cfg.endpoint.as_str(),
-            format!("light-v3-{}", cfg.light_thumb_size),
+            format!("light-v5-{}", cfg.light_thumb_size),
         ),
         _ => (
             if cfg.full_vision_model.is_empty() {
@@ -56,7 +56,7 @@ pub(super) fn signature(cfg: &AssetAiConfig, stage: &str) -> String {
                 &cfg.full_vision_model
             },
             cfg.endpoint.as_str(),
-            format!("{stage}-v3-{}-{}", cfg.full_thumb_size, cfg.ocr_detail),
+            format!("{stage}-v{}-{}-{}", if stage == "l2" { 5 } else { 4 }, cfg.full_thumb_size, cfg.ocr_detail),
         ),
     };
     format!("{version}:{}:{}", digest(endpoint), model.trim())
@@ -96,7 +96,7 @@ pub(super) fn embedding_input(
             if let Some(text)=r.get::<_,Option<String>>(i)?{
                 if i==3{
                     let v:serde_json::Value=serde_json::from_str(&text).unwrap_or_default();
-                    for key in ["subject","subjects","style","composition","materials","layout","keywords"]{
+                    for key in ["subject","subjects","subjectEn","contentClass","style","composition","materials","layout","keywords"]{
                         let part=attribute_text(Some(&v[key].to_string()));
                         if !part.is_empty(){words.push(part)}
                     }

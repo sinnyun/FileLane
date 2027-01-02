@@ -119,7 +119,21 @@ function EntryDetail({ ctx, entry, vaultId, onStartForEntry, onFindSemanticSimil
         </p>
       )}
       {!loading && !error && !detail && !stages.length && (
-        <p className="archive-ai-info">此素材还没有 AI 索引。</p>
+        <div className="archive-ai-empty-guide">
+          <p className="archive-ai-info">
+            此素材还没有 AI 识别结果。建立索引后可查看画面描述、提取图中文字，并查找相似素材。
+          </p>
+          {onStartForEntry && (
+            <button
+              type="button"
+              className="archive-ai-mini-btn archive-ai-primary-mini"
+              onClick={() => onStartForEntry('light', entry.id)}
+            >
+              <SparklesIcon size={12} />
+              快速识别此素材
+            </button>
+          )}
+        </div>
       )}
       {attrs.length > 0 && (
         <dl className="archive-ai-data">

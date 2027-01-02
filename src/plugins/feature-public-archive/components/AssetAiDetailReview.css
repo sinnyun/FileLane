@@ -131,13 +131,33 @@
 .ai-review-pages {
   justify-content: center;
 }
+.ai-review-empty-box {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px 14px;
+  text-align: center;
+  border: 1px dashed var(--fl-border);
+  border-radius: var(--fl-radius-sm, 6px);
+  background: var(--fl-surface-elevated);
+}
 .ai-review-empty {
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 8px;
-  padding: 12px;
+  padding: 4px;
   color: var(--fl-text-muted);
+}
+.archive-ai-empty-guide {
+  display: grid;
+  gap: 7px;
+  justify-items: start;
+}
+.archive-ai-primary-mini {
+  border-color: var(--fl-accent);
+  color: var(--fl-accent);
+  background: var(--fl-accent-soft);
 }
 .ai-review-feedback {
   display: flex;

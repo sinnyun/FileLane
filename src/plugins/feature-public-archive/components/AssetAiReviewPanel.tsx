@@ -11,7 +11,7 @@ import {
   TagIcon,
   XIcon,
 } from '@shared/icons';
-import type { AssetAiReviewResponse, AssetAiSuggestion } from '@shared/protocol';
+import type { AssetAiConfig, AssetAiReviewResponse, AssetAiSuggestion } from '@shared/protocol';
 import type { AssetAiController } from '../logic/aiClient';
 import { AssetThumbImage } from './AssetThumbImage';
 import './AssetAiDetailReview.css';
@@ -19,13 +19,31 @@ import './AssetAiDetailReview.css';
 const PAGE = 12;
 const kinds = { tag: '标签', category: '分类', folder: '资料夹' } as const;
 type Kind = keyof typeof kinds;
-type Props = { ai: AssetAiController; entryId?: string; entryTitle?: string };
+type Props = {
+  ai: AssetAiController;
+  entryId?: string;
+  entryTitle?: string;
+  organizeMode?: AssetAiConfig['organizeMode'];
+  hasModel?: boolean;
+  onEnableReview?: () => void;
+  onGoOverview?: () => void;
+  onGoConfig?: () => void;
+};
 
 export function AssetAiReviewPanel(props: Props) {
   return <ReviewList key={JSON.stringify([props.ai.vaultId, props.entryId])} {...props} />;
 }
 
-function ReviewList({ ai, entryId, entryTitle }: Props) {
+function ReviewList({
+  ai,
+  entryId,
+  entryTitle,
+  organizeMode,
+  hasModel,
+  onEnableReview,
+  onGoOverview,
+  onGoConfig,
+}: Props) {
   const { review, vaultId } = ai;
   const [kind, setKind] = useState<Kind | ''>('');
   const [minimum, setMinimum] = useState(0);
@@ -213,10 +231,61 @@ function ReviewList({ ai, entryId, entryTitle }: Props) {
         </p>
       )}
       {!loading && !error && !items.length && (
-        <p className="ai-review-empty">
-          <ListChecksIcon size={20} />
-          {kind || minimum ? '当前筛选下没有待审核建议' : '暂无待审核建议'}
-        </p>
+        <div className="ai-review-empty-box">
+          <p className="ai-review-empty">
+            <ListChecksIcon size={20} />
+            {kind || minimum ? '当前筛选下没有待审核建议' : '暂无待审核建议'}
+          </p>
+          {!kind && !minimum && !entryId && (
+            <>
+              {hasModel === false ? (
+                <>
+                  <p className="ai-assist-footnote">
+                    尚未配置 AI 模型，连接本地模型并开启「人工审核后整理」后，AI 会在这里推荐标签和分组。
+                  </p>
+                  {onGoConfig && (
+                    <button type="button" className="archive-ai-mini-btn" onClick={onGoConfig}>
+                      前往模型设置
+                    </button>
+                  )}
+                </>
+              ) : organizeMode === 'search' ? (
+                <>
+                  <p className="ai-assist-footnote">
+                    当前整理方式为「仅用于搜索」，AI 只会建立搜索索引，不会生成标签或分组建议。开启审核模式后，后续识别素材时将在这里列出建议供你逐条确认。
+                  </p>
+                  {onEnableReview && (
+                    <button type="button" className="ai-assist-cta" onClick={onEnableReview}>
+                      开启「人工审核后整理」
+                    </button>
+                  )}
+                </>
+              ) : organizeMode === 'auto' ? (
+                <>
+                  <p className="ai-assist-footnote">
+                    当前整理方式为「自动整理」，符合条件的标签和分类会直接写入素材（可在概览的维护记录中撤销）。如果想先审核再写入，可切换为审核模式。
+                  </p>
+                  {onEnableReview && (
+                    <button type="button" className="archive-ai-mini-btn" onClick={onEnableReview}>
+                      切换为「人工审核后整理」
+                    </button>
+                  )}
+                </>
+              ) : organizeMode === 'review' ? (
+                <>
+                  <p className="ai-assist-footnote">
+                    当 AI 为未处理素材建立内容识别索引后，推荐的标签、分组或资料夹会出现在这里等待你的确认。
+                  </p>
+                  {onGoOverview && (
+                    <button type="button" className="archive-ai-mini-btn" onClick={onGoOverview}>
+                      前往概览建立索引
+                    </button>
+                  )}
+                </>
+              ) : null}
+            </>
+          )}
+        </div>
       )}
       {items.length > 0 && (
         <>

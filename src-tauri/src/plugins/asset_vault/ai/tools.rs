@@ -200,7 +200,7 @@ fn project_candidates<'a>(
         |r| Ok((r.get(0)?,r.get(1)?)),
     ).map_err(err)?;
     let category = analysis.category.as_deref().map(str::trim).filter(|cat| {
-        (!auto || cfg.auto_write_category)
+        (!auto || (cfg.auto_write_category && super::db_ext::category_supported(cat, analysis, cfg.min_confidence, &taxonomy.categories)))
             && (existing.trim().is_empty() || ((review || auto) && has_ai_category))
             && (!review || existing != *cat)
             && taxonomy.categories.iter().any(|known| known == cat)
@@ -461,7 +461,7 @@ mod tests {
             {"name":"material","description":"","limit":2,"minimum":0.8,"terms":["wood","glass","metal","plastic"]}
         ]})).unwrap();
         let taxonomy = db.taxonomy_with(policy).unwrap();
-        let analysis = lmstudio::parse_ai_json_response(r#"{"caption":"material","category":"new","tags":[
+        let analysis = lmstudio::parse_ai_json_response(r#"{"caption":"new material","category":"new","category_confidence":0.95,"tags":[
             {"name":"table","confidence":1.0},{"name":"metal","confidence":0.95},{"name":"plastic","confidence":0.90}]}"#).unwrap();
         let mut cfg = AssetAiConfig {
             organize_mode: "auto".into(),

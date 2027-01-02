@@ -140,9 +140,55 @@ pub struct AiAnalysisOutput {
     pub caption: String,
     pub ocr_text: String,
     pub category: Option<String>,
+    pub category_confidence: Option<f32>,
     pub folder_name: Option<String>,
     pub tags: Vec<AiTagSuggestion>,
     pub structured: Value,
+}
+
+// Purpose labels must be grounded in the visible subject, not a potential use.
+pub(super) fn category_supported(
+    name: &str,
+    a: &AiAnalysisOutput,
+    minimum: f32,
+    labels: &[String],
+) -> bool {
+    let Some(score) = a.category_confidence else {
+        return false;
+    };
+    if name.is_empty() || !(minimum..=1.0).contains(&score) {
+        return false;
+    }
+    let label = name.to_lowercase();
+    let subject = a.structured["subject"]
+        .as_str()
+        .unwrap_or_default()
+        .to_lowercase();
+    let caption = a.caption.to_lowercase();
+    let ocr = a.ocr_text.to_lowercase();
+    // Direct evidence uses the user's threshold. A partial match requires
+    // independent corroboration, not merely the first two characters.
+    if subject == label
+        || a.structured["contentClass"].as_str() == Some(name)
+        || ocr.contains(&label)
+        || (caption.contains(&label) && score >= 0.8)
+    {
+        return true;
+    }
+    if score < 0.9 || name.is_ascii() {
+        return false;
+    }
+    let chars: Vec<_> = name.chars().collect();
+    chars.windows(2).any(|w| {
+        let token: String = w.iter().collect();
+        let corroborated =
+            ocr.contains(&token) && (subject.contains(&token) || caption.contains(&token));
+        let distinctive = score >= 0.95
+            && label.starts_with(&token)
+            && caption.contains(&token)
+            && labels.iter().filter(|s| s.starts_with(&token)).count() == 1;
+        corroborated || distinctive
+    })
 }
 
 #[derive(Debug, Clone, Default)]
@@ -285,11 +331,19 @@ impl VaultDb {
             .take(30)
             .collect::<Vec<_>>();
         attrs.insert("keywords".into(), serde_json::json!(words));
+        let review = cfg.organize_mode == "review";
+        let confidence = analysis
+            .category_confidence
+            .filter(|c| (0.0..=1.0).contains(c));
         let category = analysis
             .category
             .as_deref()
             .map(str::trim)
-            .filter(|name| taxonomy.categories.iter().any(|known| known == name));
+            .filter(|name| taxonomy.categories.iter().any(|known| known == name))
+            .filter(|name| {
+                review
+                    || category_supported(name, analysis, cfg.min_confidence, &taxonomy.categories)
+            });
         if let Some(category) = category {
             attrs.insert("category".into(), Value::String(category.to_owned()));
         }
@@ -369,7 +423,6 @@ impl VaultDb {
             tx.commit().map_err(|e| e.to_string())?;
             return Ok(());
         }
-        let review = cfg.organize_mode == "review";
         let suppressed = suppressed_items(&tx, entry_id)?;
 
         // L2 smoothly replaces prior L1 provenance writes on this entry (never touches manual items)
@@ -483,8 +536,8 @@ impl VaultDb {
                     "category",
                     cat,
                     cat,
-                    cfg.min_confidence,
-                    false,
+                    confidence.unwrap_or_default(),
+                    confidence.is_some(),
                 )?;
             } else if !review && (current_cat.trim().is_empty() || has_ai_cat) {
                 tx.execute(
@@ -500,7 +553,7 @@ impl VaultDb {
                 tx.execute(
                     "INSERT INTO entry_ai_provenance (entry_id, kind, value, source, confidence, run_id, created_at)
                      VALUES (?1, 'category', ?2, ?3, ?4, ?5, ?6)",
-                    params![entry_id, cat, source, 0.0, run_id, now],
+                    params![entry_id, cat, source, confidence.unwrap_or_default(), run_id, now],
                 )
                 .map_err(|e| e.to_string())?;
             }
@@ -756,6 +809,42 @@ mod tests {
     };
     use crate::shared::protocol::{AssetBatchMutation, AssetVaultQuery};
 
+    #[test]
+    fn categories_require_evidence_and_a_real_score() {
+        let mut a = super::super::lmstudio::parse_ai_json_response(
+            r#"{"caption":"卡通鲸鱼","category":"会议物料","category_confidence":0.99}"#,
+        )
+        .unwrap();
+        assert!(!category_supported("会议物料", &a, 0.65, &[]));
+        a.caption = "会议现场".into();
+        assert!(!category_supported(
+            "会议物料",
+            &a,
+            0.65,
+            &["会议物料".into(), "会议邀请".into()]
+        ));
+        a.caption = "会议物料设计".into();
+        assert!(category_supported("会议物料", &a, 0.65, &[]));
+        assert!(!category_supported("会议物料", &a, 1.0, &[]));
+        for score in [None, Some(0.7), Some(f32::NAN), Some(1.1)] {
+            a.category_confidence = score;
+            assert!(!category_supported("会议物料", &a, 0.65, &[]));
+        }
+    }
+
+    #[test]
+    fn explicit_content_and_ocr_can_justify_a_group_below_ninety_percent() {
+        let a = super::super::lmstudio::parse_ai_json_response(
+            r#"{"caption":"一张活动海报","subject":"展览","class":"文字设计","en":"Exhibition","ocr_text":"开幕邀请函","category_confidence":0.78}"#
+        ).unwrap();
+        assert_eq!(a.structured["subjectEn"], "Exhibition");
+        for label in ["文字设计", "展览", "邀请函"] {
+            assert!(category_supported(label, &a, 0.65, &[]));
+            assert!(!category_supported(label, &a, 0.85, &[]));
+        }
+        assert!(!category_supported("活动策划", &a, 0.65, &[]));
+    }
+
     pub(super) fn seed_db() -> (tempfile::TempDir, VaultDb, String) {
         let tmp = tempfile::tempdir().unwrap();
         let _ = PUBLIC_ARCHIVE_FILENAME;
@@ -994,6 +1083,7 @@ mod tests {
         let analysis = AiAnalysisOutput {
             caption: String::new(),
             ocr_text: String::new(),
+            category_confidence: None,
             category: None,
             folder_name: None,
             tags: vec![
@@ -1034,6 +1124,7 @@ mod tests {
         let l1 = AiAnalysisOutput {
             caption: "暖色调极简木质客厅室内效果图".into(),
             ocr_text: "限时优惠活动海报".into(),
+            category_confidence: Some(0.96),
             category: Some("室内设计".into()),
             folder_name: None,
             tags: vec![
@@ -1103,8 +1194,9 @@ mod tests {
 
         // 4. L2 upgrade replaces L1 AI tag ("客厅") but preserves manual tag and respects suppressed "极简"
         let l2 = AiAnalysisOutput {
-            caption: "阳光明媚的北欧木质客厅空间".into(),
+            caption: "阳光明媚的北欧木质客厅家居空间".into(),
             ocr_text: "限时优惠活动海报".into(),
+            category_confidence: Some(0.96),
             category: Some("家居摄影".into()),
             folder_name: None,
             tags: vec![
@@ -1221,8 +1313,9 @@ mod lifecycle_tests {
     }
     fn analyze(db: &VaultDb, id: &str, cfg: &AssetAiConfig) -> Result<(), String> {
         let a = AiAnalysisOutput {
-            caption: "设计原稿".into(),
+            caption: "包装设计原稿".into(),
             ocr_text: "商品海报".into(),
+            category_confidence: Some(0.96),
             category: Some("包装".into()),
             folder_name: None,
             tags: vec![AiTagSuggestion {

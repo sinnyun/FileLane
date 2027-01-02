@@ -1918,6 +1918,8 @@
 .fl-asset-search-primary .fl-asset-reference-panel { position:absolute; inset:auto 0 auto auto; top:44px; z-index:2; width:min(375px,100%); max-width:100%; box-sizing:border-box; box-shadow:0 4px 14px #0003; margin:0; border-style:solid; color:var(--fl-text); background:var(--fl-surface-elevated); }
 .fl-asset-reference-panel label { display:grid; gap:5px; }
 .fl-asset-reference-panel p { margin-block:6px; }
+.fl-asset-reference-hint { display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:11.5px; color:var(--fl-text-muted); }
+.fl-vault-ai-badge { padding:0 5px; border-radius:999px; font-size:10.5px; line-height:1.5; background:var(--fl-accent-soft); color:var(--fl-accent); font-variant-numeric:tabular-nums; }
 @container (max-width: 735px) {
   .fl-asset-browse-row { gap:4px; }
   .fl-asset-type { padding-inline:5px; }
