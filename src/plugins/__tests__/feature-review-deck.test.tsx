@@ -115,7 +115,7 @@ describe('feature-review-deck UI', () => {
       usedDpi: 200,
       usedQuality: 88,
       version: 1,
-      warnings: [],
+      warnings: ['跳过不存在的文件：missing.png','已采用可用最低输出大小，但仍超过目标 0.50 MiB'],
     });
 
     kernel.ctx.get('reviewDeck')!.openPanel();
@@ -139,6 +139,9 @@ describe('feature-review-deck UI', () => {
         }),
       );
       expect(screen.getByText(/已生成 v1/)).toBeTruthy();
+      expect(screen.getByRole('list', { name: 'PDF 输出提醒' })).toBeTruthy();
+      expect(screen.getByText(/跳过不存在的文件/)).toBeTruthy();
+      expect(screen.getByText(/仍超过目标/)).toBeTruthy();
     });
   });
 });

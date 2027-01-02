@@ -137,3 +137,12 @@
 .fl-rv-err {
   color: #eb5869;
 }
+.fl-rv-warnings {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--fl-text-muted);
+  font-size: 11px;
+}
+.fl-rv-warnings li { display: flex; align-items: flex-start; gap: 5px; margin-top: 3px; overflow-wrap: anywhere; }
+.fl-rv-warnings li svg { color: var(--fl-warning, #d2a95b); flex-shrink: 0; }

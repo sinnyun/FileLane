@@ -12,6 +12,7 @@ import {
   PlayIcon,
   PlusIcon,
   TrashIcon,
+  TriangleAlertIcon,
 } from '@shared/icons';
 import {
   IPC_COMMANDS,
@@ -357,6 +358,13 @@ export function ReviewDeckPanel({ ctx, embedded = false }: { ctx: Context; embed
                   <span>打开 PDF</span>
                 </button>
               </span>
+            )}
+            {!!result?.warnings?.length && (
+              <ul className="fl-rv-warnings" aria-label="PDF 输出提醒">
+                {result.warnings.map((warning, index) => (
+                  <li key={index}><TriangleAlertIcon size={13} /> <span>{warning}</span></li>
+                ))}
+              </ul>
             )}
           </div>
           <button

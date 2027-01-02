@@ -1,12 +1,13 @@
 //! Backend `cordis-rs` plugin merging review images (and optional `.cdr` pages
 //! auto-exported via `TraceDrawService`) into size-bounded A3 PDF decks.
 
+mod output;
+mod pdf_encoder;
 pub mod pdf_writer;
 
 use std::borrow::Cow;
 use std::convert::Infallible;
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ use crate::core::bridge::{BoxFuture, BridgeRegistry, EventBus};
 use crate::core::services::TraceDrawService;
 use crate::shared::protocol::{commands, events};
 
-use pdf_writer::{PdfOrientation, encode_images_to_a3_pdf, next_versioned_pdf_path};
+use pdf_writer::{PdfOrientation, encode_images_to_a3_pdf};
 
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -145,6 +146,8 @@ impl Plugin for ReviewPdfPlugin {
                             }
                             if temp_png.is_file() {
                                 resolved_images.push(temp_png);
+                            } else {
+                                warnings.push(format!("导出 .cdr 后未收到页面图片：{}", page.path));
                             }
                         } else {
                             resolved_images.push(p);
@@ -155,6 +158,7 @@ impl Plugin for ReviewPdfPlugin {
                         return Err("没有可用于合成 PDF 的有效页面图片".to_string());
                     }
 
+                    let page_count = resolved_images.len();
                     let max_mb = req.max_size_mb.unwrap_or(19.0).clamp(0.5, 200.0);
                     let max_bytes = (max_mb * 1024.0 * 1024.0).round() as u64;
                     let orientation = req.orientation;
@@ -173,23 +177,16 @@ impl Plugin for ReviewPdfPlugin {
                     } else {
                         req.base_name.trim()
                     };
-                    let (output_path, version) = next_versioned_pdf_path(
-                        &out_dir,
-                        base_name,
-                        req.auto_version.unwrap_or(true),
-                    );
-
-                    let mut tmp = tempfile::NamedTempFile::new_in(&out_dir)
-                        .map_err(|e| format!("创建临时 PDF 失败：{e}"))?;
-                    tmp.write_all(&pdf_bytes)
-                        .map_err(|e| format!("写入 PDF 失败：{e}"))?;
-                    tmp.flush()
-                        .map_err(|e| format!("刷新 PDF 失败：{e}"))?;
-                    tmp.as_file()
-                        .sync_all()
-                        .map_err(|e| format!("同步 PDF 失败：{e}"))?;
-                    tmp.persist(&output_path)
-                        .map_err(|e| format!("落盘 PDF 失败 ({}): {}", output_path.display(), e.error))?;
+                    // The target size was never a hard reject; keep the
+                    // minimum achievable PDF and tell the user if it is larger.
+                    if pdf_bytes.len() as u64 > max_bytes {
+                        warnings.push(format!(
+                            "已采用可用最低输出大小，但仍超过目标 {max_mb:.2} MiB"
+                        ));
+                    }
+                    let (output_path, version) = output::publish_pdf(
+                        &out_dir, base_name, req.auto_version.unwrap_or(true), &pdf_bytes,
+                    )?;
 
                     events.emit(
                         events::REVIEW_PROGRESS,
@@ -198,7 +195,7 @@ impl Plugin for ReviewPdfPlugin {
 
                     Ok::<serde_json::Value, String>(json!({
                         "outputPath": output_path,
-                        "pageCount": req.pages.len(),
+                        "pageCount": page_count,
                         "sizeBytes": pdf_bytes.len(),
                         "usedDpi": used_dpi,
                         "usedQuality": used_quality,
@@ -209,11 +206,9 @@ impl Plugin for ReviewPdfPlugin {
             }
         });
 
-        let _ = ctx
-            .effect_sync(move || dispose())
-            .map_err(|err| {
-                std::io::Error::other(format!("Failed to register review_pdf cleanup: {err}"))
-            })?;
+        let _ = ctx.effect_sync(move || dispose()).map_err(|err| {
+            std::io::Error::other(format!("Failed to register review_pdf cleanup: {err}"))
+        })?;
         Ok(())
     }
 }
@@ -227,3 +222,6 @@ pub fn spawn(ctx: &Context) -> BoxFuture<Result<FiberHandle, String>> {
             .map_err(|err| format!("Failed to spawn review_pdf plugin: {err}"))
     })
 }
+
+#[cfg(test)]
+mod artifact_tests;
