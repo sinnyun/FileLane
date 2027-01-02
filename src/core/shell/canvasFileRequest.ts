@@ -29,6 +29,19 @@ function diskItem(item: CanvasItem): FileBrowserItem | null {
   };
 }
 
+/** Resolve the same complete, distinct physical selection for toolbar and file
+ * menu. A missing/virtual node invalidates the whole selection, not just itself. */
+export function canvasFileSelection(targets: readonly (CanvasItem | undefined)[]): FileBrowserItem[] | null {
+  const paths = new Map<string, FileBrowserItem>();
+  for (const target of targets) {
+    const entry = target && diskItem(target);
+    if (!entry) return null;
+    const key = defaultNormalizePath(entry.path);
+    if (!paths.has(key)) paths.set(key, entry);
+  }
+  return [...paths.values()];
+}
+
 // Never silently operate on just the physical subset of a mixed selection.
 export function fileRequest(
   menu: OpenContextMenuState,
@@ -41,22 +54,19 @@ export function fileRequest(
   if (!folder && (!targets.length || targets.length !== menu.targetIds.length)) return null;
   if (folder && (!owner || owner.metadata.diskMissing || (!targets.length && !isDiskEntry(owner))))
     return null;
-  const paths = new Map<string, FileBrowserItem>();
+  const items = canvasFileSelection(targets);
+  if (!items) return null;
   const parents = new Set<string>();
   const root = rootPath && defaultNormalizePath(rootPath);
   let protectTarget = false;
   let readOnly = owner?.metadata.locked === true;
-  for (const target of targets) {
-    const entry = diskItem(target);
-    if (!entry) return null;
+  if (targets.some(target => target.metadata.locked)) readOnly = true;
+  for (const entry of items) {
     const key = defaultNormalizePath(entry.path);
     const parent = getParentPath(entry.path);
-    if (target.metadata.locked) readOnly = true;
     if (!parent || (root && (key === root || root.startsWith(key + '/')))) protectTarget = true;
-    if (!paths.has(key)) paths.set(key, entry);
     if (parent) parents.add(parent);
   }
-  const items = [...paths.values()];
   const currentPath = items.length
     ? parents.size === 1
       ? [...parents][0]!

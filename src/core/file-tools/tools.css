@@ -182,3 +182,35 @@
 .fl-transfer button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .fl-tools nav button { justify-content: flex-start; }
 :is(.fl-tools,.fl-transfer) button > svg { flex-shrink: 0; }
+
+/* Contributed tools use the same narrow navigation slot as built-ins. */
+.fl-tools-extensions {
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px solid var(--fl-border);
+}
+.fl-tools-extensions > strong,
+.fl-tools-extension-stale {
+  display: block;
+  padding: 4px 6px;
+  color: var(--fl-text-muted);
+  font-size: 12px;
+}
+.fl-tools nav .fl-tools-extensions button {
+  flex-direction: column;
+  align-items: flex-start;
+  white-space: normal;
+  overflow: hidden;
+  gap: 2px;
+}
+.fl-extension-tool-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.fl-extension-tool-source {
+  color: var(--fl-text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

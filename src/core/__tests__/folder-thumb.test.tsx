@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
 import { FileBrowserThumb } from '../file-browser/components/FileBrowserThumb';
-import { FolderThumbCollage } from '../file-browser/components/FolderThumb';
+import { FolderThumb, FolderThumbCollage } from '../file-browser/components/FolderThumb';
 import {
   clearFolderPreviewCache,
   invalidateFolderPreviewForChanges,
   loadFolderPreviewEntries,
+  subscribeFolderPreviewInvalidation,
 } from '../file-browser/logic/folderThumbPreview';
 import { FrontendKernel } from '../kernel/kernel';
 
@@ -207,8 +208,8 @@ describe('FileBrowserThumb folder previews', () => {
         IPC_COMMANDS.THUMB_REQUEST_BATCH,
         expect.objectContaining({
           items: expect.arrayContaining([
-            expect.objectContaining({ id: expect.stringMatching(/^fbt-id:\/work\/photos\/one\.jpg:/) }),
-            expect.objectContaining({ id: expect.stringMatching(/^fbt-id:\/work\/photos\/two\.png:/) }),
+            expect.objectContaining({ sourcePath: '/work/photos/one.jpg' }),
+            expect.objectContaining({ sourcePath: '/work/photos/two.png' }),
           ]),
         }),
       );
@@ -279,4 +280,72 @@ describe('FileBrowserThumb folder previews', () => {
     expect(container.querySelector('.fl-fb-folder-collage')).toBeNull();
     expect(invoke).toHaveBeenCalledTimes(1);
   });
+});
+
+it('a watch overflow only invalidates mosaics scanned inside its root, not a same-prefix sibling', async () => {
+  const kernel = new FrontendKernel();
+  const list = vi.fn(async (dir: string) => ({ entries: [entry('x.jpg', dir + '/x.jpg', 'image')], totalCount: 1 }));
+  const folders = ['D:/photos', 'D:/photos/nested', 'D:/photos-old'];
+  const stop = subscribeFolderPreviewInvalidation(() => {}, kernel.ctx);
+  try {
+    for (const dir of folders) await loadFolderPreviewEntries(dir, list);
+    act(() => kernel.ctx.emit('fs:items-changed', {rootPath:'d:/PHOTOS/', changes:[], rescanRequired:true}));
+    for (const dir of folders) await loadFolderPreviewEntries(dir, list);
+    expect(list.mock.calls.map(([dir]) => dir)).toEqual([...folders, ...folders.slice(0, 2)]);
+    // A malformed/missing root is not permission to empty all folder caches.
+    invalidateFolderPreviewForChanges([], true);
+    for (const dir of folders) await loadFolderPreviewEntries(dir, list);
+    expect(list).toHaveBeenCalledTimes(5);
+  } finally { stop(); kernel.dispose(); }
+});
+
+it('isolates generated mosaic URLs by media provider version and rejects a stale result after a source change', async () => {
+  const kernel = new FrontendKernel();
+  const pending: string[] = [];
+  const photo = entry('same.jpg','D:/coherence/same.jpg','image',42,'image/jpeg');
+  const fetch = vi.fn(async () => ({entries:[photo], totalCount:1}));
+  kernel.bridge.setMockHandler(IPC_COMMANDS.THUMB_REQUEST_BATCH, ({items}) => {
+    pending.push(...items.map(x => x.id)); return {queued:items.length};
+  });
+  const deliver = (id:string, url:string) => act(() => kernel.ctx.emit('thumb:batch-ready',{
+    generation:1, items:[{id,lodLevel:'lod1' as const,cachePath:'',assetUrl:url}],
+  }));
+  const view = render(<FolderThumb ctx={kernel.ctx} bridge={kernel.bridge} folderPath="D:/coherence" listChildren={fetch}/>);
+  const src = () => view.container.querySelector('img')?.getAttribute('src');
+  const provider = (version:string) => kernel.ctx.assetMedia.registerFileMedia({id:'fixture.jpg',version,
+    thumbnailExtensions:['jpg'],previewExtensions:[],preview:() => null});
+  try {
+    await waitFor(() => expect(pending).toHaveLength(1)); deliver(pending[0]!, '/native.jpg');
+    expect(src()).toBe('/native.jpg');
+    act(() => { provider('1'); });
+    await waitFor(() => expect(pending).toHaveLength(2)); expect(src()).toBeUndefined();
+    deliver(pending[1]!, '/v1.jpg'); expect(src()).toBe('/v1.jpg');
+    let disable!: () => void;
+    act(() => { disable = provider('2'); });
+    await waitFor(() => expect(pending).toHaveLength(3));
+    act(() => kernel.ctx.emit('fs:items-changed',{rootPath:'D:/coherence', changes:[{kind:'modified',path:photo.path,entry:null}],rescanRequired:false}));
+    await waitFor(() => expect(pending).toHaveLength(4));
+    deliver(pending[2]!, '/obsolete.jpg'); expect(src()).toBeUndefined();
+    deliver(pending[3]!, '/v2-new.jpg'); expect(src()).toBe('/v2-new.jpg');
+    act(() => disable()); await waitFor(() => expect(pending).toHaveLength(5));
+    deliver(pending[4]!, '/native-new.jpg'); expect(src()).toBe('/native-new.jpg');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally { view.unmount(); kernel.dispose(); }
+});
+
+it('respects watch changes between card unmount and remount while keeping the other folder warm', async () => {
+  const kernel = new FrontendKernel();
+  let name = 'old.jpg';
+  const list = vi.fn(async (dir:string) => ({entries:[entry(name, dir+'/'+name, 'image')],totalCount:1}));
+  const a='D:/inactive-folders/a', b='D:/inactive-folders/b';
+  try {
+    const unmount = subscribeFolderPreviewInvalidation(() => {}, kernel.ctx);
+    await loadFolderPreviewEntries(a,list); await loadFolderPreviewEntries(b,list); unmount();
+    name='new.jpg';
+    act(() => kernel.ctx.emit('fs:items-changed',{rootPath:a,rescanRequired:true,changes:[]}));
+    const remount = subscribeFolderPreviewInvalidation(() => {}, kernel.ctx);
+    expect((await loadFolderPreviewEntries(a,list))[0]?.name).toBe('new.jpg');
+    expect((await loadFolderPreviewEntries(b,list))[0]?.name).toBe('old.jpg');
+    expect(list).toHaveBeenCalledTimes(3); remount();
+  } finally { kernel.dispose(); }
 });

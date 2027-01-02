@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
 import type { IndexedEntrySummary } from '@shared/domain';
 import { IPC_COMMANDS } from '@shared/protocol';
@@ -16,7 +16,11 @@ import {
   type FolderChildrenFetcher,
 } from '../logic/folderThumbPreview';
 import { defaultNormalizePath } from '../logic/format';
+import { fileExtensionOf } from '../../services/assetMedia.service';
+import { requestVisibleThumb } from '../logic/visibleThumbBatch';
 import { FolderGlyph } from './FileThumbFallback';
+
+const noSubscription = () => () => {};
 
 export interface FolderThumbCollageProps {
   urls: readonly string[];
@@ -139,18 +143,8 @@ export function FolderThumb({
     entries: folderPath ? getCachedFolderPreviewEntries(folderPath, maxImages) ?? [] : [],
   }));
 
-  const [resolvedUrls, setResolvedUrls] = useState<ReadonlyMap<string, string>>(() => {
-    const map = new Map<string, string>();
-    const cached = folderPath ? getCachedFolderPreviewEntries(folderPath, maxImages) : null;
-    if (cached) {
-      for (const entry of cached) {
-        const url = getCachedFolderThumbUrl(entry);
-        if (url) map.set(entry.id, url);
-      }
-    }
-    return map;
-  });
-
+  const [resolvedUrls, setResolvedUrls] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const currentGeneration = useRef(0);
   const onEntriesRef = useRef(onEntriesDiscovered);
   const lastNotifiedKeyRef = useRef('');
   useEffect(() => {
@@ -158,7 +152,7 @@ export function FolderThumb({
   }, [onEntriesDiscovered]);
 
   const notifyEntries = useCallback((path: string, found: readonly IndexedEntrySummary[]) => {
-    const sig = `${path}::${found.map(getFolderThumbCacheKey).join('|')}`;
+    const sig = `${path}::${found.map(e => getFolderThumbCacheKey(e)).join('|')}`;
     if (lastNotifiedKeyRef.current === sig) return;
     lastNotifiedKeyRef.current = sig;
     onEntriesRef.current?.(found);
@@ -169,7 +163,9 @@ export function FolderThumb({
     if (!canScan) return;
     return subscribeFolderPreviewInvalidation((keys) => {
       if (!keys.has(defaultNormalizePath(folderPath))) return;
-      lastNotifiedKeyRef.current = "";
+      lastNotifiedKeyRef.current = '';
+      currentGeneration.current += 1;
+      setResolvedUrls(new Map());
       setRevision((n) => n + 1);
     }, ctx);
   }, [canScan, ctx, folderPath]);
@@ -231,106 +227,62 @@ export function FolderThumb({
     }
   }, [activeEntries, externalThumbMode, folderPath, notifyEntries, visible]);
 
-  // Resolve lod1 thumbnails via backend batch IPC when not externally managed.
+  const media = ctx?.assetMedia;
+  const providerFor = (entry: IndexedEntrySummary) =>
+    media?.thumbnailProviderKey(fileExtensionOf(entry.path)) ?? '';
+  // Subscribe by the providers actually used by this collage, not a global version.
+  const providerSnapshot = useSyncExternalStore(media?.subscribe ?? noSubscription, () =>
+    externalThumbMode ? '[]' : JSON.stringify(activeEntries.map(providerFor)));
+  const providers = useMemo<string[]>(() => JSON.parse(providerSnapshot), [providerSnapshot]);
+
+  // Use the same batched native request/result listener as ordinary file cards.
   useEffect(() => {
-    if (externalThumbMode || !visible || !resolvedBridge || activeEntries.length === 0) {
-      return;
-    }
-
-    const pendingByRequestId = new Map<string, IndexedEntrySummary>();
-    const batchItems: Array<{
-      id: string;
-      sourcePath: string;
-      archiveSource: null;
-      mtimeMs: number;
-      targetLod: 'lod1';
-    }> = [];
-
-    for (const entry of activeEntries) {
-      if (isSvgPreviewEntry(entry)) {
-        continue;
-      }
-      if (getCachedFolderThumbUrl(entry)) {
-        continue;
-      }
-      if (!ctx) continue;
-      const reqId = `fbt-${entry.id}:${crypto.randomUUID()}`;
-      pendingByRequestId.set(reqId, entry);
-      batchItems.push({
-        id: reqId,
-        sourcePath: entry.path,
-        archiveSource: null,
-        mtimeMs: entry.mtimeMs,
-        targetLod: 'lod1',
-      });
-    }
-
-    if (batchItems.length === 0 || !ctx) return;
-
-    let cancelled = false;
-    const dispose = ctx.on('thumb:batch-ready', ({ items }) => {
-      if (cancelled) return;
-      const updates: Array<[string, string]> = [];
-      for (const ready of items) {
-        if (ready.lodLevel !== 'lod1') continue;
-        const entry = pendingByRequestId.get(ready.id);
-        if (!entry) continue;
-        pendingByRequestId.delete(ready.id);
-        const version = ready.cacheVersion ?? ready.mtimeMs ?? entry.mtimeMs;
-        const url = ready.cachePath
-          ? resolvedBridge.toAssetUrl(ready.cachePath, version || undefined)
-          : (ready.assetUrl ?? '');
-        if (url) {
-          rememberFolderThumbUrl(entry, url);
-          updates.push([entry.id, url]);
-        }
-      }
-      if (updates.length > 0) {
-        setResolvedUrls((prev) => {
-          const next = new Map(prev);
-          for (const [id, url] of updates) {
-            next.set(id, url);
-          }
-          return next;
+    if (externalThumbMode || !visible || !resolvedBridge || !ctx) return;
+    const stops: Array<() => void> = [];
+    const generation = currentGeneration.current;
+    activeEntries.forEach((entry, i) => {
+      const provider = providers[i] ?? '';
+      if ((!provider && isSvgPreviewEntry(entry)) || getCachedFolderThumbUrl(entry, provider)) return;
+      const key = getFolderThumbCacheKey(entry, provider);
+      const stop = requestVisibleThumb(ctx, resolvedBridge, 'mosaic:' + generation + ':' + key,
+        entry.path, entry.mtimeMs, ready => {
+          if (generation !== currentGeneration.current ||
+            (ctx.assetMedia?.thumbnailProviderKey(fileExtensionOf(entry.path)) ?? '') !== provider) return;
+          const version = ready.cacheVersion ?? ready.mtimeMs ?? entry.mtimeMs;
+          const url = ready.cachePath ? resolvedBridge.toAssetUrl(ready.cachePath, version || undefined) : ready.assetUrl;
+          if (!url) return;
+          rememberFolderThumbUrl(entry, url, provider);
+          setResolvedUrls(previous => new Map(previous).set(key, url));
         });
-      }
-      if (pendingByRequestId.size === 0) {
-        dispose();
-      }
+      stops.push(stop);
     });
-
-    void resolvedBridge
-      .invoke(IPC_COMMANDS.THUMB_REQUEST_BATCH, { items: batchItems })
-      .catch(() => {
-        dispose();
-      });
-
-    return () => {
-      cancelled = true;
-      dispose();
-    };
-  }, [activeEntries, ctx, externalThumbMode, resolvedBridge, visible]);
+    return () => stops.forEach(stop => stop());
+  }, [activeEntries, ctx, externalThumbMode, providers, resolvedBridge, visible]);
 
   const urls = useMemo(() => {
     if (externalThumbMode) {
       return externalUrls ?? [];
     }
     const list: string[] = [];
-    for (const entry of activeEntries) {
-      let url = resolvedUrls.get(entry.id) ?? getCachedFolderThumbUrl(entry);
-      if (!url && isSvgPreviewEntry(entry) && resolvedBridge) {
+    for (const [i, entry] of activeEntries.entries()) {
+      const provider = providers[i] ?? '';
+      let url = resolvedUrls.get(getFolderThumbCacheKey(entry, provider)) ?? getCachedFolderThumbUrl(entry, provider);
+      if (!url && !provider && isSvgPreviewEntry(entry) && resolvedBridge) {
         url = resolvedBridge.toAssetUrl(entry.path, entry.mtimeMs > 0 ? entry.mtimeMs : undefined);
       }
       if (url) list.push(url);
     }
     return list;
-  }, [activeEntries, externalThumbMode, externalUrls, resolvedBridge, resolvedUrls]);
+  }, [activeEntries, externalThumbMode, externalUrls, providers, resolvedBridge, resolvedUrls]);
 
   const handleImageError = (badUrl: string) => {
     if (externalThumbMode) return;
-    for (const entry of activeEntries) {
-      if (getCachedFolderThumbUrl(entry) === badUrl || resolvedUrls.get(entry.id) === badUrl) {
-        deleteCachedFolderThumbUrl(entry);
+    for (const [i, entry] of activeEntries.entries()) {
+      const provider = providers[i] ?? '';
+      const key = getFolderThumbCacheKey(entry, provider);
+      if (getCachedFolderThumbUrl(entry, provider) === badUrl || resolvedUrls.get(key) === badUrl) {
+        deleteCachedFolderThumbUrl(entry, provider);
+        setResolvedUrls(previous => { const next = new Map(previous); next.delete(key); return next; });
       }
     }
   };

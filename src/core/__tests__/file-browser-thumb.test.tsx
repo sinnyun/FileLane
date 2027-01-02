@@ -134,3 +134,23 @@ it('unmounted cards do not submit their pending native work', async () => {
   expect(invoke.mock.calls.filter(([name]) => name === IPC_COMMANDS.THUMB_REQUEST_BATCH)).toHaveLength(0);
   kernel.dispose();
 });
+
+it('a root-only rescan refreshes an unmounted warm card without waking a sibling-root card', async () => {
+  const kernel = new FrontendKernel();
+  const requests: Array<{id:string; sourcePath:string|null}> = [];
+  kernel.bridge.setMockHandler(IPC_COMMANDS.THUMB_REQUEST_BATCH, ({items}) => {
+    requests.push(...items); return {queued:items.length};
+  });
+  const a='D:/watch-overflow/a/x.jpg', b='D:/watch-overflow/ab/y.jpg';
+  const card = (path:string) => <FileBrowserThumb key={path} ctx={kernel.ctx} bridge={kernel.bridge} item={{...item,path,cachedThumbUrls:[]}}/>;
+  const view = render(<>{card(a)}{card(b)}</>);
+  try {
+    await act(async () => {}); expect(requests).toHaveLength(2);
+    for (const {id} of requests) fireEventBatch(kernel, id);
+    for (const img of view.container.querySelectorAll('img')) fireEvent.load(img);
+    view.rerender(<>{card(b)}</>);
+    act(() => kernel.ctx.emit('fs:items-changed',{rootPath:'D:/WATCH-overflow/A/', changes:[], rescanRequired:true}));
+    view.rerender(<>{card(a)}{card(b)}</>); await act(async () => {});
+    expect(requests.map(r=>r.sourcePath)).toEqual([a,b,a]);
+  } finally { view.unmount(); kernel.dispose(); }
+});

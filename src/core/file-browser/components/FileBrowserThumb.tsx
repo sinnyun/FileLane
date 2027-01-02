@@ -4,6 +4,7 @@ import { observeVisibleThumb, requestVisibleThumb } from '../logic/visibleThumbB
 import type { BridgeService } from '../../services/bridge.service';
 import { FileThumbFallback } from './FileThumbFallback';
 import { FolderThumb } from './FolderThumb';
+import { recentThumb, rememberThumb, removeRecentThumb } from '../logic/recentThumbs';
 import { useLiveThumbRevision } from '../logic/liveThumbRevision';
 import { mediaCategoryOf } from '../logic/media-formats';
 import type { FileBrowserItem } from '../types';
@@ -37,22 +38,7 @@ const THUMB_CATEGORIES = new Set(['image', 'video', 'design', 'document']);
 
 export { FolderGlyph } from './FileThumbFallback';
 
-// Keep a bounded set of loaded resources across view unmounts. Never retain
-// React-owned DOM nodes or temporary object URLs from the web file picker.
-const recentThumbs = new Map<string, HTMLImageElement>();
-
-export function forgetRecentThumbs() {
-  recentThumbs.clear();
-}
-
-function rememberThumb(key: string, url: string) {
-  if (!key || url.startsWith('blob:')) return;
-  const image = recentThumbs.get(key) ?? new Image();
-  recentThumbs.delete(key);
-  if (image.getAttribute('src') !== url) image.src = url;
-  recentThumbs.set(key, image);
-  if (recentThumbs.size > 256) recentThumbs.delete(recentThumbs.keys().next().value!);
-}
+export { forgetRecentThumbs } from '../logic/recentThumbs';
 
 export function FileBrowserThumb(props: FileBrowserThumbProps) {
   const { item, ctx } = props;
@@ -78,7 +64,7 @@ export function FileBrowserThumb(props: FileBrowserThumbProps) {
 type ResolvedProps = FileBrowserThumbProps & { cacheKey: string; liveRevision?: number; providerKey?: string };
 
 function ResolvedThumb({ cacheKey, liveRevision, ctx, bridge, item, className, compact, providerKey }: ResolvedProps) {
-  const [warm, setWarm] = useState(() => recentThumbs.get(cacheKey)?.getAttribute('src'));
+  const [warm, setWarm] = useState(() => recentThumb(cacheKey));
   const candidates = liveRevision && ctx && !item?.offline ? [] : item?.cachedThumbUrls ?? [];
   const resolvedBridge = bridge ?? ctx?.bridge;
   if (warm) {
@@ -87,9 +73,9 @@ function ResolvedThumb({ cacheKey, liveRevision, ctx, bridge, item, className, c
         <img draggable={false}
           alt=""
           src={warm}
-          onLoad={() => rememberThumb(cacheKey, warm)}
+          onLoad={() => rememberThumb(cacheKey, item?.path, warm)}
           onError={() => {
-            recentThumbs.delete(cacheKey);
+            removeRecentThumb(cacheKey);
             setWarm(null);
           }}
         />
@@ -147,7 +133,7 @@ function CachedThumb({
         loading="lazy"
         alt=""
         src={url}
-        onLoad={() => rememberThumb(cacheKey, url)}
+        onLoad={() => rememberThumb(cacheKey, item?.path, url)}
         onError={() => setIdx((n) => n + 1)}
       />
     </div>
@@ -210,7 +196,7 @@ function LazyThumb({ cacheKey, ctx, bridge, item, className, providerKey }: Reso
       {src ? (
         <img draggable={false}
           src={src}
-          onLoad={() => rememberThumb(cacheKey, src)}
+          onLoad={() => rememberThumb(cacheKey, item?.path, src)}
           alt=""
           onError={() => setSrc('')}
         />

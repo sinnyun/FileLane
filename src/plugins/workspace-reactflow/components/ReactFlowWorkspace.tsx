@@ -81,6 +81,7 @@ import { useCanvasFolderWatches } from './useCanvasFolderWatches';
 import { useCanvasDragSync, type DragSnapCache } from './useCanvasDragSync';
 import { createInsertedNoteItem } from '../logic/edgeMeta';
 import { FileTools } from '../../../core/file-tools/FileTools';
+import { canvasFileSelection } from '@core/shell/canvasFileRequest';
 import { FolderGridTransfer } from './FolderGridTransfer';
 import { useWorkspaceActions } from './useWorkspaceActions';
 import { GuideLayer, type GuideSetter } from './HelperLines';
@@ -229,9 +230,9 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
         lazyThumbStore.ingest(batch);
       }
     });
-    const disposeFsChanges = ctx.on('fs:items-changed', ({ changes, rescanRequired }) => {
+    const disposeFsChanges = ctx.on('fs:items-changed', ({ changes, rescanRequired, rootPath }) => {
       if (changes.length > 0 || rescanRequired) {
-        invalidateFolderPreviewForChanges(changes, rescanRequired);
+        invalidateFolderPreviewForChanges(changes, rescanRequired, rootPath);
       }
       if (changes.length === 0) {
         return;
@@ -1351,6 +1352,8 @@ function WorkspaceCanvas({ ctx }: WorkspaceComponentProps) {
             className="fl-btn"
             bridge={ctx.bridge}
             state={ctx.canvasState}
+            ui={ctx.ui}
+            items={canvasFileSelection(Array.from(state.selection, id => state.items.get(id))) ?? []}
             paths={Array.from(state.selection).flatMap((id) => {
               const path = state.items.get(id)?.sourcePath;
               return path ? [path] : [];

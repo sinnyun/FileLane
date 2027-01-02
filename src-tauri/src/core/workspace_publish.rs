@@ -1,18 +1,29 @@
 //! Retain the verified temporary file across transient Windows sharing violations.
-//! The caller holds the existing project writer lock; never overwrite a genuinely
-//! newer v1/v2 pair or force permissions / delete the existing document.
+//! The caller holds the existing project writer lock; reject observed v1/v2 changes
+//! instead of forcing permissions / deleting the existing document. External
+//! writers that ignore the project lock cannot be made atomic by a rename.
+use std::future::Future;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::Duration;
 
 use crate::shared::domain::WorkspaceDocument;
 use crate::shared::protocol::WorkspaceVersions;
 
 pub(super) async fn check_versions(base: &str, expected: &WorkspaceVersions) -> Result<(), String> {
+    let base = base.to_owned();
+    let expected = expected.clone();
+    tokio::task::spawn_blocking(move || check_versions_now(&base, &expected))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn check_versions_now(base: &str, expected: &WorkspaceVersions) -> Result<(), String> {
     for (file, stamp) in [
         (base.to_owned(), &expected.v1),
         (format!("{base}.v2"), &expected.v2),
     ] {
-        let found = match tokio::fs::read(&file).await {
+        let found = match std::fs::read(&file) {
             Ok(bytes) => Some(
                 serde_json::from_slice::<WorkspaceDocument>(&bytes)
                     .map_err(|e| e.to_string())?
@@ -49,12 +60,42 @@ pub(super) async fn publish(
     dst: &Path,
     guard: Option<(&str, &WorkspaceVersions)>,
 ) -> Result<(), String> {
+    publish_with_wait(tmp, dst, guard, tokio::time::sleep).await
+}
+
+async fn publish_with_wait<F, W>(
+    tmp: &Path,
+    dst: &Path,
+    guard: Option<(&str, &WorkspaceVersions)>,
+    mut wait: F,
+) -> Result<(), String>
+where
+    F: FnMut(Duration) -> W,
+    W: Future<Output = ()>,
+{
     // Only Windows lock errors (including ambiguous 5 on a writable file), not readonly files,
     // bad paths or a version mismatch. No delay on normal successful writes.
     const WAITS: &[u64] = &[30, 60, 120, 240, 400, 650];
     let mut delays = WAITS.iter();
     loop {
-        match tokio::fs::rename(tmp, dst).await {
+        // Check again immediately before *every* publication (including the first).
+        // Writing and verifying the temp file can take time after the caller's
+        // preflight check. Keep verification and rename in one blocking operation
+        // to minimize the scheduler gap. This is not an atomic version CAS for
+        // writers that ignore the caller's project lock.
+        let input = tmp.to_path_buf();
+        let output = dst.to_path_buf();
+        let versions = guard.map(|(base, expected)| (base.to_owned(), expected.clone()));
+        let attempt = tokio::task::spawn_blocking(move || {
+            if let Some((base, expected)) = versions {
+                check_versions_now(&base, &expected)?;
+            }
+            Ok::<_, String>(std::fs::rename(input, output))
+        })
+        .await
+        .map_err(|err| err.to_string())??;
+
+        match attempt {
             Ok(()) => return Ok(()),
             Err(e) => {
                 if !retryable(&e, dst).await {
@@ -63,10 +104,7 @@ pub(super) async fn publish(
                 let Some(&ms) = delays.next() else {
                     return Err(e.to_string());
                 };
-                tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-                if let Some((base, expected)) = guard {
-                    check_versions(base, expected).await?;
-                }
+                wait(Duration::from_millis(ms)).await;
             }
         }
     }
@@ -97,18 +135,29 @@ mod tests {
             .share_mode(3)
             .open(&dst)
             .unwrap();
-        let releaser = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(145));
-            drop(reader);
-        });
+        let mut reader = Some(reader);
         let expected = WorkspaceVersions {
             v1: Some("old".into()),
             v2: None,
         };
-        publish(&tmp, &dst, Some((dst.to_str().unwrap(), &expected)))
-            .await
-            .unwrap();
-        releaser.join().unwrap();
+        let mut waits = Vec::new();
+        // Release only after two actual failed renames, not after a wall-clock sleep.
+        publish_with_wait(
+            &tmp,
+            &dst,
+            Some((dst.to_str().unwrap(), &expected)),
+            |delay| {
+                waits.push(delay.as_millis());
+                assert!(tmp.exists());
+                if waits.len() == 2 {
+                    drop(reader.take());
+                }
+                std::future::ready(())
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(waits, [30, 60]);
         assert_eq!(std::fs::read(&dst).unwrap(), doc("new"));
         assert!(!tmp.exists());
     }
@@ -124,20 +173,60 @@ mod tests {
             .share_mode(3)
             .open(&dst)
             .unwrap();
-        let other = dst.clone();
-        let writer = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(45));
-            std::fs::write(other, doc("external")).unwrap();
-            drop(reader);
-        });
+        let mut reader = Some(reader);
         let expected = WorkspaceVersions {
             v1: Some("before".into()),
             v2: None,
         };
-        let rc = publish(&tmp, &dst, Some((dst.to_str().unwrap(), &expected))).await;
-        writer.join().unwrap();
+        let mut waits = 0;
+        let rc = publish_with_wait(&tmp, &dst, Some((dst.to_str().unwrap(), &expected)), |_| {
+            // The external writer can only run once we know real Windows rename
+            // failed. The reader deliberately shares writes but not deletion.
+            waits += 1;
+            assert!(reader.is_some());
+            std::fs::write(&dst, doc("external")).unwrap();
+            drop(reader.take());
+            std::future::ready(())
+        })
+        .await;
+        assert_eq!(waits, 1);
         assert_eq!(rc, Err("WORKSPACE_CONFLICT".to_owned()));
         assert_eq!(std::fs::read(&dst).unwrap(), doc("external"));
         assert!(tmp.exists());
+    }
+    #[tokio::test]
+    async fn workspace_publish_checks_both_versions_before_first_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let dst = dir.path().join("workspace.json");
+        let v2 = dir.path().join("workspace.json.v2");
+        let tmp = dir.path().join("verified.tmp");
+        let base = dst.to_str().unwrap();
+        let expected = WorkspaceVersions {
+            v1: Some("before".into()),
+            v2: None,
+        };
+
+        std::fs::write(&dst, doc("before")).unwrap();
+        check_versions(base, &expected).await.unwrap();
+        std::fs::write(&tmp, doc("candidate")).unwrap();
+        std::fs::write(&dst, doc("external")).unwrap();
+        assert_eq!(
+            publish(&tmp, &dst, Some((base, &expected))).await,
+            Err("WORKSPACE_CONFLICT".into()),
+        );
+        assert_eq!(std::fs::read(&dst).unwrap(), doc("external"));
+        assert_eq!(std::fs::read(&tmp).unwrap(), doc("candidate"));
+
+        // Also refuse changes to the sibling v2 document, even when v1 still
+        // matches the expected value and there is no conflicting file handle.
+        std::fs::write(&dst, doc("before")).unwrap();
+        std::fs::write(&v2, doc("external-v2")).unwrap();
+        assert_eq!(
+            publish(&tmp, &dst, Some((base, &expected))).await,
+            Err("WORKSPACE_CONFLICT".into()),
+        );
+        assert_eq!(std::fs::read(&dst).unwrap(), doc("before"));
+        assert_eq!(std::fs::read(&v2).unwrap(), doc("external-v2"));
+        assert_eq!(std::fs::read(&tmp).unwrap(), doc("candidate"));
     }
 }

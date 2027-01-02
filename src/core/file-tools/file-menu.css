@@ -376,3 +376,9 @@
 .fl-bw-modal-backdrop.fl-drop-choice { z-index: 2147483100; }
 .fl-drop-choice .fl-bw-modal { width: min(440px, 92vw); }
 .fl-drop-choice .fl-bw-modal-actions { flex-wrap: wrap; }
+
+.fl-cm-item[data-extension-tool] .fl-cm-hint {
+  max-width: 45%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}

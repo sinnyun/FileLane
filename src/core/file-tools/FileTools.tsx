@@ -4,6 +4,9 @@ import { createPortal } from 'react-dom';
 import { IPC_COMMANDS, type FileToolRequest, type FileToolResult } from '@shared/protocol';
 import type { StateService } from '../services/state.service';
 import type { BridgeService } from '../services/bridge.service';
+import type { UIService } from '../services/ui.service';
+import type { FileBrowserItem } from '../file-browser';
+import { ExtensionToolActions } from './ExtensionToolActions';
 import { syncDisk } from './sync';
 import './tools.css';
 
@@ -34,23 +37,27 @@ function ToolGlyph({ tool }: { tool: Tool }) {
   const Icon = toolIcons[tool];
   return <Icon size={15} aria-hidden="true" />;
 }
+type Selection = { paths: string[]; items: readonly FileBrowserItem[]; pair?: string[]; initialOp?: Tool };
 type Props = {
   bridge: BridgeService;
   state: StateService;
+  ui: UIService;
   paths: string[];
+  /** Full workspace selection including directories/offline/virtual entries. */
+  items: readonly FileBrowserItem[];
   pair?: string[];
   addNote?: (text: string) => void;
   refresh?: () => void;
   className: string;
-  openRequest?: { op: Tool; paths: string[]; nonce: number } | null;
+  openRequest?: { op: Tool; paths: string[]; items: readonly FileBrowserItem[]; nonce: number } | null;
 };
 export function FileTools(props: Props) {
-  const [selection, setSelection] = useState<{ paths: string[]; pair?: string[]; initialOp?: Tool } | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
   const lastNonceRef = useRef<number | null>(null);
   useEffect(() => {
     if (!props.openRequest || props.openRequest.nonce === lastNonceRef.current) return;
     lastNonceRef.current = props.openRequest.nonce;
-    setSelection({ paths: props.openRequest.paths, pair: props.pair, initialOp: props.openRequest.op });
+    setSelection({ paths: props.openRequest.paths, items: props.openRequest.items, pair: props.pair, initialOp: props.openRequest.op });
   }, [props.openRequest, props.pair]);
   if (!props.bridge.isTauri?.() || !/Win/i.test(navigator.platform)) return null;
   return (
@@ -58,7 +65,7 @@ export function FileTools(props: Props) {
       <button
         type="button"
         className={props.className}
-        onClick={() => setSelection({ paths: props.paths, pair: props.pair })}
+        onClick={() => setSelection({ paths: props.paths, items: props.items, pair: props.pair })}
       >
         <SettingsIcon size={14} aria-hidden="true" /> 文件工具
       </button>
@@ -73,7 +80,9 @@ export function FileTools(props: Props) {
 function ToolDialog({
   bridge,
   state,
+  ui,
   paths,
+  items,
   pair,
   refresh,
   close,
@@ -92,6 +101,7 @@ function ToolDialog({
   const [plan, setPlan] = useState<FileToolRequest>();
   const [tab, setTab] = useState(0);
   const [livePaths, setLivePaths] = useState(paths);
+  const [extensionSelectionValid, setExtensionSelectionValid] = useState(true);
   const [usageStack, setUsageStack] = useState<string[]>([]);
   const [dupSelected, setDupSelected] = useState<Set<string>>(() => new Set());
   const [curtainSplit, setCurtainSplit] = useState(50);
@@ -149,6 +159,9 @@ function ToolDialog({
       const res = await bridge.invoke(IPC_COMMANDS.FS_TOOLS, { ...request, job: id });
       setResult(res);
       if (res.changed) {
+        // The built-in disk tools can move/delete files or alter their size.
+        // Do not execute an extension on stale path/type/size metadata.
+        setExtensionSelectionValid(false);
         const changes = new Map(res.changes?.map(({ from, to }) => [from, to]));
         setLivePaths((previous) => previous.map((path) => changes.get(path) ?? path));
         syncDisk(
@@ -223,6 +236,11 @@ function ToolDialog({
               <ToolGlyph tool={key} /> {title}
             </button>
           ))}
+          {extensionSelectionValid ? (
+            <ExtensionToolActions ui={ui} items={items} variant="panel" disabled={!!job} onClose={close} />
+          ) : items.length > 0 && (
+            <small className="fl-tools-extension-stale">文件已变更，重新打开可使用功能扩展。</small>
+          )}
         </nav>
         <main>
           {!global && (
@@ -458,6 +476,7 @@ function ToolDialog({
                   void bridge
                     .invoke(IPC_COMMANDS.FS_DELETE_ENTRY, { paths: targets, permanent: false })
                     .then(() => {
+                      setExtensionSelectionValid(false);
                       setMessage(`已将 ${targets.length} 个重复文件移入回收站`);
                       setDupSelected(new Set());
                       refresh?.();

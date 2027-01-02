@@ -1,6 +1,6 @@
 import type { Context } from 'cordis';
 import type { FsChangeEvent, IndexedEntrySummary } from '@shared/domain';
-import { defaultNormalizePath } from './format';
+import { defaultNormalizePath, inNormalizedDirectory } from './format';
 
 export const MAX_FOLDER_PREVIEW_IMAGES = 4;
 
@@ -29,9 +29,9 @@ interface CacheEntry {
 const previewCache = new Map<string, CacheEntry>();
 type Scan = { cancelled: boolean; dirs: Set<string>; task?: Promise<IndexedEntrySummary[]> };
 const inFlight = new Map<string, Scan>();
-const thumbUrlCache = new Map<string, string>();
+const thumbUrlCache = new Map<string, { url: string; path: string }>();
 const invalidationListeners = new Set<(keys: ReadonlySet<string>) => void>();
-const contextWatchers = new WeakMap<Context, { count: number; dispose: () => void }>();
+const contextWatchers = new WeakSet<Context>();
 
 let activeScans = 0;
 const scanQueue: Array<() => void> = [];
@@ -93,29 +93,25 @@ export function getCachedFolderPreviewEntries(
   return cached.images.slice(0, maxImages);
 }
 
-export function getFolderThumbCacheKey(entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs' | 'size'>): string {
-  return `${entry.id}::${entry.mtimeMs ?? 0}::${entry.size ?? 0}`;
+type ThumbSource = Pick<IndexedEntrySummary, 'id' | 'path' | 'mtimeMs' | 'size'>;
+export function getFolderThumbCacheKey(entry: ThumbSource, provider = ''): string {
+  return JSON.stringify([entry.id, defaultNormalizePath(entry.path), entry.mtimeMs, entry.size, provider]);
 }
 
-export function getCachedFolderThumbUrl(
-  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs' | 'size'>,
-): string | undefined {
-  const key = getFolderThumbCacheKey(entry);
-  const url = thumbUrlCache.get(key);
-  if (!url) return undefined;
+export function getCachedFolderThumbUrl(entry: ThumbSource, provider = ''): string | undefined {
+  const key = getFolderThumbCacheKey(entry, provider);
+  const hit = thumbUrlCache.get(key);
+  if (!hit) return undefined;
   thumbUrlCache.delete(key);
-  thumbUrlCache.set(key, url);
-  return url;
+  thumbUrlCache.set(key, hit);
+  return hit.url;
 }
 
-export function rememberFolderThumbUrl(
-  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs' | 'size'>,
-  url: string,
-) {
+export function rememberFolderThumbUrl(entry: ThumbSource, url: string, provider = '') {
   if (!url || url.startsWith('blob:')) return;
-  const key = getFolderThumbCacheKey(entry);
+  const key = getFolderThumbCacheKey(entry, provider);
   thumbUrlCache.delete(key);
-  thumbUrlCache.set(key, url);
+  thumbUrlCache.set(key, { url, path: defaultNormalizePath(entry.path) });
   while (thumbUrlCache.size > MAX_THUMB_URL_ENTRIES) {
     const oldest = thumbUrlCache.keys().next().value;
     if (oldest === undefined) break;
@@ -123,10 +119,8 @@ export function rememberFolderThumbUrl(
   }
 }
 
-export function deleteCachedFolderThumbUrl(
-  entry: Pick<IndexedEntrySummary, 'id' | 'mtimeMs' | 'size'>,
-) {
-  thumbUrlCache.delete(getFolderThumbCacheKey(entry));
+export function deleteCachedFolderThumbUrl(entry: ThumbSource, provider = '') {
+  thumbUrlCache.delete(getFolderThumbCacheKey(entry, provider));
 }
 
 function parentDirKey(normPath: string): string {
@@ -138,21 +132,25 @@ function parentDirKey(normPath: string): string {
 export function invalidateFolderPreviewForChanges(
   changes: readonly FsChangeEvent[],
   rescanRequired = false,
+  rootPath?: string,
 ): void {
   if (!changes.length && !rescanRequired) return;
   const paths = new Set(changes.map(c => defaultNormalizePath(c.path)).filter(Boolean));
   const dirs = new Set([...paths].map(parentDirKey));
+  const root = rootPath ? defaultNormalizePath(rootPath) : '';
+  const inRescan = (path: string) => rescanRequired && Boolean(rootPath) && inNormalizedDirectory(path, root);
+  // All provider variants of a changed source are stale, even if its directory
+  // entry has fallen out of the smaller scan cache.
+  for (const [key, value] of thumbUrlCache) {
+    if (paths.has(value.path) || inRescan(value.path)) thumbUrlCache.delete(key);
+  }
   const affected = (scanned: Iterable<string>) => {
-    if (rescanRequired) return true;
-    for (const dir of scanned) if (dirs.has(dir) || paths.has(dir)) return true;
+    for (const dir of scanned) if (dirs.has(dir) || paths.has(dir) || inRescan(dir)) return true;
     return false;
   };
   const invalidated = new Set<string>();
   for (const [key, entry] of previewCache) {
     if (!affected(entry.scannedDirs)) continue;
-    for (const image of entry.images) {
-      if (rescanRequired || paths.has(defaultNormalizePath(image.path))) deleteCachedFolderThumbUrl(image);
-    }
     previewCache.delete(key);
     invalidated.add(key);
   }
@@ -170,28 +168,15 @@ export function subscribeFolderPreviewInvalidation(
   ctx?: Context,
 ): () => void {
   invalidationListeners.add(listener);
-  let watcherEntry: { count: number; dispose: () => void } | undefined;
-  if (ctx) {
-    watcherEntry = contextWatchers.get(ctx);
-    if (!watcherEntry) {
-      const dispose = ctx.on('fs:items-changed', ({ changes, rescanRequired }) => {
-        invalidateFolderPreviewForChanges(changes, rescanRequired);
-      });
-      watcherEntry = { count: 0, dispose };
-      contextWatchers.set(ctx, watcherEntry);
-    }
-    watcherEntry.count += 1;
+  // The scan cache survives switching views. Keep its existing Cordis event
+  // subscription for the Context lifetime too; this does not open an OS watcher.
+  if (ctx && !contextWatchers.has(ctx)) {
+    ctx.on('fs:items-changed', ({ changes, rescanRequired, rootPath }) => {
+      invalidateFolderPreviewForChanges(changes, rescanRequired, rootPath);
+    });
+    contextWatchers.add(ctx);
   }
-  return () => {
-    invalidationListeners.delete(listener);
-    if (ctx && watcherEntry) {
-      watcherEntry.count -= 1;
-      if (watcherEntry.count <= 0) {
-        watcherEntry.dispose();
-        contextWatchers.delete(ctx);
-      }
-    }
-  };
+  return () => { invalidationListeners.delete(listener); };
 }
 
 /**

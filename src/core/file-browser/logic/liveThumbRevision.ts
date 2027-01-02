@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Context } from 'cordis';
-import { defaultNormalizePath } from './format';
+import { forgetRecentThumbsIn } from './recentThumbs';
+import { defaultNormalizePath, inNormalizedDirectory } from './format';
 
 // One bus listener per live Context; only mounted cards for the changed file wake up.
 // Keep bounded recent path versions so switching views does not revive an old warm URL.
@@ -15,8 +16,13 @@ function registry(ctx: Context): Registry {
   let r = registries.get(ctx);
   if (r) return r;
   const state: Registry = { changed: new Map(), listeners: new Map(), sequence: 0 };
-  ctx.on('fs:items-changed', ({ changes }) => {
+  ctx.on('fs:items-changed', ({ changes, rootPath, rescanRequired }) => {
     const affected = new Set(changes.map(c => defaultNormalizePath(c.path)));
+    if (rescanRequired && rootPath) {
+      const root = defaultNormalizePath(rootPath);
+      for (const path of forgetRecentThumbsIn(root)) affected.add(path);
+      for (const path of state.listeners.keys()) if (inNormalizedDirectory(path, root)) affected.add(path);
+    }
     for (const path of affected) {
       if (!path) continue;
       state.changed.delete(path);

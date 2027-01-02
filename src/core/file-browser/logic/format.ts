@@ -97,3 +97,8 @@ export function getPathLeaf(rawPath: string): string {
 export function defaultNormalizePath(raw: string): string {
   return raw.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 }
+
+/** Inputs are already normalized; a directory called alpha must not match alpha-old. */
+export function inNormalizedDirectory(path: string, directory: string): boolean {
+  return path === directory || path.startsWith(directory + '/');
+}

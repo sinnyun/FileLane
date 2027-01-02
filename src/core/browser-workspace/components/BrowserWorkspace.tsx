@@ -147,6 +147,7 @@ function BrowserWorkspaceView({
   const [fileToolsRequest, setFileToolsRequest] = useState<{
     op: 'rename';
     paths: string[];
+    items: readonly FileBrowserItem[];
     nonce: number;
   } | null>(null);
   const closedTabsRef = useRef<Array<{ paneId: PaneId; path: string }>>([]);
@@ -607,6 +608,7 @@ function BrowserWorkspaceView({
           setFileToolsRequest({
             op: 'rename',
             paths: items.map((it) => it.path),
+            items,
             nonce: Date.now(),
           })
         }
@@ -942,6 +944,8 @@ function BrowserWorkspaceView({
                     className="fl-bw-btn"
                     bridge={kernel.bridge}
                     state={kernel.state}
+                    ui={kernel.ui}
+                    items={activeSelection.items}
                     refresh={bumpRefresh}
                     openRequest={fileToolsRequest}
                     paths={

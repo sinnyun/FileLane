@@ -33,11 +33,13 @@ pub fn is_fresh(path: &Path, source_mtime_ms: u64) -> bool {
     if source_mtime_ms == 0 {
         return true;
     }
+    // When the source has a known revision, an unavailable or pre-epoch cache
+    // timestamp is not proof of freshness. Regenerate this entry only.
     let Ok(modified) = meta.modified() else {
-        return true;
+        return false;
     };
     let Ok(duration) = modified.duration_since(UNIX_EPOCH) else {
-        return true;
+        return false;
     };
     duration.as_millis() as u64 >= source_mtime_ms
 }
@@ -78,6 +80,19 @@ pub fn select_eviction_victims(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pre_epoch_cache_does_not_satisfy_a_known_newer_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("thumb.png");
+        let file = fs::File::create(&cache).unwrap();
+        file.set_len(3).unwrap();
+        file.set_modified(UNIX_EPOCH - std::time::Duration::from_secs(60)).unwrap();
+        drop(file);
+        assert!(!is_fresh(&cache, 1000));
+        assert!(is_fresh(&cache, 0)); // Existing presence-only policy.
+        assert_eq!(fs::metadata(&cache).unwrap().len(), 3);
+    }
 
     #[test]
     fn is_fresh_invalidates_immediately_when_source_is_newer() {
