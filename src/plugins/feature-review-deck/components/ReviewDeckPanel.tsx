@@ -369,7 +369,7 @@ export function ReviewDeckPanel({ ctx, embedded = false }: { ctx: Context; embed
           </div>
           <button
             type="button"
-            className="primary"
+            className="primary fl-btn fl-btn-primary"
             disabled={busy || slots.filter((s) => s.enabled).length === 0}
             onClick={() => void handleExportPdf()}
           >

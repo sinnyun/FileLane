@@ -123,6 +123,13 @@
   gap: 8px;
 }
 
+/* The global collection trigger floats 36px above the viewport bottom.
+   Reserve its full vertical footprint only for the embedded Studio footer:
+   both the primary action and result controls must stay outside its hit area. */
+.fl-studio-panel > .fl-rv-root .fl-rv-footer {
+  margin-block-end: calc(36px + var(--fl-btn-h, 28px));
+}
+
 .fl-rv-status {
   font-size: 12px;
 }

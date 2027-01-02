@@ -24,7 +24,11 @@ it('shows enabled studio tools as tabs and preserves drafts when switching', asy
     const firstPanel = screen.getByRole('tabpanel', { name: '模板建项' });
     fireEvent.change(within(firstPanel).getByLabelText('输出文件名'), { target: { value: '门头' } });
     fireEvent.click(screen.getByRole('tab', { name: '审阅合 PDF' }));
-    expect(screen.getByRole('tabpanel', { name: '审阅合 PDF' })).toBeVisible();
+    const reviewPanel = screen.getByRole('tabpanel', { name: '审阅合 PDF' });
+    expect(reviewPanel).toBeVisible();
+    const primary = within(reviewPanel).getByRole('button', { name: '一键合成 A3 PDF' });
+    expect(primary).toHaveClass('fl-btn', 'fl-btn-primary');
+    expect(primary.closest('.fl-studio-panel > .fl-rv-root .fl-rv-footer')).not.toBeNull();
     fireEvent.keyDown(screen.getByRole('tab', { name: '审阅合 PDF' }), { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: '下单整理' })).toHaveFocus();
     expect(screen.getByRole('tabpanel', { name: '下单整理' })).toBeVisible();
